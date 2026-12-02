@@ -485,7 +485,8 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			m.clearError("other")
 			var stopped error = &annotatedError{prefix: completed + "; ", err: msg.err}
 			if m.deleteRemoved > 0 {
-				stopped = &stoppedDeleteError{removed: m.deleteRemoved, err: stopped}
+				// The popup states the count itself.
+				stopped = &stoppedDeleteError{removed: m.deleteRemoved, err: msg.err}
 			}
 			m.setError("delete", stopped)
 			if errors.Is(msg.err, context.Canceled) {

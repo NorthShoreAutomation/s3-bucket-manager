@@ -126,7 +126,7 @@ func (p *failurePopup) render(base string, width, height int) string {
 	if p.details {
 		return renderScrollablePanel("Error details", errorDetails(p.err), "Up/Down: Scroll  Esc: Back", width, height, p.offset)
 	}
-	dw := min(width, 72)
+	dw := max(20, min(width-4, 72))
 	inner := dw - 4
 	side := noticeBorderStyle.Render("│")
 	title := truncate(p.title, max(1, dw-8))

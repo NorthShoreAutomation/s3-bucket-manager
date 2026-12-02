@@ -61,8 +61,8 @@ var layoutScenes = []layoutScene{
 		a.buckets.browseItems = []awsClient.BrowseItem{{Name: "clients/", Key: "clients/", IsFolder: true}, {Name: "public/", Key: "public/", IsFolder: true}}
 		a.buckets.browseCursor = 0
 	}},
-	{"files-empty", func(a *App) { a.buckets.browseItems = nil }},
-	{"files-denied", func(a *App) {
+	{"empty-folder", func(a *App) { a.buckets.browseItems, a.buckets.fullBrowse = nil, nil; a.buckets.browseCursor = 0 }},
+	{"files-list-denied", func(a *App) {
 		a.buckets.browseItems = nil
 		a.buckets.setError("browse", deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket"))
 	}},
@@ -78,7 +78,7 @@ var layoutScenes = []layoutScene{
 		step(a, tea.KeyMsg{Type: tea.KeyTab})
 	}},
 	{"commands-access", func(a *App) { step(a, tea.KeyMsg{Type: tea.KeyTab}); step(a, key("?")) }},
-	{"details-stats-unknown", func(a *App) { a.buckets.detailTab = 2 }},
+	{"details-stats-denied", func(a *App) { a.buckets.detailTab = 2 }},
 	{"details-stats-known", func(a *App) {
 		b := &a.buckets.items[0]
 		b.statsKnown, b.statsErr, b.objects, b.sizeBytes = true, nil, 63, 453400000
@@ -98,18 +98,62 @@ var layoutScenes = []layoutScene{
 		a.buckets.mode = bucketsList
 		a.buckets.items, a.buckets.fullBuckets = nil, nil
 		a.buckets.clearError(bucketErrorKinds...)
-		a.buckets.setError("buckets", deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets"))
+		a.buckets.listDenied = true
+		a.buckets.refreshFallbackList()
+	}},
+	{"buckets-from-policy", func(a *App) {
+		a.screen = screenBuckets
+		a.buckets.mode = bucketsList
+		a.buckets.clearError(bucketErrorKinds...)
+		a.buckets.listDenied = true
+		a.buckets.ownBuckets = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}, {Bucket: "app-review-drop", Permission: model.PermRead}}
+		a.buckets.recent = []recentBucket{{Name: "app-logs", Region: "us-west-2"}}
+		a.buckets.refreshFallbackList()
 	}},
 	{"open-by-name", func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
 		a.buckets.items, a.buckets.fullBuckets = nil, nil
 		a.buckets.clearError(bucketErrorKinds...)
-		a.buckets.setError("buckets", deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets"))
+		a.buckets.listDenied = true
+		a.buckets.refreshFallbackList()
 		step(a, key("o"))
 		for _, r := range "demo-media-archive" {
 			step(a, key(string(r)))
 		}
+	}},
+	{"open-by-name-invalid", func(a *App) {
+		a.screen = screenBuckets
+		a.buckets.mode = bucketsList
+		a.buckets.clearError(bucketErrorKinds...)
+		step(a, key("o"))
+		a.buckets.openInput.SetValue("My_Bucket")
+		step(a, tea.KeyMsg{Type: tea.KeyEnter})
+	}},
+	{"access-unreadable", func(a *App) {
+		a.buckets.clearError("users")
+		a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermReadWrite}}
+		step(a, tea.KeyMsg{Type: tea.KeyTab})
+	}},
+	{"action-denied", func(a *App) {
+		a.buckets.setError("delete", deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
+	}},
+	{"files-record", func(a *App) { populateRecord(a) }},
+	{"commands-denied", func(a *App) { populateRecord(a); step(a, key("?")) }},
+	{"profile-dialog", func(a *App) {
+		a.profiles = &profileDialog{names: []string{"default", "dev-profile", "review-ro", "expired"}, current: "dev-profile", cursor: 2,
+			ident: map[string]profileOutcome{"dev-profile": {identity: "demo-uploader"}, "review-ro": {identity: "reviewer"},
+				"expired": {err: deniedWithIDs("STS", "GetCallerIdentity", "sts:GetCallerIdentity")}}}
+	}},
+	{"popup-partial-delete", func(a *App) {
+		a.buckets.bulkDeleting = true
+		step(a, folderDeleteProgressMsg{deleted: 1200})
+		step(a, bucketErrorMsg{err: deniedWithIDs("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
+	}},
+	{"popup-credentials-expired", func(a *App) {
+		a.started = true
+		a.buckets.loading = true
+		step(a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load(), err: expiredErr()})
 	}},
 	{"users-list", func(a *App) {
 		a.screen = screenUsers
@@ -169,4 +213,14 @@ func TestLayoutScenesFillTheTerminal(t *testing.T) {
 			})
 		}
 	}
+}
+
+// populateRecord fills the access record for the open folder: listing and
+// download allowed, upload and delete denied, the rest unknown.
+func populateRecord(a *App) {
+	bucket, prefix := a.buckets.currentBucketName(), a.buckets.browsePrefix
+	a.access.ObserveSuccess(bucket, prefix, capListFiles)
+	a.access.ObserveSuccess(bucket, prefix, capDownload)
+	a.access.ObserveError(bucket, prefix, deniedWithIDs("S3", "PutObject", "s3:PutObject"))
+	a.access.ObserveError(bucket, prefix, deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
 }

@@ -400,7 +400,7 @@ type accessRow struct {
 }
 
 // accessRowLines renders a "Your access" section, or nil when there is no data.
-func accessRowLines(rows []accessRow) []string {
+func accessRowLines(rows []accessRow, width int) []string {
 	if len(rows) == 0 {
 		return nil
 	}
@@ -411,8 +411,18 @@ func accessRowLines(rows []accessRow) []string {
 	lines := []string{section("Your access")}
 	for _, r := range rows {
 		line := "  " + stateDot(r.state) + " " + pad(r.label, labelWidth)
-		if r.note != "" {
-			line += "   " + dimStyle.Render(r.note)
+		note := r.note
+		if room := width - ansi.StringWidth(line) - 3; ansi.StringWidth(note) > room {
+			// Narrow panel: the state alone, without where it came from.
+			if open := strings.Index(note, " ("); open > 0 {
+				note = note[:open]
+			}
+			if ansi.StringWidth(note) > room {
+				note = "" // the dot alone
+			}
+		}
+		if note != "" {
+			line += "   " + dimStyle.Render(note)
 		}
 		lines = append(lines, line)
 	}

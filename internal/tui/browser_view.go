@@ -337,7 +337,9 @@ func (m bucketsModel) viewListDialog() string {
 		case isDenial(m.errorFor("open")):
 			body += "\n" + noticeBox(noticeTitle, append(denialLines(m.errorFor("open"), ""), m.detailsKey()+": Details"), innerWidth(dialogWidth(width, 64)))
 		case m.errorFor("open") != nil:
-			p.status = errorStyle.Render(errorLine(m.errorFor("open")))
+			for _, line := range strings.Split(wrapWords(errorLine(m.errorFor("open")), innerWidth(dialogWidth(width, 64))), "\n") {
+				body += "\n" + errorStyle.Render(line)
+			}
 		}
 		return renderDialog(backdrop, p, body, width, height, 64, m.dialogOffset)
 	}
@@ -683,7 +685,7 @@ func (m bucketsModel) fileInfoPanel(width int) panel {
 	}
 	item := m.browseItems[m.browseCursor]
 	p.lines = append([]string{strongStyle.Render(middleTruncate(item.Name, inner)), ""}, kvLines(m.fileFacts(item), inner)...)
-	if rows := accessRowLines(m.accessRows(m.currentBucketName(), m.browsePrefix)); rows != nil {
+	if rows := accessRowLines(m.accessRows(m.currentBucketName(), m.browsePrefix), inner); rows != nil {
 		p.lines = append(append(p.lines, ""), rows...)
 	}
 	return p
@@ -1066,7 +1068,7 @@ func (m bucketsModel) detailsLines(inner int) []string {
 	}
 	lines = append(lines, "", section("Your key"))
 	lines = append(lines, kvLines(key, inner)...)
-	if rows := accessRowLines(m.accessRows(b.name, m.browsePrefix)); rows != nil {
+	if rows := accessRowLines(m.accessRows(b.name, m.browsePrefix), inner); rows != nil {
 		lines = append(append(lines, ""), rows...)
 		lines = append(lines, "  "+dimStyle.Render(truncate(notCheckedFootnote, inner-2)))
 	}
@@ -1130,7 +1132,7 @@ func (m bucketsModel) folderInfoPanel(p panel, inner int) panel {
 	}
 	pairs := []kv{{"In", parent}, {"Type", "Folder"}, {"Contains", plural(len(m.browseItems), "item")}}
 	p.lines = append([]string{strongStyle.Render(middleTruncate(name, inner)), ""}, kvLines(pairs, inner)...)
-	if rows := accessRowLines(m.accessRows(bucket, m.browsePrefix)); rows != nil {
+	if rows := accessRowLines(m.accessRows(bucket, m.browsePrefix), inner); rows != nil {
 		p.lines = append(append(p.lines, ""), rows...)
 	}
 	return p
