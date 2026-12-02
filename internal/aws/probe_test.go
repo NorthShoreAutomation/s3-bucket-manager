@@ -190,7 +190,7 @@ func TestProbeClassification(t *testing.T) {
 		{"delete NoSuchKey", "delete", statusError("DeleteObject", 404, "NoSuchKey"), true, true},
 		{"delete 404", "delete", statusError("DeleteObject", 404, ""), true, true},
 		{"delete 412", "delete", statusError("DeleteObject", 412, "PreconditionFailed"), true, true},
-		{"delete 204", "delete", nil, true, true},
+		{"delete 204 is an anomaly", "delete", nil, false, false},
 		{"delete 403", "delete", denied, false, true},
 		{"delete NoSuchBucket", "delete", statusError("DeleteObject", 404, "NoSuchBucket"), false, false},
 		{"delete expired", "delete", expired, false, false},

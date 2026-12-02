@@ -3,6 +3,8 @@ package aws
 import (
 	"context"
 	"fmt"
+	"os"
+	"sync/atomic"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -79,6 +81,9 @@ type Client struct {
 	CurrentAccessKeyID string
 	// CallerARN is the ARN from GetCallerIdentity at startup; empty if unknown.
 	CallerARN string
+
+	// probesOff disables access probes for the session; see DisableProbes.
+	probesOff atomic.Bool
 }
 
 // NewClient creates an AWS client with the given profile and region.
@@ -125,6 +130,11 @@ func NewClient(ctx context.Context, profile, region string) (*Client, error) {
 	c.CallerARN = aws.ToString(identity.Arn)
 	if credentials, retrieveErr := cfg.Credentials.Retrieve(ctx); retrieveErr == nil {
 		c.CurrentAccessKeyID = credentials.AccessKeyID
+	}
+
+	// An S3-compatible server may not honour If-Match, so probes could write.
+	if customEndpointConfigured(cfg, os.Getenv) {
+		c.DisableProbes()
 	}
 
 	return c, nil
