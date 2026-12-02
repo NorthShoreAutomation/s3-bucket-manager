@@ -1360,13 +1360,17 @@ func (m bucketsModel) toggleSelected() (bucketsModel, tea.Cmd) {
 	m.confirmAction = fmt.Sprintf("%s for s3://%s/%s? This changes the bucket policy and public settings. Other grants may still apply.", action, bucket.name, prefix)
 	m.confirmFunc = func(ctx context.Context) tea.Msg {
 		var err error
+		removed := true
 		if current {
-			err = m.client.SetPrefixPrivate(ctx, bucket.name, prefix, bucket.region)
+			removed, err = m.client.RemovePublicGrant(ctx, bucket.name, prefix, bucket.region)
 		} else {
 			err = m.client.SetPrefixPublic(ctx, bucket.name, prefix, bucket.region)
 		}
 		if err != nil {
 			return bucketErrorMsg{err: err, kind: "access", bucket: bucket.name}
+		}
+		if !removed {
+			return operationDoneMsg{message: fmt.Sprintf("No s3m public grant existed for s3://%s/%s; nothing changed.", bucket.name, prefix), bucket: bucket.name}
 		}
 		return operationDoneMsg{message: "Applied public access change. Refresh Access to inspect current settings.", bucket: bucket.name, caps: []capability{capChangePublic}}
 	}

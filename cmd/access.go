@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
@@ -95,6 +95,7 @@ var accessSetCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		bucket := args[0]
+		out, warnings := cmd.OutOrStdout(), cmd.ErrOrStderr()
 
 		if !accessPublic && !accessPrivate {
 			return fmt.Errorf("Specify --public or --private")
@@ -103,11 +104,20 @@ var accessSetCmd = &cobra.Command{
 			return fmt.Errorf("Cannot set both --public and --private")
 		}
 
+		// The empty prefix is the whole bucket; any other prefix is a folder.
+		prefix := accessPrefix
+		if prefix != "" && !strings.HasSuffix(prefix, "/") {
+			prefix += "/"
+			fmt.Fprintf(warnings, "Note: using prefix %q; folder prefixes end with \"/\".\n", prefix)
+		}
 		target := bucket
-		if accessPrefix != "" {
-			target = fmt.Sprintf("%s/%s", bucket, accessPrefix)
-		} else {
-			accessPrefix = "" // whole bucket
+		if prefix != "" {
+			target = bucket + "/" + prefix
+		}
+		if accessPublic {
+			if err := awsClient.ValidatePublicPrefix(prefix); err != nil {
+				return err
+			}
 		}
 
 		ctx := context.Background()
@@ -121,43 +131,46 @@ var accessSetCmd = &cobra.Command{
 		}
 
 		if accessPublic && !accessYes {
-			fmt.Printf("Make %s PUBLIC? Anyone on the internet will be able to read its contents. [y/N]: ", target)
+			fmt.Fprintf(out, "Make %s PUBLIC? Anyone on the internet will be able to read its contents. [y/N]: ", target)
 			var confirm string
-			fmt.Scanln(&confirm)
+			_, _ = fmt.Fscanln(cmd.InOrStdin(), &confirm)
 			if confirm != "y" && confirm != "Y" {
-				fmt.Println("Cancelled.")
+				fmt.Fprintln(out, "Cancelled.")
 				return nil
 			}
 		}
 
-		prefix := accessPrefix
-		if prefix == "" {
-			prefix = "" // whole bucket uses empty prefix handled as "*"
-		}
-
 		if accessPublic {
-			// For whole bucket, use empty prefix which results in bucket/*
-			err = client.SetPrefixPublic(ctx, bucket, prefix, bucketRegion)
-			if err != nil {
+			if err := client.SetPrefixPublic(ctx, bucket, prefix, bucketRegion); err != nil {
 				return err
 			}
 			if jsonOut {
-				return json.NewEncoder(os.Stdout).Encode(map[string]string{"target": target, "access": "public"})
+				return json.NewEncoder(out).Encode(map[string]string{"target": target, "access": "public"})
 			}
-			fmt.Printf("Set %s to PUBLIC\n", target)
-		} else {
-			err = client.SetPrefixPrivate(ctx, bucket, prefix, bucketRegion)
-			if err != nil {
-				return err
-			}
-			if jsonOut {
-				return json.NewEncoder(os.Stdout).Encode(map[string]string{"target": target, "access": "private"})
-			}
-			fmt.Printf("Set %s to PRIVATE\n", target)
+			fmt.Fprintf(out, "Set %s to PUBLIC\n", target)
+			return nil
 		}
 
-		return nil
+		removed, err := client.RemovePublicGrant(ctx, bucket, prefix, bucketRegion)
+		if err != nil {
+			return err
+		}
+		return writePrivateResult(out, target, removed, jsonOut)
 	},
+}
+
+// writePrivateResult says exactly what --private did: it removed s3m's public
+// grant, or there was none and nothing changed. Other grants may still apply.
+func writePrivateResult(out io.Writer, target string, removed, asJSON bool) error {
+	if asJSON {
+		return json.NewEncoder(out).Encode(map[string]any{"target": target, "access": "private", "changed": removed})
+	}
+	if removed {
+		_, err := fmt.Fprintf(out, "Removed public grant for %s\n", target)
+		return err
+	}
+	_, err := fmt.Fprintf(out, "No s3m public grant existed for %s; nothing changed\n", target)
+	return err
 }
 
 func init() {

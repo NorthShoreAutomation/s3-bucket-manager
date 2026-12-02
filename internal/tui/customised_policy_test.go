@@ -1,8 +1,11 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
@@ -23,5 +26,34 @@ func TestCustomisedPolicyShowsGrantsWithNote(t *testing.T) {
 	}
 	if !strings.Contains(view, "edit in IAM") {
 		t.Fatalf("view must say the policy is customised:\n%s", view)
+	}
+}
+
+// noGrantS3 has a bucket policy without any s3m public grant.
+type noGrantS3 struct {
+	awsClient.S3API
+	writes int
+}
+
+func (s *noGrantS3) GetBucketPolicy(context.Context, *s3.GetBucketPolicyInput, ...func(*s3.Options)) (*s3.GetBucketPolicyOutput, error) {
+	return &s3.GetBucketPolicyOutput{Policy: ptr(`{"Version":"2012-10-17","Statement":[{"Sid":"team","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket-a/*"}]}`)}, nil
+}
+
+func TestPrivateToggleWithoutGrantSaysNothingChanged(t *testing.T) {
+	stub := &noGrantS3{}
+	m := newBucketsModel(&awsClient.Client{S3: stub})
+	m.items = []bucketItem{{name: "bucket-a", region: "us-east-1", policyKnown: true}}
+	m.prefixes = []prefixItem{{prefix: "docs/", isPublic: true}} // stale: the grant is already gone
+	m.detailCursor = 1
+	m, _ = m.toggleSelected()
+	if m.confirmFunc == nil {
+		t.Fatal("toggle did not reach its confirmation")
+	}
+	done, ok := m.confirmFunc(context.Background()).(operationDoneMsg)
+	if !ok || !strings.Contains(done.message, "nothing changed") || len(done.caps) != 0 {
+		t.Fatalf("message must say nothing changed, got %#v", done)
+	}
+	if stub.writes != 0 {
+		t.Fatal("no-op wrote to S3")
 	}
 }
