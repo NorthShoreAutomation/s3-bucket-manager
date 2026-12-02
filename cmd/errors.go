@@ -142,6 +142,12 @@ func cliMessage(err error) string {
 	if !isAWSError(err) {
 		return err.Error()
 	}
+	if f := awsClient.Explain(err); f != nil && f.Kind == awsClient.KindWrongRegion {
+		if region := awsClient.WrongRegion(err); region != "" {
+			return "Bucket is in another region; reopen with --region " + region + "."
+		}
+		return "Bucket is in another region; reopen with the bucket's --region."
+	}
 	msg := awsClient.Message(err)
 	// Message is shared with the TUI, where r retries.
 	if base, ok := strings.CutSuffix(msg, " and press r."); ok {

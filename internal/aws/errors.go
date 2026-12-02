@@ -336,10 +336,12 @@ func Message(err error) string {
 	case KindCredentials:
 		return "AWS credentials are invalid or expired. Renew them and press r."
 	case KindWrongRegion:
-		if region := bucketRegion(f); region != "" {
-			return truncate(sanitize("Bucket is in another region; reopen with --region " + region + "."))
+		// No CLI flags: the TUI shows this, and s3m already retries in the
+		// bucket's region where it can. The CLI adds its own hint.
+		if region := WrongRegion(err); region != "" {
+			return "This bucket is in " + region + "."
 		}
-		return "Bucket is in another region; reopen with the bucket's --region."
+		return "This bucket is in another region."
 	case KindThrottled:
 		return "AWS is throttling requests. Wait and press r."
 	case KindPrecondition:
@@ -377,6 +379,17 @@ func fit(candidates ...string) string {
 		}
 	}
 	return truncate(candidates[len(candidates)-1])
+}
+
+// WrongRegion is the bucket's region from a wrong-region error's
+// X-Amz-Bucket-Region header, or "" when err is not one or the header is
+// missing or malformed.
+func WrongRegion(err error) string {
+	f := Explain(err)
+	if f == nil || f.Kind != KindWrongRegion {
+		return ""
+	}
+	return bucketRegion(f)
 }
 
 func bucketRegion(f *Failure) string {
