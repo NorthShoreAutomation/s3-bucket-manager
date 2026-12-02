@@ -454,6 +454,10 @@ func (m bucketsModel) filesHints() []keyHint {
 	if m.filterActive {
 		return []keyHint{{"Enter", "keep results"}, {"Esc", "clear filter"}}
 	}
+	if !m.loading && len(m.browseItems) == 0 {
+		// Nothing to act on: only the folder's own actions.
+		return []keyHint{{"u", "upload"}, {"n", "folder"}, {"/", "filter"}, {"?", "commands"}}
+	}
 	return []keyHint{{"d", "download"}, {"u", "upload"}, {"s", "share"}, {"x", "delete"}, {"n", "folder"}, {"/", "filter"}, {"Space", "select"}, {"i", "path"}, {"?", "commands"}}
 }
 
@@ -586,6 +590,8 @@ func (m bucketsModel) filesPanel(width int) panel {
 	cols := newFileColumns(inner, m.browseItems)
 	p.lines = []string{m.breadcrumb(b.name, inner), "", dimStyle.Render(cols.header())}
 	if len(m.browseItems) == 0 {
+		// No table header over an empty or unlisted folder.
+		p.lines = p.lines[:2]
 		message := "This folder is empty"
 		switch {
 		case m.filterScope != "":
@@ -641,11 +647,14 @@ func (m bucketsModel) fileFacts(item awsClient.BrowseItem) []kv {
 // fileInfoPanel describes the focused file in a wide terminal.
 func (m bucketsModel) fileInfoPanel(width int) panel {
 	p := panel{tabs: []string{"Info"}}
-	if m.loading || m.browseCursor < 0 || m.browseCursor >= len(m.browseItems) {
+	if m.loading {
 		return p
 	}
-	item := m.browseItems[m.browseCursor]
 	inner := innerWidth(width)
+	if m.browseCursor < 0 || m.browseCursor >= len(m.browseItems) {
+		return m.folderInfoPanel(p, inner)
+	}
+	item := m.browseItems[m.browseCursor]
 	p.lines = append([]string{strongStyle.Render(middleTruncate(item.Name, inner)), ""}, kvLines(m.fileFacts(item), inner)...)
 	if rows := accessRowLines(m.accessRows(m.currentBucketName(), m.browsePrefix)); rows != nil {
 		p.lines = append(append(p.lines, ""), rows...)
@@ -1050,4 +1059,22 @@ func (m bucketsModel) accessRows(bucket, prefix string) []accessRow {
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// folderInfoPanel describes the current folder when no row is focused, as
+// in an empty folder: its name, the item count and what these credentials
+// may do there.
+func (m bucketsModel) folderInfoPanel(p panel, inner int) panel {
+	bucket := m.currentBucketName()
+	name, parent := bucket, "s3://"+bucket+"/"
+	if trimmed := strings.TrimSuffix(m.browsePrefix, "/"); trimmed != "" {
+		name = trimmed[strings.LastIndex(trimmed, "/")+1:] + "/"
+		parent = "/" + strings.TrimSuffix(trimmed, strings.TrimSuffix(name, "/"))
+	}
+	pairs := []kv{{"In", parent}, {"Type", "Folder"}, {"Contains", plural(len(m.browseItems), "item")}}
+	p.lines = append([]string{strongStyle.Render(middleTruncate(name, inner)), ""}, kvLines(pairs, inner)...)
+	if rows := accessRowLines(m.accessRows(bucket, m.browsePrefix)); rows != nil {
+		p.lines = append(append(p.lines, ""), rows...)
+	}
+	return p
 }
