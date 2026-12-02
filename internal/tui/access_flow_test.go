@@ -749,3 +749,23 @@ func TestOpenByNameEscWhileResolvingLeavesTheListUsable(t *testing.T) {
 		t.Fatalf("list stuck loading:\n%s", a.view())
 	}
 }
+
+func TestSubfolderUploadProbeIgnoresBucketLevelDownload(t *testing.T) {
+	// A prefix-scoped grant can deny GetObject in a subfolder even when the
+	// bucket root allows it. The If-Match upload probe needs GetObject, so a
+	// bucket-level Download result must not trigger it in the subfolder.
+	s := newAccessS3()
+	a := newAccessApp(t, s, nil)
+	a.app.buckets.loading = false
+	a.app.buckets.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
+	a.app.buckets.mode = bucketDetail
+	a.app.buckets.browsePrefix = "sub/"
+	a.app.access.ObserveSuccess("bucket-a", "", capDownload)
+	a.feed(a.step(browseLoadedMsg{bucket: "bucket-a", prefix: "sub/", items: []awsClient.BrowseItem{{Name: "deeper", Key: "sub/deeper/", IsFolder: true}}}))
+	if _, p, _ := s.counts(); p != 0 {
+		t.Fatalf("upload probe ran in sub/ on a bucket-level Download result: %d put", p)
+	}
+	if e := a.app.access.Exact("bucket-a", "sub/", capUpload); e.state != stateUnknown {
+		t.Fatalf("sub/ upload = %v, want unknown", e.state)
+	}
+}

@@ -237,6 +237,16 @@ func (s *sessionAccess) Lookup(bucket, prefix string, c capability) accessEntry 
 	return exact
 }
 
+// Exact returns the result recorded for c at exactly bucket/prefix, without
+// falling back to the bucket. Probe decisions use it so a bucket-level result
+// never stands in for a folder that a prefix-scoped grant may treat differently.
+func (s *sessionAccess) Exact(bucket, prefix string, c capability) accessEntry {
+	if s == nil {
+		return accessEntry{}
+	}
+	return s.entries[normalize(bucket, prefix, c)]
+}
+
 // State returns the state, source and reason for c in bucket/prefix.
 func (s *sessionAccess) State(bucket, prefix string, c capability) (accessState, accessSource, string) {
 	e := s.Lookup(bucket, prefix, c)

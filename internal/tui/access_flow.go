@@ -181,7 +181,8 @@ func (s *sessionAccess) recordProbes(msg probeResultMsg) {
 // listed file. Upload is probed only when Download is known allowed, from the
 // record or from the Download probe just sent: its If-Match request needs
 // read permission, so a write-only key would be denied falsely. Otherwise
-// Upload stays unknown and is learned on first use.
+// Upload stays unknown and is learned on first use. Only a Download result
+// for this exact folder counts.
 func (m bucketsModel) probeFolder(bucket bucketItem, prefix string, items []awsClient.BrowseItem) tea.Cmd {
 	if m.client == nil || m.client.S3 == nil || !m.access.needsProbe(bucket.name, prefix) {
 		return nil
@@ -198,7 +199,9 @@ func (m bucketsModel) probeFolder(bucket bucketItem, prefix string, items []awsC
 		_, source, _ := m.access.State(bucket.name, prefix, c)
 		return source == sourcePolicy
 	}
-	downloadKnown, _, _ := m.access.State(bucket.name, prefix, capDownload)
+	// Only a Download result for this exact folder counts: a bucket-level
+	// result could hide a prefix-scoped denial and cause a false Upload denial.
+	downloadKnown := m.access.Exact(bucket.name, prefix, capDownload).state
 	runDownload := file != "" && !byPolicy(capDownload)
 	runUpload := !byPolicy(capUpload) && (runDownload || downloadKnown == stateAllowed)
 	runDelete := !byPolicy(capDelete)
