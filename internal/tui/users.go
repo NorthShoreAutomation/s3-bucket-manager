@@ -911,6 +911,12 @@ func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	}
 	indices := m.accessIndices()
 	userMove(&m.detailCursor, msg.String(), len(indices), m.rows())
+	if m.customisedPolicy() {
+		switch msg.String() {
+		case "enter", "e", "a", "x":
+			return m, nil // the notice says why; s3m never rewrites this policy
+		}
+	}
 	switch msg.String() {
 	case "enter", "e":
 		if !m.detailLoading && len(indices) > 0 {
@@ -1290,7 +1296,16 @@ func (m usersModel) detailStatus() string {
 	if m.detailError && isDenial(m.detailErr) {
 		return "" // shown as a permission notice (userNotice)
 	}
+	if m.customisedPolicy() {
+		return "" // shown as the customised-policy notice above the list
+	}
 	return strings.TrimSuffix(m.errorNotice(m.detailMessage, m.detailError, m.detailErr), "\n")
+}
+
+// customisedPolicy reports whether the user's s3m policy holds statements s3m
+// did not write. s3m shows its own grants read-only and never rewrites it.
+func (m usersModel) customisedPolicy() bool {
+	return m.detailErr != nil && errors.Is(m.detailErr, awsClient.ErrCustomisedPolicy)
 }
 
 // filterLine is the filter shown above a list, or "" when none is set.
@@ -1462,6 +1477,14 @@ func (m usersModel) viewDetail() string {
 		p.lines = []string{"", "  Current bucket access is unavailable. Press r to retry."}
 		p.hints = permittedHints([]keyHint{{"r", "retry"}, {"K", "keys"}, {"Esc", "back"}, {"?", "commands"}}, screenIDUserAccess, m.record, "", "")
 		return p.render(width, height)
+	}
+	if m.customisedPolicy() {
+		p.hints = []keyHint{{"K", "keys"}, {"/", "filter"}, {"Esc", "back"}, {"?", "commands"}}
+		p.lines = append(p.lines, noticeLines("Customised policy", []string{
+			"This user's s3m policy was changed outside s3m, so s3m won't edit it.",
+			"Edit it in IAM. The grants s3m wrote are listed below.",
+		}, inner-2)...)
+		p.lines = append(p.lines, "")
 	}
 	indices := m.accessIndices()
 	p.right = plural(len(m.detailAccess), "bucket")

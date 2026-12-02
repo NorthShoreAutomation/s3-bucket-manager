@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	tea "github.com/charmbracelet/bubbletea"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
@@ -24,9 +25,21 @@ func TestCustomisedPolicyShowsGrantsWithNote(t *testing.T) {
 	if !strings.Contains(view, "alpha") {
 		t.Fatalf("s3m grants must stay visible:\n%s", view)
 	}
-	if !strings.Contains(view, "edit in IAM") {
+	if !strings.Contains(view, "Customised policy") || !strings.Contains(view, "Edit it in IAM") {
 		t.Fatalf("view must say the policy is customised:\n%s", view)
 	}
+	for _, hint := range []string{"e edit", "a add", "x remove"} {
+		if strings.Contains(view, hint) {
+			t.Fatalf("customised policy must not offer %q:\n%s", hint, view)
+		}
+	}
+	for _, k := range []tea.KeyMsg{key("e"), key("a"), key("x"), {Type: tea.KeyEnter}} {
+		next, cmd := m.update(k)
+		if next.mode != usersDetail || cmd != nil {
+			t.Fatalf("%q must not start an edit of a customised policy (mode %v)", k.String(), next.mode)
+		}
+	}
+	assertFixtureBounds(t, view, 100, 30)
 }
 
 // noGrantS3 has a bucket policy without any s3m public grant.
