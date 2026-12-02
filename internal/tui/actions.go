@@ -101,8 +101,8 @@ var actionTable = []action{
 	// they work.
 	{"↑ | k", "", "Up (wraps)", "Navigation", listScreens, capNone},
 	{"↓ | j", "", "Down (wraps)", "Navigation", listScreens, capNone},
-	{"Home | End", "", "First / last", "Navigation", listScreens, capNone},
-	{"PgUp | PgDn", "", "Page up / down", "Navigation", pagedScreens, capNone},
+	{"Home / End", "", "First / last", "Navigation", listScreens, capNone},
+	{"PgUp / PgDn", "", "Page up / down", "Navigation", pagedScreens, capNone},
 	{"Enter | → | l", "enter", "Open", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDUsers), capNone},
 	{"Esc | ← | h", "esc", "Back", "Navigation", on(screenIDFiles, screenIDAccess, screenIDDetails, screenIDUsers, screenIDUserAccess, screenIDUserKeys), capNone},
 	{"Tab", "tab", "Next view", "Navigation", bucketScreens, capNone},
@@ -357,13 +357,19 @@ func (c commandsPanel) render(base string, width, height int) string {
 	return overlay(base, p.render(dw, dh), width, height)
 }
 
-// keyCell renders alternative keys ("Enter | → | l") with each key in the
-// accent style and the " | " separators dim, padded to width columns.
+// keyCell renders a key column with each key in the accent style and the
+// separators dim, padded to width columns. " | " separates alternatives for
+// the same action ("Enter | → | l"); " / " pairs keys with a paired label
+// ("Home / End" for "First / last").
 func keyCell(keys string, width int) string {
-	parts := strings.Split(keys, " | ")
+	sep := " | "
+	if !strings.Contains(keys, sep) && strings.Contains(keys, " / ") {
+		sep = " / "
+	}
+	parts := strings.Split(keys, sep)
 	for i, k := range parts {
 		parts[i] = accentStyle.Render(k)
 	}
-	cell := strings.Join(parts, dimStyle.Render(" | "))
+	cell := strings.Join(parts, dimStyle.Render(sep))
 	return cell + strings.Repeat(" ", max(0, width-ansi.StringWidth(keys)))
 }

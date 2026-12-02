@@ -263,7 +263,7 @@ func TestNavigationGroupIsPerScreen(t *testing.T) {
 		return strings.Join(out, "\n")
 	}
 	files := keys(screenIDFiles)
-	for _, want := range []string{"↑ | k Up (wraps)", "↓ | j Down (wraps)", "Home | End First / last", "Esc | ← | h Back", "Enter | → | l Open", "Tab Next view"} {
+	for _, want := range []string{"↑ | k Up (wraps)", "↓ | j Down (wraps)", "Home / End First / last", "Esc | ← | h Back", "Enter | → | l Open", "Tab Next view"} {
 		if !strings.Contains(files, want) {
 			t.Fatalf("Files navigation missing %q:\n%s", want, files)
 		}
