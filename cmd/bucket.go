@@ -101,7 +101,7 @@ var bucketCreateCmd = &cobra.Command{
 
 		err = client.CreateBucket(ctx, name, bucketRegion)
 		if err != nil {
-			return createBucketError(name, client.Account, err)
+			return createBucketError(name, err)
 		}
 
 		if jsonOut {
@@ -116,9 +116,10 @@ var bucketCreateCmd = &cobra.Command{
 	},
 }
 
-// createBucketError suggests another name only when the name is taken.
-func createBucketError(name, account string, err error) error {
-	hint := fmt.Sprintf("try another name, such as %s-%s.", name, account)
+// createBucketError suggests another name only when the name is taken. The
+// hint is generic: it must not print the account ID.
+func createBucketError(name string, err error) error {
+	hint := fmt.Sprintf("try another name, such as %s-<suffix>; bucket names are shared by all AWS accounts.", name)
 	switch awsErrorCode(err) {
 	case "BucketAlreadyExists":
 		return &cliError{msg: fmt.Sprintf("Could not create bucket: the name %q is already taken.", name), hint: hint, err: err}

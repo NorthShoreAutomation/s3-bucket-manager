@@ -1,15 +1,10 @@
 package tui
 
 import (
-	"encoding/json"
-	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
-	"unicode"
-
 	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/bubbles/textinput"
+
+	"github.com/dcorbell/s3m/internal/secretfile"
 )
 
 type credentialsModel struct {
@@ -43,41 +38,13 @@ func newCredentials(username, keyID, secret string) credentialsModel {
 }
 
 func credentialPath(username, keyID string) (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("could not resolve home directory: %w", err)
-	}
-	// AWS names cannot contain path separators. Replace them defensively for imports and tests.
-	safe := func(value string) string {
-		return strings.Map(func(r rune) rune {
-			if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' {
-				return r
-			}
-			return '_'
-		}, value)
-	}
-	return filepath.Join(home, fmt.Sprintf("%s-%s-credentials.json", safe(username), safe(keyID))), nil
+	return secretfile.CredentialPath(username, keyID)
 }
 
+// saveCredentialsAt never overwrites a file or follows a symlink; see
+// secretfile.SaveCredentials.
 func saveCredentialsAt(path, username, keyID, secret string) error {
-	data, err := json.MarshalIndent(map[string]string{"username": username, "access_key_id": keyID, "secret_access_key": secret}, "", "  ")
-	if err != nil {
-		return fmt.Errorf("could not encode credentials: %w", err)
-	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return fmt.Errorf("could not save credentials; choose a new path: %w", err)
-	}
-	if _, err = file.Write(data); err != nil {
-		_ = file.Close()
-		_ = os.Remove(path)
-		return fmt.Errorf("could not write credentials: %w", err)
-	}
-	if err = file.Close(); err != nil {
-		_ = os.Remove(path)
-		return fmt.Errorf("could not close credentials file: %w", err)
-	}
-	return nil
+	return secretfile.SaveCredentials(path, username, keyID, secret)
 }
 
 func saveCredentialsToFile(username, keyID, secret string) (string, error) {

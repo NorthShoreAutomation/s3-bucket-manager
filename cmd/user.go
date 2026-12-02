@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
+	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
+	"github.com/dcorbell/s3m/internal/secretfile"
 )
 
 var userCmd = &cobra.Command{
@@ -88,7 +89,10 @@ var userCreateCmd = &cobra.Command{
 			return fmt.Errorf("Invalid permission level %q. Must be one of: read, read-write, read-write-delete", userPermission)
 		}
 
-		buckets := strings.Split(userBuckets, ",")
+		buckets, err := parseBucketList(userBuckets)
+		if err != nil {
+			return err
+		}
 		accesses := make([]model.BucketAccess, 0, len(buckets))
 		for _, b := range buckets {
 			accesses = append(accesses, model.BucketAccess{
@@ -129,33 +133,41 @@ var userCreateCmd = &cobra.Command{
 		var confirm string
 		fmt.Scanln(&confirm)
 		if confirm == "y" || confirm == "Y" {
-			return saveCredentials(key.UserName, key.AccessKeyID, key.SecretAccessKey)
+			return saveCredentials(os.Stdout, key.UserName, key.AccessKeyID, key.SecretAccessKey)
 		}
 
 		return nil
 	},
 }
 
-func saveCredentials(username, keyID, secret string) error {
-	filename := fmt.Sprintf("%s-credentials.json", username)
-	home, _ := os.UserHomeDir()
-	path := filepath.Join(home, filename)
-
-	data := map[string]string{
-		"username":          username,
-		"access_key_id":     keyID,
-		"secret_access_key": secret,
+// parseBucketList splits a comma-separated --buckets value. Each entry is
+// trimmed and must be a plain bucket name: wildcards, patterns and ARNs would
+// widen the user's policy, so they are rejected.
+func parseBucketList(value string) ([]string, error) {
+	parts := strings.Split(value, ",")
+	buckets := make([]string, 0, len(parts))
+	for _, part := range parts {
+		name := strings.TrimSpace(part)
+		if !awsClient.ValidBucketName(name) {
+			return nil, fmt.Errorf("%q is not a valid bucket name; list exact bucket names (wildcards and patterns are not allowed)", name)
+		}
+		buckets = append(buckets, name)
 	}
-	jsonData, err := json.MarshalIndent(data, "", "  ")
-	if err != nil {
-		return err
-	}
+	return buckets, nil
+}
 
-	err = os.WriteFile(path, jsonData, 0600)
+// saveCredentials writes the key to a new 0600 file in the home directory.
+// It never overwrites an existing file or follows a symlink, and refuses when
+// the home directory cannot be resolved.
+func saveCredentials(out io.Writer, username, keyID, secret string) error {
+	path, err := secretfile.CredentialPath(username, keyID)
 	if err != nil {
 		return fmt.Errorf("Could not save credentials: %w", err)
 	}
-	fmt.Printf("Credentials saved to %s\n", path)
+	if err := secretfile.SaveCredentials(path, username, keyID, secret); err != nil {
+		return fmt.Errorf("Could not save credentials to %s: %w", path, err)
+	}
+	fmt.Fprintf(out, "Credentials saved to %s\n", path)
 	return nil
 }
 

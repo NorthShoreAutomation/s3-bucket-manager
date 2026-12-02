@@ -227,7 +227,7 @@ func TestCredentialFailureAtStartupIsPlainAndCLIWorded(t *testing.T) {
 func TestCreateBucketNameHintOnlyForTakenNames(t *testing.T) {
 	for _, code := range []string{"BucketAlreadyExists", "BucketAlreadyOwnedByYou"} {
 		_, _, stderr := runCLI(t, &cliS3{createErr: apiFailure("CreateBucket", code, "taken")}, "bucket", "create", "photos")
-		if !strings.Contains(stderr, "Hint: try another name, such as photos-123456789012.") {
+		if !strings.Contains(stderr, "Hint: try another name, such as photos-<suffix>;") {
 			t.Fatalf("%s: hint missing:\n%s", code, stderr)
 		}
 	}
