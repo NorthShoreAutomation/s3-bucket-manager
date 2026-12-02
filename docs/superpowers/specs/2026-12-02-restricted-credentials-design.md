@@ -1,7 +1,7 @@
 # Restricted credentials: graceful denials and visible access
 
 Date: 2026-12-02
-Status: approved by requester; for maintainer review
+Status: approved by requester; for maintainer review. Revised 2026-12-02: capability sources, commands menu, responsive tables.
 Related: #89, #20
 
 ## Intent
@@ -11,23 +11,27 @@ s3m is used with restricted IAM keys, such as a bucket-scoped key that can list,
 Goals:
 
 1. Every AWS permission denial degrades gracefully. Denied reads become "unknown", denied writes give one plain line naming the action, and nothing discards data already loaded or reports a false result.
-2. The TUI shows what the current credentials are known to be able to do, per session.
+2. Every screen makes it easy to see the full extent of what the current credentials can do there. The footer shows the available actions; a per-screen Commands menu (`m`) lists everything, including what isn't permitted and why.
+3. Tables use the whole terminal and resize with it.
 
 Non-goals:
 
-- Predicting permissions in advance. Restricted keys are usually also denied `iam:SimulatePrincipalPolicy`, and writes cannot be probed safely.
+- General IAM policy evaluation. Restricted keys are usually denied `iam:SimulatePrincipalPolicy` and IAM reads. s3m uses its own managed policy where it can read it, side-effect-free probes, deductions, and observation instead.
 - Changing what s3m does with full-permission credentials.
 
 Anti-goals:
 
-- Hiding or hard-disabling actions based on an observation. Grants can be scoped to a prefix or a condition, so one denial is evidence, not proof.
+- Making an action impossible to find. A known-denied action leaves the footer but always stays listed, greyed out with its reason, in the Commands menu. Grants can be scoped to a prefix or a condition, so capability is tracked per folder and re-checked on `r`.
+- Any probe that writes, overwrites or leaves a delete marker.
 - Weakening any existing safety guard (the `policyKnown` edit guard, overwrite consent, partial-creation recovery).
 
 ## Approaches considered
 
 1. **Reactive only.** Plain error messages and "Unknown" labels, with no record of capabilities. Smallest, but gives the user no overview.
-2. **Passive record, annotate, never block (chosen).** A per-session record of allowed, denied and untried actions. Reads are recorded from calls s3m already makes when a bucket opens. Writes are recorded on their first success or failure. Denied actions are annotated but remain usable.
-3. **Hard gating or write probes.** Hide or disable denied actions. Rejected: wrong for prefix-scoped policies, goes stale, and writes cannot be probed safely.
+2. **Capability record from several sources, shown on every screen (chosen).** A per-session record of allowed, denied and unknown actions, fed by the key's own s3m policy (managed keys), side-effect-free probes when a folder opens, deductions, and observed results. Footers show what's available; a Commands menu shows everything with reasons.
+3. **IAM policy simulation.** Ask IAM what is allowed (`SimulatePrincipalPolicy`). Rejected: restricted keys are denied it, and it ignores bucket policies in practice.
+
+The first draft chose "annotate, never block" with no write probes. Live tests on 2026-12-02 showed conditional requests give side-effect-free write and delete probes, and the requester chose to hide known-denied actions from footers while keeping them listed in the Commands menu.
 
 ## Design
 
@@ -95,55 +99,128 @@ func Explain(err error) *Failure // nil for nil
   - The user picker renders its load error.
   - A failed listing shows the error, not "This folder is empty" or "No buckets found".
   - The bucket list's denied state suggests `--bucket`.
-- **Session access record.** One `*sessionAccess` on `App`, shared by pointer with sub-models and written only in `Update`, like the existing request counters.
-  - Key: `{bucket, iamAction}`, where an empty bucket means account-level. Entry: `{state: untried|allowed|denied, reason, at}`.
-  - Populated from read results at bucket open:
-    - `ListContents` → `s3:ListBucket`
-    - `GetBucketPolicy` → `s3:GetBucketPolicy`
-    - `ListUsers` → `iam:ListUsers`
-    - `GetPublicAccessBlock` → `s3:GetBucketPublicAccessBlock`
-    - CloudWatch → `cloudwatch:GetMetricStatistics`
-    - `ListBuckets` → `s3:ListAllMyBuckets`
-  - `loadDirectBucketMetadata` must return the errors it currently discards.
-  - Writes are recorded on success and failure. `r` re-probes reads.
-- **Showing it.**
-  - Header shows `Access: limited` once any read is denied.
-  - Details gets a "Your access" section listing actions as allowed, not permitted, or not tried yet, with the note "Observed this session; untried actions are learned on first use".
-  - Access tab: when the policy is unreadable, grant rows read "Unknown" and the edit hint is dropped. When IAM is denied, the add and remove user hints are dropped.
-  - Footers are generated from a small action table (`key, label, iamActions, tab`). Denied actions are dimmed and annotated but still pressable.
-  - `m` opens a real Actions panel for the current screen with each action's state. `?` stays as help.
-  - Share warns when `s3:GetObject` is recorded as denied for the bucket.
+- **Session access record** (`internal/tui/access.go`). One `*sessionAccess` on `App`, shared by pointer with sub-models and written only in `Update`, like the existing request counters.
+  - Key: `{bucket, prefix, capability}`. An empty bucket means account-level; an empty prefix means bucket-wide.
+  - Entry: `{state: unknown|allowed|denied, source: policy|probe|deduced|observed, reason, at}`.
+  - Capabilities, user-facing, each mapped to the IAM actions it needs:
+    - Bucket: List files, Download, Share link, Upload, New folder, Delete, Read public settings, Change public access.
+    - Account: List buckets, Create bucket, Delete bucket, Manage users, Manage keys.
+  - Lookups fall back from the exact prefix, to the bucket, to unknown.
 
-Mockups (restricted key, 80 columns):
+- **Where capability knowledge comes from**, in order of precedence. Later sources never override an earlier source's result.
+  1. **Own policy (managed keys).**
+     - s3m-managed users get one extra statement in the inline policy s3m writes:
+       `{"Sid":"s3mSelfRead","Effect":"Allow","Action":["iam:GetUserPolicy","iam:ListUserPolicies","iam:GetUser"],"Resource":"arn:aws:iam::*:user/${aws:username}"}`
+       The `${aws:username}` placeholder needs the `"Version":"2012-10-17"` policy. Verify `buildBucketPolicyWithPermissions` emits it.
+     - At startup, s3m resolves its own user name from `GetCallerIdentity` (an `:user/<name>` ARN only; skip roles and federated users), reads `s3m-bucket-access`, and maps its statements back to permission levels with the existing `permissionFromActions`. That gives the exact level per bucket.
+     - This is authoritative for allowed actions only. A bucket policy, SCP or permissions boundary can still deny, so a later observed denial still wins for that action.
+     - Existing managed users get the statement whenever their access is next applied. The Users screen offers "Refresh s3m policies" (`R`), which re-applies every managed user's current access unchanged. It goes through the normal review and confirm flow.
+  2. **Safe probes**, run when a folder opens. Results are cached per `{bucket, prefix}` for the session and re-run on `r`. All were verified live on 2026-12-02 against versioned and unversioned buckets, with read-only, write-only and full keys; none wrote an object or a delete marker.
+     - **List files:** the folder listing itself.
+     - **Download and Share link:** `HeadObject` on the first listed file in the folder. 200 → allowed; 403/`Forbidden` → denied. With no file listed, the state stays unknown.
+     - **Upload and New folder:** `PutObject` with `If-None-Match: *`, an empty body, and the key of a file already listed in the folder. 412 `PreconditionFailed` → allowed (nothing written); 403 → denied. Never use `If-Match` for this probe: S3 returns AccessDenied for `If-Match` when the key lacks `s3:GetObject`, even when `s3:PutObject` is allowed (verified). With no listed file, the state stays unknown.
+     - **Delete:** `DeleteObject` with `If-Match: "00000000000000000000000000000000"` on a random non-existent key under the current prefix (`.s3m-probe-<random>`). `NoSuchKey`/404/412 → allowed; 403 → denied. Verified to create no delete marker on a versioned bucket with a full key.
+       - Unverified: a key with `s3:DeleteObject` but without `s3:GetObject`. If the response is AccessDenied there, it would be a false denial. Mitigation: if Download is denied, report Delete as unknown rather than denied.
+     - Probes run only after the listing succeeds, at most one request per capability per folder. They must never run on bucket-list screens or for a bucket the user hasn't opened.
+  3. **Deduced.**
+     - Bucket policy unreadable → Change public access denied, because s3m must read the policy before changing it.
+     - `iam:ListUsers` denied → Manage users denied.
+     - `s3:ListAllMyBuckets` denied → List buckets denied.
+     - CloudWatch denied → statistics unavailable.
+  4. **Observed.** Every action's success or classified denial (`Explain`) updates the record.
+
+- **Bucket list without `s3:ListAllMyBuckets`** (requirement: launching `s3m` with no `--bucket` always shows your buckets).
+  - When `ListBuckets` is denied, the bucket list is built from, in order, with duplicates merged:
+    1. **Own policy:** buckets in the key's s3m policy (`OwnAccess`, PR E), each labelled with its level (`Read`, `Read + Write`, `Read + Write + Delete`).
+    2. **Remembered buckets:** buckets successfully opened before with the same profile and account. s3m stores them in a small per-profile list (`$XDG_CONFIG_HOME/s3m/recent.json`, falling back to `~/.config/s3m/recent.json`; mode 0600; key = account ID + profile; at most 20 entries, most recent first). It records only bucket names and regions, never keys or credentials. A bucket that later fails to open with a denial or `NoSuchBucket` is dropped from the list.
+    3. **Open by name:** `o: Open bucket by name` is always available on the bucket list, even when `ListBuckets` works. A bucket opened this way is remembered.
+  - A one-line source note sits under the bucket-list title:
+    - "From your s3m access policy"
+    - "Buckets you've opened with this profile"
+    - "This key can't list buckets. Press o to open one by name."
+  - When none of the sources give a bucket, the screen shows that last note and the `o` action; it never shows a raw error.
+  - `--bucket` keeps working as before and also records the bucket.
+  - Region for policy-derived buckets: `GetBucketRegion` (HeadBucket) in the background, the same way `ListBuckets` resolves missing regions.
+  - Existing managed keys need their policy refreshed once to gain self-read. Until then, sources 2 and 3 apply.
+
+- **Showing it: every screen shows what you can do there.**
+  - **Header:** the access summary for the current scope. Examples:
+    - `Access: Read + Write · demo-media-archive` (from the own-policy source)
+    - `Access: limited` (some denials known)
+    - `Access: full` (nothing denied after probes)
+  - **Footer:** generated per screen from an action table (`key, label, capability, screens, priority`).
+    - It shows actions that are allowed or unknown, in priority order, fitted to the terminal width.
+    - Known-denied actions are left out of the footer.
+    - `m: More` is always the last item whenever any action doesn't fit or is denied.
+    - Files screen priority: `Enter: Open`, `g: Download`, `s: Share`, `p: Upload`, `/: Filter`, `Space: Select`, `d: Delete`, `n: New folder`, `U: Upload URL`, `i: Full path`, `Tab`.
+  - **`m` opens a real "Commands" menu** for the current screen.
+    - It lists every action that exists on this screen with its key and state:
+      - available
+      - not checked yet
+      - not permitted (with the reason, e.g. `s3:DeleteObject`, or the policy level `Read only`, and where it was learned)
+    - Unavailable rows are greyed out.
+    - Choosing an available row runs it.
+    - The menu is the single place that shows the full extent of what's possible on that screen.
+    - `?` stays the general key help.
+  - **Enter on a file** opens a small file panel with the file name, size and modified date, and the available file actions (Download, Share link, Delete, Full path), each with its key. Previously Enter on a file did nothing.
+  - **Details tab:** "Your access" lists every bucket capability with its state and source, e.g. `Upload — allowed (policy: Read + Write)`, `Delete — not permitted (probe, 14:02)`. A footnote explains "not checked yet".
+  - **Access tab:**
+    - Unreadable policy → grant rows "Unknown", and the edit hint is removed.
+    - IAM denied → the add and remove user hints are removed.
+  - **Users screen** shows the same treatment for Create user, Manage keys and Delete user.
+  - **Share** warns when Download is denied for the bucket.
+
+- **Responsive tables.**
+  - Every table recomputes column widths from the current terminal width on each `tea.WindowSizeMsg`:
+    - bucket list
+    - file browser
+    - Access rows
+    - users list
+    - key list
+    - pickers
+    - the Commands menu
+  - Rules:
+    - Fixed columns (size, date, state) keep their natural width.
+    - The name column takes the remaining space and truncates in the middle with `…`, keeping the file extension.
+    - Low-priority columns drop out below set widths: dates first, then region or size.
+    - Rows never wrap.
+    - Tables use the full width, not a fixed maximum.
+    - Lists fill the available height.
+  - Fixture tests check 60x12, 80x24, 120x40 and 200x50.
+
+Mockups (managed Read + Write key, 80 columns):
 
 ```
-s3m  Account: 123456789012  Profile: uploader  Region: us-east-1  Access: limited
-acme-drop  [Files]  Access  Details
-Delete not permitted: these credentials lack s3:DeleteObject.  e: Details
-Enter: Open  /: Filter  Space: Select  m: Actions  i: Full path  Tab: Access
+s3m  Profile: dev-profile  Region: us-west-2  Access: Read + Write · demo-media-archive
+demo-media-archive  [Files]  Access  Details
+Location: s3://demo-media-archive/clients/acme/
+Enter: Open  g: Download  s: Share  p: Upload  /: Filter  Space: Select  m: More
 ```
 
 ```
-Actions                                   (m)
-  p  Upload local file        allowed
-  U  Upload from URL          not tried yet
-  g  Download                 allowed
-  s  Temporary download link  allowed (uses s3:GetObject)
-  n  New folder               not tried yet
-  d  Delete                   not permitted (s3:DeleteObject, 14:02)
+Commands — Files                                                        (m)
+  Enter  Open folder / file panel     available
+  g      Download                     available
+  s      Temporary download link      available
+  p      Upload local file            available
+  U      Upload from URL              available
+  n      New folder                   available
+  d      Delete                       not permitted (policy: Read + Write)
+  i      Show full path               available
+Enter: Run   Esc: Close
 ```
 
 ```
-acme-drop  Files  Access  [Details]
+demo-media-archive  Files  Access  [Details]
 Region: us-west-2
-Created: Unknown (s3:ListAllMyBuckets not permitted)
-Daily CloudWatch statistics: Unknown (cloudwatch:GetMetricStatistics not permitted)
 Your access with these credentials
-  List files       allowed          Read bucket policy   not permitted
-  Download         not tried yet    Public settings      not permitted
-  Upload           allowed          Managed users        not permitted
-  Delete           not permitted    Change public access not tried yet
-Observed this session; untried actions are learned on first use.
+  List files           allowed         (policy: Read + Write)
+  Download / Share     allowed         (policy: Read + Write)
+  Upload / New folder  allowed         (policy: Read + Write)
+  Delete               not permitted   (policy: Read + Write)
+  Public access        not permitted   (bucket policy not readable)
+  Managed users        not permitted   (iam:ListUsers)
+"Not checked yet" means s3m learns it the first time you try.
 ```
 
 ## Testing
@@ -155,20 +232,22 @@ Observed this session; untried actions are learned on first use.
 
 ## Delivery
 
-Stacked PRs, merged in order. Each merge to `main` triggers auto-release; merging the stack in one sitting collapses into one release, because the release workflow cancels in-progress runs.
+Stacked PRs, merged in order: A → B → E → F → D → G → H → I → J. C is independent. Each merge to `main` triggers auto-release; merging the stack in one sitting collapses into one release, because the release workflow cancels in-progress runs.
 
 | PR | Title | Base |
 |---|---|---|
 | A | `feat(aws): classify AWS failures` (plus this doc) | main |
 | B | `fix: keep working when the bucket policy is unreadable` (#89, plus public-access rollback) | A |
 | C | `fix(aws): surface per-object failures when emptying a bucket` | main |
-| D | `fix(tui): allow uploads when the destination cannot be checked` | A |
-| E | `fix(aws): summarise IAM partial-read denials and stop unsafe user deletes` | B |
-| F | `fix(cmd): print plain CLI errors once` | E |
-| G | `feat(tui): plain error lines with a details view` | F |
-| H | `feat(tui): session access record and capability-aware actions` (plus CHANGELOG for all) | G |
+| E | `feat(aws): IAM partial reads, safe user delete, self-readable managed policies` | B |
+| F | `fix(cmd): print plain CLI errors once; http-copy never overwrites silently` | E |
+| D | `fix(tui): allow uploads when the destination cannot be checked` | F |
+| G | `feat(tui): plain error lines with a details view` | D |
+| H | `feat(tui): session access record with policy, probe and observed sources` | G |
+| I | `feat(tui): per-screen commands menu, capability-aware footers, file panel` | H |
+| J | `feat(tui): responsive tables` (plus CHANGELOG for all) | I |
 
-C and D do not edit `CHANGELOG.md`; H adds entries for every PR.
+C and D do not edit `CHANGELOG.md`; J adds entries for every PR.
 
 ## Appendix: audit (2026-12-02, at v0.8.0 `90ece0c`)
 
