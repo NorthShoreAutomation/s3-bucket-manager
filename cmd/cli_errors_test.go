@@ -109,6 +109,7 @@ func resetCLIGlobals() {
 	jsonOut, debug = false, false
 	deleteBucketYes = false
 	httpCopyOverwrite = false
+	httpCopyAllowPrivate = false
 	httpCopyPartSize = "0"
 	httpCopyConcurrency = 0
 }
@@ -270,7 +271,7 @@ func sourceServer(t *testing.T) string {
 
 func TestHTTPCopySendsIfNoneMatchByDefault(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2"}
-	code, _, stderr := runCLI(t, fake, "http-copy", sourceServer(t), "s3://b/dir/file.txt")
+	code, _, stderr := runCLI(t, fake, "http-copy", "--allow-private-network", sourceServer(t), "s3://b/dir/file.txt")
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, stderr)
 	}
@@ -288,7 +289,7 @@ func TestHTTPCopySendsIfNoneMatchByDefault(t *testing.T) {
 func TestHTTPCopyRefusesToOverwrite(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2", putErr: apiFailure("PutObject", "PreconditionFailed",
 		"At least one of the pre-conditions you specified did not hold")}
-	code, _, stderr := runCLI(t, fake, "http-copy", sourceServer(t), "s3://b/dir/")
+	code, _, stderr := runCLI(t, fake, "http-copy", "--allow-private-network", sourceServer(t), "s3://b/dir/")
 	if code == 0 {
 		t.Fatal("412 must fail")
 	}
@@ -303,7 +304,7 @@ func TestHTTPCopyRefusesToOverwrite(t *testing.T) {
 
 func TestHTTPCopyOverwriteUsesHeadETag(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2", headObjectTag: `"abc"`}
-	code, _, stderr := runCLI(t, fake, "http-copy", "--overwrite", sourceServer(t), "s3://b/dir/file.txt")
+	code, _, stderr := runCLI(t, fake, "http-copy", "--allow-private-network", "--overwrite", sourceServer(t), "s3://b/dir/file.txt")
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, stderr)
 	}
@@ -314,7 +315,7 @@ func TestHTTPCopyOverwriteUsesHeadETag(t *testing.T) {
 
 func TestHTTPCopyOverwriteDeniedHeadFallsBackWithWarning(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2", headObjectErr: apiFailure("HeadObject", "Forbidden", "")}
-	code, _, stderr := runCLI(t, fake, "http-copy", "--overwrite", sourceServer(t), "s3://b/dir/file.txt")
+	code, _, stderr := runCLI(t, fake, "http-copy", "--allow-private-network", "--overwrite", sourceServer(t), "s3://b/dir/file.txt")
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, stderr)
 	}
@@ -328,7 +329,7 @@ func TestHTTPCopyOverwriteDeniedHeadFallsBackWithWarning(t *testing.T) {
 
 func TestHTTPCopyRegionFlagSkipsLookup(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2"}
-	code, _, stderr := runCLI(t, fake, "http-copy", "--region", "ap-south-1", sourceServer(t), "s3://b/f.txt")
+	code, _, stderr := runCLI(t, fake, "http-copy", "--allow-private-network", "--region", "ap-south-1", sourceServer(t), "s3://b/f.txt")
 	if code != 0 || fake.putRegion != "ap-south-1" {
 		t.Fatalf("code %d region %q: %s", code, fake.putRegion, stderr)
 	}

@@ -209,3 +209,20 @@ func TestResolveDirectLink_emptyDirectLink(t *testing.T) {
 		t.Fatal("expected error when direct_link is empty, got nil")
 	}
 }
+
+// The API's direct_link is fetched next, so it must be an https URL with a
+// host; the fetching client applies the private-address rules.
+func TestResolveDirectLink_rejectsUnsafeDirectLink(t *testing.T) {
+	for _, link := range []string{"http://download.example/abc", "file:///etc/passwd", "https:///nohost", "gopher://x/", "https://user:pw@download.example/abc", "not a url\x7f"} {
+		t.Run(link, func(t *testing.T) {
+			rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				body, _ := json.Marshal(map[string]string{"direct_link": link})
+				return makeResponse(http.StatusOK, string(body)), nil
+			})
+			_, _, err := ResolveDirectLink(context.Background(), clientWithTransport(rt), "https://wetransfer.com/downloads/TID/HASH")
+			if err == nil || !strings.Contains(err.Error(), "direct link") {
+				t.Fatalf("err = %v, want a direct link error", err)
+			}
+		})
+	}
+}

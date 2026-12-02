@@ -129,7 +129,8 @@ func TestHTTPCopyErrorOmitsServerBody(t *testing.T) {
 	assertTerminalSafe(t, "output", stdout+stderr)
 }
 
-// httpCopyLocal is an http-copy invocation for a source on a test server.
+// httpCopyLocal is an http-copy invocation for a source on a loopback
+// test server, which needs --allow-private-network.
 func httpCopyLocal(args ...string) []string {
-	return append([]string{"http-copy"}, args...)
+	return append([]string{"http-copy", "--allow-private-network"}, args...)
 }

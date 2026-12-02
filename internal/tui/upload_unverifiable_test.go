@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/httpcopy"
 )
 
 // writeOnlyS3 models a drop-box key: HeadObject is denied (403 Forbidden, as
@@ -185,6 +187,8 @@ func urlUploadToReview(t *testing.T, stub *writeOnlyS3) urlUploadModel {
 	}))
 	t.Cleanup(server.Close)
 	m := newURLUpload(&awsClient.Client{S3: stub}, "bucket", "", "")
+	// The test server is on loopback, which the real client refuses.
+	m.httpClient = server.Client()
 	m.urlInput.SetValue(server.URL + "/file")
 	m.keyInput.SetValue("dest.txt")
 	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -250,5 +254,34 @@ func TestURLUploadUnverifiableDestinationExistsFailsWithoutOverwrite(t *testing.
 	m = m.failed(failure.Err)
 	if m.phase != urlUploadPhaseInput || !strings.Contains(m.inputError, "already exists") || !strings.Contains(m.inputError, "Nothing was overwritten") {
 		t.Fatalf("refusal not explained: phase=%d error=%q", m.phase, m.inputError)
+	}
+}
+
+// The TUI has no --allow-private-network: a URL on a loopback, private or
+// link-local address is always refused.
+func TestURLUploadRefusesPrivateAddress(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("body"))
+	}))
+	t.Cleanup(server.Close)
+	stub := &writeOnlyS3{}
+	m := newURLUpload(&awsClient.Client{S3: stub}, "bucket", "", "")
+	m.urlInput.SetValue(server.URL + "/file")
+	m.keyInput.SetValue("dest.txt")
+	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	msg := runUntil(t, cmd, func(msg tea.Msg) bool {
+		switch msg.(type) {
+		case urlUploadResolvedMsg, urlUploadResolveFailedMsg:
+			return true
+		}
+		return false
+	})
+	failed, ok := msg.(urlUploadResolveFailedMsg)
+	if !ok || !errors.Is(failed.err, httpcopy.ErrPrivateNetwork) {
+		t.Fatalf("loopback source was not refused: %#v", msg)
+	}
+	m, _ = m.Update(msg)
+	if !strings.Contains(m.inputError, "private, loopback or link-local") || strings.Contains(m.inputError, "--allow") {
+		t.Fatalf("message: %q", m.inputError)
 	}
 }

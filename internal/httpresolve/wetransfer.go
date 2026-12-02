@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -180,8 +181,24 @@ func postDownload(ctx context.Context, client *http.Client, transferID, secHash,
 	if dlResp.DirectLink == "" {
 		return "", fmt.Errorf("wetransfer download response contained no direct_link")
 	}
+	if err := checkDirectLink(dlResp.DirectLink); err != nil {
+		return "", err
+	}
 
 	return dlResp.DirectLink, nil
+}
+
+// checkDirectLink accepts only an https URL with a host and no user info.
+// The host is not allow-listed: WeTransfer serves files from CDN hosts that
+// change. The client that fetches the link refuses private, loopback and
+// link-local addresses, which keeps a hostile API answer from reaching
+// internal services.
+func checkDirectLink(link string) error {
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Hostname() == "" || u.User != nil {
+		return errors.New("wetransfer returned a direct link that is not a plain https URL")
+	}
+	return nil
 }
 
 // originFromShareURL returns scheme://host for the share URL, or "" if parsing fails.

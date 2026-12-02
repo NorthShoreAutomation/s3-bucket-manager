@@ -18,7 +18,6 @@ import (
 	"net/url"
 	"path"
 	"strings"
-	"time"
 
 	"github.com/dcorbell/s3m/internal/httpresolve"
 	"github.com/dcorbell/s3m/internal/progress"
@@ -44,9 +43,12 @@ type Options struct {
 	PartSize    int64          // bytes; 0 => auto-computed from Content-Length
 	Concurrency int            // 0 => uploader default
 	Progress    func(Progress) // nil-safe; called on state changes and data reads
-	HTTPClient  *http.Client   // nil => internal long-timeout client
-	Conditional bool           // require conditional destination protection
-	Condition   *string        // nil requires absence; otherwise reviewed ETag
+	HTTPClient  *http.Client   // nil => internal client that refuses private addresses
+	// AllowPrivateNetwork lets the internal client connect to loopback,
+	// private and link-local addresses, for trusted internal sources.
+	AllowPrivateNetwork bool
+	Conditional         bool    // require conditional destination protection
+	Condition           *string // nil requires absence; otherwise reviewed ETag
 }
 
 // Uploader is the interface satisfied by *aws.Client.  Declaring it here keeps
@@ -78,17 +80,9 @@ func Resolve(ctx context.Context, opt Options) (Resolved, error) {
 	return Resolved{URL: directURL, Key: key, BytesTotal: resp.ContentLength}, nil
 }
 
-// defaultClient returns an http.Client suited for large file transfers.
-// No global timeout is set because 700 GB can take many hours; the transport
-// sets short per-connection deadlines to detect stalled connections.
-func defaultClient() *http.Client {
-	return &http.Client{
-		Timeout: 0, // no deadline - large files can take hours
-		Transport: &http.Transport{
-			ResponseHeaderTimeout: 30 * time.Second,
-			IdleConnTimeout:       90 * time.Second,
-		},
-	}
+// defaultClient returns the client for opt's source: see guardedClient.
+func defaultClient(opt Options) *http.Client {
+	return guardedClient(netPolicy{allowPrivate: opt.AllowPrivateNetwork})
 }
 
 // Run resolves opt.URL, streams the response body to S3 via up, and returns
@@ -172,7 +166,7 @@ func Run(ctx context.Context, up Uploader, opt Options) (key string, err error) 
 func prepare(ctx context.Context, opt Options) (*http.Response, string, string, error) {
 	client := opt.HTTPClient
 	if client == nil {
-		client = defaultClient()
+		client = defaultClient(opt)
 	}
 	directURL := opt.URL
 	fallback := ""
@@ -201,6 +195,11 @@ func prepare(ctx context.Context, opt Options) (*http.Response, string, string, 
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		// A refused address is reported on its own, without the dial noise.
+		var private *privateAddrError
+		if errors.As(err, &private) {
+			return nil, "", "", private
+		}
 		var requestErr *url.Error
 		if errors.As(err, &requestErr) {
 			err = requestErr.Err
