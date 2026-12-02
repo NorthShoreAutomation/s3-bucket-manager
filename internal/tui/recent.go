@@ -2,16 +2,27 @@ package tui
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
+
+	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
 
 // The recent-bucket store remembers buckets opened with a profile, so keys
 // without s3:ListAllMyBuckets still see their buckets. It holds bucket names
-// and regions only, never keys or credentials.
+// and regions, keyed by AWS account ID and profile name, so the file also
+// reveals the account IDs used. It never holds keys or credentials.
+//
+// The file is untrusted input: only a regular file of at most recentMaxBytes
+// is read, and entries that are not valid bucket names and regions are dropped.
 
 const maxRecentBuckets = 20
+
+// recentMaxBytes bounds how much of recent.json is read. A larger file is
+// treated as corrupt and gives no entries.
+const recentMaxBytes = 64 << 10
 
 type recentBucket struct {
 	Name   string `json:"name"`
@@ -27,10 +38,11 @@ type recentFile struct {
 var recentMu sync.Mutex
 
 // recentPath is $XDG_CONFIG_HOME/s3m/recent.json, falling back to
-// ~/.config/s3m/recent.json. It is empty when neither can be found.
+// ~/.config/s3m/recent.json. A relative XDG_CONFIG_HOME is ignored, as the
+// XDG spec requires. It is empty when neither can be found.
 func recentPath() string {
 	dir := os.Getenv("XDG_CONFIG_HOME")
-	if dir == "" {
+	if !filepath.IsAbs(dir) {
 		home, err := os.UserHomeDir()
 		if err != nil || home == "" {
 			return ""
@@ -49,16 +61,60 @@ func recentKey(account, profile string) string {
 
 func readRecentFile(path string) recentFile {
 	file := recentFile{Version: 1, Profiles: map[string][]recentBucket{}}
-	raw, err := os.ReadFile(path)
-	if err != nil {
+	raw, ok := readRegularFile(path, recentMaxBytes)
+	if !ok {
 		return file
 	}
 	var parsed recentFile
 	if json.Unmarshal(raw, &parsed) != nil || parsed.Profiles == nil {
 		return file
 	}
-	parsed.Version = 1
-	return parsed
+	for key, list := range parsed.Profiles {
+		if clean := cleanRecent(list); len(clean) > 0 {
+			file.Profiles[key] = clean
+		}
+	}
+	return file
+}
+
+// readRegularFile reads path only if it is a regular file (not a symlink,
+// FIFO or device) of at most limit bytes.
+func readRegularFile(path string, limit int64) ([]byte, bool) {
+	before, err := os.Lstat(path)
+	if err != nil || !before.Mode().IsRegular() || before.Size() > limit {
+		return nil, false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	if after, err := f.Stat(); err != nil || !os.SameFile(before, after) {
+		return nil, false
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(raw)) > limit {
+		return nil, false
+	}
+	return raw, true
+}
+
+// cleanRecent keeps the first maxRecentBuckets entries with a valid bucket
+// name and an empty or valid region, without duplicates.
+func cleanRecent(list []recentBucket) []recentBucket {
+	clean := make([]recentBucket, 0, min(len(list), maxRecentBuckets))
+	seen := map[string]bool{}
+	for _, b := range list {
+		if len(clean) == maxRecentBuckets {
+			break
+		}
+		if !awsClient.ValidBucketName(b.Name) || (b.Region != "" && !awsClient.ValidRegion(b.Region)) || seen[b.Name] {
+			continue
+		}
+		seen[b.Name] = true
+		clean = append(clean, b)
+	}
+	return clean
 }
 
 // loadRecent returns the remembered buckets for account and profile, most
@@ -74,7 +130,11 @@ func loadRecent(account, profile string) []recentBucket {
 }
 
 // rememberRecent moves bucket to the front of the list, keeping 20 entries.
+// An invalid bucket name or region is not remembered.
 func rememberRecent(account, profile, bucket, region string) error {
+	if !awsClient.ValidBucketName(bucket) || (region != "" && !awsClient.ValidRegion(region)) {
+		return nil
+	}
 	return updateRecent(account, profile, func(list []recentBucket) []recentBucket {
 		return pushRecent(list, recentBucket{Name: bucket, Region: region})
 	})
@@ -136,6 +196,12 @@ func updateRecent(account, profile string, change func([]recentBucket) []recentB
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
+	}
+	// The directory may predate s3m or have been created with a wider umask.
+	if info, err := os.Lstat(dir); err == nil && info.IsDir() && info.Mode().Perm()&0o077 != 0 {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return err
+		}
 	}
 	tmp, err := os.CreateTemp(dir, ".recent-*.json")
 	if err != nil {
