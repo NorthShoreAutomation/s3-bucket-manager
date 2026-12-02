@@ -37,8 +37,8 @@ func (m bucketsModel) beginOpenByName() (bucketsModel, tea.Cmd) {
 }
 
 // updateOpenByName handles keys in the o dialog. Enter opens a listed
-// bucket directly; otherwise it resolves the region the way --bucket does,
-// in the background, then opens the bucket. The bucket is remembered once
+// bucket directly; otherwise it resolves the bucket's region in the
+// background, then opens the bucket. The bucket is remembered once
 // its first listing succeeds and forgotten if that listing is denied or
 // finds no bucket (see rememberOpened and forgetIfGone).
 func (m bucketsModel) updateOpenByName(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {

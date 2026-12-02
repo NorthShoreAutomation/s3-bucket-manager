@@ -318,13 +318,15 @@ func (m bucketsModel) viewListDialog() string {
 		footer = "Enter: Delete bucket and contents  Esc: Cancel"
 	case bucketsOpenByName:
 		title = "Open bucket"
-		body = "Bucket name: " + m.openInput.View()
-		if m.openResolving {
-			body += "\n" + m.spinner.View() + " Finding the bucket's region..."
-		} else {
-			body += "\n" + dimStyle.Render("Opens it the same way as s3m --bucket <name>.")
+		body = m.openInput.View()
+		p := panel{tabs: []string{title}, hints: []keyHint{{"Enter", "open"}, {"Esc", "cancel"}}}
+		switch {
+		case m.openResolving:
+			p.status = m.spinner.View() + " Finding the bucket's region…"
+		case m.errorFor("open") != nil:
+			p.status = errorStyle.Render(errorLine(m.errorFor("open")))
 		}
-		return renderDialog(backdrop, panel{tabs: []string{title}, hints: []keyHint{{"Enter", "open"}, {"Esc", "cancel"}}}, body, width, height, 64, m.dialogOffset)
+		return renderDialog(backdrop, p, body, width, height, 64, m.dialogOffset)
 	}
 	return renderDialog(backdrop, panel{tabs: []string{title}, footer: footer + "  PgUp/PgDn: Scroll"}, body, width, height, 64, m.dialogOffset)
 }
