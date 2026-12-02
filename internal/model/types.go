@@ -46,7 +46,11 @@ type AccessKey struct {
 	Status          string
 }
 
+// PrefixAccess reports whether a prefix has an s3m-managed public grant.
+// Known is false when the bucket policy could not be read; IsPublic is then
+// false but means nothing.
 type PrefixAccess struct {
 	Prefix   string
 	IsPublic bool
+	Known    bool
 }
