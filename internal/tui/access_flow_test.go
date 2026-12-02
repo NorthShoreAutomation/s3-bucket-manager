@@ -49,7 +49,7 @@ type accessS3 struct {
 
 func newAccessS3() *accessS3 {
 	return &accessS3{
-		putErr:    statusErr("PutObject", 412, "PreconditionFailed"),
+		putErr:    statusErr("PutObject", 404, "NoSuchKey"),
 		deleteErr: statusErr("DeleteObject", 404, "NoSuchKey"),
 		listErr:   map[string]error{},
 		regions:   map[string]string{},
@@ -270,12 +270,15 @@ func TestProbesRunOnceAfterAListingAndAgainOnR(t *testing.T) {
 	if heads != 1 || puts != 1 || deletes != 1 {
 		t.Fatalf("probes after opening: %d head, %d put, %d delete", heads, puts, deletes)
 	}
-	if s.heads[0] != "report.pdf" || s.puts[0] != "report.pdf" {
-		t.Fatalf("probes targeted %v / %v, want the listed file", s.heads, s.puts)
+	if s.heads[0] != "report.pdf" {
+		t.Fatalf("download probe targeted %v, want the listed file", s.heads)
 	}
 	put := s.putInputs[0]
-	if sdkaws.ToString(put.IfNoneMatch) != "*" || put.IfMatch != nil || put.Body != nil {
-		t.Fatal("upload probe must be an empty If-None-Match: * put")
+	if !strings.HasPrefix(s.puts[0], ".s3m-probe-") {
+		t.Fatalf("upload probe key = %q, want a random probe key", s.puts[0])
+	}
+	if sdkaws.ToString(put.IfMatch) != "00000000000000000000000000000000" || put.IfNoneMatch != nil || put.Body != nil {
+		t.Fatal("upload probe must be an empty put with the impossible If-Match ETag")
 	}
 	if key := sdkaws.ToString(s.deletes[0].Key); !strings.HasPrefix(key, ".s3m-probe-") || sdkaws.ToString(s.deletes[0].IfMatch) != "00000000000000000000000000000000" {
 		t.Fatalf("delete probe = %q If-Match %q", key, sdkaws.ToString(s.deletes[0].IfMatch))
@@ -325,40 +328,78 @@ func TestProbesNeverRunAfterAFailedListingOrOnTheBucketList(t *testing.T) {
 func TestProbeDenialsAndDeleteUnknownWhenDownloadDenied(t *testing.T) {
 	s := newAccessS3()
 	s.headErr = statusErr("HeadObject", 403, "Forbidden")
-	s.putErr = deniedWithIDs("S3", "PutObject", "s3:PutObject")
 	s.deleteErr = deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject")
 	a := newAccessApp(t, s, nil)
 	a.openBucket("bucket-a")
 	assertState(t, a.app.access, "bucket-a", "", capDownload, stateDenied, sourceProbe)
 	assertState(t, a.app.access, "bucket-a", "", capShare, stateDenied, sourceProbe)
-	assertState(t, a.app.access, "bucket-a", "", capUpload, stateDenied, sourceProbe)
-	assertState(t, a.app.access, "bucket-a", "", capNewFolder, stateDenied, sourceProbe)
+	// If-Match needs read permission: with Download denied the upload probe
+	// would deny write-only keys falsely, so it is not sent.
+	if _, p, _ := s.counts(); p != 0 {
+		t.Fatalf("upload probed with Download denied: %d puts", p)
+	}
+	assertState(t, a.app.access, "bucket-a", "", capUpload, stateUnknown, sourceNone)
+	assertState(t, a.app.access, "bucket-a", "", capNewFolder, stateUnknown, sourceNone)
 	assertState(t, a.app.access, "bucket-a", "", capDelete, stateUnknown, sourceNone)
 
-	// With Download allowed, a denied delete probe is a denial.
+	// With Download allowed, denied upload and delete probes are denials.
 	s2 := newAccessS3()
+	s2.putErr = deniedWithIDs("S3", "PutObject", "s3:PutObject")
 	s2.deleteErr = deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject")
 	b := newAccessApp(t, s2, nil)
 	b.openBucket("bucket-a")
+	if h, p, _ := s2.counts(); h != 1 || p != 1 {
+		t.Fatalf("probes: %d head, %d put", h, p)
+	}
+	assertState(t, b.app.access, "bucket-a", "", capUpload, stateDenied, sourceProbe)
+	assertState(t, b.app.access, "bucket-a", "", capNewFolder, stateDenied, sourceProbe)
 	assertState(t, b.app.access, "bucket-a", "", capDelete, stateDenied, sourceProbe)
 	if got := b.app.accessSummary().String(); got != "limited" {
 		t.Fatalf("summary = %q", got)
 	}
 }
 
-func TestEmptyFolderProbesOnlyDelete(t *testing.T) {
+func TestUploadProbeWaitsForDownload(t *testing.T) {
+	// Download inconclusive (404 on the listed file): Upload stays unknown.
 	s := newAccessS3()
+	s.headErr = statusErr("HeadObject", 404, "NotFound")
 	a := newAccessApp(t, s, nil)
-	a.app.buckets.loading = false
-	a.app.buckets.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
-	a.app.buckets.mode = bucketDetail
-	cmd := a.step(browseLoadedMsg{bucket: "bucket-a", items: []awsClient.BrowseItem{{Name: "sub", Key: "sub/", IsFolder: true}}})
-	a.feed(cmd)
+	a.openBucket("bucket-a")
+	if h, p, _ := s.counts(); h != 1 || p != 0 {
+		t.Fatalf("probes with Download unknown: %d head, %d put", h, p)
+	}
+	assertState(t, a.app.access, "bucket-a", "", capUpload, stateUnknown, sourceNone)
+}
+
+func TestEmptyFolderProbesUploadOnlyWhenDownloadIsKnown(t *testing.T) {
+	empty := browseLoadedMsg{bucket: "bucket-a", items: []awsClient.BrowseItem{{Name: "sub", Key: "sub/", IsFolder: true}}}
+	setup := func(s *accessS3) *accessApp {
+		a := newAccessApp(t, s, nil)
+		a.app.buckets.loading = false
+		a.app.buckets.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
+		a.app.buckets.mode = bucketDetail
+		return a
+	}
+	// Nothing known: Download cannot be probed without a file, so neither is Upload.
+	s := newAccessS3()
+	a := setup(s)
+	a.feed(a.step(empty))
 	if h, p, d := s.counts(); h != 0 || p != 0 || d != 1 {
 		t.Fatalf("probes without a listed file: %d head, %d put, %d delete", h, p, d)
 	}
 	assertState(t, a.app.access, "bucket-a", "", capDownload, stateUnknown, sourceNone)
 	assertState(t, a.app.access, "bucket-a", "", capUpload, stateUnknown, sourceNone)
+
+	// Download already known allowed: the empty folder probes Upload too.
+	s2 := newAccessS3()
+	b := setup(s2)
+	b.app.access.ObserveSuccess("bucket-a", "", capDownload)
+	b.feed(b.step(empty))
+	if h, p, d := s2.counts(); h != 0 || p != 1 || d != 1 {
+		t.Fatalf("probes with Download known: %d head, %d put, %d delete", h, p, d)
+	}
+	assertState(t, b.app.access, "bucket-a", "", capUpload, stateAllowed, sourceProbe)
+	assertState(t, b.app.access, "bucket-a", "", capNewFolder, stateAllowed, sourceProbe)
 }
 
 const rwPolicy = `{"Version":"2012-10-17","Statement":[{"Sid":"s3m0","Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:ListBucket","s3:AbortMultipartUpload","s3:ListMultipartUploadParts","s3:ListBucketMultipartUploads"],"Resource":["arn:aws:s3:::managed-bucket","arn:aws:s3:::managed-bucket/*"]},{"Sid":"s3m1","Effect":"Allow","Action":["s3:GetObject","s3:ListBucket"],"Resource":["arn:aws:s3:::read-bucket","arn:aws:s3:::read-bucket/*"]},{"Sid":"s3mSelfRead","Effect":"Allow","Action":["iam:GetUserPolicy","iam:ListUserPolicies","iam:GetUser"],"Resource":"arn:aws:iam::*:user/${aws:username}"}]}`

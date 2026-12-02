@@ -95,22 +95,31 @@ func TestProbeDownloadSendsOneHeadObject(t *testing.T) {
 	assertProbeOptions(t, m.opts)
 }
 
-func TestProbeUploadIsConditionalAndEmpty(t *testing.T) {
-	m := &probeS3{err: statusError("PutObject", 412, "PreconditionFailed")}
+func TestProbeUploadTargetsARandomKeyWithAnImpossibleETag(t *testing.T) {
+	m := &probeS3{err: statusError("PutObject", 404, "NoSuchKey")}
 	c := &Client{S3: m}
-	allowed, known, err := c.ProbeUpload(context.Background(), "bucket", "docs/report.pdf", "eu-west-1")
+	allowed, known, err := c.ProbeUpload(context.Background(), "bucket", "docs/", "eu-west-1")
 	if err != nil || !allowed || !known {
 		t.Fatalf("got allowed=%v known=%v err=%v", allowed, known, err)
 	}
-	if len(m.puts) != 1 || len(m.heads) != 0 || len(m.deletes) != 0 {
+	if _, _, err := c.ProbeUpload(context.Background(), "bucket", "docs/", "eu-west-1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.puts) != 2 || len(m.heads) != 0 || len(m.deletes) != 0 {
 		t.Fatalf("requests: %d head, %d put, %d delete", len(m.heads), len(m.puts), len(m.deletes))
 	}
 	p := m.puts[0]
-	if sdkaws.ToString(p.IfNoneMatch) != "*" {
-		t.Fatalf("If-None-Match = %q, want *", sdkaws.ToString(p.IfNoneMatch))
+	if !probeKey.MatchString(sdkaws.ToString(p.Key)) {
+		t.Fatalf("probe key %q does not match %s", sdkaws.ToString(p.Key), probeKey)
 	}
-	if p.IfMatch != nil {
-		t.Fatalf("upload probe must never send If-Match, got %q", sdkaws.ToString(p.IfMatch))
+	if sdkaws.ToString(p.Key) == sdkaws.ToString(m.puts[1].Key) {
+		t.Fatal("probe keys must be random")
+	}
+	if sdkaws.ToString(p.IfMatch) != "00000000000000000000000000000000" {
+		t.Fatalf("If-Match = %q, want the impossible ETag", sdkaws.ToString(p.IfMatch))
+	}
+	if p.IfNoneMatch != nil {
+		t.Fatalf("upload probe must never send If-None-Match, got %q", sdkaws.ToString(p.IfNoneMatch))
 	}
 	if p.Body != nil {
 		t.Fatal("upload probe must not send a body")
@@ -118,8 +127,8 @@ func TestProbeUploadIsConditionalAndEmpty(t *testing.T) {
 	if p.ContentLength == nil || *p.ContentLength != 0 {
 		t.Fatalf("Content-Length = %v, want 0", p.ContentLength)
 	}
-	if sdkaws.ToString(p.Bucket) != "bucket" || sdkaws.ToString(p.Key) != "docs/report.pdf" {
-		t.Fatalf("put = %s/%s", sdkaws.ToString(p.Bucket), sdkaws.ToString(p.Key))
+	if sdkaws.ToString(p.Bucket) != "bucket" {
+		t.Fatalf("bucket = %s", sdkaws.ToString(p.Bucket))
 	}
 	assertProbeOptions(t, m.opts)
 }
@@ -171,8 +180,11 @@ func TestProbeClassification(t *testing.T) {
 		{"download 404", "download", statusError("HeadObject", 404, "NotFound"), false, false},
 		{"download expired", "download", expired, false, false},
 		{"upload 412", "upload", statusError("PutObject", 412, "PreconditionFailed"), true, true},
+		{"upload NoSuchKey", "upload", statusError("PutObject", 404, "NoSuchKey"), true, true},
+		{"upload 404", "upload", statusError("PutObject", 404, ""), true, true},
 		{"upload 403", "upload", denied, false, true},
-		{"upload 404", "upload", statusError("PutObject", 404, "NoSuchBucket"), false, false},
+		{"upload Forbidden", "upload", forbidden, false, true},
+		{"upload NoSuchBucket", "upload", statusError("PutObject", 404, "NoSuchBucket"), false, false},
 		{"upload 500", "upload", statusError("PutObject", 500, "InternalError"), false, false},
 		{"upload expired", "upload", expired, false, false},
 		{"delete NoSuchKey", "delete", statusError("DeleteObject", 404, "NoSuchKey"), true, true},
@@ -193,7 +205,7 @@ func TestProbeClassification(t *testing.T) {
 			case "download":
 				allowed, known, err = c.ProbeDownload(ctx, "b", "k", "")
 			case "upload":
-				allowed, known, err = c.ProbeUpload(ctx, "b", "k", "")
+				allowed, known, err = c.ProbeUpload(ctx, "b", "", "")
 			case "delete":
 				allowed, known, err = c.ProbeDelete(ctx, "b", "", "")
 			}
@@ -211,9 +223,9 @@ func TestProbeClassification(t *testing.T) {
 }
 
 func TestProbeUploadNeverUsesTheUploader(t *testing.T) {
-	m := &probeS3{err: statusError("PutObject", 412, "PreconditionFailed")}
+	m := &probeS3{err: statusError("PutObject", 404, "NoSuchKey")}
 	c := &Client{S3: m}
-	if _, _, err := c.ProbeUpload(context.Background(), "b", "k", ""); err != nil {
+	if _, _, err := c.ProbeUpload(context.Background(), "b", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	// probeS3 does not implement CreateMultipartUpload: a multipart path would panic.

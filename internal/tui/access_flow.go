@@ -176,9 +176,12 @@ func (s *sessionAccess) recordProbes(msg probeResultMsg) {
 }
 
 // probeFolder returns the probes for a folder that just listed successfully,
-// at most once per folder per session (r forgets the folder first). Download
-// and Upload need a listed file; capabilities settled by the s3m policy are
-// not probed.
+// at most once per folder per session (r forgets the folder first).
+// Capabilities settled by the s3m policy are not probed. Download needs a
+// listed file. Upload is probed only when Download is known allowed, from the
+// record or from the Download probe just sent: its If-Match request needs
+// read permission, so a write-only key would be denied falsely. Otherwise
+// Upload stays unknown and is learned on first use.
 func (m bucketsModel) probeFolder(bucket bucketItem, prefix string, items []awsClient.BrowseItem) tea.Cmd {
 	if m.client == nil || m.client.S3 == nil || !m.access.needsProbe(bucket.name, prefix) {
 		return nil
@@ -195,8 +198,9 @@ func (m bucketsModel) probeFolder(bucket bucketItem, prefix string, items []awsC
 		_, source, _ := m.access.State(bucket.name, prefix, c)
 		return source == sourcePolicy
 	}
+	downloadKnown, _, _ := m.access.State(bucket.name, prefix, capDownload)
 	runDownload := file != "" && !byPolicy(capDownload)
-	runUpload := file != "" && !byPolicy(capUpload)
+	runUpload := !byPolicy(capUpload) && (runDownload || downloadKnown == stateAllowed)
 	runDelete := !byPolicy(capDelete)
 	if !runDownload && !runUpload && !runDelete {
 		return nil
@@ -206,12 +210,14 @@ func (m bucketsModel) probeFolder(bucket bucketItem, prefix string, items []awsC
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		result := probeResultMsg{bucket: bucket.name, prefix: prefix}
+		downloadAllowed := downloadKnown == stateAllowed
 		if runDownload {
 			allowed, known, _ := client.ProbeDownload(ctx, bucket.name, file, bucket.region)
 			result.download = probeOutcome{ran: true, allowed: allowed, known: known}
+			downloadAllowed = known && allowed
 		}
-		if runUpload {
-			allowed, known, _ := client.ProbeUpload(ctx, bucket.name, file, bucket.region)
+		if runUpload && downloadAllowed {
+			allowed, known, _ := client.ProbeUpload(ctx, bucket.name, prefix, bucket.region)
 			result.upload = probeOutcome{ran: true, allowed: allowed, known: known}
 		}
 		if runDelete {
