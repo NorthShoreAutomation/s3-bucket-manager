@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -31,7 +30,6 @@ type App struct {
 	screen     screen
 	width      int
 	height     int
-	err        error
 	buckets    bucketsModel
 	users      usersModel
 	showHelp   bool
@@ -145,10 +143,6 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = tea.Batch(cmd, a.buckets.loadBucketUsers())
 		}
 	case errMsg:
-		err := msg.err
-		if !errors.Is(err, context.Canceled) {
-			a.err = err
-		}
 		if a.screen == screenUsers {
 			a.users, cmd = a.users.update(msg)
 		} else {
@@ -233,9 +227,6 @@ func (a App) View() string {
 		}
 	}
 	header := fmt.Sprintf("s3m  Account: %s  Profile: %s  Region: %s", account, profile, region)
-	if a.err != nil {
-		header += "\n" + errorStyle.Render("Error: "+a.err.Error())
-	}
 	return fitTerminal(header+"\n"+content, a.width, a.height)
 }
 

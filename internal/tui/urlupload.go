@@ -86,6 +86,7 @@ type urlUploadModel struct {
 	condition  *string
 	denial     string // non-empty: destination unverifiable; upload uses If-None-Match: *
 	inputError string
+	inputErr   error // the failure behind inputError, for the details view
 	cancelling bool
 	aws        *awsClient.Client
 	bucket     string
@@ -185,7 +186,7 @@ func (m urlUploadModel) Update(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 			return m, func() tea.Msg { return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")} }
 		}
 		m.phase = urlUploadPhaseInput
-		m.inputError = event.err.Error()
+		m.inputError, m.inputErr = errorLine(event.err), event.err
 		m.cancel = nil
 		m.cancelling = false
 		return m, textinput.Blink
@@ -268,7 +269,7 @@ func (m urlUploadModel) updateInput(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 			ctx, cancel := context.WithCancel(context.Background())
 			m.cancel = cancel
 			m.phase = urlUploadPhaseResolve
-			m.inputError = ""
+			m.inputError, m.inputErr = "", nil
 			m.cancelling = false
 			uploader, bucket, region, id := m.aws, m.bucket, m.region, m.id
 			return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
@@ -282,7 +283,7 @@ func (m urlUploadModel) updateInput(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 					return urlUploadResolvedMsg{ID: id, resolved: resolved, denial: awsClient.Message(err)}
 				}
 				if err != nil {
-					return urlUploadResolveFailedMsg{ID: id, err: errors.New(awsClient.Message(err))}
+					return urlUploadResolveFailedMsg{ID: id, err: err}
 				}
 				return urlUploadResolvedMsg{ID: id, resolved: resolved, condition: condition}
 			})
@@ -302,7 +303,7 @@ func (m urlUploadModel) updateInput(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 // failed preserves editable inputs after a rejected or failed upload.
 func (m urlUploadModel) failed(err error) urlUploadModel {
 	m.phase = urlUploadPhaseInput
-	m.inputError = uploadFailureText(err, m.denial != "")
+	m.inputError, m.inputErr = uploadFailureText(err, m.denial != ""), err
 	m.denial = ""
 	m.cancel = nil
 	m.cancelling = false
@@ -452,7 +453,11 @@ func (m urlUploadModel) viewInput() string {
 	s += "URL:\n" + m.urlInput.View() + "\n"
 	s += "Destination filename or path (optional):\n" + m.keyInput.View() + "\n"
 	if m.inputError != "" {
-		s += errorStyle.Render(truncate(m.inputError, m.viewWidth())) + "\n"
+		if m.inputErr != nil {
+			s += errorStyle.Render(truncate(m.inputError, max(10, m.viewWidth()-17))) + helpStyle.Render("  ctrl+o: Details") + "\n"
+		} else {
+			s += errorStyle.Render(truncate(m.inputError, m.viewWidth())) + "\n"
+		}
 	}
 	s += helpStyle.Render("enter: review destination  tab: next field  esc: cancel")
 	return s

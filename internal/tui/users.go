@@ -145,6 +145,11 @@ type usersModel struct {
 	keyConfirm                                                             textinput.Model
 	currentSessionKeyID                                                    string
 	dialogOffset                                                           int
+	// Raw failures behind message, detailMessage and the bucket picker, for
+	// the details view. Each is nil when its line is not an error.
+	messageErr, detailErr, pickerErr error
+	inspectText                      string
+	inspectOffset                    int
 }
 
 func newUsersModel(client *awsClient.Client) usersModel {
@@ -167,14 +172,75 @@ func (m *usersModel) resetDetailState() {
 	m.detailLoading = false
 	m.detailKnown = false
 	m.detailMessage = ""
+	m.detailErr = nil
 	m.detailError = false
 	m.pendingBucket = ""
 	m.pendingAccess = nil
 	m.detailFilter = userFilter{}
 }
 func (m usersModel) ownsInput() bool {
-	return m.mutating || m.filter.active || m.pickerFilter.active || m.detailFilter.active || (m.mode != usersList && m.mode != usersDetail)
+	return m.inspectText != "" || m.mutating || m.filter.active || m.pickerFilter.active || m.detailFilter.active || (m.mode != usersList && m.mode != usersDetail)
 }
+
+// setMessageError shows err on the users message line, after prefix.
+func (m *usersModel) setMessageError(prefix string, err error) {
+	m.message = prefix + errorLine(err)
+	m.messageError = true
+	m.messageErr = err
+}
+
+// setDetailError shows err on the detail message line.
+func (m *usersModel) setDetailError(err error) {
+	m.detailMessage = errorLine(err)
+	m.detailError = true
+	m.detailErr = err
+}
+
+// visibleError is the failure behind the error line the current screen shows.
+func (m usersModel) visibleError() error {
+	switch m.mode {
+	case usersShowCreds:
+		return m.creds.saveErr
+	case usersCreateBuckets, usersDetailPickBucket:
+		if m.pickerErr != nil {
+			return m.pickerErr
+		}
+		if m.mode == usersCreateBuckets && m.messageError {
+			return m.messageErr
+		}
+		return nil
+	case usersList, usersCreate, usersCreatePerm, usersCreateReview, usersConfirmDelete:
+		if m.messageError {
+			return m.messageErr
+		}
+	case usersDetail, usersDetailReview, usersDetailConfirmRemove, usersKeys, usersKeyReview, usersKeyDelete:
+		if m.detailError {
+			return m.detailErr
+		}
+	}
+	return nil
+}
+
+// detailsKey opens error details: e where it is free, E on the access list
+// where e edits, and ctrl+o while a text field takes typed letters.
+func (m usersModel) detailsKey() string {
+	switch {
+	case m.mode == usersDetail:
+		return "E"
+	case m.mode == usersCreate, m.mode == usersKeyDelete, m.mode == usersShowCreds && m.creds.editingPath:
+		return "ctrl+o"
+	}
+	return "e"
+}
+
+// errorNotice renders a message line, with the details key when err is set.
+func (m usersModel) errorNotice(text string, isError bool, err error) string {
+	if text == "" || !isError || err == nil {
+		return m.notice(text, isError)
+	}
+	return errorStyle.Render(text) + helpStyle.Render("  "+m.detailsKey()+": Details") + "\n"
+}
+
 func (m *usersModel) init() tea.Cmd {
 	m.loading = true
 	m.listRequest = nextUsersRequest.Add(1)
@@ -266,8 +332,7 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 		m.detailLoading = false
 		m.keyLoading = false
 		m.finishMutation()
-		m.message = msg.err.Error()
-		m.messageError = true
+		m.setMessageError("", msg.err)
 	case usersLoadedMsg:
 		m.replaceUsers(msg.users)
 		m.loading = false
@@ -290,6 +355,7 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 			m.detailLoading = false
 			m.finishMutation()
 			m.detailMessage = msg.message
+			m.detailErr = nil
 			m.detailError = false
 			m.clampDetail()
 		}
@@ -308,9 +374,22 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 		}
 	case operationDoneMsg:
 		m.message = msg.message
+		m.messageErr = nil
 		m.mode = usersList
 		return m.loadUsers()
 	case tea.KeyMsg:
+		if m.inspectText != "" {
+			switch msg.String() {
+			case "esc":
+				m.inspectText = ""
+				m.inspectOffset = 0
+			case "up", "pgup":
+				m.inspectOffset = max(0, m.inspectOffset-1)
+			case "down", "pgdown":
+				m.inspectOffset++
+			}
+			return m, nil
+		}
 		if m.mutating {
 			if msg.String() == "esc" || msg.String() == "ctrl+c" {
 				m.cancelRequested = true
@@ -318,6 +397,11 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 					m.mutationCancel()
 				}
 			}
+			return m, nil
+		}
+		if err := m.visibleError(); err != nil && msg.String() == m.detailsKey() && !m.filter.active && !m.pickerFilter.active && !m.detailFilter.active {
+			m.inspectText = errorDetails(err)
+			m.inspectOffset = 0
 			return m, nil
 		}
 		if m.mode != usersList && m.mode != usersDetail && m.mode != usersKeys && m.mode != usersCreateBuckets && m.mode != usersDetailPickBucket && !m.creds.editingPath {
@@ -364,7 +448,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 	if wasCancelled && errors.Is(r.err, context.Canceled) {
 		var partial *awsClient.PartialUserCreationError
 		if !errors.As(r.err, &partial) {
-			r.err = fmt.Errorf("Cancellation requested. The service may have completed the request. Refresh before retrying: %w", r.err)
+			r.err = &annotatedError{prefix: "Cancellation requested. The service may have completed the request. Refresh before retrying: ", err: r.err}
 		}
 	}
 	switch r.kind {
@@ -375,15 +459,15 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		m.loading = false
 		m.replaceUsers(r.items)
 		if r.err != nil {
-			m.message = "Partial user list: " + r.err.Error()
+			m.setMessageError("Partial user list: ", r.err)
 			if len(r.items) == 0 {
-				m.message = "Could not load users: " + r.err.Error()
+				m.setMessageError("Could not load users: ", r.err)
 			}
-			m.messageError = true
 		} else {
 			m.messageError = false
 			if m.message == "" || strings.HasPrefix(m.message, "Partial user list:") || strings.HasPrefix(m.message, "Could not load users:") {
 				m.message = ""
+				m.messageErr = nil
 			}
 		}
 	case "access":
@@ -392,13 +476,13 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		}
 		m.detailLoading = false
 		if r.err != nil {
-			m.detailMessage = r.err.Error()
-			m.detailError = true
+			m.setDetailError(r.err)
 		} else {
 			m.detailAccess = append([]model.BucketAccess(nil), r.access...)
 			m.detailKnown = true
 			m.detailError = false
 			m.detailMessage = ""
+			m.detailErr = nil
 			m.clampDetail()
 		}
 	case "buckets":
@@ -406,14 +490,11 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			return m, nil
 		}
 		m.loading = false
+		m.pickerErr = r.err
 		if r.err != nil {
-			m.message = r.err.Error()
-			m.messageError = true
 			m.availableBuckets = nil
 		} else {
 			m.setAvailableBuckets(r.buckets)
-			m.message = ""
-			m.messageError = false
 		}
 	case "permission":
 		if r.id != m.mutationRequest || r.username != m.detailUser {
@@ -422,13 +503,13 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		m.finishMutation()
 		m.detailLoading = false
 		if r.err != nil {
-			m.detailMessage = r.err.Error()
-			m.detailError = true
+			m.setDetailError(r.err)
 			return m, nil
 		}
 		m.detailAccess = append([]model.BucketAccess(nil), r.access...)
 		m.detailKnown = true
 		m.detailMessage = r.message
+		m.detailErr = nil
 		m.detailError = false
 		m.pendingAccess = nil
 		m.mode = usersDetail
@@ -442,11 +523,9 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		m.loading = false
 		m.keyLoading = false
 		if r.err != nil && r.key == nil {
-			m.message = r.err.Error()
-			m.messageError = true
+			m.setMessageError("", r.err)
 			if r.kind == "new-key" {
-				m.detailMessage = r.err.Error()
-				m.detailError = true
+				m.setDetailError(r.err)
 			}
 			var partial *awsClient.PartialUserCreationError
 			m.partialCreate = errors.As(r.err, &partial)
@@ -457,12 +536,14 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.creds.returnKeys = r.kind == "new-key"
 			m.mode = usersShowCreds
 			m.message = ""
+			m.messageErr = nil
 			m.messageError = false
 			if wasCancelled {
 				m.creds.message = "Key creation completed before cancellation. Save this secret."
 			}
 			if r.err != nil {
-				m.creds.saveError = r.err.Error()
+				m.creds.saveError = errorLine(r.err)
+				m.creds.saveErr = r.err
 			}
 		}
 	case "keys":
@@ -471,14 +552,14 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		}
 		m.keyLoading = false
 		if r.err != nil {
-			m.detailMessage = r.err.Error()
-			m.detailError = true
+			m.setDetailError(r.err)
 			m.keys = nil
 			m.keyListKnown = false
 		} else {
 			m.keys = append([]model.AccessKey(nil), r.keys...)
 			m.keyListKnown = true
 			m.detailMessage = ""
+			m.detailErr = nil
 			m.detailError = false
 			m.keyCursor = max(0, min(m.keyCursor, len(m.keys)-1))
 		}
@@ -488,12 +569,12 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		}
 		m.finishMutation()
 		if r.err != nil {
-			m.detailMessage = r.err.Error()
-			m.detailError = true
+			m.setDetailError(r.err)
 			return m, nil
 		}
 		m.mode = usersKeys
 		m.detailMessage = r.message
+		m.detailErr = nil
 		m.detailError = false
 		return m.loadKeys()
 	case "delete":
@@ -502,11 +583,11 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		}
 		m.finishMutation()
 		if r.err != nil {
-			m.message = r.err.Error()
-			m.messageError = true
+			m.setMessageError("", r.err)
 			return m, nil
 		}
 		m.message = r.message
+		m.messageErr = nil
 		m.messageError = false
 		m.mode = usersList
 		return m.loadUsers()
@@ -618,6 +699,7 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		m.nameInput.Focus()
 		m.partialCreate = false
 		m.message = ""
+		m.messageErr = nil
 		return m, textinput.Blink
 	case "r":
 		return m.loadUsers()
@@ -652,6 +734,7 @@ func (m usersModel) updateCreateName(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		name := strings.TrimSpace(m.nameInput.Value())
 		if name == "" {
 			m.message = "Enter a username."
+			m.messageErr = nil
 			m.messageError = true
 			return m, nil
 		}
@@ -865,11 +948,13 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			}
 			if !m.keyListKnown {
 				m.detailMessage = "Key count is unknown. Refresh the key list before creating a key."
+				m.detailErr = nil
 				m.detailError = true
 				return m, nil
 			}
 			if len(m.keys) >= 2 {
 				m.detailMessage = "Two keys already exist. Deactivate and delete an unused key before creating another."
+				m.detailErr = nil
 				m.detailError = true
 				return m, nil
 			}
@@ -883,6 +968,7 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			if msg.String() == "d" {
 				if m.keyTarget.Status != "Inactive" {
 					m.detailMessage = "Deactivate this key and verify its replacement before deleting it."
+					m.detailErr = nil
 					m.detailError = true
 					return m, nil
 				}
@@ -919,6 +1005,7 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		}
 		if m.keyConfirm.Value() != m.keyTarget.AccessKeyID {
 			m.detailMessage = "Type the complete key ID to confirm deletion."
+			m.detailErr = nil
 			m.detailError = true
 			return m, nil
 		}
@@ -967,15 +1054,18 @@ func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			path := strings.TrimSpace(m.creds.pathInput.Value())
 			if path == "" {
 				m.creds.saveError = "Enter a destination path."
+				m.creds.saveErr = nil
 				return m, nil
 			}
 			if err := saveCredentialsAt(path, m.creds.username, m.creds.accessKeyID, m.creds.secretKey); err != nil {
-				m.creds.saveError = err.Error()
+				m.creds.saveError = errorLine(err)
+				m.creds.saveErr = nil
 				return m, nil
 			}
 			m.creds.saved = true
 			m.creds.savePath = path
 			m.creds.saveError = ""
+			m.creds.saveErr = nil
 			m.creds.editingPath = false
 			m.creds.message = "Credentials saved."
 			return m, nil
@@ -1005,10 +1095,12 @@ func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		}
 		data := fmt.Sprintf("AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s", m.creds.accessKeyID, m.creds.secretKey)
 		if err := writer(data); err != nil {
-			m.creds.saveError = "Copy failed: " + err.Error()
+			m.creds.saveError = "Copy failed: " + errorLine(err)
+			m.creds.saveErr = nil
 			m.creds.message = "The secret remains available. Press c to retry."
 		} else {
 			m.creds.saveError = ""
+			m.creds.saveErr = nil
 			m.creds.message = "Credentials copied. Save them before leaving."
 		}
 	case "s":
@@ -1081,6 +1173,9 @@ func (m usersModel) notice(text string, isError bool) string {
 	return successStyle.Render(text) + "\n"
 }
 func (m usersModel) view() string {
+	if m.inspectText != "" {
+		return renderScrollablePanel("Error details", m.inspectText, "Up/Down: Scroll  Esc: Back", m.width, m.height, m.inspectOffset)
+	}
 	content := m.viewContent()
 	width, height := m.width, m.height
 	if width <= 0 {
@@ -1107,7 +1202,7 @@ func (m usersModel) viewContent() string {
 	if m.mode == usersShowCreds {
 		return m.viewCredentials()
 	}
-	s := m.userHeading("Users", "Managed users") + m.notice(m.message, m.messageError)
+	s := m.userHeading("Users", "Managed users") + m.errorNotice(m.message, m.messageError, m.messageErr)
 	if m.mutating {
 		s += warningStyle.Render(m.mutationStatus()) + "\n"
 	}
@@ -1119,7 +1214,7 @@ func (m usersModel) viewContent() string {
 	case usersCreatePerm:
 		return m.userHeading("Users > New user > Permission", "Choose permission") + "Bucket: " + m.pendingBucket + "\n\n" + permissionChoices() + "\n" + helpStyle.Render("1/2/3: choose  esc: back")
 	case usersCreateReview:
-		s = m.userHeading("Users > New user > Review", "Review new user") + m.notice(m.message, m.messageError)
+		s = m.userHeading("Users > New user > Review", "Review new user") + m.errorNotice(m.message, m.messageError, m.messageErr)
 		s += fmt.Sprintf("Username: %s\nBucket: %s\nAccess: %s\n", m.nameInput.Value(), m.pendingBucket, permissionLabel(m.pendingPermission))
 		if m.partialCreate {
 			return s + "\nCreation stopped after creating the user.\nReview the existing user in IAM.\nDo not repeat Create.\n" + helpStyle.Render("esc: back")
@@ -1182,7 +1277,7 @@ func (m usersModel) viewContent() string {
 	return s + "\n" + helpStyle.Render("enter: access K: keys c: new d: delete r: refresh /: filter")
 }
 func (m usersModel) viewDetail() string {
-	s := m.userHeading("Users > "+m.detailUser, "Bucket access: "+m.detailUser) + m.notice(m.detailMessage, m.detailError)
+	s := m.userHeading("Users > "+m.detailUser, "Bucket access: "+m.detailUser) + m.errorNotice(m.detailMessage, m.detailError, m.detailErr)
 	if m.detailLoading {
 		return s + "Loading access...\n" + helpStyle.Render("r: retry  esc: back")
 	}
@@ -1212,13 +1307,18 @@ func (m usersModel) viewBucketPicker(create bool) string {
 	if create {
 		title = "New user: choose bucket"
 	}
-	s := m.userHeading("Users > Bucket", title) + m.notice(m.message, m.messageError)
+	s := m.userHeading("Users > Bucket", title) + m.errorNotice(m.message, m.messageError, m.messageErr)
 	if m.loading || m.detailLoading {
 		return s + "Loading buckets...\n" + helpStyle.Render("r: retry  esc: back")
 	}
+	if m.pickerErr != nil {
+		s += m.errorNotice("Error: "+errorLine(m.pickerErr), true, m.pickerErr)
+	}
 	indices := m.bucketIndices()
 	s += m.pickerFilter.view(len(indices), len(m.availableBuckets))
-	if len(indices) == 0 {
+	if len(indices) == 0 && m.pickerErr != nil && len(m.availableBuckets) == 0 {
+		s += viewBucketsUnavailable(m.pickerErr) + "\n"
+	} else if len(indices) == 0 {
 		s += "No matching buckets. Clear the filter or create a bucket.\n"
 	} else {
 		start, end := userBounds(m.pickerCursor, m.pickerOffset, len(indices), m.rows())
@@ -1239,7 +1339,7 @@ func (m usersModel) viewPickPerm() string {
 	return m.userHeading("Users > "+m.detailUser+" > Permission", "Choose permission") + "Bucket: " + m.pendingBucket + "\nCurrent: " + permissionLabel(m.pendingOld) + "\n\n" + permissionChoices() + "\n" + helpStyle.Render("1/2/3: choose  esc: back")
 }
 func (m usersModel) viewConfirmRemove() string {
-	s := m.userHeading("Users > "+m.detailUser+" > Review", "Review permission change") + m.notice(m.detailMessage, m.detailError)
+	s := m.userHeading("Users > "+m.detailUser+" > Review", "Review permission change") + m.errorNotice(m.detailMessage, m.detailError, m.detailErr)
 	s += fmt.Sprintf("User: %s\nBucket: %s\nCurrent: %s\n", m.detailUser, m.pendingBucket, permissionLabel(m.pendingOld))
 	if m.pendingAction == "remove" {
 		s += "Requested: Remove bucket access\n"
@@ -1252,7 +1352,7 @@ func (m usersModel) viewConfirmRemove() string {
 	return s + "\n" + helpStyle.Render("enter: Apply  esc: cancel")
 }
 func (m usersModel) viewKeys() string {
-	s := m.userHeading("Users > "+m.detailUser+" > Keys", "Access keys: "+m.detailUser) + m.notice(m.detailMessage, m.detailError)
+	s := m.userHeading("Users > "+m.detailUser+" > Keys", "Access keys: "+m.detailUser) + m.errorNotice(m.detailMessage, m.detailError, m.detailErr)
 	if m.mode != usersKeys {
 		if m.keyAction == "create" {
 			s += "Create new key. Existing keys remain active.\n\n1. Save or copy the new secret.\n2. Update dependent applications.\n3. Select the old key and explicitly deactivate it.\n4. Verify applications before deleting the old key.\n"
@@ -1307,7 +1407,7 @@ func (m usersModel) viewCredentials() string {
 	if m.creds.returnKeys {
 		s += "Existing keys remain active. Update applications first.\n"
 	}
-	s += m.notice(m.creds.saveError, true) + m.notice(m.creds.message, false)
+	s += m.errorNotice(m.creds.saveError, true, m.creds.saveErr) + m.notice(m.creds.message, false)
 	if m.creds.saved {
 		s += "Saved: " + m.creds.savePath + "\n"
 	}

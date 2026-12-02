@@ -218,7 +218,7 @@ func TestOldBrowseFailureDoesNotClearNewerRequest(t *testing.T) {
 	m.loading = true
 	m.browseRequests.Store(2)
 	m, _ = m.update(bucketErrorMsg{err: errors.New("old failure"), kind: "browse", bucket: "bucket", prefix: "folder/", request: 1})
-	if m.err != nil || !m.loading {
+	if m.anyError() != nil || !m.loading {
 		t.Fatal("old failure replaced newer operation")
 	}
 }
@@ -247,7 +247,7 @@ func TestFolderFailurePreservesInputAndMatchingError(t *testing.T) {
 		t.Fatal("folder failure lost retry input")
 	}
 	m, _ = m.update(browseLoadedMsg{bucket: "bucket"})
-	if m.err == nil {
+	if m.errorFor("folder") == nil {
 		t.Fatal("unrelated listing success cleared a failed mutation")
 	}
 }

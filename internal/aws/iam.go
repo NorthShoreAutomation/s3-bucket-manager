@@ -71,6 +71,10 @@ type summaryError struct {
 func (e *summaryError) Error() string { return e.msg }
 func (e *summaryError) Unwrap() error { return e.first }
 
+// Summary returns the error text, which is already one plain line built
+// from Message, for callers that show errors on screen.
+func (e *summaryError) Summary() string { return e.msg }
+
 // summarize returns nil for no errors, otherwise one error of the form
 // "<what> for N user(s): <Message of first>".
 func summarize(what string, errs []error) error {

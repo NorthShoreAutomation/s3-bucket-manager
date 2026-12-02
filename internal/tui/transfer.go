@@ -59,7 +59,7 @@ func (m bucketsModel) checkUploadDestination() tea.Cmd {
 func (m bucketsModel) prepareDownload(item awsClient.BrowseItem) (bucketsModel, tea.Cmd) {
 	destination, err := filepath.Abs(filepath.Base(item.Key))
 	if err != nil {
-		m.err = err
+		m.setError("transfer", err)
 		return m, nil
 	}
 	input := textinput.New()
@@ -152,7 +152,7 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	m.transferLastTime = time.Now()
 	m.transferLastDone = 0
 	m.transferRate = 0
-	m.err = nil
+	m.clearError("transfer", "other")
 	m.cancelling = false
 	m.transferLabel = "Downloading " + r.name
 	if r.upload {
@@ -163,17 +163,17 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 		if r.upload {
 			f, err := os.Open(r.source)
 			if err != nil {
-				return bucketErrorMsg{err: err, bucket: bucket.name}
+				return bucketErrorMsg{err: err, kind: "transfer", bucket: bucket.name}
 			}
 			defer f.Close()
 			info, err := f.Stat()
 			if err != nil {
-				return bucketErrorMsg{err: err, bucket: bucket.name}
+				return bucketErrorMsg{err: err, kind: "transfer", bucket: bucket.name}
 			}
 			snap.Store(&progress.Snapshot{Total: info.Size()})
 			reader := progress.NewReader(f, func(done int64) { snap.Store(&progress.Snapshot{Done: done, Total: info.Size()}) })
 			if err := m.client.UploadStreamConditional(ctx, bucket.name, r.key, bucket.region, reader, awsClient.AutoPartSize(info.Size()), 0, r.condition); err != nil {
-				return bucketErrorMsg{err: err, bucket: bucket.name}
+				return bucketErrorMsg{err: err, kind: "transfer", bucket: bucket.name}
 			}
 			return uploadDoneMsg{filename: r.key}
 		}
@@ -187,7 +187,7 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 			return m.client.DownloadFile(ctx, bucket.name, r.key, bucket.region, writer, 0, 0)
 		})
 		if err != nil {
-			return bucketErrorMsg{err: err, bucket: bucket.name}
+			return bucketErrorMsg{err: err, kind: "transfer", bucket: bucket.name}
 		}
 		return downloadDoneMsg{filename: r.name, path: r.path.Value()}
 	})
@@ -208,7 +208,7 @@ func (m bucketsModel) viewTransferReview() string {
 		body += "Source: s3://" + m.currentBucketName() + "/" + r.key + "\n"
 	}
 	if r.err != nil {
-		body += "Error: " + uploadFailureText(r.err, r.unverifiable) + "\nUse r to edit and retry."
+		body += errorStyle.Render("Error: "+uploadFailureText(r.err, r.unverifiable)) + "\nUse r to edit and retry.  " + m.detailsKey() + ": Details"
 	} else if !r.editing && !r.checked {
 		body += "Checking destination..."
 	}
@@ -236,5 +236,5 @@ func uploadFailureText(err error, unverifiable bool) string {
 	if unverifiable && awsClient.Explain(err).Kind == awsClient.KindPrecondition {
 		return "An object already exists at this key. Nothing was overwritten."
 	}
-	return awsClient.Message(err)
+	return errorLine(err)
 }
