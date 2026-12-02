@@ -16,6 +16,10 @@ import (
 	"time"
 )
 
+// maxAPIResponse bounds the WeTransfer API answer, which is a small JSON
+// object.
+const maxAPIResponse = 1 << 20
+
 const (
 	wtUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:102.0) Gecko/20100101 Firefox/102.0"
 	wtAPIURL    = "https://wetransfer.com/api/v4/transfers/%s/download"
@@ -163,9 +167,12 @@ func postDownload(ctx context.Context, client *http.Client, transferID, secHash,
 	}
 	defer resp.Body.Close()
 
-	respBody, readErr := io.ReadAll(resp.Body)
+	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxAPIResponse+1))
 	if readErr != nil {
 		return "", fmt.Errorf("could not read wetransfer download response: %w", readErr)
+	}
+	if len(respBody) > maxAPIResponse {
+		return "", errors.New("wetransfer download response is too large")
 	}
 
 	if resp.StatusCode != http.StatusOK {

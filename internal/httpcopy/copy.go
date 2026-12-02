@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/dcorbell/s3m/internal/httpresolve"
 	"github.com/dcorbell/s3m/internal/progress"
@@ -49,6 +50,10 @@ type Options struct {
 	AllowPrivateNetwork bool
 	Conditional         bool    // require conditional destination protection
 	Condition           *string // nil requires absence; otherwise reviewed ETag
+
+	// idleTimeout is how long a read may wait for source data before the
+	// copy is stopped; 0 means defaultIdleTimeout. Tests shorten it.
+	idleTimeout time.Duration
 }
 
 // Uploader is the interface satisfied by *aws.Client.  Declaring it here keeps
@@ -105,11 +110,20 @@ func Run(ctx context.Context, up Uploader, opt Options) (key string, err error) 
 			opt.Progress(p)
 		}
 	}
-	resp, _, key, err := prepare(ctx, opt)
+	// The source request has its own context so a stalled read can be
+	// cancelled without cancelling the S3 upload's cleanup.
+	srcCtx, cancelSource := context.WithCancel(ctx)
+	defer cancelSource()
+	resp, _, key, err := prepare(srcCtx, opt)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close() //nolint:errcheck
+	idle := opt.idleTimeout
+	if idle <= 0 {
+		idle = defaultIdleTimeout
+	}
+	body := &idleReader{r: resp.Body, idle: idle, abort: cancelSource}
 
 	// Compute part size.
 	partSize := opt.PartSize
@@ -135,7 +149,7 @@ func Run(ctx context.Context, up Uploader, opt Options) (key string, err error) 
 			})
 		}
 	}
-	cr := progress.NewReader(resp.Body, onRead)
+	cr := progress.NewReader(body, onRead)
 
 	var uploadErr error
 	if opt.Conditional {

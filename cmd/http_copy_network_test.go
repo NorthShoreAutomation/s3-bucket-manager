@@ -55,3 +55,16 @@ func TestHTTPCopyRedactsWeTransferHash(t *testing.T) {
 		t.Fatalf("WeTransfer hash reached the terminal:\n%s", out)
 	}
 }
+
+func TestHTTPCopyOverwriteNeedsExplicitKey(t *testing.T) {
+	for _, dest := range []string{"s3://b/dir/", "s3://b/"} {
+		fake := &cliS3{location: "eu-west-2"}
+		code, _, stderr := runCLI(t, fake, "http-copy", "--overwrite", "--allow-private-network", sourceServer(t), dest)
+		if code == 0 || fake.put != nil || fake.headCalls != 0 {
+			t.Fatalf("%s: code %d put %v", dest, code, fake.put)
+		}
+		if !strings.Contains(stderr, "--overwrite needs an explicit destination key") {
+			t.Fatalf("stderr:\n%s", stderr)
+		}
+	}
+}

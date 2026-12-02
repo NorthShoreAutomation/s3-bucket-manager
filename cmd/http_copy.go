@@ -40,7 +40,8 @@ The --part-size flag accepts human-readable sizes such as 128MiB, 64MB, 1GiB,
 or a plain integer (bytes). MB and MiB are treated as equivalent binary units
 (1 MiB = 1 048 576 bytes) for simplicity, since S3 documentation conflates them.
 
-An existing object is never replaced unless --overwrite is given. With
+An existing object is never replaced unless --overwrite is given.
+--overwrite needs an explicit destination key (no trailing slash). With
 --overwrite the object is replaced only if it has not changed since it was
 checked; if the check itself is denied, it is replaced unconditionally.
 
@@ -147,6 +148,12 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 	bucket, key, err := parseS3Dest(dest)
 	if err != nil {
 		return err
+	}
+
+	// With a trailing slash the server's file name picks the key, so
+	// --overwrite would let the server choose which object to replace.
+	if httpCopyOverwrite && (key == "" || strings.HasSuffix(key, "/")) {
+		return fmt.Errorf("--overwrite needs an explicit destination key, e.g. s3://%s/%sname.ext", bucket, key)
 	}
 
 	if httpCopyConcurrency < 0 {
@@ -291,15 +298,10 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 // prepareOverwrite makes the upload replace only the object it saw. When the
 // destination cannot be read, the user asked to overwrite, so it warns and
 // uploads unconditionally.
+//
+// opts.Key is always explicit here: runHTTPCopy refuses --overwrite with a
+// trailing-slash destination.
 func prepareOverwrite(ctx context.Context, client *awsClient.Client, opts *httpcopy.Options, warnings io.Writer) error {
-	if opts.Key == "" || strings.HasSuffix(opts.Key, "/") {
-		// The file name comes from the source; learn it before checking.
-		resolved, err := httpcopy.Resolve(ctx, *opts)
-		if err != nil {
-			return err
-		}
-		opts.URL, opts.Key = resolved.URL, resolved.Key
-	}
 	condition, err := client.ObjectWriteCondition(ctx, opts.Bucket, opts.Key, opts.Region)
 	switch {
 	case err == nil:

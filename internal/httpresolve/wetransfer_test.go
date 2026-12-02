@@ -226,3 +226,13 @@ func TestResolveDirectLink_rejectsUnsafeDirectLink(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveDirectLink_boundsResponse(t *testing.T) {
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return makeResponse(http.StatusOK, `{"direct_link":"https://download.example/abc","pad":"`+strings.Repeat("x", 2<<20)+`"}`), nil
+	})
+	_, _, err := ResolveDirectLink(context.Background(), clientWithTransport(rt), "https://wetransfer.com/downloads/TID/HASH")
+	if err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("err = %v, want a size error", err)
+	}
+}
