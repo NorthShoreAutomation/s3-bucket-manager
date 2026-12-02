@@ -45,6 +45,8 @@ func renderPanel(title, body, footer string, width, height int) string {
 	return renderScrollablePanel(title, body, footer, width, height, 0)
 }
 
+// renderScrollablePanel draws a full-size boxed panel with title in the top
+// border and footer in the bottom border. The body wraps and scrolls.
 func renderScrollablePanel(title, body, footer string, width, height, offset int) string {
 	if width <= 0 {
 		width = 80
@@ -52,14 +54,23 @@ func renderScrollablePanel(title, body, footer string, width, height, offset int
 	if height <= 0 {
 		height = 24
 	}
-	footer = truncate(footer, width)
-	head := truncate(title, width) + "\n" + separator(width)
-	lines := strings.Split(strings.TrimRight(wrapText(body, width), "\n"), "\n")
-	available := max(1, height-4)
+	lines := strings.Split(strings.TrimRight(wrapText(body, innerWidth(width)), "\n"), "\n")
+	available := max(1, height-2)
 	offset = max(0, min(offset, max(0, len(lines)-available)))
-	lines = lines[offset:]
-	if len(lines) > available {
-		lines = lines[:available]
+	return panel{tabs: []string{title}, lines: lines[offset:], footer: footer}.render(width, height)
+}
+
+// renderUnboxed draws a title, a body and a footer pinned to the last line
+// without side borders, for text the user copies by hand.
+func renderUnboxed(title, body, footer string, width, height int) string {
+	lines := strings.Split(strings.TrimRight(wrapText(body, max(1, width)), "\n"), "\n")
+	rows := max(1, height-3)
+	if len(lines) > rows {
+		lines = lines[:rows]
 	}
-	return fitTerminal(head+"\n"+strings.Join(lines, "\n")+"\n"+helpStyle.Render(footer), width, height)
+	for len(lines) < rows {
+		lines = append(lines, "")
+	}
+	head := activeTabStyle.Render(truncate(title, width)) + "\n" + separator(width)
+	return fitTerminal(head+"\n"+strings.Join(lines, "\n")+"\n"+helpStyle.Render(truncate(footer, width)), width, height)
 }

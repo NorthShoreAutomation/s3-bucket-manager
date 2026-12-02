@@ -384,7 +384,7 @@ func (m shareModel) View(width, height int) string {
 		body = line + "\n\n" + body
 	}
 	if m.stage == shareReview || m.stage == shareShorter || m.stage == shareResult {
-		lines := strings.Split(wrapText(body, max(1, width)), "\n")
+		lines := strings.Split(wrapText(body, innerWidth(width)), "\n")
 		visible := max(1, height-4)
 		start := min(m.bodyOffset, max(0, len(lines)-visible))
 		body = strings.Join(lines[start:min(len(lines), start+visible)], "\n")
@@ -400,6 +400,10 @@ func (m shareModel) View(width, height int) string {
 		case shareLink:
 			footer = "Up/Down: Scroll  c: Copy  Esc: Back"
 		}
+	}
+	if m.stage == shareLink {
+		// No side borders here, so the wrapped link copies cleanly.
+		return renderUnboxed("Temporary download link", body, footer, width, height)
 	}
 	return renderPanel("Temporary download link", body, footer, width, height)
 }

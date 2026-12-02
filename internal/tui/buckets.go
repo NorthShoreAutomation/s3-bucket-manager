@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/atotto/clipboard"
 	bubprogress "github.com/charmbracelet/bubbles/progress"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -31,8 +33,9 @@ type bucketItem struct {
 	statsUpdated  time.Time
 	managedPublic bool
 	policyKnown   bool
-	level         string // own s3m policy level, e.g. "Read + Write"; empty if not from the policy
-	statsNote     string // why statistics are unavailable, e.g. a denied CloudWatch read
+	statsChecked  bool   // a statistics read has finished
+	statsErr      error  // why statistics are unknown, if a read failed
+	access        string // access level from a fallback source; empty when unknown
 }
 
 type prefixItem struct {
@@ -165,6 +168,18 @@ type bucketsModel struct {
 	bulkDeleteCancel context.CancelFunc
 	bulkDeleting     bool
 
+	// filePanel is the file Enter opened, shown in a small panel.
+	filePanel     *awsClient.BrowseItem
+	filePanelNote string
+	copyText      func(string) error // clipboard writer; nil uses the system clipboard
+	// uploadChooser is the u dialog; uploadChoice 0 is local, 1 is URL.
+	uploadChooser bool
+	uploadChoice  int
+	// Open bucket by name (o).
+	openInput     textinput.Model
+	openResolving bool
+	openRequest   uint64
+
 	// Bucket list without s3:ListAllMyBuckets: built from the own s3m policy
 	// and the remembered buckets.
 	listDenied      bool
@@ -173,8 +188,6 @@ type bucketsModel struct {
 	recent          []recentBucket
 	knownRegions    map[string]string
 	regionRequested map[string]bool
-	openInput       textinput.Model
-	openResolving   bool // the bucket typed into "Open bucket by name" is being looked up
 }
 
 func newBucketsModel(client *awsClient.Client) bucketsModel {
@@ -193,9 +206,6 @@ func newBucketsModel(client *awsClient.Client) bucketsModel {
 	ci2 := textinput.New()
 	ci2.Placeholder = "type yes to confirm"
 	ci2.CharLimit = 10
-	oi := textinput.New()
-	oi.Placeholder = "bucket-name"
-	oi.CharLimit = 63
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 	sp.Style = lipgloss.NewStyle().Foreground(colorPrimary)
@@ -203,6 +213,9 @@ func newBucketsModel(client *awsClient.Client) bucketsModel {
 		bubprogress.WithDefaultGradient(),
 		bubprogress.WithoutPercentage(),
 	)
+	oi := textinput.New()
+	oi.Placeholder = "bucket-name or s3://bucket/path"
+	oi.CharLimit = 255
 	return bucketsModel{
 		client:           client,
 		nameInput:        ti,
@@ -265,6 +278,7 @@ func (m bucketsModel) loadBucketStatsCmd() tea.Cmd {
 				sizeBytes: stats.SizeBytes,
 				known:     err == nil && stats.Known,
 				updated:   stats.UpdatedAt,
+				err:       err,
 			}
 		})
 	}
@@ -308,6 +322,15 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			m.dialogOffset++
 		}
 		return m, nil
+	}
+	if key, ok := msg.(tea.KeyMsg); ok && m.filePanel != nil {
+		return m.updateFilePanel(key)
+	}
+	if key, ok := msg.(tea.KeyMsg); ok && m.uploadChooser {
+		return m.updateUploadChooser(key)
+	}
+	if key, ok := msg.(tea.KeyMsg); ok && m.mode == bucketsOpenByName {
+		return m.updateOpenByName(key)
 	}
 	if key, ok := msg.(tea.KeyMsg); ok && !m.filterActive && !m.userPickerFilter.active && !m.mutationPending {
 		if err := m.visibleError(); err != nil && key.String() == m.detailsKey() {
@@ -507,6 +530,8 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 				m.fullBuckets[i].sizeBytes = msg.sizeBytes
 				m.fullBuckets[i].statsKnown = msg.known
 				m.fullBuckets[i].statsUpdated = msg.updated
+				m.fullBuckets[i].statsChecked = true
+				m.fullBuckets[i].statsErr = msg.err
 			}
 		}
 		for i := range m.items {
@@ -515,6 +540,8 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 				m.items[i].sizeBytes = msg.sizeBytes
 				m.items[i].statsKnown = msg.known
 				m.items[i].statsUpdated = msg.updated
+				m.items[i].statsChecked = true
+				m.items[i].statsErr = msg.err
 				break
 			}
 		}
@@ -583,6 +610,8 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			focus = m.browseItems[m.browseCursor].Key
 		}
 		selection := m.browseSelected
+		// Folders first, each group in listing order.
+		sort.SliceStable(msg.items, func(i, j int) bool { return msg.items[i].IsFolder && !msg.items[j].IsFolder })
 		m.fullBrowse = append([]awsClient.BrowseItem{}, msg.items...)
 		m.browseItems = msg.items
 		if m.filterScope == "files" {
@@ -656,11 +685,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		}
 		msg.bucket.policyKnown = m.items[m.cursor].policyKnown
 		msg.bucket.managedPublic = m.items[m.cursor].managedPublic
-		msg.bucket.level = m.items[m.cursor].level
-		msg.bucket.statsNote = ""
-		if f := awsClient.Explain(msg.statsErr); f != nil && f.Kind == awsClient.KindDenied {
-			msg.bucket.statsNote = "not permitted (" + f.Action + ")"
-		}
+		msg.bucket.access = m.items[m.cursor].access
 		m.items[m.cursor] = msg.bucket
 		return m, nil
 
@@ -843,20 +868,6 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 	return m, nil
 }
 
-// visibleRows returns how many bucket rows fit on screen.
-// Accounts for breadcrumb, title, header, help line, and padding.
-func (m bucketsModel) visibleRows() int {
-	overhead := 8
-	if m.listDenied {
-		overhead++ // source note
-	}
-	avail := m.height - overhead
-	if avail < 1 {
-		avail = 1
-	}
-	return avail
-}
-
 func (m bucketsModel) updateList(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	if m.loading && msg.String() != "r" {
 		return m, nil
@@ -901,7 +912,9 @@ func (m bucketsModel) updateList(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		m.nameInput.SetValue("")
 		m.nameInput.Focus()
 		return m, textinput.Blink
-	case "d":
+	case "o":
+		return m.beginOpenByName()
+	case "x":
 		if len(m.items) > 0 {
 			m.clearError("delete-bucket")
 			m.mode = bucketsConfirmDeleteNonEmpty
@@ -913,30 +926,28 @@ func (m bucketsModel) updateList(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	case "r":
 		m.loading = true
 		return m, m.init()
-	case "o":
-		m.clearError("open")
-		m.mode = bucketsOpenByName
-		m.openInput.SetValue("")
-		m.openInput.Focus()
-		return m, textinput.Blink
 	case "enter", "right", "l":
 		if len(m.items) > 0 {
-			selectedName := m.items[m.cursor].name
-			m.clearFilter()
-			for i, item := range m.items {
-				if item.name == selectedName {
-					m.cursor = i
-					break
-				}
-			}
-			return m.openSelectedBucket()
+			return m.openBucketNamed(m.items[m.cursor].name)
 		}
 	}
 	return m, nil
 }
 
-// openSelectedBucket opens the bucket under the cursor on its Files tab.
-func (m bucketsModel) openSelectedBucket() (bucketsModel, tea.Cmd) {
+// openBucketNamed opens the named bucket from the list on its Files tab.
+func (m bucketsModel) openBucketNamed(name string) (bucketsModel, tea.Cmd) {
+	m.clearFilter()
+	found := false
+	for i, item := range m.items {
+		if item.name == name {
+			m.cursor = i
+			found = true
+			break
+		}
+	}
+	if !found {
+		return m, nil
+	}
 	m.mode = bucketDetail
 	m.detailTab = 0
 	m.browsePrefix = ""
@@ -944,8 +955,10 @@ func (m bucketsModel) openSelectedBucket() (bucketsModel, tea.Cmd) {
 	m.fullBrowse = nil
 	m.browseCursor = 0
 	m.browseOffset = 0
+	m.browseSelected = nil
 	m.detailCursor = 0
 	m.detailMessage = ""
+	m.filePanel = nil
 	m.resetPrefixState()
 	m.clearError(bucketErrorKinds...)
 	m.items[m.cursor].policyKnown = false
@@ -1138,13 +1151,13 @@ func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	maxRow := len(m.bucketUsers) + len(m.prefixes)
 	switch msg.String() {
 	case "up", "k":
-		m.detailCursor = max(0, m.detailCursor-1)
+		m.moveAccessCursor(-1)
 	case "down", "j":
-		m.detailCursor = min(maxRow, m.detailCursor+1)
+		m.moveAccessCursor(1)
 	case "pgup":
-		m.detailCursor = max(0, m.detailCursor-m.browseVisibleRows())
+		m.moveAccessCursor(-m.browseVisibleRows())
 	case "pgdown":
-		m.detailCursor = min(maxRow, m.detailCursor+m.browseVisibleRows())
+		m.moveAccessCursor(m.browseVisibleRows())
 	case "e", "enter":
 		if m.cursorSection() == "users" {
 			idx := m.userIndex()
@@ -1175,7 +1188,7 @@ func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			}
 			return userPickerLoadedMsg{bucket: bucket, items: items}
 		}
-	case "d":
+	case "x":
 		if m.cursorSection() == "users" && m.userIndex() >= 0 && m.userIndex() < len(m.bucketUsers) {
 			m.mode = bucketDetailConfirmRemoveUser
 		}
@@ -1588,6 +1601,8 @@ func (m bucketsModel) loadDirectBucketMetadata() tea.Cmd {
 		item.sizeBytes = stats.SizeBytes
 		item.statsKnown = statsErr == nil && stats.Known
 		item.statsUpdated = stats.UpdatedAt
+		item.statsChecked = true
+		item.statsErr = statsErr
 
 		item.isPublic, item.accessKnown, msg.publicErr = m.client.PublicAccessStatus(ctx, bucket.name, item.region)
 
@@ -1633,7 +1648,12 @@ func (m bucketsModel) renderTransferProgress() string {
 	}
 
 	label := m.transferLabel
-	bar := m.transferBar.View()
+	// A btop-style meter; with an unknown total the meter stays empty.
+	fraction := 0.0
+	if snap.Total > 0 {
+		fraction = float64(snap.Done) / float64(snap.Total)
+	}
+	bar := meterBar(fraction, min(48, innerWidth(m.width)-2))
 
 	done := formatSize(snap.Done)
 	rate := progress.FormatRate(m.transferRate)
@@ -1655,79 +1675,6 @@ func (m bucketsModel) renderTransferProgress() string {
 	return fmt.Sprintf("  %s\n  %s\n  %s\n", label, bar, dimStyle.Render(status))
 }
 
-// --- Views ---
-
-func (m bucketsModel) view() (content string) {
-	defer func() { content = fitTerminal(content, m.width, m.height) }()
-	if m.inspectText != "" {
-		title := m.inspectTitle
-		if title == "" {
-			title = "File details"
-		}
-		return renderScrollablePanel(title, m.inspectText, "Up/Down: Scroll  Esc: Back", m.width, m.height, m.dialogOffset)
-	}
-	switch m.mode {
-	case bucketDetail, bucketDetailAddPrefix, bucketDetailAddFolder, bucketDetailConfirm, bucketDetailDeleteFolder, bucketDetailDeleteSelection:
-		return m.viewDetail()
-	case bucketDetailPickUser:
-		return m.viewPickUser()
-	case bucketDetailPickPerm:
-		return m.viewPickPerm()
-	case bucketDetailConfirmRemoveUser:
-		return m.viewConfirmRemoveUser()
-	default:
-		return m.viewList()
-	}
-}
-
-func (m bucketsModel) viewPickUser() string {
-	body := m.userPickerFilter.view(len(m.availableUsers), len(m.userPickerSource))
-	err := m.errorFor("picker", "other")
-	if err != nil {
-		body += truncate(errorStatus(err, m.detailsKey(), m.width), max(1, m.width)) + "\n"
-	}
-	if m.loading {
-		body += "Loading managed users..."
-	} else if len(m.availableUsers) == 0 && err != nil {
-		body += "Managed users could not be loaded. Esc returns to Access."
-	} else if len(m.availableUsers) == 0 {
-		body += "No matching users. Clear the filter or refresh Managed users."
-	}
-	rows := m.browseVisibleRows()
-	cursor, offset := viewportBounds(m.userPickerCursor, m.userPickerOffset, len(m.availableUsers), rows)
-	for i := offset; i < min(len(m.availableUsers), offset+rows); i++ {
-		marker := "  "
-		if i == cursor {
-			marker = "> "
-		}
-		body += marker + m.availableUsers[i].name + "\n"
-	}
-	return renderPanel("Assign user to "+m.currentBucketName(), body, "/: Filter  Enter: Select  Esc: Cancel", m.width, m.height)
-}
-
-func (m bucketsModel) viewPickPerm() string {
-	bucket := m.items[m.cursor]
-	s := breadcrumbStyle.Render(fmt.Sprintf("dashboard > buckets > %s > Add user", bucket.name)) + "\n"
-	s += screenTitleStyle.Render(fmt.Sprintf("Permission for %q:", m.pendingUser)) + "\n\n"
-
-	s += "  [1] read\n"
-	s += "  [2] read-write\n"
-	s += "  [3] read-write-delete\n\n"
-
-	s += helpStyle.Render("  Press 1, 2, or 3  [esc] Cancel")
-	return s
-}
-
-func (m bucketsModel) viewConfirmRemoveUser() string {
-	bucket := m.items[m.cursor]
-	s := breadcrumbStyle.Render(fmt.Sprintf("dashboard > buckets > %s", bucket.name)) + "\n"
-	idx := m.userIndex()
-	if idx >= 0 && idx < len(m.bucketUsers) {
-		s += warningStyle.Render(fmt.Sprintf("Remove %q access to this bucket? [y/N]", m.bucketUsers[idx].username))
-	}
-	return s
-}
-
 // --- File Browser ---
 
 func (m bucketsModel) loadBrowse() tea.Cmd {
@@ -1742,18 +1689,6 @@ func (m bucketsModel) loadBrowse() tea.Cmd {
 		}
 		return browseLoadedMsg{items: items, bucket: bucket.name, prefix: prefix, request: request}
 	}
-}
-
-func (m bucketsModel) browseVisibleRows() int {
-	overhead := 9
-	if m.statusText() != "" {
-		overhead++
-	}
-	avail := m.height - overhead
-	if avail < 1 {
-		avail = 1
-	}
-	return avail
 }
 
 func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
@@ -1843,6 +1778,11 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			m.loading = true
 			return m, tea.Batch(m.spinner.Tick, m.loadBrowse())
 		}
+		if m.browseCursor >= 0 && m.browseCursor < len(m.browseItems) && msg.String() == "enter" {
+			item := m.browseItems[m.browseCursor]
+			m.filePanel = &item
+			m.filePanelNote = ""
+		}
 	case "left", "h", "esc":
 		if m.transferSnap != nil && m.transferCancel != nil {
 			m.transferCancel()
@@ -1894,9 +1834,7 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 				m.browseSelected[item.Key] = true
 			}
 		}
-	case "c":
-		return m.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
-	case "d":
+	case "x":
 		if m.browseCursor < len(m.browseItems) {
 			if len(m.browseSelected) > 0 {
 				files, folders := m.selectedBrowseCounts()
@@ -1951,7 +1889,7 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			m.confirmInput2.Focus()
 			return m, textinput.Blink
 		}
-	case "g":
+	case "d":
 		if m.browseCursor >= 0 && m.browseCursor < len(m.browseItems) && !m.browseItems[m.browseCursor].IsFolder {
 			return m.prepareDownload(m.browseItems[m.browseCursor])
 		}
@@ -1968,26 +1906,75 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		m.prefixInput.SetValue("")
 		m.prefixInput.Focus()
 		return m, textinput.Blink
-	case "p":
-		// Open local file picker for upload
-		fp := newFilePicker()
-		fp.width = m.width
-		fp.height = m.height
-		fp = fp.loadDir()
-		m.filePicker = fp
-		m.showFilePicker = true
+	case "u":
+		m.uploadChooser = true
+		m.uploadChoice = 0
 		return m, nil
-	case "U":
-		// Open URL upload modal
-		bucket := m.items[m.cursor]
-		um := newURLUpload(m.client, bucket.name, bucket.region, m.browsePrefix)
-		um.width = m.width
-		m.urlUpload = &um
-		return m, m.urlUpload.Init()
 	case "r":
 		m.loading = true
 		m.access.forgetProbe(m.currentBucketName(), m.browsePrefix)
 		return m, tea.Batch(m.spinner.Tick, m.loadBrowse())
+	}
+	return m, nil
+}
+
+// openLocalUpload opens the local file picker for an upload.
+func (m bucketsModel) openLocalUpload() (bucketsModel, tea.Cmd) {
+	fp := newFilePicker()
+	fp.width = m.width
+	fp.height = m.height
+	fp = fp.loadDir()
+	m.filePicker = fp
+	m.showFilePicker = true
+	return m, nil
+}
+
+// openURLUpload opens the upload-from-URL flow.
+func (m bucketsModel) openURLUpload() (bucketsModel, tea.Cmd) {
+	bucket := m.items[m.cursor]
+	um := newURLUpload(m.client, bucket.name, bucket.region, m.browsePrefix)
+	um.width = m.width
+	m.urlUpload = &um
+	return m, m.urlUpload.Init()
+}
+
+// updateUploadChooser handles the u dialog: From this computer or From a URL.
+func (m bucketsModel) updateUploadChooser(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
+	switch msg.String() {
+	case "tab", "shift+tab", "up", "down":
+		m.uploadChoice = 1 - m.uploadChoice
+	case "enter":
+		m.uploadChooser = false
+		if m.uploadChoice == 1 {
+			return m.openURLUpload()
+		}
+		return m.openLocalUpload()
+	case "esc":
+		m.uploadChooser = false
+	}
+	return m, nil
+}
+
+// updateFilePanel handles keys in the panel Enter opens on a file.
+func (m bucketsModel) updateFilePanel(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
+	item := *m.filePanel
+	switch msg.String() {
+	case "esc", "left", "q":
+		m.filePanel = nil
+	case "d", "s", "x":
+		m.filePanel = nil
+		return m.updateBrowse(msg)
+	case "i":
+		path := "s3://" + m.currentBucketName() + "/" + item.Key
+		copyText := m.copyText
+		if copyText == nil {
+			copyText = clipboard.WriteAll
+		}
+		if err := copyText(path); err != nil {
+			m.filePanelNote = "Couldn't copy; the full path is shown above."
+		} else {
+			m.filePanelNote = "Path copied."
+		}
 	}
 	return m, nil
 }

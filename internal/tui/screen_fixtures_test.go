@@ -86,11 +86,11 @@ func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
 		mode   usersMode
 		action string
 	}{
-		{usersList, "enter: access"}, {usersCreate, "New username:"}, {usersCreateBuckets, "enter: select"},
+		{usersList, "Enter open"}, {usersCreate, "New username:"}, {usersCreateBuckets, "enter: select"},
 		{usersCreatePerm, "1/2/3: choose"}, {usersCreateReview, "Create user"}, {usersConfirmDelete, "Delete user"},
-		{usersShowCreds, "enter: Done"}, {usersDetail, "enter: edit"}, {usersDetailPickBucket, "enter: select"},
+		{usersShowCreds, "enter: Done"}, {usersDetail, "e edit"}, {usersDetailPickBucket, "enter: select"},
 		{usersDetailPickPerm, "1/2/3: choose"}, {usersDetailConfirmRemove, "enter: Apply"}, {usersDetailReview, "enter: Apply"},
-		{usersKeys, "c: new key"}, {usersKeyReview, "Confirm action"}, {usersKeyDelete, "Confirm action"},
+		{usersKeys, "c create key"}, {usersKeyReview, "Confirm action"}, {usersKeyDelete, "Confirm action"},
 	}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 15}} {
 		for _, c := range cases {
@@ -121,14 +121,14 @@ func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
 		tab    int
 		action string
 	}{
-		{bucketsList, 0, "Enter: Open"}, {bucketsCreate, 0, "Enter: Continue"},
+		{bucketsList, 0, "Enter open"}, {bucketsCreate, 0, "Enter: Continue"},
 		{bucketsTypeDelete, 0, "Enter: Delete"}, {bucketsConfirmDelete, 0, "Enter: Delete"}, {bucketsConfirmDeleteNonEmpty, 0, "Enter: Delete"},
-		{bucketDetail, 0, "Enter: Open"}, {bucketDetail, 1, "Enter: Review edit"}, {bucketDetail, 2, "Tab: Next view"},
+		{bucketDetail, 0, "d download"}, {bucketDetail, 1, "Tab details"}, {bucketDetail, 2, "Tab files"},
 		{bucketDetailAddPrefix, 0, "Enter: Create folder"}, {bucketDetailAddFolder, 0, "Enter: Create folder"},
 		{bucketDetailConfirm, 0, "Enter: Apply"}, {bucketDetailDeleteFolder, 0, "Enter: Apply"},
 		{bucketDetailDeleteSelection, 0, "Enter: Apply"}, {bucketDetailPickUser, 0, "Select"},
 		{bucketDetailPickPerm, 0, "Press 1, 2, or 3"}, {bucketDetailConfirmRemoveUser, 1, "[y/N]"},
-		{bucketsOpenByName, 0, "Enter: Open"},
+		{bucketsOpenByName, 0, "Enter open"},
 	}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 15}} {
 		for _, c := range cases {
@@ -297,7 +297,7 @@ func (*fixtureIAM) ListAccessKeys(context.Context, *iam.ListAccessKeysInput, ...
 
 func TestUserLoadFinishesAfterSwitchingToBuckets(t *testing.T) {
 	a := NewApp(&awsClient.Client{IAM: &fixtureIAM{}})
-	next, cmd := a.Update(key("u"))
+	next, cmd := a.Update(key("U"))
 	a = next.(App)
 	if cmd == nil || a.users.listRequest == 0 {
 		t.Fatal("opening users must retain the new request identity")

@@ -424,24 +424,25 @@ func TestOwnPolicyFeedsHeaderAndDetails(t *testing.T) {
 		t.Fatalf("probed despite the policy: %d head, %d put, %d delete", h, p, d)
 	}
 	view := a.view()
-	if !strings.Contains(strings.Split(view, "\n")[0], "Access: Read + Write · managed-bucket") {
+	if !strings.Contains(strings.Split(view, "\n")[0], "Access: Read + Write") {
 		t.Fatalf("header:\n%s", view)
 	}
 	a.step(key("tab"))
 	a.step(key("tab"))
 	view = a.view()
 	for _, want := range []string{
-		"Your access with these credentials",
-		"Upload                allowed         (policy: Read + Write)",
-		"Delete                not permitted   (policy: Read + Write)",
-		"Change public access  not permitted   (bucket policy not readable)",
+		"YOUR ACCESS",
+		"Upload                 allowed (policy: Read + Write)",
+		"Delete                 not permitted (policy: Read + Write)",
+		"Change public access   not permitted (bucket policy not readable)",
 		`"Not checked yet" means s3m learns it the first time you try.`,
 	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("Details missing %q:\n%s", want, view)
 		}
 	}
-	assertNoRawIdentifiers(t, a.body())
+	// Details shows the account on purpose; nothing else may.
+	assertNoRawIdentifiers(t, strings.ReplaceAll(a.body(), "111122223333", ""))
 }
 
 func TestOwnAccessUnavailableMakesNoClaims(t *testing.T) {
@@ -502,7 +503,7 @@ func TestBucketListWithoutListAllMyBuckets(t *testing.T) {
 		t.Fatalf("regions = %v", regions)
 	}
 	view := a.view()
-	for _, want := range []string{noteFromBoth, "ACCESS", "Read + Write", "o: Open by name"} {
+	for _, want := range []string{noteFromBoth, "ACCESS", "Read + Write", "o open by name"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("list missing %q:\n%s", want, view)
 		}
@@ -540,7 +541,7 @@ func TestBucketListSourceNotes(t *testing.T) {
 			a.feed(a.app.Init())
 			view := a.view()
 			lines := strings.Split(view, "\n")
-			if len(lines) < 4 || !strings.Contains(lines[3], tc.note) {
+			if len(lines) < 4 || !strings.Contains(lines[2]+lines[3], tc.note) {
 				t.Fatalf("note under the title should be %q:\n%s", tc.note, view)
 			}
 			if tc.note == noteNoSource && (len(a.app.buckets.items) != 0 || strings.Contains(view, "Error")) {
@@ -560,7 +561,7 @@ func TestOpenByNameOpensAndRemembers(t *testing.T) {
 	a.feed(a.app.Init())
 
 	a.step(key("o"))
-	if a.app.buckets.mode != bucketsOpenByName || !strings.Contains(a.view(), "Open bucket by name") {
+	if a.app.buckets.mode != bucketsOpenByName || !strings.Contains(a.view(), "Open bucket") {
 		t.Fatalf("o did not open the dialog:\n%s", a.view())
 	}
 	a.typeText("Bad_Name")
@@ -600,7 +601,7 @@ func TestOpenByNameIsAvailableWhenListingWorks(t *testing.T) {
 	if got := bucketNames(a.app.buckets.items); fmt.Sprint(got) != "[listed]" {
 		t.Fatalf("buckets = %v", got)
 	}
-	if strings.Contains(a.view(), noteNoSource) || !strings.Contains(a.view(), "o: Open by name") {
+	if strings.Contains(a.view(), noteNoSource) || !strings.Contains(a.view(), "o open by name") {
 		t.Fatalf("list:\n%s", a.view())
 	}
 	a.step(key("o"))
@@ -664,13 +665,13 @@ func TestMetadataErrorsAreRecorded(t *testing.T) {
 	assertState(t, access, "direct-bucket", "", capReadPublic, stateDenied, sourceObserved)
 	assertState(t, access, "direct-bucket", "", capChangePublic, stateDenied, sourceDeduced)
 	assertState(t, access, "", "", capManageUsers, stateDenied, sourceDeduced)
-	if note := a.app.buckets.currentItem().statsNote; note != "not permitted (cloudwatch:GetMetricStatistics)" {
+	if note := statsUnavailable(a.app.buckets.currentItem()); !strings.Contains(note, "cloudwatch:GetMetricStatistics") {
 		t.Fatalf("stats note = %q", note)
 	}
 	a.step(key("tab"))
 	a.step(key("tab"))
 	view := a.view()
-	for _, want := range []string{"Daily CloudWatch statistics: not permitted (cloudwatch:GetMetricStatistics)", "Read public settings  not permitted   (s3:GetBucket"} {
+	for _, want := range []string{"cloudwatch:GetMetricStatistics", "Read public settings   not permitted (s3:GetBucket"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("Details missing %q:\n%s", want, view)
 		}
@@ -711,25 +712,28 @@ func TestActionResultsUpdateTheRecord(t *testing.T) {
 	assertState(t, access, "bucket-a", "docs/", capDownload, stateDenied, sourceObserved)
 }
 
-func TestHeaderShortensTheBucketNameFirst(t *testing.T) {
-	summary := accessSummary{label: "Read + Write", bucket: strings.Repeat("very-long-bucket-name-", 4)}
-	got := headerLine("Unknown", "default", "Unknown", summary, 120)
-	if ansi.StringWidth(got) != 120 || !strings.Contains(got, "Account: Unknown") || !strings.Contains(got, "Access: Read + Write · very-long") || !strings.HasSuffix(got, "…") {
-		t.Fatalf("header = %q (%d)", got, ansi.StringWidth(got))
+func TestTopBarShortensTheBucketNameFirst(t *testing.T) {
+	long := strings.Repeat("very-long-bucket-name-", 4)
+	left, right := topBarText(long, "us-west-2", "alice", "Read + Write", "work", 100)
+	if right != "alice · Access: Read + Write · profile work" || !strings.Contains(left, "…") || !strings.HasSuffix(left, "(us-west-2)") {
+		t.Fatalf("top bar = %q | %q", left, right)
 	}
-	// At 80 columns the account gives way so the level and bucket stay visible.
-	got = headerLine("111122223333", "dev-profile", "us-west-2", accessSummary{label: "Read + Write", bucket: "demo-media-archive"}, 80)
-	if got != "s3m  Profile: dev-profile  Region: us-west-2  Access: Read + Write · demo-media…" {
-		t.Fatalf("80-column header = %q", got)
+	if w := ansi.StringWidth(topBar(left, right, 100)); w != 100 {
+		t.Fatalf("width = %d", w)
 	}
-	// With no room for a bucket, the bucket goes and the level stays.
-	got = headerLine("111122223333", "a-very-long-profile-name", "ap-southeast-2", accessSummary{label: "Read + Write + Delete", bucket: "bucket"}, 80)
-	if !strings.HasSuffix(got, "Access: Read + Write + Delete") || strings.Contains(got, "Account") {
-		t.Fatalf("narrow header = %q", got)
+	// With no room left for an 8-column bucket name, the profile goes, then
+	// the access level; the identity stays.
+	left, right = topBarText(long, "ap-southeast-2", "alice", "Read + Write + Delete", "a-long-profile-name", 70)
+	if strings.Contains(right, "profile") || !strings.HasPrefix(right, "alice") {
+		t.Fatalf("narrow top bar = %q | %q", left, right)
 	}
-	// Without a summary the header is unchanged.
-	if got := headerLine("111122223333", "work", "us-east-1", accessSummary{}, 60); got != "s3m  Account: 111122223333  Profile: work  Region: us-east-1" {
-		t.Fatalf("header without a summary = %q", got)
+	left, right = topBarText(long, "ap-southeast-2", "alice", "Read + Write + Delete", "a-long-profile-name", 50)
+	if right != "alice" || !strings.HasPrefix(left, "s3m · ") {
+		t.Fatalf("narrowest top bar = %q | %q", left, right)
+	}
+	// Without a summary the bar just shows the identity.
+	if left, right := topBarText("", "", "alice", "", "alice", 60); left != "s3m" || right != "alice" {
+		t.Fatalf("top bar without a summary = %q | %q", left, right)
 	}
 }
 

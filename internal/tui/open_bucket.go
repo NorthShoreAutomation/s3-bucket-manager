@@ -1,0 +1,132 @@
+package tui
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+// bucketOpenResolvedMsg carries the region found for a bucket typed in the
+// open-by-name dialog.
+type bucketOpenResolvedMsg struct {
+	name, region string
+	request      uint64
+}
+
+// normalizeBucketName accepts "name", "s3://name" or "s3://name/path".
+func normalizeBucketName(input string) string {
+	name := strings.TrimSpace(input)
+	name = strings.TrimPrefix(name, "s3://")
+	if slash := strings.Index(name, "/"); slash >= 0 {
+		name = name[:slash]
+	}
+	return name
+}
+
+// beginOpenByName opens the o dialog.
+func (m bucketsModel) beginOpenByName() (bucketsModel, tea.Cmd) {
+	m.clearError("open")
+	m.mode = bucketsOpenByName
+	m.openResolving = false
+	m.openInput.SetValue("")
+	m.openInput.Focus()
+	return m, textinput.Blink
+}
+
+// updateOpenByName handles keys in the o dialog. Enter opens a listed
+// bucket directly; otherwise it resolves the region the way --bucket does,
+// in the background, then opens the bucket. The bucket is remembered once
+// its first listing succeeds and forgotten if that listing is denied or
+// finds no bucket (see rememberOpened and forgetIfGone).
+func (m bucketsModel) updateOpenByName(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
+	if m.openResolving {
+		if msg.String() == "esc" {
+			m.openResolving = false
+			m.openRequest++
+			m.mode = bucketsList
+			m.openInput.Blur()
+		}
+		return m, nil
+	}
+	switch msg.String() {
+	case "esc":
+		m.mode = bucketsList
+		m.openInput.Blur()
+		m.clearError("open")
+		return m, nil
+	case "enter":
+		name := normalizeBucketName(m.openInput.Value())
+		if name == "" {
+			return m, nil
+		}
+		if err := validateBucketName(name); err != nil {
+			m.setError("open", err)
+			return m, nil
+		}
+		m.clearError("open")
+		m.clearFilter()
+		for _, item := range m.items {
+			if item.name == name && item.region != "" {
+				m.openInput.Blur()
+				m.mode = bucketsList
+				return m.openBucketNamed(name)
+			}
+		}
+		m.openResolving = true
+		m.openRequest++
+		request, client := m.openRequest, m.client
+		return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
+			region := ""
+			if client != nil {
+				if client.S3 != nil {
+					ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+					defer cancel()
+					if resolved, err := client.GetBucketRegion(ctx, name); err == nil {
+						region = resolved
+					}
+				}
+				if region == "" {
+					region = client.Region
+				}
+			}
+			return bucketOpenResolvedMsg{name: name, region: region, request: request}
+		})
+	}
+	var cmd tea.Cmd
+	m.openInput, cmd = m.openInput.Update(msg)
+	return m, cmd
+}
+
+// openResolved adds the typed bucket to the list, unless it is already
+// listed, and opens it.
+func (m bucketsModel) openResolved(msg bucketOpenResolvedMsg) (bucketsModel, tea.Cmd) {
+	if m.mode != bucketsOpenByName || !m.openResolving || msg.request != m.openRequest {
+		return m, nil
+	}
+	m.openResolving = false
+	m.openInput.Blur()
+	m.mode = bucketsList
+	m.clearFilter()
+	m.setRegion(msg.name, msg.region)
+	listed := false
+	for i := range m.items {
+		if m.items[i].name == msg.name {
+			listed = true
+			if m.items[i].region == "" {
+				m.items[i].region = msg.region
+			}
+		}
+	}
+	if !listed {
+		item := bucketItem{name: msg.name, region: msg.region}
+		if level, ok := m.access.PolicyLevel(msg.name); ok {
+			item.access = levelLabel(level)
+		}
+		m.items = append(m.items, item)
+		m.fullBuckets = append(append([]bucketItem{}, m.fullBuckets...), item)
+	}
+	return m.openBucketNamed(msg.name)
+}

@@ -100,6 +100,11 @@ func (m bucketsModel) errorScope() []string {
 		switch m.detailTab {
 		case 1:
 			kinds = accessErrorKinds
+			// A denied user listing is explained in the Managed users
+			// section, so the status line does not repeat it.
+			if deniedIAM(m.errorFor("users")) {
+				kinds = []string{"prefixes", "picker", "access"}
+			}
 		case 2:
 			kinds = detailsErrorKinds
 		default:

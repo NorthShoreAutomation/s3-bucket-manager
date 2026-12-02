@@ -240,11 +240,17 @@ func TestDeniedListBucketsSuggestsOpeningABucket(t *testing.T) {
 	}
 	step(msg)
 	plain := ansi.Strip(app.View())
-	if !strings.Contains(plain, "This key can't list buckets. Press o to open one by name.") || !strings.Contains(plain, "o: Open by name") {
-		t.Fatalf("missing open-by-name hint:\n%s", plain)
+	for _, want := range []string{"This key can't list buckets. Press o to open one by name.", "o open by name"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("missing %q:\n%s", want, plain)
+		}
 	}
-	if strings.Contains(plain, "No buckets found") {
-		t.Fatalf("denied list shown as empty:\n%s", plain)
+	// The empty state replaces the error line, the table and the actions
+	// this key cannot take.
+	for _, unwanted := range []string{"No buckets found", "Error:", "NAME", "0 entries", "c create", "x delete", "U users"} {
+		if strings.Contains(plain, unwanted) {
+			t.Fatalf("denied list shows %q:\n%s", unwanted, plain)
+		}
 	}
 	assertNoRawIdentifiers(t, plain)
 }
@@ -326,7 +332,7 @@ func TestUsersBucketPickerShowsDeniedListBuckets(t *testing.T) {
 	}
 	step(cmd())
 	plain := ansi.Strip(app.View())
-	for _, want := range []string{"List buckets not permitted", "These credentials can't list buckets. Open one directly: s3m --bucket <name>", "e: Details"} {
+	for _, want := range []string{"List buckets not permitted", "These credentials can't list buckets.", "e: Details"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q:\n%s", want, plain)
 		}

@@ -1,0 +1,279 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/dcorbell/s3m/internal/model"
+)
+
+func TestMiddleTruncateKeepsTheExtension(t *testing.T) {
+	got := middleTruncate("ACME quarterly reconciliation export FINAL.xlsx", 24)
+	if ansi.StringWidth(got) != 24 || !strings.HasSuffix(got, ".xlsx") || !strings.Contains(got, "…") || !strings.HasPrefix(got, "ACME") {
+		t.Fatalf("middleTruncate = %q", got)
+	}
+	if got := middleTruncate("short.txt", 24); got != "short.txt" {
+		t.Fatalf("short names stay whole, got %q", got)
+	}
+	if got := middleTruncate("資料資料資料資料資料資料.txt", 12); ansi.StringWidth(got) > 12 {
+		t.Fatalf("wide glyphs overflow: %q", got)
+	}
+}
+
+func TestFitHintsKeepsPriorityAndTheLastHint(t *testing.T) {
+	hints := []keyHint{{"d", "download"}, {"u", "upload"}, {"s", "share"}, {"x", "delete"}, {"?", "commands"}}
+	got := plainHints(fitHints(hints, 40, true))
+	if got != "d download · u upload · ? commands" {
+		t.Fatalf("fitHints = %q", got)
+	}
+}
+
+func TestTopBarShowsBucketRegionAndIdentity(t *testing.T) {
+	a := layoutApp(100, 30)
+	bar := strings.Split(ansi.Strip(a.View()), "\n")[0]
+	if !strings.HasPrefix(bar, "s3m · demo-media-archive (us-west-2)") || !strings.HasSuffix(bar, "demo-uploader · profile dev-profile") {
+		t.Fatalf("top bar = %q", bar)
+	}
+	if strings.Contains(bar, "us-east-1") || strings.Contains(bar, "Account") {
+		t.Fatalf("top bar shows the client region or account: %q", bar)
+	}
+	a.screen = screenBuckets
+	a.buckets.mode = bucketsList
+	if bar := strings.Split(ansi.Strip(a.View()), "\n")[0]; !strings.HasPrefix(bar, "s3m ") || strings.Contains(bar, "demo-media") {
+		t.Fatalf("top bar outside a bucket = %q", bar)
+	}
+}
+
+func TestTopBarProfileSuffixOnlyWhenItDiffers(t *testing.T) {
+	if _, right := topBarText("", "", "example-user-01", "", "default", 100); right != "example-user-01 · profile default" {
+		t.Fatalf("right = %q", right)
+	}
+	if _, right := topBarText("", "", "alice", "Read", "alice", 100); right != "alice · Access: Read" {
+		t.Fatalf("right = %q", right)
+	}
+}
+
+func TestCallerIdentityName(t *testing.T) {
+	for arn, want := range map[string]string{
+		"arn:aws:iam::111122223333:user/team/alice":                 "alice",
+		"arn:aws:sts::111122223333:assumed-role/Admin/session-name": "Admin",
+		"arn:aws:sts::111122223333:federated-user/bob":              "bob",
+		"arn:aws:iam::111122223333:root":                            "root",
+		"arn:aws:iam::111122223333:user/evil\x1b[2J":                "evil[2J",
+		"": "",
+	} {
+		if got := callerIdentityName(arn); got != want {
+			t.Errorf("callerIdentityName(%q) = %q, want %q", arn, got, want)
+		}
+	}
+}
+
+func TestQuestionMarkOpensCommandsAndEnterRunsTheAction(t *testing.T) {
+	a := layoutApp(100, 30)
+	step(&a, key("m"))
+	if a.commands != nil {
+		t.Fatal("m must do nothing")
+	}
+	step(&a, key("?"))
+	if a.commands == nil || a.commands.screen != screenIDFiles {
+		t.Fatal("? did not open the Files commands")
+	}
+	plain := ansi.Strip(a.View())
+	for _, want := range []string{"Commands — Files", "TRANSFER", "Download", "NAVIGATION", "Enter run"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("commands panel lacks %q:\n%s", want, plain)
+		}
+	}
+	for a.commands.items[a.commands.cursor].key != "u" {
+		step(&a, tea.KeyMsg{Type: tea.KeyDown})
+	}
+	step(&a, tea.KeyMsg{Type: tea.KeyEnter})
+	if a.commands != nil || !a.buckets.uploadChooser {
+		t.Fatal("Enter did not run the highlighted upload action")
+	}
+	step(&a, tea.KeyMsg{Type: tea.KeyEsc})
+	step(&a, key("?"))
+	step(&a, tea.KeyMsg{Type: tea.KeyEsc})
+	if a.commands != nil {
+		t.Fatal("Esc did not close the commands panel")
+	}
+}
+
+func TestEnterOnAFileOpensTheFilePanel(t *testing.T) {
+	a := layoutApp(100, 30)
+	step(&a, tea.KeyMsg{Type: tea.KeyEnter})
+	if a.buckets.filePanel == nil || a.buckets.filePanel.Name != "2026-11-2_ACM_v1.zip" {
+		t.Fatal("Enter on a file did not open its panel")
+	}
+	plain := ansi.Strip(a.View())
+	for _, want := range []string{"54.1 MB", "2026-11-02 13:28", "s3://demo-media-archive/clients/acme/2026-11-2_ACM_v1.zip", "d download", "Esc close"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("file panel lacks %q:\n%s", want, plain)
+		}
+	}
+	copied := ""
+	a.buckets.copyText = func(s string) error { copied = s; return nil }
+	step(&a, key("i"))
+	if copied != "s3://demo-media-archive/clients/acme/2026-11-2_ACM_v1.zip" {
+		t.Fatalf("i copied %q", copied)
+	}
+	step(&a, key("q"))
+	if a.buckets.filePanel != nil {
+		t.Fatal("q closes the file panel without quitting")
+	}
+	step(&a, tea.KeyMsg{Type: tea.KeyEnter})
+	step(&a, key("x"))
+	if a.buckets.filePanel != nil || a.buckets.mode != bucketDetailConfirm {
+		t.Fatalf("x in the file panel did not reach the delete confirmation: mode=%v", a.buckets.mode)
+	}
+}
+
+func TestFilesKeymap(t *testing.T) {
+	a := layoutApp(100, 30)
+	step(&a, key("g"))
+	step(&a, key("p"))
+	if a.buckets.transferReview != nil || a.buckets.showFilePicker || a.buckets.uploadChooser {
+		t.Fatal("old download and upload keys must do nothing")
+	}
+	step(&a, key("d"))
+	if a.buckets.transferReview == nil || a.buckets.transferReview.upload {
+		t.Fatal("d did not start a download")
+	}
+	a = layoutApp(100, 30)
+	step(&a, key("u"))
+	step(&a, tea.KeyMsg{Type: tea.KeyTab})
+	if !a.buckets.uploadChooser || a.buckets.uploadChoice != 1 {
+		t.Fatal("u did not open the upload chooser or Tab did not switch")
+	}
+	step(&a, tea.KeyMsg{Type: tea.KeyEnter})
+	if a.buckets.uploadChooser || a.buckets.urlUpload == nil {
+		t.Fatal("choosing From a URL did not open the URL upload")
+	}
+	a = layoutApp(100, 30)
+	step(&a, key("x"))
+	if a.buckets.mode != bucketDetailConfirm {
+		t.Fatalf("x did not start a delete confirmation: mode=%v", a.buckets.mode)
+	}
+	a = layoutApp(100, 30)
+	step(&a, key("U"))
+	if a.screen != screenUsers {
+		t.Fatal("U did not open managed users")
+	}
+}
+
+func TestOpenBucketByName(t *testing.T) {
+	a := layoutApp(100, 30)
+	a.screen = screenBuckets
+	a.buckets.mode = bucketsList
+	a.buckets.items, a.buckets.fullBuckets = nil, nil
+	a.buckets.clearError(bucketErrorKinds...)
+	step(&a, key("o"))
+	if a.buckets.mode != bucketsOpenByName {
+		t.Fatal("o did not open the dialog")
+	}
+	for _, r := range "s3://typed-bucket/some/path" {
+		step(&a, key(string(r)))
+	}
+	next, cmd := a.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	a = next.(App)
+	if cmd == nil || !a.buckets.openResolving {
+		t.Fatal("Enter did not start resolving the bucket")
+	}
+	step(&a, bucketOpenResolvedMsg{name: "typed-bucket", region: "eu-west-1", request: a.buckets.openRequest})
+	if a.buckets.mode != bucketDetail || a.buckets.currentBucketName() != "typed-bucket" || a.buckets.items[a.buckets.cursor].region != "eu-west-1" {
+		t.Fatalf("bucket not opened: mode=%v name=%q", a.buckets.mode, a.buckets.currentBucketName())
+	}
+	if bar := strings.Split(ansi.Strip(a.View()), "\n")[0]; !strings.Contains(bar, "typed-bucket (eu-west-1)") {
+		t.Fatalf("top bar = %q", bar)
+	}
+}
+
+func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
+	a := layoutApp(100, 30)
+	step(&a, tea.KeyMsg{Type: tea.KeyTab})
+	last := lastLine(a.View())
+	for _, hidden := range []string{"Enter edit", "a add user", "x remove"} {
+		if strings.Contains(last, hidden) {
+			t.Fatalf("Access offers %q with an unreadable policy and IAM denied: %q", hidden, last)
+		}
+	}
+	a.buckets.items[0].policyKnown = true
+	a.buckets.clearError("users")
+	a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermRead}}
+	last = lastLine(a.View())
+	for _, want := range []string{"Enter edit", "a add user", "x remove", "? commands"} {
+		if !strings.Contains(last, want) {
+			t.Fatalf("Access hints lack %q: %q", want, last)
+		}
+	}
+	// The cursor moves through the bucket, the folders, then the users.
+	a.buckets.prefixes = []prefixItem{{prefix: "clients/"}}
+	step(&a, tea.KeyMsg{Type: tea.KeyDown})
+	if a.buckets.cursorSection() != "prefixes" {
+		t.Fatalf("down from Bucket went to %s", a.buckets.cursorSection())
+	}
+	step(&a, tea.KeyMsg{Type: tea.KeyDown})
+	if a.buckets.cursorSection() != "users" {
+		t.Fatalf("down from the last folder went to %s", a.buckets.cursorSection())
+	}
+	step(&a, key("x"))
+	if a.buckets.mode != bucketDetailConfirmRemoveUser {
+		t.Fatal("x did not start removing the user")
+	}
+}
+
+func TestUsersKeymap(t *testing.T) {
+	m := newUsersModel(nil)
+	m.loading = false
+	m.items = []userItem{{name: "alice"}, {name: "bob"}}
+	m, _ = m.update(userKey("k"))
+	if m.mode != usersKeys || m.detailUser != "alice" {
+		t.Fatal("k did not open access keys")
+	}
+	m.keyLoading = false
+	m.keyListKnown = true
+	m.keys = []model.AccessKey{{AccessKeyID: "key-1", Status: "Active"}}
+	m, _ = m.update(userKey("t"))
+	if m.mode != usersKeyReview || m.keyAction != "deactivate" {
+		t.Fatalf("t on an active key: mode=%v action=%q", m.mode, m.keyAction)
+	}
+	m.mode = usersKeys
+	m.keys[0].Status = "Inactive"
+	m, _ = m.update(userKey("t"))
+	if m.keyAction != "activate" {
+		t.Fatalf("t on an inactive key: action=%q", m.keyAction)
+	}
+	m = newUsersModel(nil)
+	m.loading = false
+	m.items = []userItem{{name: "alice"}}
+	m, _ = m.update(userKey("d"))
+	if m.mode != usersList {
+		t.Fatal("d must no longer delete a user")
+	}
+	m, _ = m.update(userKey("x"))
+	if m.mode != usersConfirmDelete {
+		t.Fatal("x did not start deleting the user")
+	}
+}
+
+func TestUsersAssignOpensPickerAfterAccessLoads(t *testing.T) {
+	m := newUsersModel(nil)
+	m.loading = false
+	m.items = []userItem{{name: "alice"}}
+	m, cmd := m.update(userKey("a"))
+	if cmd == nil || m.mode != usersDetail || !m.assignAfterLoad {
+		t.Fatal("a did not load the user's access first")
+	}
+	m, _ = m.update(usersResultMsg{id: m.detailRequest, kind: "access", username: "alice", access: []model.BucketAccess{{Bucket: "b", Permission: model.PermRead}}})
+	if m.mode != usersDetailPickBucket || m.pendingAction != "add" {
+		t.Fatalf("picker did not open after access loaded: mode=%v", m.mode)
+	}
+}
+
+func lastLine(view string) string {
+	lines := strings.Split(ansi.Strip(view), "\n")
+	return lines[len(lines)-1]
+}

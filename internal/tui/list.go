@@ -13,7 +13,7 @@ type browsePosition struct {
 }
 
 func (m bucketsModel) ownsInput() bool {
-	return m.inspectText != "" || m.transferReview != nil || m.share != nil || m.filterActive || m.showFilePicker || m.urlUpload != nil || m.mode != bucketsList && m.mode != bucketDetail || m.mutationPending || m.transferSnap != nil || m.bulkDeleting
+	return m.inspectText != "" || m.filePanel != nil || m.uploadChooser || m.transferReview != nil || m.share != nil || m.filterActive || m.showFilePicker || m.urlUpload != nil || m.mode != bucketsList && m.mode != bucketDetail || m.mutationPending || m.transferSnap != nil || m.bulkDeleting
 }
 
 func (m *bucketsModel) beginFilter() tea.Cmd {

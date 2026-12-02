@@ -26,12 +26,6 @@ type bucketRegionMsg struct {
 	name, region string
 }
 
-// bucketOpenResolvedMsg opens a bucket typed into "Open bucket by name"
-// once its region is known.
-type bucketOpenResolvedMsg struct {
-	name, region string
-}
-
 // probeOutcome is one probe's answer; ran is false when it was not sent.
 type probeOutcome struct {
 	ran, allowed, known bool
@@ -274,39 +268,8 @@ func (m *bucketsModel) refreshFallbackList() tea.Cmd {
 		return nil
 	}
 	focused := m.currentBucketName()
-	var items []bucketItem
-	seen := map[string]int{}
-	add := func(item bucketItem) {
-		if i, ok := seen[item.name]; ok {
-			if items[i].region == "" {
-				items[i].region = item.region
-			}
-			return
-		}
-		if item.region == "" {
-			item.region = m.knownRegions[item.name]
-		}
-		seen[item.name] = len(items)
-		items = append(items, item)
-	}
-	for _, a := range m.ownBuckets {
-		add(bucketItem{name: a.Bucket, level: levelLabel(a.Permission)})
-	}
-	policyCount := len(items)
-	for _, r := range m.recent {
-		add(bucketItem{name: r.Name, region: r.Region})
-	}
-	fromPolicy, fromRecent := policyCount > 0, len(items) > policyCount
-	switch {
-	case fromPolicy && fromRecent:
-		m.listNote = noteFromBoth
-	case fromPolicy:
-		m.listNote = noteFromPolicy
-	case fromRecent:
-		m.listNote = noteFromRecent
-	default:
-		m.listNote = noteNoSource
-	}
+	items, note := m.fallbackBuckets()
+	m.listNote = note
 	m.fullBuckets = append([]bucketItem{}, items...)
 	m.items = items
 	if m.filterScope == "buckets" {
@@ -398,70 +361,4 @@ func (m *bucketsModel) forgetIfGone(bucket, prefix string, err error) tea.Cmd {
 		_ = forgetRecent(account, profile, bucket)
 		return nil
 	}
-}
-
-// updateOpenByName handles the "Open bucket by name" dialog.
-func (m bucketsModel) updateOpenByName(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		m.mode = bucketsList
-		m.openResolving = false
-		m.clearError("open")
-		return m, nil
-	case "enter":
-		if m.openResolving {
-			return m, nil
-		}
-		name := m.openInput.Value()
-		if err := validateBucketName(name); err != nil {
-			m.setError("open", err)
-			return m, nil
-		}
-		m.clearError("open")
-		m.openResolving = true
-		client := m.client
-		return m, func() tea.Msg {
-			region := ""
-			if client != nil && client.S3 != nil {
-				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-				defer cancel()
-				region, _ = client.GetBucketRegion(ctx, name)
-			}
-			if region == "" && client != nil {
-				region = client.Region
-			}
-			return bucketOpenResolvedMsg{name: name, region: region}
-		}
-	}
-	var cmd tea.Cmd
-	m.openInput, cmd = m.openInput.Update(msg)
-	return m, cmd
-}
-
-// openResolved adds a bucket opened by name to the list and opens it.
-func (m bucketsModel) openResolved(msg bucketOpenResolvedMsg) (bucketsModel, tea.Cmd) {
-	if m.mode != bucketsOpenByName || !m.openResolving {
-		return m, nil
-	}
-	m.openResolving = false
-	m.mode = bucketsList
-	m.clearFilter()
-	m.setRegion(msg.name, msg.region)
-	index := -1
-	for i, item := range m.items {
-		if item.name == msg.name {
-			index = i
-			if m.items[i].region == "" {
-				m.items[i].region = msg.region
-			}
-		}
-	}
-	if index < 0 {
-		item := bucketItem{name: msg.name, region: msg.region}
-		m.items = append(m.items, item)
-		m.fullBuckets = append(append([]bucketItem{}, m.fullBuckets...), item)
-		index = len(m.items) - 1
-	}
-	m.cursor = index
-	return m.openSelectedBucket()
 }
