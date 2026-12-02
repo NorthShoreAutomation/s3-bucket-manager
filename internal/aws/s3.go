@@ -924,10 +924,10 @@ func (c *Client) SetPrefixPublic(ctx context.Context, bucket, prefix, region str
 		return nil
 	}
 	if !previousKnown {
-		return fmt.Errorf("public access block settings changed, but the requested grant for %q was not applied; previous settings were unreadable, so they were not restored: %w", prefix, err)
+		return &PublicSettingsLoosenedError{Prefix: prefix, Err: fmt.Errorf("public access block settings changed, but the requested grant for %q was not applied; previous settings were unreadable, so they were not restored: %w", prefix, err)}
 	}
 	if restoreErr := c.restorePublicAccessBlock(ctx, bucket, region, previous); restoreErr != nil {
-		return fmt.Errorf("the requested grant for %q was not applied, and public access block settings could not be restored; they remain loosened: %w", prefix, errors.Join(err, restoreErr))
+		return &PublicSettingsLoosenedError{Prefix: prefix, Err: fmt.Errorf("the requested grant for %q was not applied, and public access block settings could not be restored; they remain loosened: %w", prefix, errors.Join(err, restoreErr))}
 	}
 	return fmt.Errorf("the requested grant for %q was not applied; public access block settings were restored: %w", prefix, err)
 }
@@ -1016,3 +1016,14 @@ func (c *Client) SetPrefixesPrivate(ctx context.Context, bucket string, prefixes
 	}
 	return nil
 }
+
+// PublicSettingsLoosenedError reports that SetPrefixPublic loosened the
+// bucket's Block Public Access settings, did not apply the grant, and could
+// not put the previous settings back.
+type PublicSettingsLoosenedError struct {
+	Prefix string
+	Err    error
+}
+
+func (e *PublicSettingsLoosenedError) Error() string { return e.Err.Error() }
+func (e *PublicSettingsLoosenedError) Unwrap() error { return e.Err }

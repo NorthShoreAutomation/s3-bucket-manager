@@ -115,6 +115,7 @@ type bucketsModel struct {
 	message              string
 	spinner              spinner.Model
 	deleteProgress       string // shown during bucket emptying
+	deleteRemoved        int64  // objects removed so far by the running bulk delete
 
 	// Detail view fields
 	detailCursor  int             // cursor position in detail view (0 = bucket row, 1+ = users, then prefixes)
@@ -443,6 +444,9 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			m.bulkDeleteCancel = nil
 			m.cancelling = false
 			m.message = "Bucket deletion stopped. Completed deletions remain. " + m.deleteProgress
+			if m.deleteRemoved > 0 && !errors.Is(msg.err, context.Canceled) {
+				m.setError("delete-bucket", &stoppedDeleteError{bucket: m.currentBucketName(), removed: m.deleteRemoved, err: msg.err})
+			}
 			return m, nil
 		}
 		if msg.kind == "create" {
@@ -479,7 +483,11 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			m.deleteProgress = ""
 			m.detailMessage = "Delete stopped. " + completed
 			m.clearError("other")
-			m.setError("delete", &annotatedError{prefix: completed + "; ", err: msg.err})
+			var stopped error = &annotatedError{prefix: completed + "; ", err: msg.err}
+			if m.deleteRemoved > 0 {
+				stopped = &stoppedDeleteError{removed: m.deleteRemoved, err: stopped}
+			}
+			m.setError("delete", stopped)
 			if errors.Is(msg.err, context.Canceled) {
 				m.detailMessage = "Delete cancelled. " + completed
 				m.clearError("delete")
@@ -587,6 +595,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		return m, textinput.Blink
 
 	case deleteProgressMsg:
+		m.deleteRemoved = msg.deleted
 		m.deleteProgress = fmt.Sprintf("Emptying bucket... %s objects removed", formatWithCommas(msg.deleted))
 		return m, nil
 
@@ -742,10 +751,12 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		return m, nil
 
 	case folderDeleteProgressMsg:
+		m.deleteRemoved = msg.deleted
 		m.deleteProgress = fmt.Sprintf("Deleting folder... %s objects removed", formatWithCommas(msg.deleted))
 		return m, nil
 
 	case selectionDeleteProgressMsg:
+		m.deleteRemoved = msg.deleted
 		m.deleteProgress = fmt.Sprintf("Deleting selected items... %s objects removed", formatWithCommas(msg.deleted))
 		return m, nil
 
@@ -1046,6 +1057,7 @@ func (m bucketsModel) updateConfirmDeleteNonEmpty(msg tea.KeyMsg) (bucketsModel,
 		ctx, cancel := context.WithCancel(context.Background())
 		m.loading = true
 		m.bulkDeleting = true
+		m.deleteRemoved = 0
 		m.bulkDeleteCancel = cancel
 		m.mode = bucketsList
 		m.deleteProgress = "Deleting bucket contents... 0 objects removed"
@@ -1981,6 +1993,7 @@ func (m bucketsModel) updateDeleteSelection(msg tea.KeyMsg) (bucketsModel, tea.C
 		m.mode = bucketDetail
 		m.deleteProgress = "Deleting selected items..."
 		m.bulkDeleting = true
+		m.deleteRemoved = 0
 		m.bulkDeleteCancel = cancel
 		return m, func() tea.Msg {
 			var deleted int64
@@ -2070,6 +2083,7 @@ func (m bucketsModel) updateDeleteFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd)
 		folderKey := m.folderDeleteKey
 		ctx, cancel := context.WithCancel(context.Background())
 		m.bulkDeleting = true
+		m.deleteRemoved = 0
 		m.bulkDeleteCancel = cancel
 		return m, func() tea.Msg {
 			defer cancel()

@@ -391,20 +391,29 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 	app.users.deleteUser = "sample-user"
 	app.users.mutationRequest = 7
 	step(usersResultMsg{id: 7, kind: "delete", username: "sample-user", err: err})
-	plain := strings.ReplaceAll(ansi.Strip(app.View()), "\n", "")
-	for _, want := range []string{"sample-user", "stopped at deleting access key", "Delete access key not permitted", "Completed: removed policy", "still exists", "e: Details"} {
+	// A partial deletion opens the partial-failure popup.
+	if app.popup == nil {
+		t.Fatalf("no popup:\n%s", ansi.Strip(app.View()))
+	}
+	plain := strings.Join(app.popup.lines, " ")
+	for _, want := range []string{"sample-user", "stopped at deleting access key", "Delete access key not permitted", "Done: removed policy", "still exists"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q:\n%s", want, plain)
 		}
 	}
-	assertNoRawIdentifiers(t, plain)
+	view := ansi.Strip(app.View())
+	if !strings.Contains(view, "Enter ok · e details") || strings.Contains(view, "Error:") {
+		t.Fatalf("popup hints or a repeated error line:\n%s", view)
+	}
+	assertNoRawIdentifiers(t, view)
 	step(key("e"))
-	if !strings.Contains(app.users.inspectText, "RequestID") {
+	if !strings.Contains(ansi.Strip(app.View()), "RequestID") {
 		t.Fatal("e did not open user deletion details")
 	}
 	step(tea.KeyMsg{Type: tea.KeyEsc})
-	if app.users.inspectText != "" || app.users.mode != usersConfirmDelete {
-		t.Fatal("Esc did not close details")
+	step(tea.KeyMsg{Type: tea.KeyEnter})
+	if app.popup != nil || app.users.mode != usersConfirmDelete {
+		t.Fatal("Esc then Enter did not close details and the popup")
 	}
 }
 

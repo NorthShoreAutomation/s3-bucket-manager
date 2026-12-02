@@ -41,6 +41,10 @@ type App struct {
 	session uint64
 	// profiles is the p "Switch profile" dialog, when open.
 	profiles *profileDialog
+	// popup is the modal for a half-done failure; started is set once this
+	// session has worked, so a later credentials failure means expiry.
+	popup   *failurePopup
+	started bool
 	// newClient and listProfiles default to the AWS implementations.
 	newClient    clientFactory
 	listProfiles profileLister
@@ -85,8 +89,19 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		msg = s.msg
 	}
+	before := a.errorSlots()
 	next, cmd := a.handle(msg)
 	app := next.(App)
+	app.openPopup(before)
+	switch m := msg.(type) {
+	case bucketsLoadedMsg, browseLoadedMsg:
+		app.started = true
+	case usersResultMsg:
+		app.started = app.started || m.err == nil
+	}
+	if app.buckets.listDenied {
+		app.started = true
+	}
 	return app, stampCmd(app.session, cmd)
 }
 
@@ -110,6 +125,12 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.buckets.quitAfterCancel = true
 				cmd := a.cancelOperation()
 				return a, cmd
+			}
+			return a, nil
+		}
+		if a.popup != nil && k.String() != "ctrl+c" {
+			if !a.popup.update(k) {
+				a.popup = nil
 			}
 			return a, nil
 		}
@@ -281,6 +302,8 @@ func (a App) View() string {
 	}
 	content = fitTerminal(content, width, bodyHeight)
 	switch {
+	case a.popup != nil:
+		content = a.popup.render(content, width, bodyHeight)
 	case a.quitPrompt:
 		content = renderDialog(content, panel{tabs: []string{"Cancel task and quit?"}, footer: "y: Cancel and quit after completion  Any other key: Stay"},
 			"Completed changes will remain. Stay to continue monitoring.", width, bodyHeight, 60, 0)
