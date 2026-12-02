@@ -207,7 +207,7 @@ func (c *Client) CountObjects(ctx context.Context, bucket, prefix, region string
 	var total int64
 	var continuationToken *string
 	for {
-		output, err := c.S3.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
+		output, err := c.listObjectsV2(ctx, &s3.ListObjectsV2Input{
 			Bucket:            aws.String(bucket),
 			Prefix:            aws.String(prefix),
 			ContinuationToken: continuationToken,
@@ -234,7 +234,7 @@ func (c *Client) DeletePrefix(ctx context.Context, bucket, prefix, region string
 	var totalDeleted int64
 	var continuationToken *string
 	for {
-		output, err := c.S3.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
+		output, err := c.listObjectsV2(ctx, &s3.ListObjectsV2Input{
 			Bucket:            aws.String(bucket),
 			Prefix:            aws.String(prefix),
 			ContinuationToken: continuationToken,
@@ -284,7 +284,7 @@ func (c *Client) EmptyBucket(ctx context.Context, name, region string, onProgres
 	var totalDeleted int64
 	var keyMarker, versionMarker *string
 	for {
-		versions, err := c.S3.ListObjectVersions(ctx, &s3.ListObjectVersionsInput{
+		versions, err := c.listObjectVersions(ctx, &s3.ListObjectVersionsInput{
 			Bucket:          aws.String(name),
 			KeyMarker:       keyMarker,
 			VersionIdMarker: versionMarker,
@@ -340,7 +340,7 @@ func (c *Client) IsBucketEmpty(ctx context.Context, name, region string) (bool, 
 			o.Region = region
 		}
 	}
-	output, err := c.S3.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
+	output, err := c.listObjectsV2(ctx, &s3.ListObjectsV2Input{
 		Bucket:  aws.String(name),
 		MaxKeys: aws.Int32(1),
 	}, opts)
@@ -455,7 +455,7 @@ func (c *Client) ListPrefixes(ctx context.Context, bucket, region string) ([]str
 			o.Region = region
 		}
 	}
-	output, err := c.S3.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
+	output, err := c.listObjectsV2(ctx, &s3.ListObjectsV2Input{
 		Bucket:    aws.String(bucket),
 		Delimiter: aws.String("/"),
 	}, opts)
@@ -516,7 +516,7 @@ func (c *Client) ListContents(ctx context.Context, bucket, prefix, region string
 			Delimiter:         aws.String("/"),
 			ContinuationToken: continuationToken,
 		}
-		output, err := c.S3.ListObjectsV2(ctx, input, opts)
+		output, err := c.listObjectsV2(ctx, input, opts)
 		if err != nil {
 			return nil, fmt.Errorf("could not list contents of %q: %w", bucket, err)
 		}
