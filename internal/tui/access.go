@@ -217,7 +217,7 @@ func (s *sessionAccess) Record(bucket, prefix string, c capability, state access
 	if old, ok := s.entries[key]; ok && old.source != source && old.beats(next) {
 		// An observed success always replaces a denial, whatever its
 		// source: the action just worked here.
-		if !(source == sourceObserved && state == stateAllowed && old.state == stateDenied) {
+		if source != sourceObserved || state != stateAllowed || old.state != stateDenied {
 			return
 		}
 	}

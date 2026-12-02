@@ -459,12 +459,6 @@ func (a App) accessSummary() accessSummary {
 	return a.access.Summary(bucket, prefix)
 }
 
-// accessRows lists what these credentials can do in bucket under prefix,
-// for the "Your access" sections, from the session access record.
-func (a App) accessRows(bucket, prefix string) []accessRow {
-	return a.buckets.accessRows(bucket, prefix)
-}
-
 // currentScreenID is the screen whose Commands panel m opens, or
 // screenNone when a dialog or text field is active.
 func (a App) currentScreenID() screenID {
