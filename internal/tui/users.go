@@ -40,6 +40,7 @@ const (
 	usersKeys
 	usersKeyReview
 	usersKeyDelete
+	usersRefreshPolicies
 )
 
 var nextUsersRequest atomic.Uint64
@@ -56,6 +57,7 @@ type usersResultMsg struct {
 	keys     []model.AccessKey
 	key      *model.AccessKey
 	message  string
+	count    int // users updated, for "refresh"
 	err      error
 }
 
@@ -106,6 +108,8 @@ func (f userFilter) view(count, total int) string {
 }
 
 type usersModel struct {
+	// record is the session access record, shared with App.
+	record                                                                 *sessionAccess
 	client                                                                 *awsClient.Client
 	items                                                                  []userItem
 	cursor, offset                                                         int
@@ -113,6 +117,7 @@ type usersModel struct {
 	width, height                                                          int
 	mode                                                                   usersMode
 	nameInput                                                              textinput.Model
+	refreshInput                                                           textinput.Model
 	message                                                                string
 	messageError                                                           bool
 	creds                                                                  credentialsModel
@@ -161,7 +166,10 @@ func newUsersModel(client *awsClient.Client) usersModel {
 	ni.CharLimit = 64
 	confirmation := textinput.New()
 	confirmation.CharLimit = 128
-	m := usersModel{client: client, nameInput: ni, keyConfirm: confirmation, loading: true}
+	ri := textinput.New()
+	ri.Placeholder = "REFRESH"
+	ri.CharLimit = 16
+	m := usersModel{client: client, nameInput: ni, keyConfirm: confirmation, refreshInput: ri, loading: true}
 	if client != nil {
 		m.currentSessionKeyID = client.CurrentAccessKeyID
 	}
@@ -212,7 +220,7 @@ func (m usersModel) visibleError() error {
 			return m.messageErr
 		}
 		return nil
-	case usersList, usersCreate, usersCreatePerm, usersCreateReview, usersConfirmDelete:
+	case usersList, usersCreate, usersCreatePerm, usersCreateReview, usersConfirmDelete, usersRefreshPolicies:
 		if m.messageError {
 			return m.messageErr
 		}
@@ -230,7 +238,7 @@ func (m usersModel) detailsKey() string {
 	switch {
 	case m.mode == usersDetail, m.mode == usersList:
 		return "E"
-	case m.mode == usersCreate, m.mode == usersKeyDelete, m.mode == usersShowCreds && m.creds.editingPath:
+	case m.mode == usersCreate, m.mode == usersKeyDelete, m.mode == usersRefreshPolicies, m.mode == usersShowCreds && m.creds.editingPath:
 		return "ctrl+o"
 	}
 	return "e"
@@ -430,6 +438,8 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 			return m.updateCreateReview(msg)
 		case usersConfirmDelete:
 			return m.updateConfirmDelete(msg)
+		case usersRefreshPolicies:
+			return m.updateRefreshPolicies(msg)
 		case usersShowCreds:
 			return m.updateShowCreds(msg)
 		case usersDetail:
@@ -587,6 +597,20 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		m.detailErr = nil
 		m.detailError = false
 		return m.loadKeys()
+	case "refresh":
+		if r.id != m.mutationRequest {
+			return m, nil
+		}
+		m.finishMutation()
+		m.mode = usersList
+		if r.err != nil {
+			m.setMessageError(fmt.Sprintf("Refreshed %s, then stopped: ", plural(r.count, "user")), r.err)
+			return m, nil
+		}
+		m.message = r.message
+		m.messageErr = nil
+		m.messageError = false
+		return m, nil
 	case "delete":
 		if r.id != m.mutationRequest {
 			return m, nil
@@ -704,6 +728,14 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			m.deleteUser = m.items[indices[m.cursor]].name
 			m.mode = usersConfirmDelete
 		}
+	case "R":
+		if !m.loading {
+			m.mode = usersRefreshPolicies
+			m.refreshInput.SetValue("")
+			m.refreshInput.Focus()
+			m.message, m.messageErr, m.messageError = "", nil, false
+			return m, textinput.Blink
+		}
 	case "enter", "right", "l", "e", "a":
 		if len(indices) > 0 {
 			// a opens the add-bucket picker once the user's current access
@@ -810,6 +842,35 @@ func (m usersModel) updateCreateReview(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	}
 	return m, nil
 }
+
+// updateRefreshPolicies handles the R review: typing REFRESH and Enter
+// re-applies every managed user's current access, which adds self-read.
+func (m usersModel) updateRefreshPolicies(msg tea.KeyMsg) (usersModel, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.mode = usersList
+		m.refreshInput.Blur()
+		return m, nil
+	case "enter":
+		if m.refreshInput.Value() != "REFRESH" {
+			m.message = "Type REFRESH to confirm."
+			m.messageErr = nil
+			m.messageError = true
+			return m, nil
+		}
+		m.refreshInput.Blur()
+		ctx := m.beginMutation()
+		id, client := m.mutationRequest, m.client
+		return m, func() tea.Msg {
+			n, err := client.RefreshManagedPolicies(ctx)
+			return usersResultMsg{id: id, kind: "refresh", count: n, message: fmt.Sprintf("Refreshed s3m policies for %s.", plural(n, "managed user")), err: err}
+		}
+	}
+	var cmd tea.Cmd
+	m.refreshInput, cmd = m.refreshInput.Update(msg)
+	return m, cmd
+}
+
 func (m usersModel) updateConfirmDelete(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if msg.String() != "y" && msg.String() != "Y" {
 		m.mode = usersList
@@ -1247,6 +1308,16 @@ func (m usersModel) view() string {
 			body += "\n\n" + status
 		}
 		return renderDialog(base.viewList(), panel{tabs: []string{"Delete user"}, footer: "y: Delete user  any other key: cancel"}, body, width, height, 64, m.dialogOffset)
+	case usersRefreshPolicies:
+		base := m
+		base.mode = usersList
+		body := fmt.Sprintf("Re-apply current access for %s\n(adds self-read). Type REFRESH to confirm.\nEach user's access stays the same.\n\n", plural(len(m.items), "managed user")) + m.refreshInput.View()
+		if m.mutating {
+			body += "\n\n" + m.mutationStatus()
+		} else if status := m.messageStatus(); status != "" {
+			body += "\n\n" + status
+		}
+		return renderDialog(base.viewList(), panel{tabs: []string{"Refresh s3m policies"}, hints: []keyHint{{"Enter", "refresh"}, {"Esc", "cancel"}}, keepLast: true}, body, width, height, 64, m.dialogOffset)
 	case usersDetail:
 		return m.viewDetail()
 	case usersDetailPickBucket:
@@ -1278,7 +1349,8 @@ func (m usersModel) viewList() string {
 	p := panel{tabs: []string{"Managed users"}, keepLast: true, status: m.messageStatus()}
 	p.hints = filterHints(m.filter)
 	if p.hints == nil {
-		p.hints = []keyHint{{"Enter", "open"}, {"c", "create"}, {"e", "permission"}, {"a", "assign"}, {"K", "keys"}, {"x", "delete"}, {"/", "filter"}, {"?", "commands"}}
+		p.hints = []keyHint{{"Enter", "open"}, {"c", "create"}, {"e", "permission"}, {"a", "assign"}, {"K", "keys"}, {"x", "delete"}, {"/", "filter"}, {"R", "refresh policies"}, {"?", "commands"}}
+		p.hints = permittedHints(p.hints, screenIDUsers, m.record, "", "")
 	}
 	if m.loading {
 		p.lines = []string{"Loading users..."}
@@ -1330,6 +1402,7 @@ func (m usersModel) viewDetail() string {
 	p.hints = filterHints(m.detailFilter)
 	if p.hints == nil {
 		p.hints = []keyHint{{"e", "edit"}, {"a", "add"}, {"x", "remove"}, {"K", "keys"}, {"/", "filter"}, {"Esc", "back"}, {"?", "commands"}}
+		p.hints = permittedHints(p.hints, screenIDUserAccess, m.record, "", "")
 	}
 	if m.detailLoading {
 		p.lines = []string{"Loading access..."}
@@ -1337,7 +1410,7 @@ func (m usersModel) viewDetail() string {
 	}
 	if !m.detailKnown && m.detailAccess == nil {
 		p.lines = []string{"", "  Current bucket access is unavailable. Press r to retry."}
-		p.hints = []keyHint{{"r", "retry"}, {"K", "keys"}, {"Esc", "back"}, {"?", "commands"}}
+		p.hints = permittedHints([]keyHint{{"r", "retry"}, {"K", "keys"}, {"Esc", "back"}, {"?", "commands"}}, screenIDUserAccess, m.record, "", "")
 		return p.render(width, height)
 	}
 	indices := m.accessIndices()
@@ -1451,7 +1524,7 @@ func (m usersModel) viewKeys() string {
 	width, height := m.size()
 	inner := innerWidth(width)
 	p := panel{tabs: []string{"Access keys · " + m.detailUser}, keepLast: true, status: m.detailStatus(),
-		hints: []keyHint{{"c", "create key"}, {"t", "toggle active"}, {"x", "delete"}, {"r", "refresh"}, {"Esc", "back"}, {"?", "commands"}}}
+		hints: permittedHints([]keyHint{{"c", "create key"}, {"t", "toggle active"}, {"x", "delete"}, {"r", "refresh"}, {"Esc", "back"}, {"?", "commands"}}, screenIDUserKeys, m.record, "", "")}
 	if m.keyLoading {
 		p.lines = []string{"Loading keys..."}
 		return p.render(width, height)

@@ -63,8 +63,11 @@ type shareModel struct {
 	err         error // the failure behind errText, when there is one
 	bodyOffset  int
 	linkOffset  int
-	request     uint64
-	cancel      context.CancelFunc
+	// downloadDenied is set when these credentials are known not to be
+	// permitted to download here: a link they sign would not work.
+	downloadDenied bool
+	request        uint64
+	cancel         context.CancelFunc
 }
 
 func newShare(client *awsClient.Client, bucket, key, region string) shareModel {
@@ -147,11 +150,9 @@ func (m shareModel) updateKey(key tea.KeyMsg) (shareModel, tea.Cmd) {
 	switch m.stage {
 	case shareChoose:
 		switch pressed {
-		case "up", "k":
-			m.choice = max(0, m.choice-1)
-		case "down", "j":
-			m.choice = min(3, m.choice+1)
-		case "enter", "right":
+		case "up", "k", "down", "j", "home", "end", "pgup", "pgdown":
+			m.choice, _ = listMove(pressed, m.choice, 4, 4, true)
+		case "enter", "right", "l":
 			switch m.choice {
 			case 0:
 				m.duration = time.Hour
@@ -376,6 +377,9 @@ func (m shareModel) View(width, height int) string {
 		body = "Full link. Join wrapped lines when copying manually:\n" + strings.Join(lines[start:end], "\n") + "\n" + m.copyStatus
 		footer = "Up/Down/PgUp/PgDn: Scroll  c: Copy again  Esc: Back"
 	}
+	if m.downloadDenied && m.stage != shareLink {
+		body = shareDeniedWarning + "\n\n" + body
+	}
 	if m.errText != "" {
 		line := "Error: " + m.errText
 		if m.err != nil {
@@ -431,3 +435,7 @@ func shareUnit(count time.Duration, unit string) string {
 func formatShareTime(value time.Time) string {
 	return value.Local().Format("2006-01-02 15:04:05 MST")
 }
+
+// shareDeniedWarning is shown when the credentials are known not to be
+// permitted to download the file.
+const shareDeniedWarning = "These credentials can't download here, so a link they sign won't work."

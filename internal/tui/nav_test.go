@@ -235,7 +235,7 @@ func TestPickersWrap(t *testing.T) {
 }
 
 func TestCommandsPanelSkipsExplanationRowsAndWraps(t *testing.T) {
-	c := newCommandsPanel(screenIDFiles)
+	c := newCommandsPanel(screenIDFiles, nil, "", "")
 	if c.items[c.cursor].press == "" {
 		t.Fatal("cursor starts on a row that cannot run")
 	}

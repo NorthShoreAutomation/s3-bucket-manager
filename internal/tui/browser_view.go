@@ -182,7 +182,7 @@ func (m bucketsModel) visibleRows() int {
 }
 
 func (m bucketsModel) listPanel(width int) panel {
-	p := panel{tabs: []string{"Buckets"}, hints: m.listHints(), keepLast: true, status: m.listStatus()}
+	p := panel{tabs: []string{"Buckets"}, hints: permittedHints(m.listHints(), screenIDBuckets, m.access, "", ""), keepLast: true, status: m.listStatus()}
 	inner := innerWidth(width)
 	if m.loading {
 		body := "Loading buckets..."
@@ -574,7 +574,7 @@ func (c fileColumns) row(item awsClient.BrowseItem, inner int, cursor, selected 
 func (m bucketsModel) filesPanel(width int) panel {
 	b := m.items[m.cursor]
 	inner := innerWidth(width)
-	p := panel{tabs: detailTabs, active: 0, hints: m.filesHints(), keepLast: true, status: m.filesStatus()}
+	p := panel{tabs: detailTabs, active: 0, hints: permittedHints(m.filesHints(), screenIDFiles, m.access, b.name, m.browsePrefix), keepLast: true, status: m.filesStatus()}
 	if m.loading {
 		p.lines = []string{m.breadcrumb(b.name, inner), "", m.spinner.View() + " Loading..."}
 		return p
@@ -671,7 +671,7 @@ func (m bucketsModel) viewFilePanel(backdrop string) string {
 	if item.IsFolder {
 		hints = []keyHint{{"x", "delete"}, {"i", "copy path"}, {"Esc", "close"}}
 	}
-	p := panel{tabs: []string{"File"}, hints: hints, keepLast: true}
+	p := panel{tabs: []string{"File"}, hints: permittedHints(hints, screenIDFiles, m.access, m.currentBucketName(), m.browsePrefix), keepLast: true}
 	return renderDialog(backdrop, p, strings.Join(lines, "\n"), width, height, 64, 0)
 }
 
@@ -747,7 +747,8 @@ func (m bucketsModel) accessHints() []keyHint {
 			hints = append(hints, keyHint{"x", "remove"})
 		}
 	}
-	return append(hints, keyHint{"Tab", "details"}, keyHint{"r", "refresh"}, keyHint{"?", "commands"})
+	hints = append(hints, keyHint{"Tab", "details"}, keyHint{"r", "refresh"}, keyHint{"?", "commands"})
+	return permittedHints(hints, screenIDAccess, m.access, b.name, "")
 }
 
 // accessLines builds the Access body and the line the cursor is on.

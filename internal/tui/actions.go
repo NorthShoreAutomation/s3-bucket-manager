@@ -35,14 +35,15 @@ var screenNames = map[screenID]string{
 // action of the current screen; running one replays its key into the
 // model, so the panel and the keyboard always do the same thing.
 //
-// The capability record will later mark actions as not permitted or not
-// checked yet; today every action is shown as available.
+// need is the capability the action uses, or capNone. The session access
+// record decides whether it is available, not checked yet or not permitted.
 type action struct {
 	key     string // key as shown
 	press   string // key replayed when run, in tea.KeyMsg.String() form
 	label   string
 	group   string
 	screens []screenID
+	need    capability
 }
 
 func on(screens ...screenID) []screenID { return screens }
@@ -59,56 +60,57 @@ var (
 // just closes the panel.
 var actionTable = []action{
 	// Bucket list
-	{"Enter", "enter", "Open bucket", "Buckets", on(screenIDBuckets)},
-	{"o", "o", "Open bucket by name", "Buckets", on(screenIDBuckets)},
-	{"c", "c", "Create bucket", "Buckets", on(screenIDBuckets)},
-	{"x", "x", "Delete bucket", "Buckets", on(screenIDBuckets)},
+	{"Enter", "enter", "Open bucket", "Buckets", on(screenIDBuckets), capNone},
+	{"o", "o", "Open bucket by name", "Buckets", on(screenIDBuckets), capNone},
+	{"c", "c", "Create bucket", "Buckets", on(screenIDBuckets), capCreateBucket},
+	{"x", "x", "Delete bucket", "Buckets", on(screenIDBuckets), capDeleteBucket},
 
 	// Files
-	{"Enter", "enter", "Open folder or file panel", "Files", on(screenIDFiles)},
-	{"d", "d", "Download", "Transfer", on(screenIDFiles)},
-	{"u", "u", "Upload (this computer or URL)", "Transfer", on(screenIDFiles)},
-	{"s", "s", "Share link", "Transfer", on(screenIDFiles)},
-	{"n", "n", "New folder", "Organise", on(screenIDFiles)},
-	{"x", "x", "Delete focused or selected", "Organise", on(screenIDFiles)},
-	{"Space", " ", "Select", "Organise", on(screenIDFiles)},
-	{"a", "a", "Select all shown or clear", "Organise", on(screenIDFiles)},
-	{"i", "i", "Show full path", "Info", on(screenIDFiles)},
+	{"Enter", "enter", "Open folder or file panel", "Files", on(screenIDFiles), capNone},
+	{"d", "d", "Download", "Transfer", on(screenIDFiles), capDownload},
+	{"u", "u", "Upload (this computer or URL)", "Transfer", on(screenIDFiles), capUpload},
+	{"s", "s", "Share link", "Transfer", on(screenIDFiles), capShare},
+	{"n", "n", "New folder", "Organise", on(screenIDFiles), capNewFolder},
+	{"x", "x", "Delete focused or selected", "Organise", on(screenIDFiles), capDelete},
+	{"Space", " ", "Select", "Organise", on(screenIDFiles), capNone},
+	{"a", "a", "Select all shown or clear", "Organise", on(screenIDFiles), capNone},
+	{"i", "i", "Show full path", "Info", on(screenIDFiles), capNone},
 
 	// Access
-	{"Enter | e", "e", "Review edit", "Access", on(screenIDAccess)},
-	{"a", "a", "Add user", "Access", on(screenIDAccess)},
-	{"x", "x", "Remove user", "Access", on(screenIDAccess)},
+	{"Enter | e", "e", "Review edit", "Access", on(screenIDAccess), capChangePublic},
+	{"a", "a", "Add user", "Access", on(screenIDAccess), capManageUsers},
+	{"x", "x", "Remove user", "Access", on(screenIDAccess), capManageUsers},
 
 	// Users
-	{"Enter", "enter", "Open bucket access", "Users", on(screenIDUsers)},
-	{"c", "c", "Create user", "Users", on(screenIDUsers)},
-	{"e", "e", "Review permission", "Users", on(screenIDUsers)},
-	{"a", "a", "Assign bucket", "Users", on(screenIDUsers)},
-	{"K", "K", "Access keys", "Users", on(screenIDUsers)},
-	{"x", "x", "Delete user", "Users", on(screenIDUsers)},
-	{"e", "e", "Edit permission", "Bucket access", on(screenIDUserAccess)},
-	{"a", "a", "Add bucket", "Bucket access", on(screenIDUserAccess)},
-	{"x", "x", "Remove access", "Bucket access", on(screenIDUserAccess)},
-	{"K", "K", "Access keys", "Bucket access", on(screenIDUserAccess)},
-	{"c", "c", "Create key", "Keys", on(screenIDUserKeys)},
-	{"t", "t", "Toggle active / inactive", "Keys", on(screenIDUserKeys)},
-	{"x", "x", "Delete inactive key", "Keys", on(screenIDUserKeys)},
+	{"Enter", "enter", "Open bucket access", "Users", on(screenIDUsers), capNone},
+	{"c", "c", "Create user", "Users", on(screenIDUsers), capManageUsers},
+	{"e", "e", "Review permission", "Users", on(screenIDUsers), capManageUsers},
+	{"a", "a", "Assign bucket", "Users", on(screenIDUsers), capManageUsers},
+	{"K", "K", "Access keys", "Users", on(screenIDUsers), capManageKeys},
+	{"x", "x", "Delete user", "Users", on(screenIDUsers), capManageUsers},
+	{"R", "R", "Refresh s3m policies", "Admin", on(screenIDUsers), capManageUsers},
+	{"e", "e", "Edit permission", "Bucket access", on(screenIDUserAccess), capManageUsers},
+	{"a", "a", "Add bucket", "Bucket access", on(screenIDUserAccess), capManageUsers},
+	{"x", "x", "Remove access", "Bucket access", on(screenIDUserAccess), capManageUsers},
+	{"K", "K", "Access keys", "Bucket access", on(screenIDUserAccess), capManageKeys},
+	{"c", "c", "Create key", "Keys", on(screenIDUserKeys), capManageKeys},
+	{"t", "t", "Toggle active / inactive", "Keys", on(screenIDUserKeys), capManageKeys},
+	{"x", "x", "Delete inactive key", "Keys", on(screenIDUserKeys), capManageKeys},
 
 	// Navigation: the generic keys, last on every screen, listed only where
 	// they work.
-	{"↑ | k", "", "Up (wraps)", "Navigation", listScreens},
-	{"↓ | j", "", "Down (wraps)", "Navigation", listScreens},
-	{"Home | End", "", "First / last", "Navigation", listScreens},
-	{"PgUp | PgDn", "", "Page up / down", "Navigation", pagedScreens},
-	{"Enter | → | l", "enter", "Open", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDUsers)},
-	{"Esc | ← | h", "esc", "Back", "Navigation", on(screenIDFiles, screenIDAccess, screenIDDetails, screenIDUsers, screenIDUserAccess, screenIDUserKeys)},
-	{"Tab", "tab", "Next view", "Navigation", bucketScreens},
-	{"/", "/", "Filter", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDUsers, screenIDUserAccess)},
-	{"r", "r", "Refresh", "Navigation", allScreens},
-	{"b", "b", "Buckets", "Navigation", on(screenIDUsers, screenIDUserAccess, screenIDUserKeys)},
-	{"U", "U", "Managed users", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDAccess, screenIDDetails)},
-	{"q", "q", "Quit", "Navigation", allScreens},
+	{"↑ | k", "", "Up (wraps)", "Navigation", listScreens, capNone},
+	{"↓ | j", "", "Down (wraps)", "Navigation", listScreens, capNone},
+	{"Home | End", "", "First / last", "Navigation", listScreens, capNone},
+	{"PgUp | PgDn", "", "Page up / down", "Navigation", pagedScreens, capNone},
+	{"Enter | → | l", "enter", "Open", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDUsers), capNone},
+	{"Esc | ← | h", "esc", "Back", "Navigation", on(screenIDFiles, screenIDAccess, screenIDDetails, screenIDUsers, screenIDUserAccess, screenIDUserKeys), capNone},
+	{"Tab", "tab", "Next view", "Navigation", bucketScreens, capNone},
+	{"/", "/", "Filter", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDUsers, screenIDUserAccess), capNone},
+	{"r", "r", "Refresh", "Navigation", allScreens, capNone},
+	{"b", "b", "Buckets", "Navigation", on(screenIDUsers, screenIDUserAccess, screenIDUserKeys), capNone},
+	{"U", "U", "Managed users", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDAccess, screenIDDetails), capNone},
+	{"q", "q", "Quit", "Navigation", allScreens, capNone},
 }
 
 // actionsFor lists the actions of a screen, grouped in table order.
@@ -152,18 +154,84 @@ func keyMsgFor(press string) tea.KeyMsg {
 type commandsPanel struct {
 	screen screenID
 	items  []action
+	status []actionStatus // per item
 	cursor int
 }
 
-func newCommandsPanel(s screenID) *commandsPanel {
+// actionStatus is an action's state in the current scope, with where a
+// denial was learned.
+type actionStatus struct {
+	state  accessState
+	reason string
+}
+
+// statusOf looks up the capability an action needs. Actions that need none
+// are always available.
+func statusOf(access *sessionAccess, bucket, prefix string, a action) actionStatus {
+	if a.need == capNone {
+		return actionStatus{state: stateAllowed}
+	}
+	e := access.Lookup(bucket, prefix, a.need)
+	return actionStatus{state: e.state, reason: e.describe()}
+}
+
+// notPermittedText is the status line for a denied action.
+func notPermittedText(a action, st actionStatus) string {
+	text := a.label + " is not permitted with these credentials"
+	if st.reason != "" {
+		text += " (" + st.reason + ")"
+	}
+	return text + "."
+}
+
+// permittedHints drops the hints whose action on screen s is known denied
+// in bucket/prefix. Allowed and not-checked actions stay, in their order.
+func permittedHints(hints []keyHint, s screenID, access *sessionAccess, bucket, prefix string) []keyHint {
+	out := make([]keyHint, 0, len(hints))
+	for _, h := range hints {
+		if a, ok := actionForKey(s, h.key); ok && statusOf(access, bucket, prefix, a).state == stateDenied {
+			continue
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+// actionForKey finds the capability-gated action bound to key on screen s.
+func actionForKey(s screenID, key string) (action, bool) {
+	for _, a := range actionTable {
+		if a.need == capNone {
+			continue
+		}
+		onScreen := false
+		for _, id := range a.screens {
+			onScreen = onScreen || id == s
+		}
+		if !onScreen {
+			continue
+		}
+		for _, k := range strings.Split(a.key, " | ") {
+			if k == key {
+				return a, true
+			}
+		}
+	}
+	return action{}, false
+}
+
+func newCommandsPanel(s screenID, access *sessionAccess, bucket, prefix string) *commandsPanel {
 	c := &commandsPanel{screen: s, items: actionsFor(s)}
+	for _, a := range c.items {
+		c.status = append(c.status, statusOf(access, bucket, prefix, a))
+	}
 	c.cursor, _ = c.selectable()
 	return c
 }
 
 // selectable returns the first row that can run and the indices of every
-// such row. Rows that only explain a key (Move, First / last, Page) are
-// skipped by the cursor.
+// such row. Rows that only explain a key (Up, First / last, Page) are
+// skipped by the cursor; not-permitted rows stay selectable so Enter can
+// say why.
 func (c commandsPanel) selectable() (int, []int) {
 	var rows []int
 	for i, a := range c.items {
@@ -177,9 +245,17 @@ func (c commandsPanel) selectable() (int, []int) {
 	return rows[0], rows
 }
 
+func (c commandsPanel) statusAt(i int) actionStatus {
+	if i >= 0 && i < len(c.status) {
+		return c.status[i]
+	}
+	return actionStatus{state: stateAllowed}
+}
+
 // update handles a key while the panel is open. It returns the action to
-// run, if any, and whether the panel stays open.
-func (c *commandsPanel) update(msg tea.KeyMsg) (run *action, open bool) {
+// run, if any, whether the panel stays open, and the reason when the chosen
+// action is not permitted (it is then not run).
+func (c *commandsPanel) update(msg tea.KeyMsg) (run *action, open bool, denied string) {
 	_, rows := c.selectable()
 	pos := 0
 	for i, r := range rows {
@@ -191,28 +267,36 @@ func (c *commandsPanel) update(msg tea.KeyMsg) (run *action, open bool) {
 		if len(rows) > 0 {
 			c.cursor = rows[next]
 		}
-		return nil, true
+		return nil, true, ""
 	}
 	switch msg.String() {
 	case "enter":
 		if c.cursor >= 0 && c.cursor < len(c.items) && c.items[c.cursor].press != "" {
 			a := c.items[c.cursor]
-			return &a, false
+			if st := c.statusAt(c.cursor); st.state == stateDenied {
+				return nil, false, notPermittedText(a, st)
+			}
+			return &a, false, ""
 		}
-		return nil, false
+		return nil, false, ""
 	case "esc", "?", "q":
-		return nil, false
+		return nil, false, ""
 	}
-	return nil, true
+	return nil, true, ""
 }
 
-// render draws the panel centred over base.
+// render draws the panel centred over base. Available rows are plain; a
+// not-checked row carries a dim note; a not-permitted row is dim with a red
+// dot and the reason.
 func (c commandsPanel) render(base string, width, height int) string {
-	keyWidth := 0
-	for _, a := range c.items {
+	keyWidth, labelWidth := 0, 0
+	for i, a := range c.items {
 		keyWidth = max(keyWidth, ansi.StringWidth(a.key))
+		if c.statusAt(i).state != stateAllowed {
+			labelWidth = max(labelWidth, ansi.StringWidth(a.label))
+		}
 	}
-	dw := dialogWidth(width, 52)
+	dw := dialogWidth(width, 80)
 	inner := innerWidth(dw)
 	var lines []string
 	cursorLine := 0
@@ -225,12 +309,38 @@ func (c commandsPanel) render(base string, width, height int) string {
 			group = a.group
 			lines = append(lines, section(group))
 		}
+		st := c.statusAt(i)
+		note := ""
+		switch st.state {
+		case stateUnknown:
+			note = "not checked yet"
+		case stateDenied:
+			note = "not permitted"
+			if st.reason != "" {
+				note += " (" + st.reason + ")"
+			}
+		}
+		label := a.label
+		if note != "" {
+			label = pad(a.label, labelWidth)
+		}
+		plain := pad(a.key, keyWidth) + "  " + label
+		if note != "" {
+			plain += "   " + note
+		}
 		if i == c.cursor {
 			cursorLine = len(lines)
-			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+pad(a.key, keyWidth)+"  "+a.label, inner)))
+			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+plain, inner)))
 			continue
 		}
-		lines = append(lines, "  "+keyCell(a.key, keyWidth)+"  "+a.label)
+		switch st.state {
+		case stateDenied:
+			lines = append(lines, stateDot(dotBad)+" "+dimStyle.Render(truncate(plain, inner-2)))
+		case stateUnknown:
+			lines = append(lines, "  "+keyCell(a.key, keyWidth)+"  "+label+"   "+dimStyle.Render(note))
+		default:
+			lines = append(lines, "  "+keyCell(a.key, keyWidth)+"  "+a.label)
+		}
 	}
 	dh := min(height, len(lines)+2)
 	rows := max(1, dh-2)

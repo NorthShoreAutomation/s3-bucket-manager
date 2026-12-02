@@ -96,7 +96,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 	}
 	userModes := []usersMode{usersList, usersCreate, usersCreateBuckets, usersCreatePerm, usersCreateReview, usersConfirmDelete,
 		usersShowCreds, usersDetail, usersDetailPickBucket, usersDetailPickPerm, usersDetailConfirmRemove, usersDetailReview,
-		usersKeys, usersKeyReview, usersKeyDelete}
+		usersKeys, usersKeyReview, usersKeyDelete, usersRefreshPolicies}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 15}} {
 		for _, c := range bucketCases {
 			t.Run(fmt.Sprintf("%dx%d/bucket-mode-%d/tab-%d", size[0], size[1], c.mode, c.tab), func(t *testing.T) {

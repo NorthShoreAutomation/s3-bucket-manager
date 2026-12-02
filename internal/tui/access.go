@@ -13,6 +13,9 @@ import (
 // capabilities are kept once.
 type capability int
 
+// capNone marks an action that needs no tracked capability.
+const capNone capability = -1
+
 const (
 	capListFiles capability = iota
 	capDownload

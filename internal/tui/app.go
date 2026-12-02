@@ -42,13 +42,15 @@ type App struct {
 // NewApp creates the root app model.
 func NewApp(client *awsClient.Client) App {
 	b := newBucketsModel(client)
-	return App{
+	a := App{
 		client:  client,
 		screen:  screenBuckets,
 		buckets: b,
 		users:   newUsersModel(client),
 		access:  b.access,
 	}
+	a.users.record = a.access
+	return a
 }
 
 func (a App) Init() tea.Cmd {
@@ -89,9 +91,13 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		if a.commands != nil && k.String() != "ctrl+c" {
-			run, open := a.commands.update(k)
+			run, open, denied := a.commands.update(k)
 			if !open {
 				a.commands = nil
+			}
+			if denied != "" {
+				a.setStatus(denied)
+				return a, nil
 			}
 			if run != nil {
 				return a.Update(keyMsgFor(run.press))
@@ -113,7 +119,8 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "?":
 				// ? lists the commands of the current screen.
 				if id := a.currentScreenID(); id != screenNone {
-					a.commands = newCommandsPanel(id)
+					bucket, prefix := a.scope()
+					a.commands = newCommandsPanel(id, a.access, bucket, prefix)
 				}
 				return a, nil
 			case "U":
@@ -350,6 +357,30 @@ func topBarText(bucket, region, identity, access, profile string, width int) (st
 	}
 	left, _ := leftFor(room)
 	return left, right
+}
+
+// scope is the bucket and folder whose capabilities the current screen
+// uses: the open bucket and folder, or the account.
+func (a App) scope() (bucket, prefix string) {
+	if a.usersScreen() {
+		return "", ""
+	}
+	return a.buckets.openScope()
+}
+
+// setStatus shows text on the current screen's status line.
+func (a *App) setStatus(text string) {
+	if a.usersScreen() {
+		a.users.message = text
+		a.users.messageErr = nil
+		a.users.messageError = false
+		return
+	}
+	if a.buckets.mode == bucketsList {
+		a.buckets.message = text
+		return
+	}
+	a.buckets.detailMessage = text
 }
 
 // accessSummary summarises access for the open bucket and folder, or for the
@@ -593,11 +624,13 @@ func NewAppForBucket(ctx context.Context, client *awsClient.Client, bucket strin
 	b.loading = true
 	b.bucketUsersLoading = true
 	b.directBucket = true
-	return App{
+	a := App{
 		client:  client,
 		screen:  screenBucketDetail,
 		buckets: b,
 		users:   newUsersModel(client),
 		access:  b.access,
 	}
+	a.users.record = a.access
+	return a
 }

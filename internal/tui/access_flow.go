@@ -136,7 +136,7 @@ func (a *App) learn(msg tea.Msg) {
 		switch msg.kind {
 		case "create":
 			s.ObserveSuccess("", "", capManageUsers, capManageKeys)
-		case "delete", "permission":
+		case "delete", "permission", "refresh":
 			s.ObserveSuccess("", "", capManageUsers)
 		case "new-key", "key-change":
 			s.ObserveSuccess("", "", capManageKeys)

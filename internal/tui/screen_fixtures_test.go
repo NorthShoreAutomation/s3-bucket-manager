@@ -90,7 +90,7 @@ func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
 		{usersCreatePerm, "1/2/3: choose"}, {usersCreateReview, "Create user"}, {usersConfirmDelete, "Delete user"},
 		{usersShowCreds, "enter: Done"}, {usersDetail, "e edit"}, {usersDetailPickBucket, "enter: select"},
 		{usersDetailPickPerm, "1/2/3: choose"}, {usersDetailConfirmRemove, "enter: Apply"}, {usersDetailReview, "enter: Apply"},
-		{usersKeys, "c create key"}, {usersKeyReview, "Confirm action"}, {usersKeyDelete, "Confirm action"},
+		{usersKeys, "c create key"}, {usersKeyReview, "Confirm action"}, {usersKeyDelete, "Confirm action"}, {usersRefreshPolicies, "Enter refresh"},
 	}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 15}} {
 		for _, c := range cases {
