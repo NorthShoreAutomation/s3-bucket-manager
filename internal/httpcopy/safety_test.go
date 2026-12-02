@@ -70,3 +70,27 @@ func TestUploadFailureReportsResolvedKey(t *testing.T) {
 		t.Fatalf("key %q err %v", key, err)
 	}
 }
+
+// No error from a source names its query, user info or WeTransfer hash.
+func TestSourceErrorsRedactURLs(t *testing.T) {
+	failing := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return makeResponse(http.StatusInternalServerError, "", nil), nil
+	})}
+	for _, raw := range []string{
+		"https://user:pass@example.com/file?X-Amz-Signature=SECRET",
+		"https://wetransfer.com/downloads/TID/HASHSECRET",
+		"https://wetransfer.com/downloads/HASHSECRET",
+		"https://exa mple.com/x?X-Amz-Signature=SECRET",
+		"ftp://user:pass@example.com/x?X-Amz-Signature=SECRET",
+	} {
+		_, err := Resolve(context.Background(), Options{URL: raw, Key: "k", HTTPClient: failing})
+		if err == nil {
+			t.Fatalf("%s: expected an error", raw)
+		}
+		for _, secret := range []string{"SECRET", "pass", "HASH"} {
+			if strings.Contains(err.Error(), secret) {
+				t.Errorf("%s: error %q contains %q", raw, err, secret)
+			}
+		}
+	}
+}

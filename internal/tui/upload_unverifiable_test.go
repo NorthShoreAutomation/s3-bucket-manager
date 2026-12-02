@@ -285,3 +285,32 @@ func TestURLUploadRefusesPrivateAddress(t *testing.T) {
 		t.Fatalf("message: %q", m.inputError)
 	}
 }
+
+// A failed URL upload names neither the link's query nor its user info,
+// in the status line or the details view.
+func TestURLUploadErrorRedactsURL(t *testing.T) {
+	for _, raw := range []string{"https://user:pass@example.com/f?X-Amz-Signature=SECRET", "https://wetransfer.com/downloads/HASHSECRET", "https://exa mple.com/?X-Amz-Signature=SECRET"} {
+		m := newURLUpload(&awsClient.Client{S3: &writeOnlyS3{}}, "bucket", "", "")
+		m.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return nil, errors.New("network unavailable")
+		})}
+		m.urlInput.SetValue(raw)
+		m.keyInput.SetValue("dest.txt")
+		m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		msg := runUntil(t, cmd, func(msg tea.Msg) bool {
+			_, failed := msg.(urlUploadResolveFailedMsg)
+			return failed
+		})
+		m, _ = m.Update(msg)
+		// The URL field itself keeps what the user pasted, so it can be edited.
+		for _, text := range []string{m.inputError, errorDetails(m.inputErr)} {
+			if strings.Contains(text, "SECRET") || strings.Contains(text, "pass") {
+				t.Fatalf("%s: URL secret shown: %q", raw, text)
+			}
+		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

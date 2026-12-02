@@ -172,6 +172,11 @@ func prepare(ctx context.Context, opt Options) (*http.Response, string, string, 
 	fallback := ""
 	parsed, err := url.Parse(opt.URL)
 	if err != nil {
+		// url.Parse quotes the whole URL in its error; keep only the cause.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
 		return nil, "", "", fmt.Errorf("could not parse source URL: %w", err)
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
@@ -191,7 +196,11 @@ func prepare(ctx context.Context, opt Options) (*http.Response, string, string, 
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, directURL, nil)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("could not build source request: %w", err)
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+		return nil, "", "", fmt.Errorf("could not build source request for %s: %w", httpresolve.RedactURL(directURL), err)
 	}
 	resp, err := client.Do(req)
 	if err != nil {

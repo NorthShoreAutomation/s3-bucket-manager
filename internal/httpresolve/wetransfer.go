@@ -66,21 +66,21 @@ func ResolveDirectLink(ctx context.Context, client *http.Client, shareURL string
 func parseWeTransferURL(rawURL string) (transferID, secHash, recipientID string, err error) {
 	parsed, parseErr := url.Parse(rawURL)
 	if parseErr != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", rawURL)
+		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", RedactURL(rawURL))
 	}
 
 	if !isWeTransferHost(parsed.Host) {
-		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", rawURL)
+		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", RedactURL(rawURL))
 	}
 
 	segments := strings.Split(strings.TrimPrefix(parsed.Path, "/"), "/")
 	if len(segments) < 3 || segments[0] != "downloads" {
-		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", rawURL)
+		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", RedactURL(rawURL))
 	}
 
 	transferID = segments[1]
 	if transferID == "" {
-		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", rawURL)
+		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", RedactURL(rawURL))
 	}
 
 	switch {
@@ -90,11 +90,11 @@ func parseWeTransferURL(rawURL string) (transferID, secHash, recipientID string,
 		recipientID = segments[2]
 		secHash = segments[3]
 	default:
-		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", rawURL)
+		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", RedactURL(rawURL))
 	}
 
 	if secHash == "" {
-		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", rawURL)
+		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", RedactURL(rawURL))
 	}
 
 	return transferID, secHash, recipientID, nil
@@ -147,7 +147,7 @@ func postDownload(ctx context.Context, client *http.Client, transferID, secHash,
 	apiURL := fmt.Sprintf(wtAPIURL, transferID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return "", fmt.Errorf("could not build download request: %w", err)
+		return "", fmt.Errorf("could not build download request: %w", withoutURL(err))
 	}
 	req.Header.Set("User-Agent", wtUserAgent)
 	req.Header.Set("Content-Type", "application/json")
@@ -159,7 +159,7 @@ func postDownload(ctx context.Context, client *http.Client, transferID, secHash,
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("download request to wetransfer failed: %w", err)
+		return "", fmt.Errorf("download request to wetransfer failed: %w", withoutURL(err))
 	}
 	defer resp.Body.Close()
 
@@ -199,6 +199,16 @@ func checkDirectLink(link string) error {
 		return errors.New("wetransfer returned a direct link that is not a plain https URL")
 	}
 	return nil
+}
+
+// withoutURL drops the URL that net/http puts in its errors, keeping the
+// cause.
+func withoutURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
 }
 
 // originFromShareURL returns scheme://host for the share URL, or "" if parsing fails.

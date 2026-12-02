@@ -14,6 +14,7 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/httpcopy"
+	"github.com/dcorbell/s3m/internal/httpresolve"
 	"github.com/dcorbell/s3m/internal/safetext"
 )
 
@@ -190,7 +191,7 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 
 		if p.Phase == "resolving" {
 			if p.ResolvedURL != "" {
-				fmt.Fprintf(stderr, "\r\033[K[resolving] %s\n", safetext.Clean(p.ResolvedURL))
+				fmt.Fprintf(stderr, "\r\033[K[resolving] %s\n", httpresolve.RedactURL(p.ResolvedURL))
 			}
 			return
 		}
