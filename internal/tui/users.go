@@ -500,7 +500,13 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		m.detailLoading = false
 		assign := m.assignAfterLoad && m.mode == usersDetail
 		m.assignAfterLoad = false
-		if r.err != nil {
+		if errors.Is(r.err, awsClient.ErrCustomisedPolicy) {
+			// Read-only: the s3m grants plus the "edit in IAM" note. The
+			// client refuses any change to a customised policy.
+			m.detailAccess = append([]model.BucketAccess(nil), r.access...)
+			m.detailKnown = false
+			m.setDetailError(r.err)
+		} else if r.err != nil {
 			m.setDetailError(r.err)
 		} else {
 			m.detailAccess = append([]model.BucketAccess(nil), r.access...)
@@ -872,8 +878,12 @@ func (m usersModel) updateRefreshPolicies(msg tea.KeyMsg) (usersModel, tea.Cmd) 
 		ctx := m.beginMutation()
 		id, client := m.mutationRequest, m.client
 		return m, func() tea.Msg {
-			n, err := client.RefreshManagedPolicies(ctx)
-			return usersResultMsg{id: id, kind: "refresh", count: n, message: fmt.Sprintf("Refreshed s3m policies for %s.", plural(n, "managed user")), err: err}
+			res, err := client.RefreshManagedPolicies(ctx)
+			msg := fmt.Sprintf("Refreshed s3m policies for %s.", plural(res.Updated, "managed user"))
+			if n := len(res.Customised); n > 0 {
+				msg += fmt.Sprintf(" Skipped %s with customised policies (edit in IAM).", plural(n, "user"))
+			}
+			return usersResultMsg{id: id, kind: "refresh", count: res.Updated, message: msg, err: err}
 		}
 	}
 	var cmd tea.Cmd

@@ -46,7 +46,7 @@ func usersNamed(names ...string) *iam.ListUsersOutput {
 
 func encodedPolicy(t *testing.T, accesses []model.BucketAccess) string {
 	t.Helper()
-	doc, err := json.Marshal(buildBucketPolicyWithPermissions(accesses))
+	doc, err := json.Marshal(buildBucketPolicyWithPermissions(accesses, "aws"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestManagedUsersBoundsConcurrency(t *testing.T) {
 	}
 	m := &inflightIAM{mockIAM: &mockIAM{listUsersOutput: usersNamed(names...), listUserTagsOutput: managedTags(),
 		listAccessKeysOutput: &iam.ListAccessKeysOutput{},
-		getUserPolicyOutput:  &iam.GetUserPolicyOutput{PolicyDocument: awssdk.String(`{"Statement":[]}`)}}}
+		getUserPolicyOutput:  &iam.GetUserPolicyOutput{PolicyDocument: awssdk.String(`{"Version":"2012-10-17","Statement":[]}`)}}}
 	c := &Client{IAM: m}
 	users, err := c.ListManagedUsers(context.Background())
 	if err != nil || len(users) != 60 {
@@ -256,6 +256,7 @@ func (m *deleteIAM) DeleteUser(ctx context.Context, p *iam.DeleteUserInput, opt 
 
 func newDeleteIAM() *deleteIAM {
 	return &deleteIAM{mockIAM: &mockIAM{
+		listUserTagsOutput:     managedTags(),
 		listUserPoliciesOutput: &iam.ListUserPoliciesOutput{PolicyNames: []string{policyName, "extra"}},
 		listAccessKeysOutput: &iam.ListAccessKeysOutput{AccessKeyMetadata: []iamtypes.AccessKeyMetadata{
 			{AccessKeyId: awssdk.String("AKIA1")}, {AccessKeyId: awssdk.String("AKIA2")}}},
@@ -349,7 +350,7 @@ func TestDeleteManagedUserReportsFinalDeleteFailure(t *testing.T) {
 // --- RotateAccessKey ---
 
 func TestRotateAccessKeyListDenialNamesAction(t *testing.T) {
-	m := &safetyIAM{mockIAM: &mockIAM{}, keysErr: iamDenied("ListAccessKeys")}
+	m := &safetyIAM{mockIAM: &mockIAM{listUserTagsOutput: managedTags()}, keysErr: iamDenied("ListAccessKeys")}
 	_, err := (&Client{IAM: m}).RotateAccessKey(context.Background(), "s3m-a")
 	if err == nil || m.created != 0 {
 		t.Fatal("a list denial must still block key creation")
@@ -362,7 +363,7 @@ func TestRotateAccessKeyListDenialNamesAction(t *testing.T) {
 // --- self-read statement ---
 
 func TestPolicyIncludesSelfReadStatement(t *testing.T) {
-	doc, err := json.Marshal(buildBucketPolicyWithPermissions([]model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}))
+	doc, err := json.Marshal(buildBucketPolicyWithPermissions([]model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}, "aws"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +395,7 @@ func TestPolicyIncludesSelfReadStatement(t *testing.T) {
 		if st.Effect != "Allow" || st.Resource != "arn:aws:iam::*:user/${aws:username}" {
 			t.Fatalf("unexpected self-read statement: %+v", st)
 		}
-		want := []string{"iam:GetUser", "iam:GetUserPolicy", "iam:ListUserPolicies"}
+		want := []string{"iam:GetUserPolicy"}
 		if !reflect.DeepEqual(st.Action, want) {
 			t.Fatalf("self-read actions = %v, want %v", st.Action, want)
 		}
@@ -407,7 +408,7 @@ func TestPolicyIncludesSelfReadStatement(t *testing.T) {
 func TestPolicyRoundTripIgnoresSelfRead(t *testing.T) {
 	accesses := []model.BucketAccess{
 		{Bucket: "read", Permission: model.PermRead},
-		{Bucket: "rw", Permission: model.PermReadWrite},
+		{Bucket: "rw-bucket", Permission: model.PermReadWrite},
 		{Bucket: "rwd", Permission: model.PermReadWriteDelete},
 	}
 	m := &mockIAM{getUserPolicyOutput: &iam.GetUserPolicyOutput{PolicyDocument: awssdk.String(encodedPolicy(t, accesses))}}
@@ -558,8 +559,8 @@ func newRefreshIAM() *refreshIAM {
 			listAccessKeysOutput: &iam.ListAccessKeysOutput{}},
 		policies: map[string]string{
 			"s3m-a": url.QueryEscape(`{"Version":"2012-10-17","Statement":[{"Sid":"s3m0","Effect":"Allow","Action":["s3:GetObject","s3:ListBucket"],"Resource":["arn:aws:s3:::alpha","arn:aws:s3:::alpha/*"]}]}`),
-			"s3m-b": url.QueryEscape(`{"Version":"2012-10-17","Statement":[{"Sid":"s3m0","Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:ListBucket"],"Resource":["arn:aws:s3:::beta","arn:aws:s3:::beta/*"]}]}`),
-			"s3m-c": url.QueryEscape(`{"Version":"2012-10-17","Statement":[{"Sid":"s3m0","Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject","s3:ListBucket"],"Resource":["arn:aws:s3:::gamma","arn:aws:s3:::gamma/*"]}]}`),
+			"s3m-b": url.QueryEscape(`{"Version":"2012-10-17","Statement":[{"Sid":"s3m0","Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:ListBucket","s3:AbortMultipartUpload","s3:ListMultipartUploadParts","s3:ListBucketMultipartUploads"],"Resource":["arn:aws:s3:::beta","arn:aws:s3:::beta/*"]}]}`),
+			"s3m-c": url.QueryEscape(`{"Version":"2012-10-17","Statement":[{"Sid":"s3m0","Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:ListBucket","s3:AbortMultipartUpload","s3:ListMultipartUploadParts","s3:ListBucketMultipartUploads","s3:DeleteObject"],"Resource":["arn:aws:s3:::gamma","arn:aws:s3:::gamma/*"]}]}`),
 		},
 	}
 }
@@ -575,9 +576,9 @@ func TestRefreshManagedPoliciesAddsSelfReadKeepingAccess(t *testing.T) {
 		}
 		before[u] = a
 	}
-	updated, err := c.RefreshManagedPolicies(context.Background())
-	if err != nil || updated != 3 {
-		t.Fatalf("updated %d, err %v; want 3, nil", updated, err)
+	res, err := c.RefreshManagedPolicies(context.Background())
+	if err != nil || res.Updated != 3 || len(res.Customised) != 0 {
+		t.Fatalf("refresh %+v, err %v; want 3 updated, nil", res, err)
 	}
 	if _, ok := m.policies["s3m-none"]; ok {
 		t.Fatal("a user without an s3m policy must not gain one")
@@ -597,9 +598,9 @@ func TestRefreshManagedPoliciesAddsSelfReadKeepingAccess(t *testing.T) {
 func TestRefreshManagedPoliciesStopsAtFirstFailure(t *testing.T) {
 	m := newRefreshIAM()
 	m.putErrOn = "s3m-b"
-	updated, err := (&Client{IAM: m}).RefreshManagedPolicies(context.Background())
-	if updated != 1 || err == nil {
-		t.Fatalf("updated %d, err %v; want 1 and an error", updated, err)
+	res, err := (&Client{IAM: m}).RefreshManagedPolicies(context.Background())
+	if res.Updated != 1 || err == nil {
+		t.Fatalf("updated %d, err %v; want 1 and an error", res.Updated, err)
 	}
 	if !strings.Contains(err.Error(), `"s3m-b"`) || Explain(err).Kind != KindDenied {
 		t.Fatalf("error must name the user and stay classified: %v", err)
@@ -611,8 +612,8 @@ func TestRefreshManagedPoliciesStopsAtFirstFailure(t *testing.T) {
 
 func TestRefreshManagedPoliciesStopsWhenUsersUnreadable(t *testing.T) {
 	m := &safetyIAM{mockIAM: &mockIAM{listUsersOutput: usersNamed("s3m-a")}, tagsErr: iamDenied("ListUserTags")}
-	updated, err := (&Client{IAM: m}).RefreshManagedPolicies(context.Background())
-	if updated != 0 || err == nil || m.putUserPolicyInput != nil {
-		t.Fatalf("must not write anything when users are unreadable: %d, %v", updated, err)
+	res, err := (&Client{IAM: m}).RefreshManagedPolicies(context.Background())
+	if res.Updated != 0 || err == nil || m.putUserPolicyInput != nil {
+		t.Fatalf("must not write anything when users are unreadable: %d, %v", res.Updated, err)
 	}
 }

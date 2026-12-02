@@ -208,25 +208,27 @@ func TestActionsForPermission(t *testing.T) {
 	}
 }
 
-func TestPermissionFromActions(t *testing.T) {
+func TestLevelForActionsIsExact(t *testing.T) {
 	tests := []struct {
-		name     string
-		actions  []string
-		expected model.PermissionLevel
+		name    string
+		actions []string
+		level   model.PermissionLevel
+		ok      bool
 	}{
-		{"read only", []string{"s3:GetObject", "s3:ListBucket"}, model.PermRead},
-		{"read-write", []string{"s3:GetObject", "s3:PutObject", "s3:ListBucket"}, model.PermReadWrite},
-		{"read-write-delete", []string{"s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"}, model.PermReadWriteDelete},
-		{"just delete implies rwd", []string{"s3:DeleteObject"}, model.PermReadWriteDelete},
-		{"just put implies rw", []string{"s3:PutObject"}, model.PermReadWrite},
-		{"empty actions", []string{}, model.PermRead},
+		{"read", []string{"s3:ListBucket", "s3:GetObject"}, model.PermRead, true},
+		{"read-write", actionsForPermission(model.PermReadWrite), model.PermReadWrite, true},
+		{"read-write-delete", actionsForPermission(model.PermReadWriteDelete), model.PermReadWriteDelete, true},
+		{"partial read-write", []string{"s3:GetObject", "s3:PutObject", "s3:ListBucket"}, "", false},
+		{"just delete", []string{"s3:DeleteObject"}, "", false},
+		{"wildcard", []string{"s3:*"}, "", false},
+		{"extra action", append(actionsForPermission(model.PermRead), "s3:PutBucketPolicy"), "", false},
+		{"empty", nil, "", false},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := permissionFromActions(tt.actions)
-			if result != tt.expected {
-				t.Errorf("expected %q, got %q", tt.expected, result)
+			level, ok := levelForActions(tt.actions)
+			if level != tt.level || ok != tt.ok {
+				t.Errorf("got %q, %v; want %q, %v", level, ok, tt.level, tt.ok)
 			}
 		})
 	}
@@ -249,7 +251,7 @@ func TestGetUserBucketAccess(t *testing.T) {
 			{
 				"Sid":    "s3m1",
 				"Effect": "Allow",
-				"Action": []string{"s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"},
+				"Action": actionsForPermission(model.PermReadWriteDelete),
 				"Resource": []string{
 					"arn:aws:s3:::bucket-b",
 					"arn:aws:s3:::bucket-b/*",
@@ -282,8 +284,9 @@ func TestGetUserBucketAccess(t *testing.T) {
 	}
 }
 
-func TestGetUserBucketAccessLegacy(t *testing.T) {
-	// Legacy format: single statement, no s3m- prefix Sid, multiple bucket ARNs
+func TestGetUserBucketAccessLegacyIsCustomised(t *testing.T) {
+	// Legacy format: single statement, no s3m Sid, multiple bucket ARNs. s3m
+	// can no longer tell what it granted, so it must not rewrite it.
 	policy := map[string]interface{}{
 		"Version": "2012-10-17",
 		"Statement": []map[string]interface{}{
@@ -310,16 +313,11 @@ func TestGetUserBucketAccessLegacy(t *testing.T) {
 	client := &Client{IAM: mock}
 
 	accesses, err := client.GetUserBucketAccess(context.Background(), "s3m-legacy")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if !errors.Is(err, ErrCustomisedPolicy) {
+		t.Fatalf("expected ErrCustomisedPolicy, got %v", err)
 	}
-	if len(accesses) != 2 {
-		t.Fatalf("expected 2 accesses, got %d", len(accesses))
-	}
-	for _, a := range accesses {
-		if a.Permission != model.PermReadWriteDelete {
-			t.Errorf("legacy bucket %q: expected read-write-delete, got %s", a.Bucket, a.Permission)
-		}
+	if len(accesses) != 0 {
+		t.Fatalf("legacy statements must not be read as s3m grants, got %v", accesses)
 	}
 }
 
@@ -339,7 +337,7 @@ func TestGetUserBucketAccessNoPolicy(t *testing.T) {
 }
 
 func TestSetUserBucketAccess(t *testing.T) {
-	mock := &mockIAM{}
+	mock := &mockIAM{listUserTagsOutput: managedTags(), getUserPolicyErr: &smithy.GenericAPIError{Code: "NoSuchEntity"}}
 	client := &Client{IAM: mock}
 
 	accesses := []model.BucketAccess{
@@ -393,7 +391,7 @@ func TestSetUserBucketAccess(t *testing.T) {
 }
 
 func TestSetUserBucketAccessEmpty(t *testing.T) {
-	mock := &mockIAM{}
+	mock := &mockIAM{listUserTagsOutput: managedTags(), getUserPolicyOutput: &iam.GetUserPolicyOutput{PolicyDocument: awssdk.String(url.QueryEscape(`{"Version":"2012-10-17","Statement":[]}`))}}
 	client := &Client{IAM: mock}
 
 	err := client.SetUserBucketAccess(context.Background(), "s3m-emptyuser", nil)
@@ -416,7 +414,7 @@ func TestBuildBucketPolicyWithPermissions(t *testing.T) {
 		{Bucket: "rwd-bucket", Permission: model.PermReadWriteDelete},
 	}
 
-	policy := buildBucketPolicyWithPermissions(accesses)
+	policy := buildBucketPolicyWithPermissions(accesses, "aws")
 
 	if policy["Version"] != "2012-10-17" {
 		t.Errorf("expected Version '2012-10-17', got %v", policy["Version"])
@@ -469,7 +467,7 @@ func TestListBucketUsers(t *testing.T) {
 
 	// Helper to build a URL-encoded policy document for a given set of bucket accesses.
 	buildEncodedPolicy := func(accesses []model.BucketAccess) string {
-		policy := buildBucketPolicyWithPermissions(accesses)
+		policy := buildBucketPolicyWithPermissions(accesses, "aws")
 		policyJSON, _ := json.Marshal(policy)
 		return url.QueryEscape(string(policyJSON))
 	}
