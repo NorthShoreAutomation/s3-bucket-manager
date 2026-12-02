@@ -2,7 +2,7 @@ module github.com/dcorbell/s3m
 
 go 1.26.1
 
-toolchain go1.26.8
+toolchain go1.26.11
 
 require (
 	github.com/atotto/clipboard v0.1.4
