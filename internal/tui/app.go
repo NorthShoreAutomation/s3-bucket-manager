@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
@@ -35,15 +36,20 @@ type App struct {
 	showHelp   bool
 	quitPrompt bool
 	helpOffset int
+	// access is the session access record, shared with the sub-models by
+	// pointer and written only in Update.
+	access *sessionAccess
 }
 
 // NewApp creates the root app model.
 func NewApp(client *awsClient.Client) App {
+	b := newBucketsModel(client)
 	return App{
 		client:  client,
 		screen:  screenBuckets,
-		buckets: newBucketsModel(client),
+		buckets: b,
 		users:   newUsersModel(client),
+		access:  b.access,
 	}
 }
 
@@ -55,9 +61,10 @@ func (a App) Init() tea.Cmd {
 			a.buckets.loadBrowse(),
 			a.buckets.loadPrefixes(),
 			a.buckets.loadBucketUsers(),
+			loadOwnAccess(a.client),
 		)
 	}
-	return a.buckets.init()
+	return tea.Batch(a.buckets.init(), loadOwnAccess(a.client), loadRecentBuckets(a.client))
 }
 
 func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -127,8 +134,17 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
+	a.learn(msg)
 	var cmd tea.Cmd
 	switch msg := msg.(type) {
+	case ownAccessMsg:
+		if msg.err == nil && msg.access.Managed {
+			cmd = a.buckets.setOwnBuckets(msg.access.Buckets)
+		}
+	case probeResultMsg:
+		// Recorded by learn.
+	case recentLoadedMsg, bucketRegionMsg, bucketOpenResolvedMsg:
+		a.buckets, cmd = a.buckets.update(msg)
 	case bucketDeleteCompleteMsg, bucketsLoadedMsg, bucketStatsMsg, bucketNotEmptyMsg, deleteProgressMsg, prefixesLoadedMsg, browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg, downloadDoneMsg, uploadDoneMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg, directBucketMetadataLoadedMsg, bucketErrorMsg, operationDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, urlUploadProgressTickMsg, sharePreparedMsg, shareGeneratedMsg, shareClosedMsg, transferTickMsg, transferCheckedMsg:
 		a.buckets, cmd = a.buckets.update(msg)
 		if result, ok := msg.(bucketAccessUpdatedMsg); ok && result.bucket == a.buckets.currentBucketName() && a.users.detailUser != "" {
@@ -226,8 +242,55 @@ func (a App) View() string {
 			region = a.client.Region
 		}
 	}
-	header := fmt.Sprintf("s3m  Account: %s  Profile: %s  Region: %s", account, profile, region)
+	header := headerLine(account, profile, region, a.accessSummary(), a.width)
 	return fitTerminal(header+"\n"+content, a.width, a.height)
+}
+
+// accessSummary summarises access for the open bucket and folder, or for the
+// account outside a bucket.
+func (a App) accessSummary() accessSummary {
+	bucket, prefix := "", ""
+	if a.screen == screenBuckets || a.screen == screenBucketDetail {
+		bucket, prefix = a.buckets.openScope()
+	}
+	return a.access.Summary(bucket, prefix)
+}
+
+// headerLine is the top line: account, profile, region and the access
+// summary. When it is too wide, the bucket name in the summary is shortened
+// first; then the account is left out; then the bucket name is dropped, never
+// the access level. fitTerminal truncates whatever still does not fit.
+func headerLine(account, profile, region string, summary accessSummary, width int) string {
+	if width <= 0 {
+		width = 80
+	}
+	withAccount := fmt.Sprintf("s3m  Account: %s  Profile: %s  Region: %s", account, profile, region)
+	if summary.label == "" {
+		return withAccount
+	}
+	withoutAccount := fmt.Sprintf("s3m  Profile: %s  Region: %s", profile, region)
+	for _, base := range []string{withAccount, withoutAccount} {
+		if line, ok := withAccessSummary(base, summary, width); ok {
+			return line
+		}
+	}
+	line, _ := withAccessSummary(withoutAccount, accessSummary{label: summary.label}, width)
+	return line
+}
+
+// withAccessSummary appends "Access: ..." to header, shortening the bucket
+// name to fit width. ok is false when it does not fit.
+func withAccessSummary(header string, summary accessSummary, width int) (string, bool) {
+	line := header + "  Access: " + summary.label
+	if summary.bucket == "" {
+		return line, ansi.StringWidth(line) <= width
+	}
+	const sep, minBucket = " · ", 6
+	room := width - ansi.StringWidth(line) - ansi.StringWidth(sep)
+	if room < minBucket && room < ansi.StringWidth(summary.bucket) {
+		return line, false
+	}
+	return line + sep + truncate(summary.bucket, room), true
 }
 
 func (a App) viewHelp() string {
@@ -296,8 +359,12 @@ type credentialsMsg struct {
 	username    string
 }
 
+// operationDoneMsg reports a finished change. caps, bucket and prefix say
+// which capabilities it proved; empty bucket and prefix mean the open ones.
 type operationDoneMsg struct {
-	message string
+	message        string
+	caps           []capability
+	bucket, prefix string
 }
 
 type browseLoadedMsg struct {
@@ -378,9 +445,14 @@ type bucketAccessUpdatedMsg struct {
 	users   []model.UserPermission
 }
 
+// directBucketMetadataLoadedMsg carries the bucket's metadata and the
+// errors behind any part that could not be read; they feed the access record.
 type directBucketMetadataLoadedMsg struct {
-	bucket  bucketItem
-	request uint64
+	bucket    bucketItem
+	request   uint64
+	listErr   error // ListBuckets, in --bucket mode
+	statsErr  error // CloudWatch statistics
+	publicErr error // public access block
 }
 
 // prog holds the running tea.Program so goroutines can send progress messages.
@@ -428,5 +500,6 @@ func NewAppForBucket(ctx context.Context, client *awsClient.Client, bucket strin
 		screen:  screenBucketDetail,
 		buckets: b,
 		users:   newUsersModel(client),
+		access:  b.access,
 	}
 }

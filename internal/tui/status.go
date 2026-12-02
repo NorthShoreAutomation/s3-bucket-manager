@@ -22,7 +22,7 @@ type scopedError struct {
 // Error kinds, grouped by the view that shows them. "other" covers a failure
 // sent without a kind and is shown everywhere.
 var (
-	listErrorKinds    = []string{"buckets", "delete-bucket"}
+	listErrorKinds    = []string{"buckets", "delete-bucket", "open"}
 	filesErrorKinds   = []string{"browse", "folder", "folder-count", "delete", "transfer", "prefix"}
 	accessErrorKinds  = []string{"prefixes", "users", "picker", "access"}
 	detailsErrorKinds = []string{"metadata"}
@@ -90,6 +90,8 @@ func (m bucketsModel) errorScope() []string {
 		kinds = listErrorKinds
 	case bucketsCreate:
 		kinds = []string{"create"}
+	case bucketsOpenByName:
+		kinds = []string{"open"}
 	case bucketsTypeDelete, bucketsConfirmDelete, bucketsConfirmDeleteNonEmpty:
 		kinds = []string{"delete-bucket"}
 	case bucketDetailPickUser:

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"time"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
@@ -307,6 +308,11 @@ func (s *sessionAccess) ObserveSuccess(bucket, prefix string, caps ...capability
 // no claim.
 func (s *sessionAccess) ObserveError(bucket, prefix string, err error) {
 	if s == nil {
+		return
+	}
+	if errors.Is(err, awsClient.ErrIAMAccessDenied) {
+		// ListManagedUsers returns the bare sentinel for a denied iam:ListUsers.
+		s.Record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
 		return
 	}
 	f := awsClient.Explain(err)

@@ -46,6 +46,14 @@ func (m bucketsModel) viewList() string {
 			title = "Delete bucket"
 			body = "Type the bucket name: " + m.confirmInput.View() + "\nTarget: s3://" + m.currentBucketName() + "\nDeletes the bucket and all object versions. This cannot be undone.\n" + m.statusText()
 			footer = "Enter: Delete bucket and contents  Esc: Cancel"
+		case bucketsOpenByName:
+			title = "Open bucket by name"
+			body = "Bucket: " + m.openInput.View() + "\nOpens a bucket these credentials can use, even if they can't list buckets.\n"
+			if m.openResolving {
+				body += "Finding the bucket's region...\n"
+			}
+			body += m.statusText()
+			footer = "Enter: Open  Esc: Cancel"
 		}
 		return renderScrollablePanel(title, body, footer, m.width, m.height, m.dialogOffset)
 	}
@@ -66,14 +74,32 @@ func (m bucketsModel) viewList() string {
 	if m.filterScope == "buckets" {
 		total = len(m.fullBuckets)
 	}
-	body := m.filterView(len(m.items), total) + "\n" + truncate(m.statusText(), width) + "\n"
+	body := ""
+	if m.listDenied {
+		body += truncate(dimStyle.Render(m.listNote), width) + "\n"
+	}
+	body += m.filterView(len(m.items), total) + "\n" + truncate(m.statusText(), width) + "\n"
+	const levelWidth = 22
+	showLevel := false
+	for _, b := range m.items {
+		showLevel = showLevel || b.level != ""
+	}
 	nameWidth := max(20, width-18)
-	body += pad("  NAME", nameWidth) + " REGION\n"
+	if showLevel {
+		nameWidth = max(20, width-18-levelWidth)
+	}
+	header := pad("  NAME", nameWidth) + " "
+	if showLevel {
+		header += pad("ACCESS", levelWidth)
+	}
+	body += header + "REGION\n"
 	if len(m.items) == 0 {
 		if m.filterScope != "" {
 			body += "No matching buckets. Esc clears the filter.\n"
-		} else if err := m.errorFor("buckets"); err != nil {
-			body += viewBucketsUnavailable(err) + "\n"
+		} else if m.listDenied {
+			// The source note already says to press o.
+		} else if m.errorFor("buckets") != nil {
+			body += "Could not load buckets. Press r to retry.\n"
 		} else {
 			body += "No buckets found. Press c to create one, or r to retry.\n"
 		}
@@ -84,7 +110,11 @@ func (m bucketsModel) viewList() string {
 		if i == cursor {
 			marker = "> "
 		}
-		row := pad(marker+b.name, nameWidth) + " " + b.region
+		row := pad(marker+b.name, nameWidth) + " "
+		if showLevel {
+			row += pad(b.level, levelWidth)
+		}
+		row += b.region
 		if i == cursor {
 			row = rowSelectedStyle.Render(truncate(row, width))
 		}
@@ -93,19 +123,11 @@ func (m bucketsModel) viewList() string {
 	if len(m.items) > 0 {
 		body += "Selected: " + m.items[cursor].name
 	}
-	footer := "Enter: Open  /: Filter  c: Create  d: Delete  u: Users  ?: Help"
+	footer := "Enter: Open  o: Open by name  /: Filter  c: Create  d: Delete  u: Users  ?: Help"
 	if m.filterActive {
 		footer = "Type to filter  Enter: Keep results  Esc: Clear"
 	}
 	return renderPanel(title, body, footer, width, m.height)
-}
-
-// viewBucketsUnavailable replaces the empty bucket list after a failed load.
-func viewBucketsUnavailable(err error) string {
-	if deniedListBuckets(err) {
-		return "These credentials can't list buckets. Open one directly: s3m --bucket <name>"
-	}
-	return "Could not load buckets. Press r to retry."
 }
 
 func (m bucketsModel) clientRegion() string {
@@ -177,11 +199,20 @@ func (m bucketsModel) viewDetail() string {
 		if created == "" {
 			created = "Unknown"
 		}
+		if !b.statsKnown && b.statsNote != "" {
+			stats = b.statsNote
+		}
 		asOf := "Unknown"
 		if !b.statsUpdated.IsZero() {
 			asOf = b.statsUpdated.Local().Format("2006-01-02 15:04 MST")
 		}
-		return renderScrollablePanel(title, fmt.Sprintf("Region: %s\nCreated: %s\nDaily CloudWatch statistics: %s\nSize covers Standard storage only.\nSamples as of: %s\nStatistics can lag behind recent changes.\n%s", b.region, created, stats, asOf, m.statusText()), "Tab: Next view  r: Refresh  Esc: Back", width, m.height, m.dialogOffset)
+		body := ""
+		if status := m.statusText(); status != "" {
+			body = truncate(status, width) + "\n"
+		}
+		body += fmt.Sprintf("Region: %s\nCreated: %s\nDaily CloudWatch statistics: %s\nSize covers Standard storage only.\nSamples as of: %s\nStatistics can lag behind recent changes.\n", b.region, created, stats, asOf)
+		body += m.viewYourAccess(b.name, m.browsePrefix, width)
+		return renderScrollablePanel(title, body, "Tab: Next view  r: Refresh  PgDn: More  Esc: Back", width, m.height, m.dialogOffset)
 	}
 	if m.detailTab == 1 {
 		return m.viewAccess(title, width)
@@ -305,4 +336,29 @@ func (m bucketsModel) viewAccess(title string, width int) string {
 		body += marker + entries[i] + "\n"
 	}
 	return renderPanel(title, body, "Enter: Review edit  a: Add user  d: Remove  Tab: Details", width, m.height)
+}
+
+// yourAccessCapabilities are the rows of the Details "Your access" section.
+var yourAccessCapabilities = append(append([]capability{}, bucketCapabilities...), capManageUsers)
+
+// viewYourAccess lists what the credentials may do in the bucket, with the
+// state and where it was learned, for the Details tab.
+func (m bucketsModel) viewYourAccess(bucket, prefix string, width int) string {
+	heading := "Your access with these credentials"
+	if prefix != "" {
+		heading += " in " + prefix
+	}
+	s := "\n" + truncate(heading, width) + "\n"
+	for _, c := range yourAccessCapabilities {
+		e := m.access.Lookup(bucket, prefix, c)
+		row := "  " + pad(c.Label(), 21) + " " + pad(e.state.String(), 16)
+		if source := e.describe(); source != "" {
+			row += "(" + source + ")"
+		}
+		if e.state == stateDenied {
+			row = warningStyle.Render(row)
+		}
+		s += truncate(strings.TrimRight(row, " "), width) + "\n"
+	}
+	return s + truncate(`"Not checked yet" means s3m learns it the first time you try.`, width) + "\n"
 }

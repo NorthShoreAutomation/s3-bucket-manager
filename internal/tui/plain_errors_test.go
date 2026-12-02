@@ -18,6 +18,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/model"
 )
 
 // deniedWithIDs is a denial shaped like a real SDK error: its text carries a
@@ -63,7 +64,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 	denied := func(op, action string) error { return deniedWithIDs("S3", op, action) }
 	iamDenied := deniedWithIDs("IAM", "DeleteUserPolicy", "iam:DeleteUserPolicy")
 	withErrors := func(a App) App {
-		for _, kind := range []string{"buckets", "delete-bucket", "create", "browse", "folder", "folder-count", "delete", "transfer", "prefix", "prefixes", "users", "picker", "access", "metadata", "other"} {
+		for _, kind := range []string{"buckets", "delete-bucket", "create", "browse", "folder", "folder-count", "delete", "transfer", "prefix", "prefixes", "users", "picker", "access", "metadata", "open", "other"} {
 			a.buckets.setError(kind, denied("ListObjectsV2", "s3:ListBucket"))
 		}
 		a.buckets.setError("create", &awsClient.PartialBucketCreationError{Bucket: "example-bucket", Err: denied("PutPublicAccessBlock", "s3:PutBucketPublicAccessBlock")})
@@ -73,6 +74,14 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		a.users.pickerErr = denied("ListBuckets", "s3:ListAllMyBuckets")
 		a.users.creds.saveError = errorLine(iamDenied)
 		a.users.creds.saveErr = iamDenied
+		// The access record holds denials whose raw errors carry IDs and ARNs.
+		for _, err := range []error{
+			denied("DeleteObject", "s3:DeleteObject"), denied("PutObject", "s3:PutObject"),
+			denied("GetBucketPolicy", "s3:GetBucketPolicy"), denied("ListBuckets", "s3:ListAllMyBuckets"), iamDenied,
+		} {
+			a.access.ObserveError("example-bucket", a.buckets.browsePrefix, err)
+		}
+		a.access.RecordPolicy([]model.BucketAccess{{Bucket: "example-bucket", Permission: model.PermReadWrite}})
 		return a
 	}
 	bucketCases := []struct {
@@ -83,7 +92,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		{bucketDetail, 0}, {bucketDetail, 1}, {bucketDetail, 2},
 		{bucketDetailAddPrefix, 0}, {bucketDetailAddFolder, 0}, {bucketDetailConfirm, 0}, {bucketDetailConfirm, 1},
 		{bucketDetailDeleteFolder, 0}, {bucketDetailDeleteSelection, 0}, {bucketDetailPickUser, 1},
-		{bucketDetailPickPerm, 1}, {bucketDetailConfirmRemoveUser, 1},
+		{bucketDetailPickPerm, 1}, {bucketDetailConfirmRemoveUser, 1}, {bucketsOpenByName, 0},
 	}
 	userModes := []usersMode{usersList, usersCreate, usersCreateBuckets, usersCreatePerm, usersCreateReview, usersConfirmDelete,
 		usersShowCreds, usersDetail, usersDetailPickBucket, usersDetailPickPerm, usersDetailConfirmRemove, usersDetailReview,
@@ -99,6 +108,32 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 				assertNoRawIdentifiers(t, view)
 			})
 		}
+		t.Run(fmt.Sprintf("%dx%d/bucket-list-without-listing", size[0], size[1]), func(t *testing.T) {
+			a := withErrors(screenFixture(size[0], size[1]))
+			a.buckets.listDenied = true
+			a.buckets.ownBuckets = []model.BucketAccess{{Bucket: "example-bucket", Permission: model.PermReadWrite}}
+			a.buckets.recent = []recentBucket{{Name: "recent-bucket", Region: "eu-west-1"}}
+			a.buckets.refreshFallbackList()
+			view := a.View()
+			assertFixtureBounds(t, view, size[0], size[1])
+			assertNoRawIdentifiers(t, view)
+			a.buckets.ownBuckets, a.buckets.recent = nil, nil
+			a.buckets.refreshFallbackList()
+			view = a.View()
+			assertFixtureBounds(t, view, size[0], size[1])
+			assertNoRawIdentifiers(t, view)
+		})
+		t.Run(fmt.Sprintf("%dx%d/details-your-access", size[0], size[1]), func(t *testing.T) {
+			a := withErrors(screenFixture(size[0], size[1]))
+			a.buckets.mode = bucketDetail
+			a.buckets.detailTab = 2
+			for offset := 0; offset < 30; offset += 3 {
+				a.buckets.dialogOffset = offset
+				view := a.View()
+				assertFixtureBounds(t, view, size[0], size[1])
+				assertNoRawIdentifiers(t, view)
+			}
+		})
 		t.Run(fmt.Sprintf("%dx%d/empty-lists", size[0], size[1]), func(t *testing.T) {
 			a := withErrors(screenFixture(size[0], size[1]))
 			a.buckets.items = nil
@@ -205,8 +240,8 @@ func TestDeniedListBucketsSuggestsOpeningABucket(t *testing.T) {
 	}
 	step(msg)
 	plain := ansi.Strip(app.View())
-	if !strings.Contains(plain, "These credentials can't list buckets. Open one directly: s3m --bucket <name>") {
-		t.Fatalf("missing --bucket hint:\n%s", plain)
+	if !strings.Contains(plain, "This key can't list buckets. Press o to open one by name.") || !strings.Contains(plain, "o: Open by name") {
+		t.Fatalf("missing open-by-name hint:\n%s", plain)
 	}
 	if strings.Contains(plain, "No buckets found") {
 		t.Fatalf("denied list shown as empty:\n%s", plain)

@@ -1422,3 +1422,11 @@ func (m usersModel) viewCredentials() string {
 	}
 	return s + "\n" + helpStyle.Render("v: reveal  c: copy  s: save  a: captured  enter: Done")
 }
+
+// viewBucketsUnavailable replaces the Users bucket picker after a failed load.
+func viewBucketsUnavailable(err error) string {
+	if deniedListBuckets(err) {
+		return "These credentials can't list buckets. Open one directly: s3m --bucket <name>"
+	}
+	return "Could not load buckets. Press r to retry."
+}
