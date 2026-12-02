@@ -3,6 +3,7 @@ package aws
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 
 	"github.com/dcorbell/s3m/internal/model"
 )
@@ -41,6 +43,7 @@ type mockS3 struct {
 	deleteBucketPolicyErr      error
 	deleteObjectBatches        [][]string
 	deleteObjectsOutput        *s3.DeleteObjectsOutput
+	listObjectVersionsOutput   *s3.ListObjectVersionsOutput
 	headObjectOutput           *s3.HeadObjectOutput
 	headObjectErr              error
 	getObjectOutput            *s3.GetObjectOutput
@@ -117,6 +120,13 @@ func (m *mockS3) DeleteObjects(_ context.Context, input *s3.DeleteObjectsInput, 
 		return m.deleteObjectsOutput, nil
 	}
 	return &s3.DeleteObjectsOutput{}, nil
+}
+
+func (m *mockS3) ListObjectVersions(context.Context, *s3.ListObjectVersionsInput, ...func(*s3.Options)) (*s3.ListObjectVersionsOutput, error) {
+	if m.listObjectVersionsOutput != nil {
+		return m.listObjectVersionsOutput, nil
+	}
+	return &s3.ListObjectVersionsOutput{}, nil
 }
 
 func (m *mockS3) GetObject(ctx context.Context, params *s3.GetObjectInput, optFns ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
@@ -238,6 +248,84 @@ func TestDeletePrefixReturnsPerObjectDeleteErrors(t *testing.T) {
 	err := client.DeletePrefix(context.Background(), "bucket-a", "folder/", "us-west-2", nil)
 	if err == nil || !strings.Contains(err.Error(), "blocked.txt") {
 		t.Fatalf("expected per-object delete error, got %v", err)
+	}
+}
+
+func emptyBucketVersionsFixture() *s3.ListObjectVersionsOutput {
+	return &s3.ListObjectVersionsOutput{
+		Versions: []s3types.ObjectVersion{
+			{Key: aws.String("a.txt"), VersionId: aws.String("v1")},
+			{Key: aws.String("locked.txt"), VersionId: aws.String("v123")},
+			{Key: aws.String("locked2.txt"), VersionId: aws.String("v456")},
+		},
+		DeleteMarkers: []s3types.DeleteMarkerEntry{
+			{Key: aws.String("b.txt"), VersionId: aws.String("dm1")},
+		},
+	}
+}
+
+func TestEmptyBucketReturnsPerObjectDeleteErrors(t *testing.T) {
+	mock := &mockS3{
+		listObjectVersionsOutput: emptyBucketVersionsFixture(),
+		deleteObjectsOutput: &s3.DeleteObjectsOutput{Errors: []s3types.Error{
+			{Key: aws.String("locked.txt"), VersionId: aws.String("v123"), Code: aws.String("AccessDenied"), Message: aws.String("Access Denied")},
+			{Key: aws.String("locked2.txt"), VersionId: aws.String("v456"), Code: aws.String("AccessDenied"), Message: aws.String("Access Denied")},
+		}},
+	}
+	client := &Client{S3: mock}
+
+	var progress []int64
+	err := client.EmptyBucket(context.Background(), "bucket-a", "us-west-2", func(deleted int64) {
+		progress = append(progress, deleted)
+	})
+	if err == nil {
+		t.Fatal("expected per-object delete error, got nil")
+	}
+	for _, want := range []string{`"bucket-a"`, `"locked.txt"`, "v123", "AccessDenied", "Access Denied", "2 object versions"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not contain %q", err.Error(), want)
+		}
+	}
+	if len(progress) != 1 || progress[0] != 2 {
+		t.Fatalf("expected progress to report only the 2 successful deletions, got %v", progress)
+	}
+}
+
+func TestEmptyBucketDeletesAllVersions(t *testing.T) {
+	mock := &mockS3{listObjectVersionsOutput: emptyBucketVersionsFixture()}
+	client := &Client{S3: mock}
+
+	var progress []int64
+	err := client.EmptyBucket(context.Background(), "bucket-a", "us-west-2", func(deleted int64) {
+		progress = append(progress, deleted)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mock.deleteObjectBatches) != 1 || len(mock.deleteObjectBatches[0]) != 4 {
+		t.Fatalf("expected one batch of 4 deletions, got %#v", mock.deleteObjectBatches)
+	}
+	if len(progress) != 1 || progress[0] != 4 {
+		t.Fatalf("expected progress [4], got %v", progress)
+	}
+}
+
+func TestDeleteBucketBackoffStopsWhenContextCancelled(t *testing.T) {
+	mock := &mockS3{deleteBucketErr: &smithy.GenericAPIError{Code: "BucketNotEmpty", Message: "The bucket you tried to delete is not empty"}}
+	client := &Client{S3: mock}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+
+	start := time.Now()
+	err := client.DeleteBucket(ctx, "bucket-a", "us-west-2")
+	elapsed := time.Since(start)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if elapsed > time.Second {
+		t.Fatalf("DeleteBucket took %v after cancellation; expected it to stop promptly", elapsed)
 	}
 }
 

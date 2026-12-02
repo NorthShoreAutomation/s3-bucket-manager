@@ -138,7 +138,13 @@ func (c *Client) DeleteBucket(ctx context.Context, name, region string) error {
 		// Check if it's a 409 BucketNotEmpty - retry after a delay
 		var apiErr smithy.APIError
 		if errors.As(err, &apiErr) && apiErr.ErrorCode() == "BucketNotEmpty" && attempt < 4 {
-			time.Sleep(time.Duration(attempt+1) * 2 * time.Second)
+			timer := time.NewTimer(time.Duration(attempt+1) * 2 * time.Second)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
 			continue
 		}
 		return fmt.Errorf("could not delete bucket %q: %w", name, err)
@@ -306,7 +312,7 @@ func (c *Client) EmptyBucket(ctx context.Context, name, region string, onProgres
 		}
 
 		if len(objects) > 0 {
-			_, err = c.S3.DeleteObjects(ctx, &s3.DeleteObjectsInput{
+			output, err := c.S3.DeleteObjects(ctx, &s3.DeleteObjectsInput{
 				Bucket: aws.String(name),
 				Delete: &s3types.Delete{
 					Objects: objects,
@@ -316,9 +322,14 @@ func (c *Client) EmptyBucket(ctx context.Context, name, region string, onProgres
 			if err != nil {
 				return fmt.Errorf("could not delete objects in %q: %w", name, err)
 			}
-			totalDeleted += int64(len(objects))
+			// Quiet mode reports only failures, so everything not listed in
+			// Errors was deleted.
+			totalDeleted += int64(len(objects) - len(output.Errors))
 			if onProgress != nil {
 				onProgress(totalDeleted)
+			}
+			if len(output.Errors) > 0 {
+				return emptyBucketDeleteError(name, output.Errors)
 			}
 		}
 
@@ -329,6 +340,22 @@ func (c *Client) EmptyBucket(ctx context.Context, name, region string, onProgres
 		versionMarker = versions.NextVersionIdMarker
 	}
 	return nil
+}
+
+// emptyBucketDeleteError describes the per-key failures from one
+// DeleteObjects batch, naming the first failing key and keeping its error code.
+func emptyBucketDeleteError(bucket string, failures []s3types.Error) error {
+	noun := "object versions"
+	if len(failures) == 1 {
+		noun = "object version"
+	}
+	first := failures[0]
+	key := fmt.Sprintf("%q", aws.ToString(first.Key))
+	if v := aws.ToString(first.VersionId); v != "" {
+		key += " (" + v + ")"
+	}
+	return fmt.Errorf("could not delete %d %s in %q; first: %s: %s: %s",
+		len(failures), noun, bucket, key, aws.ToString(first.Code), aws.ToString(first.Message))
 }
 
 // IsBucketEmpty does a real-time check (not CloudWatch) for objects in a bucket.
