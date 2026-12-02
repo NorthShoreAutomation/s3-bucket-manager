@@ -84,17 +84,28 @@ func TestPrecedencePolicyProbeDeducedObserved(t *testing.T) {
 	assertState(t, s, "b", "", capDelete, stateAllowed, sourceProbe)
 	s.Record("b", "", capDelete, stateDenied, sourcePolicy, "Read + Write")
 	assertState(t, s, "b", "", capDelete, stateDenied, sourcePolicy)
-	// Weaker sources never override a stronger result.
+	// Weaker sources never override a stronger result...
 	s.Record("b", "", capDelete, stateAllowed, sourceProbe, "")
-	s.Record("b", "", capDelete, stateAllowed, sourceObserved, "")
 	assertState(t, s, "b", "", capDelete, stateDenied, sourcePolicy)
+	// ...except an observed success, which replaces any denial: the action
+	// just worked.
+	s.Record("b", "", capDelete, stateAllowed, sourceObserved, "")
+	assertState(t, s, "b", "", capDelete, stateAllowed, sourceObserved)
 	// The same source refreshes its own result.
 	s.Record("b", "", capUpload, stateDenied, sourceProbe, "")
 	s.Record("b", "", capUpload, stateAllowed, sourceProbe, "")
 	assertState(t, s, "b", "", capUpload, stateAllowed, sourceProbe)
 	// A stronger source at bucket level beats a weaker one at the prefix.
-	s.Record("b", "docs/", capDelete, stateAllowed, sourceObserved, "")
-	assertState(t, s, "b", "docs/", capDelete, stateDenied, sourcePolicy)
+	s.Record("b", "", capShare, stateAllowed, sourcePolicy, "Read")
+	s.Record("b", "docs/", capShare, stateDenied, sourceDeduced, "")
+	assertState(t, s, "b", "docs/", capShare, stateAllowed, sourcePolicy)
+}
+
+func TestObservedSuccessOverridesAProbeDenial(t *testing.T) {
+	s := fixedAccess()
+	s.Record("b", "docs/", capDelete, stateDenied, sourceProbe, "")
+	s.ObserveSuccess("b", "docs/", capDelete)
+	assertState(t, s, "b", "docs/", capDelete, stateAllowed, sourceObserved)
 }
 
 func TestObservedDenialOverridesPolicyAllowed(t *testing.T) {
@@ -111,10 +122,11 @@ func TestObservedDenialOverridesPolicyAllowed(t *testing.T) {
 	late.ObserveError("b", "", deniedWithIDs("S3", "PutObject", "s3:PutObject"))
 	late.RecordPolicy([]model.BucketAccess{{Bucket: "b", Permission: model.PermReadWrite}})
 	assertState(t, late, "b", "", capUpload, stateDenied, sourceObserved)
-	// An observed denial never overrides a policy or probe denial's source,
-	// and an observed success never overrides a policy denial.
+	// The s3m policy makes no claim about what it does not grant; an
+	// observed success settles it.
+	assertState(t, late, "b", "", capDelete, stateUnknown, sourceNone)
 	late.ObserveSuccess("b", "", capDelete)
-	assertState(t, late, "b", "", capDelete, stateDenied, sourcePolicy)
+	assertState(t, late, "b", "", capDelete, stateAllowed, sourceObserved)
 }
 
 func TestPolicyLevelsMapToCapabilities(t *testing.T) {
@@ -125,22 +137,28 @@ func TestPolicyLevelsMapToCapabilities(t *testing.T) {
 		{Bucket: "rwd", Permission: model.PermReadWriteDelete},
 	})
 	want := map[string]map[capability]accessState{
-		"r":   {capListFiles: stateAllowed, capDownload: stateAllowed, capShare: stateAllowed, capUpload: stateDenied, capNewFolder: stateDenied, capDelete: stateDenied},
-		"rw":  {capListFiles: stateAllowed, capDownload: stateAllowed, capShare: stateAllowed, capUpload: stateAllowed, capNewFolder: stateAllowed, capDelete: stateDenied},
+		"r":   {capListFiles: stateAllowed, capDownload: stateAllowed, capShare: stateAllowed},
+		"rw":  {capListFiles: stateAllowed, capDownload: stateAllowed, capShare: stateAllowed, capUpload: stateAllowed, capNewFolder: stateAllowed},
 		"rwd": {capListFiles: stateAllowed, capDownload: stateAllowed, capShare: stateAllowed, capUpload: stateAllowed, capNewFolder: stateAllowed, capDelete: stateAllowed},
 	}
 	for bucket, caps := range want {
 		for c, st := range caps {
 			assertState(t, s, bucket, "x/", c, st, sourcePolicy)
 		}
-		// The s3m policy says nothing about public settings.
+		// The s3m policy says nothing about public settings, and it never
+		// denies what it does not grant: another policy may grant it.
 		assertState(t, s, bucket, "", capChangePublic, stateUnknown, sourceNone)
+		for _, c := range probeCapabilities {
+			if _, granted := caps[c]; !granted {
+				assertState(t, s, bucket, "x/", c, stateUnknown, sourceNone)
+			}
+		}
 	}
-	_, _, reason := s.State("rw", "", capDelete)
+	_, _, reason := s.State("rw", "", capUpload)
 	if reason != "Read + Write" {
 		t.Fatalf("reason = %q", reason)
 	}
-	if got := s.Lookup("rw", "", capDelete).describe(); got != "policy: Read + Write" {
+	if got := s.Lookup("rw", "", capUpload).describe(); got != "policy: Read + Write" {
 		t.Fatalf("describe = %q", got)
 	}
 }

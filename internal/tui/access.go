@@ -212,7 +212,11 @@ func (s *sessionAccess) Record(bucket, prefix string, c capability, state access
 	key := normalize(bucket, prefix, c)
 	next := accessEntry{state: state, source: source, reason: reason, at: s.now()}
 	if old, ok := s.entries[key]; ok && old.source != source && old.beats(next) {
-		return
+		// An observed success always replaces a denial, whatever its
+		// source: the action just worked here.
+		if !(source == sourceObserved && state == stateAllowed && old.state == stateDenied) {
+			return
+		}
 	}
 	s.entries[key] = next
 }
@@ -278,21 +282,20 @@ func policyGrants(level model.PermissionLevel) map[capability]bool {
 	return grants
 }
 
-// RecordPolicy records the caller's own s3m policy: each listed bucket's
-// object capabilities are allowed or denied by its level.
+// RecordPolicy records the caller's own s3m policy. It is authoritative for
+// what it grants only: another inline, managed or group policy may grant
+// more, so a capability the level does not include stays unknown and is
+// probed or learned on use like any other.
 func (s *sessionAccess) RecordPolicy(accesses []model.BucketAccess) {
 	if s == nil {
 		return
 	}
 	for _, a := range accesses {
 		s.policyLevels[a.Bucket] = a.Permission
-		grants := policyGrants(a.Permission)
 		for _, c := range probeCapabilities {
-			state := stateDenied
-			if grants[c] {
-				state = stateAllowed
+			if policyGrants(a.Permission)[c] {
+				s.Record(a.Bucket, "", c, stateAllowed, sourcePolicy, levelLabel(a.Permission))
 			}
-			s.Record(a.Bucket, "", c, state, sourcePolicy, levelLabel(a.Permission))
 		}
 	}
 }

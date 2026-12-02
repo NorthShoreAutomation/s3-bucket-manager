@@ -419,9 +419,10 @@ func TestOwnPolicyFeedsHeaderAndDetails(t *testing.T) {
 	if a.app.buckets.currentBucketName() != "managed-bucket" || a.app.buckets.mode != bucketDetail {
 		t.Fatalf("did not open managed-bucket: %q mode %d", a.app.buckets.currentBucketName(), a.app.buckets.mode)
 	}
-	// Probes skip what the policy settles: only nothing is left for this level.
-	if h, p, d := s.counts(); h+p+d != 0 {
-		t.Fatalf("probed despite the policy: %d head, %d put, %d delete", h, p, d)
+	// Probes skip what the policy grants. Delete is not granted by the s3m
+	// policy, but another policy may grant it, so it is probed.
+	if h, p, d := s.counts(); h+p != 0 || d != 1 {
+		t.Fatalf("probes: %d head, %d put, %d delete", h, p, d)
 	}
 	view := a.view()
 	if !strings.Contains(strings.Split(view, "\n")[0], "Access: Read + Write") {
@@ -433,7 +434,7 @@ func TestOwnPolicyFeedsHeaderAndDetails(t *testing.T) {
 	for _, want := range []string{
 		"YOUR ACCESS",
 		"Upload                 allowed (policy: Read + Write)",
-		"Delete                 not permitted (policy: Read + Write)",
+		"Delete                 allowed (probe,",
 		"Change public access   not permitted (bucket policy not readable)",
 		`"Not checked yet" means s3m learns it the first time you try.`,
 	} {
