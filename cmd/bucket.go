@@ -24,14 +24,17 @@ var bucketListCmd = &cobra.Command{
 	Short: "List all S3 buckets",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx := context.Background()
-		client, err := awsClient.NewClient(ctx, profile, region)
+		client, err := connect(ctx)
 		if err != nil {
-			return fmt.Errorf("Could not connect to AWS. Check your credentials in ~/.aws/credentials.\n  Detail: %w", err)
+			return err
 		}
 
 		buckets, err := client.ListBuckets(ctx)
 		if err != nil {
-			return fmt.Errorf("Could not list buckets: %w", err)
+			if awsClient.Explain(err).Kind == awsClient.KindDenied {
+				return &cliError{msg: cliMessage(err), hint: listBucketsHint, err: err}
+			}
+			return err
 		}
 
 		rows := make([]bucketListEntry, 0, len(buckets))
@@ -50,6 +53,8 @@ var bucketListCmd = &cobra.Command{
 		return writeBucketList(cmd.OutOrStdout(), rows, jsonOut)
 	},
 }
+
+const listBucketsHint = "these credentials may be scoped to one bucket; use --bucket <name> with the TUI, or s3m access show <bucket>."
 
 // bucketListEntry preserves the existing JSON fields and adds metadata status.
 type bucketListEntry struct {
@@ -84,9 +89,9 @@ var bucketCreateCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
 		ctx := context.Background()
-		client, err := awsClient.NewClient(ctx, profile, region)
+		client, err := connect(ctx)
 		if err != nil {
-			return fmt.Errorf("Could not connect to AWS. Check your credentials in ~/.aws/credentials.\n  Detail: %w", err)
+			return err
 		}
 
 		bucketRegion := region
@@ -96,8 +101,7 @@ var bucketCreateCmd = &cobra.Command{
 
 		err = client.CreateBucket(ctx, name, bucketRegion)
 		if err != nil {
-			return fmt.Errorf("Could not create bucket. The name %q may already be taken.\n  Try: %s-%s\n  Detail: %w",
-				name, name, client.Account, err)
+			return createBucketError(name, client.Account, err)
 		}
 
 		if jsonOut {
@@ -112,6 +116,18 @@ var bucketCreateCmd = &cobra.Command{
 	},
 }
 
+// createBucketError suggests another name only when the name is taken.
+func createBucketError(name, account string, err error) error {
+	hint := fmt.Sprintf("try another name, such as %s-%s.", name, account)
+	switch awsErrorCode(err) {
+	case "BucketAlreadyExists":
+		return &cliError{msg: fmt.Sprintf("Could not create bucket: the name %q is already taken.", name), hint: hint, err: err}
+	case "BucketAlreadyOwnedByYou":
+		return &cliError{msg: fmt.Sprintf("Could not create bucket: you already own a bucket named %q.", name), hint: hint, err: err}
+	}
+	return err
+}
+
 var (
 	deleteBucketYes bool
 )
@@ -123,25 +139,18 @@ var bucketDeleteCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
 		ctx := context.Background()
-		client, err := awsClient.NewClient(ctx, profile, region)
+		client, err := connect(ctx)
 		if err != nil {
-			return fmt.Errorf("Could not connect to AWS. Check your credentials.\n  Detail: %w", err)
+			return err
 		}
 
-		// Look up bucket region to avoid cross-region 301 redirects
-		bucketRegion := client.Region
-		buckets, _ := client.ListBuckets(ctx)
-		for _, b := range buckets {
-			if b.Name == name {
-				bucketRegion = b.Region
-				break
-			}
-		}
+		// Use the bucket's own region to avoid cross-region 301 redirects.
+		bucketRegion := bucketRegionFor(ctx, client, name, cmd.ErrOrStderr())
 
 		// Real-time empty check (CloudWatch stats can be stale)
 		empty, err := client.IsBucketEmpty(ctx, name, bucketRegion)
 		if err != nil {
-			return fmt.Errorf("Could not check bucket contents: %w", err)
+			return err
 		}
 		if !empty {
 			return fmt.Errorf("Bucket %q is not empty. Remove all objects first before deleting.", name)

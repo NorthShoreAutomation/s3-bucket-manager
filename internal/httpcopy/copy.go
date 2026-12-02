@@ -103,6 +103,7 @@ func defaultClient() *http.Client {
 //  3. Last path segment of the direct URL.
 //
 // The resolved key is always sanitized by stripping any leading "/".
+// If the upload itself fails, the resolved key is returned with the error.
 func Run(ctx context.Context, up Uploader, opt Options) (key string, err error) {
 	emit := func(p Progress) {
 		if opt.Progress != nil {
@@ -152,7 +153,7 @@ func Run(ctx context.Context, up Uploader, opt Options) (key string, err error) 
 		uploadErr = up.UploadStream(ctx, opt.Bucket, key, opt.Region, cr, partSize, opt.Concurrency)
 	}
 	if uploadErr != nil {
-		return "", fmt.Errorf("could not upload to s3://%s/%s: %w", opt.Bucket, key, uploadErr)
+		return key, fmt.Errorf("could not upload to s3://%s/%s: %w", opt.Bucket, key, uploadErr)
 	}
 
 	finalDone := cr.Done()

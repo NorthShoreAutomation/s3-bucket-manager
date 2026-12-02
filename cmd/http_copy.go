@@ -3,7 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"os"
+	"io"
 	"regexp"
 	"strconv"
 	"strings"
@@ -18,6 +18,7 @@ import (
 var (
 	httpCopyPartSize    string
 	httpCopyConcurrency int
+	httpCopyOverwrite   bool
 )
 
 var httpCopyCmd = &cobra.Command{
@@ -32,7 +33,11 @@ The destination key argument accepts two forms:
 
 The --part-size flag accepts human-readable sizes such as 128MiB, 64MB, 1GiB,
 or a plain integer (bytes). MB and MiB are treated as equivalent binary units
-(1 MiB = 1 048 576 bytes) for simplicity, since S3 documentation conflates them.`,
+(1 MiB = 1 048 576 bytes) for simplicity, since S3 documentation conflates them.
+
+An existing object is never replaced unless --overwrite is given. With
+--overwrite the object is replaced only if it has not changed since it was
+checked; if the check itself is denied, it is replaced unconditionally.`,
 	Args: cobra.ExactArgs(2),
 	RunE: runHTTPCopy,
 }
@@ -143,10 +148,12 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 	}
 
 	ctx := context.Background()
-	client, err := awsClient.NewClient(ctx, profile, region)
+	client, err := connect(ctx)
 	if err != nil {
-		return fmt.Errorf("could not connect to AWS. Check your credentials in ~/.aws/credentials.\n  Detail: %w", err)
+		return err
 	}
+	stderr := cmd.ErrOrStderr()
+	bucketRegion := bucketRegionFor(ctx, client, bucket, stderr)
 
 	// Throttled progress reporting: one line per second written to stderr.
 	var (
@@ -154,6 +161,7 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 		startTime   = time.Now()
 		lastDone    int64
 		lastPrinted int64
+		midLine     bool // a progress line without a newline is on screen
 	)
 
 	progress := func(p httpcopy.Progress) {
@@ -161,17 +169,18 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 
 		if p.Phase == "done" {
 			elapsed := now.Sub(startTime)
-			fmt.Fprintf(os.Stderr, "\r\033[K[done] %s  %s  elapsed %s\n",
+			fmt.Fprintf(stderr, "\r\033[K[done] %s  %s  elapsed %s\n",
 				p.Filename,
 				formatBytes(p.BytesDone),
 				formatDuration(elapsed),
 			)
+			midLine = false
 			return
 		}
 
 		if p.Phase == "resolving" {
 			if p.ResolvedURL != "" {
-				fmt.Fprintf(os.Stderr, "\r\033[K[resolving] %s\n", p.ResolvedURL)
+				fmt.Fprintf(stderr, "\r\033[K[resolving] %s\n", p.ResolvedURL)
 			}
 			return
 		}
@@ -196,6 +205,7 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 		lastDone = p.BytesDone
 		lastPrint = now
 		lastPrinted = p.BytesDone
+		midLine = true
 
 		filename := p.Filename
 		if filename == "" {
@@ -204,7 +214,7 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 
 		if p.BytesTotal < 0 {
 			// Content-Length unknown — no percent or ETA.
-			fmt.Fprintf(os.Stderr, "\r\033[K[uploading] %s  %s  %s/s",
+			fmt.Fprintf(stderr, "\r\033[K[uploading] %s  %s  %s/s",
 				filename,
 				formatBytes(p.BytesDone),
 				formatBytes(speed),
@@ -223,7 +233,7 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 			etaStr = "  ETA " + formatDuration(remaining)
 		}
 
-		fmt.Fprintf(os.Stderr, "\r\033[K[uploading] %s  %s / %s (%.1f%%)  %s/s%s",
+		fmt.Fprintf(stderr, "\r\033[K[uploading] %s  %s / %s (%.1f%%)  %s/s%s",
 			filename,
 			formatBytes(p.BytesDone),
 			formatBytes(p.BytesTotal),
@@ -235,24 +245,74 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 
 	_ = lastPrinted // used only for tracking; suppress unused warning
 
-	finalKey, err := httpcopy.Run(ctx, client, httpcopy.Options{
+	opts := httpcopy.Options{
 		URL:         rawURL,
 		Bucket:      bucket,
 		Key:         key,
-		Region:      region,
+		Region:      bucketRegion,
 		PartSize:    partSize,
 		Concurrency: httpCopyConcurrency,
 		Progress:    progress,
-	})
-	if err != nil {
-		return err
+		Conditional: true, // nil Condition: If-None-Match: *
+	}
+	if httpCopyOverwrite {
+		if err := prepareOverwrite(ctx, client, &opts, stderr); err != nil {
+			return err
+		}
 	}
 
-	fmt.Printf("Uploaded to s3://%s/%s\n", bucket, finalKey)
+	finalKey, err := httpcopy.Run(ctx, client, opts)
+	if err != nil {
+		if midLine {
+			fmt.Fprintln(stderr)
+		}
+		return httpCopyError(bucket, finalKey, err)
+	}
+
+	fmt.Fprintf(cmd.OutOrStdout(), "Uploaded to s3://%s/%s\n", bucket, finalKey)
 	return nil
 }
 
+// prepareOverwrite makes the upload replace only the object it saw. When the
+// destination cannot be read, the user asked to overwrite, so it warns and
+// uploads unconditionally.
+func prepareOverwrite(ctx context.Context, client *awsClient.Client, opts *httpcopy.Options, warnings io.Writer) error {
+	if opts.Key == "" || strings.HasSuffix(opts.Key, "/") {
+		// The file name comes from the source; learn it before checking.
+		resolved, err := httpcopy.Resolve(ctx, *opts)
+		if err != nil {
+			return err
+		}
+		opts.URL, opts.Key = resolved.URL, resolved.Key
+	}
+	condition, err := client.ObjectWriteCondition(ctx, opts.Bucket, opts.Key, opts.Region)
+	switch {
+	case err == nil:
+		opts.Condition = condition // nil when absent: If-None-Match: *
+	case awsClient.Explain(err).Kind == awsClient.KindDenied:
+		fmt.Fprintf(warnings, "Warning: cannot read s3://%s/%s to check it; replacing it without a change check.\n", opts.Bucket, opts.Key)
+		opts.Conditional = false
+	default:
+		return err
+	}
+	return nil
+}
+
+// httpCopyError explains a refused conditional write.
+func httpCopyError(bucket, key string, err error) error {
+	if awsClient.Explain(err).Kind != awsClient.KindPrecondition {
+		return err
+	}
+	dest := fmt.Sprintf("s3://%s/%s", bucket, key)
+	if httpCopyOverwrite {
+		return &cliError{msg: "Destination changed during the copy: " + dest + ". Nothing was overwritten. Run the command again to replace it.", err: err}
+	}
+	return &cliError{msg: "Destination exists: " + dest + ". Nothing was overwritten. Use --overwrite to replace it.", err: err}
+}
+
 func init() {
+	httpCopyCmd.Flags().BoolVar(&httpCopyOverwrite, "overwrite", false,
+		"Replace an existing object (only if it does not change during the copy)")
 	httpCopyCmd.Flags().StringVar(&httpCopyPartSize, "part-size", "0",
 		`Multipart upload part size, e.g. 128MiB, 64MB, 1GiB, or bytes (0 = auto)`)
 	httpCopyCmd.Flags().IntVar(&httpCopyConcurrency, "concurrency", 0,
