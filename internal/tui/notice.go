@@ -71,9 +71,9 @@ func denialLines(err error, means string) []string {
 		switch {
 		case f.Reason == "Block Public Access":
 		case f.Action != "" && !strings.Contains(lines[0], f.Action):
-			lines = append(lines, "Needs "+f.Action)
+			lines = append(lines, "Needs "+clean(f.Action))
 		case f.Reason != "" && !strings.Contains(lines[0], f.Reason):
-			lines = append(lines, f.Reason)
+			lines = append(lines, clean(f.Reason))
 		}
 	}
 	if means != "" {

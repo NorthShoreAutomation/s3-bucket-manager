@@ -173,7 +173,7 @@ func statusOf(access *sessionAccess, bucket, prefix string, a action) actionStat
 		return actionStatus{state: stateAllowed}
 	}
 	e := access.Lookup(bucket, prefix, a.need)
-	return actionStatus{state: e.state, reason: e.describe()}
+	return actionStatus{state: e.state, reason: clean(e.describe())}
 }
 
 // notPermittedText is the status line for a denied action.

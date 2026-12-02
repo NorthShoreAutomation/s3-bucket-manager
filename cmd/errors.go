@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/safetext"
 )
 
 // newClient is replaced in tests.
@@ -32,7 +33,7 @@ func bucketRegionFor(ctx context.Context, client *awsClient.Client, name string,
 	if err == nil && resolved != "" {
 		return resolved
 	}
-	fmt.Fprintf(warnings, "Warning: could not find the region of bucket %q; using %s.\n", name, client.Region)
+	fmt.Fprintf(warnings, "Warning: could not find the region of bucket %q; using %s.\n", name, safetext.Clean(client.Region))
 	return client.Region
 }
 
@@ -79,10 +80,14 @@ func markRunErrors(c *cobra.Command) {
 
 // reportError prints err once. Invocation mistakes are followed by usage;
 // --debug adds the raw error.
+//
+// Error text can quote object keys, server responses and arguments, so every
+// line is passed through safetext.Clean before it reaches the terminal.
 func reportError(w io.Writer, cmd *cobra.Command, err error, withDebug bool) {
+	line := func(prefix, text string) { fmt.Fprintln(w, prefix+safetext.Clean(text)) }
 	var run *runError
 	if !errors.As(err, &run) {
-		fmt.Fprintln(w, "Error: "+err.Error())
+		line("Error: ", err.Error())
 		if cmd != nil {
 			fmt.Fprintln(w)
 			fmt.Fprint(w, cmd.UsageString())
@@ -93,22 +98,22 @@ func reportError(w io.Writer, cmd *cobra.Command, err error, withDebug bool) {
 	var hint string
 	var plain *cliError
 	if errors.As(cause, &plain) {
-		fmt.Fprintln(w, "Error: "+plain.msg)
+		line("Error: ", plain.msg)
 		hint = plain.hint
 		if plain.err != nil {
 			cause = plain.err
 		}
 	} else {
-		fmt.Fprintln(w, "Error: "+cliMessage(cause))
+		line("Error: ", cliMessage(cause))
 	}
 	if hint != "" {
-		fmt.Fprintln(w, "Hint: "+hint)
+		line("Hint: ", hint)
 	}
 	if withDebug {
-		fmt.Fprintln(w, "Debug: "+cause.Error())
+		line("Debug: ", cause.Error())
 		if isAWSError(cause) {
 			f := awsClient.Explain(cause)
-			fmt.Fprintf(w, "Debug: kind=%s service=%s op=%s code=%s action=%s\n", f.Kind, f.Service, f.Op, f.Code, f.Action)
+			line("Debug: ", fmt.Sprintf("kind=%s service=%s op=%s code=%s action=%s", f.Kind, f.Service, f.Op, f.Code, f.Action))
 		}
 	}
 }

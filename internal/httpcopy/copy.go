@@ -22,6 +22,7 @@ import (
 
 	"github.com/dcorbell/s3m/internal/httpresolve"
 	"github.com/dcorbell/s3m/internal/progress"
+	"github.com/dcorbell/s3m/internal/safetext"
 )
 
 // Progress is a snapshot of the copy operation delivered to Options.Progress.
@@ -207,12 +208,16 @@ func prepare(ctx context.Context, opt Options) (*http.Response, string, string, 
 		return nil, "", "", fmt.Errorf("could not fetch source: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		preview := make([]byte, 512)
-		n, _ := io.ReadFull(resp.Body, preview)
+		// The body is the server's text: it is not shown, because it can
+		// be large and can carry terminal escape sequences.
 		resp.Body.Close()
-		return nil, "", "", fmt.Errorf("download request returned status %d: %s", resp.StatusCode, preview[:n])
+		return nil, "", "", statusError(resp)
 	}
-	key := deriveKey(opt.Key, resp.Header.Get("Content-Disposition"), fallback, directURL)
+	key, err := deriveKey(opt.Key, resp.Header.Get("Content-Disposition"), fallback, directURL)
+	if err != nil {
+		resp.Body.Close()
+		return nil, "", "", err
+	}
 	if key == "" || strings.HasSuffix(key, "/") {
 		resp.Body.Close()
 		return nil, "", "", fmt.Errorf("source has no filename; enter a destination filename")
@@ -221,6 +226,29 @@ func prepare(ctx context.Context, opt Options) (*http.Response, string, string, 
 		opt.Progress(Progress{Phase: "resolving", ResolvedURL: directURL, Filename: key, BytesTotal: resp.ContentLength})
 	}
 	return resp, directURL, key, nil
+}
+
+// statusError describes a non-2xx source response by its status code and
+// content type only.
+func statusError(resp *http.Response) error {
+	msg := fmt.Sprintf("source returned HTTP %d", resp.StatusCode)
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		if mediaType, _, err := mime.ParseMediaType(ct); err == nil {
+			msg += " (" + safetext.Clean(mediaType) + ")"
+		}
+	}
+	return errors.New(msg)
+}
+
+// ErrUnsafeSourceName is returned when the file name the source supplies
+// contains control or text-direction characters. Such a name would become
+// the object key, so it is refused rather than altered.
+var ErrUnsafeSourceName = errors.New("the source's file name contains control or text-direction characters; give an explicit destination key")
+
+// unsafeName reports whether name holds a rune that could drive a
+// terminal or disguise the name, or invalid UTF-8.
+func unsafeName(name string) bool {
+	return safetext.Clean(name) != name
 }
 
 // deriveKey computes the final S3 key from the caller's opt.Key, the
@@ -233,11 +261,12 @@ func prepare(ctx context.Context, opt Options) (*http.Response, string, string, 
 //  3. Last path segment of the direct URL.
 //
 // The base is then appended to the opt.Key prefix and the result is sanitized
-// by stripping any leading "/".
-func deriveKey(optKey, contentDisposition, resolverFilename, directURL string) string {
+// by stripping any leading "/". A derived name holding a control or
+// text-direction character is refused with ErrUnsafeSourceName.
+func deriveKey(optKey, contentDisposition, resolverFilename, directURL string) (string, error) {
 	// Verbatim key: non-empty and does not end with "/".
 	if optKey != "" && !strings.HasSuffix(optKey, "/") {
-		return optKey
+		return optKey, nil
 	}
 
 	base := filenameFromContentDisposition(contentDisposition)
@@ -248,8 +277,11 @@ func deriveKey(optKey, contentDisposition, resolverFilename, directURL string) s
 		base = lastPathSegment(directURL)
 	}
 
+	if unsafeName(base) {
+		return "", ErrUnsafeSourceName
+	}
 	result := optKey + base
-	return strings.TrimPrefix(result, "/")
+	return strings.TrimPrefix(result, "/"), nil
 }
 
 // filenameFromContentDisposition parses a Content-Disposition header value and

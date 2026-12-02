@@ -429,7 +429,7 @@ func (m urlUploadModel) View() string {
 		}
 		return screenTitleStyle.Render("Upload from URL") + "\n" + m.spinner.View() + " " + label + "\n" + helpStyle.Render("[esc] Cancel")
 	case urlUploadPhaseReview:
-		s := screenTitleStyle.Render("Review upload") + "\n" + truncate("Destination: s3://"+m.bucket+"/"+m.resolved.Key, m.viewWidth()) + "\n"
+		s := screenTitleStyle.Render("Review upload") + "\n" + truncate("Destination: "+clean("s3://"+m.bucket+"/"+m.resolved.Key), m.viewWidth()) + "\n"
 		if m.resolved.BytesTotal >= 0 {
 			s += "Size: " + formatSize(m.resolved.BytesTotal) + "\n"
 		}
@@ -449,14 +449,14 @@ func (m urlUploadModel) viewInput() string {
 	m.urlInput.Width = max(8, m.viewWidth()-4)
 	m.keyInput.Width = max(8, m.viewWidth()-4)
 	s := screenTitleStyle.Render("Upload from URL") + "\n"
-	s += truncate("Destination: s3://"+m.bucket+"/"+m.prefix, m.viewWidth()) + "\n"
+	s += truncate("Destination: "+clean("s3://"+m.bucket+"/"+m.prefix), m.viewWidth()) + "\n"
 	s += "URL:\n" + m.urlInput.View() + "\n"
 	s += "Destination filename or path (optional):\n" + m.keyInput.View() + "\n"
-	if m.inputError != "" {
+	if inputError := clean(m.inputError); inputError != "" {
 		if m.inputErr != nil {
-			s += errorStyle.Render(truncate(m.inputError, max(10, m.viewWidth()-17))) + helpStyle.Render("  ctrl+o: Details") + "\n"
+			s += errorStyle.Render(truncate(inputError, max(10, m.viewWidth()-17))) + helpStyle.Render("  ctrl+o: Details") + "\n"
 		} else {
-			s += errorStyle.Render(truncate(m.inputError, m.viewWidth())) + "\n"
+			s += errorStyle.Render(truncate(inputError, m.viewWidth())) + "\n"
 		}
 	}
 	s += helpStyle.Render("enter: review destination  tab: next field  esc: cancel")
@@ -473,10 +473,7 @@ func (m urlUploadModel) viewProgress() string {
 		key = snap.key
 	}
 
-	dest := fmt.Sprintf("s3://%s/", m.bucket)
-	if key != "" {
-		dest = fmt.Sprintf("s3://%s/%s", m.bucket, key)
-	}
+	dest := clean("s3://" + m.bucket + "/" + key)
 
 	s := breadcrumbStyle.Render(truncate(dest, m.viewWidth())) + "\n"
 	title := "Uploading..."

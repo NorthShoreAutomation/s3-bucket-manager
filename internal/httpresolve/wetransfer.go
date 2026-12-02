@@ -168,11 +168,8 @@ func postDownload(ctx context.Context, client *http.Client, transferID, secHash,
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		preview := respBody
-		if len(preview) > 256 {
-			preview = preview[:256]
-		}
-		return "", fmt.Errorf("wetransfer download API returned status %d: %s", resp.StatusCode, preview)
+		// The body is not shown: it can carry terminal escape sequences.
+		return "", fmt.Errorf("wetransfer download API returned status %d", resp.StatusCode)
 	}
 
 	var dlResp downloadResponse

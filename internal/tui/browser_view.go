@@ -51,9 +51,9 @@ func (m bucketsModel) statusText() string {
 		return warningStyle.Render("Cancelling. Waiting for completion...")
 	}
 	if m.mode == bucketsList {
-		return m.message
+		return clean(m.message)
 	}
-	return m.detailMessage
+	return clean(m.detailMessage)
 }
 
 // filterView is the status line while a filter is set.
@@ -193,7 +193,7 @@ func (m bucketsModel) listPanel(width int) panel {
 	if m.loading {
 		body := "Loading buckets..."
 		if m.deleteProgress != "" {
-			body = m.deleteProgress
+			body = clean(m.deleteProgress)
 		}
 		p.lines = []string{m.spinner.View() + " " + body}
 		return p
@@ -228,7 +228,7 @@ func (m bucketsModel) listPanel(width int) panel {
 	}
 	longest := 24
 	for _, b := range m.items {
-		longest = max(longest, ansi.StringWidth(b.name)+2)
+		longest = max(longest, ansi.StringWidth(b.label())+2)
 	}
 	nameWidth := max(8, min(room, longest))
 	header := "  " + pad("NAME", nameWidth) + "  " + pad("REGION", regionWidth)
@@ -237,23 +237,23 @@ func (m bucketsModel) listPanel(width int) panel {
 	}
 	p.lines = []string{dimStyle.Render(header)}
 	if m.listDenied {
-		p.lines = []string{dimStyle.Render(truncate(m.listNote, inner)), dimStyle.Render(header)}
+		p.lines = []string{dimStyle.Render(truncate(clean(m.listNote), inner)), dimStyle.Render(header)}
 	}
 	rows := m.visibleRows()
 	cursor, offset := viewportBounds(m.cursor, m.offset, len(m.items), rows)
 	for i := offset; i < min(len(m.items), offset+rows); i++ {
 		b := m.items[i]
-		cells := pad(middleTruncate(b.name, nameWidth), nameWidth) + "  " + pad(b.region, regionWidth)
+		cells := pad(middleTruncate(b.label(), nameWidth), nameWidth) + "  " + pad(clean(b.region), regionWidth)
 		if showAccess {
-			cells += "  " + b.access
+			cells += "  " + clean(b.access)
 		}
 		if i == cursor {
 			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+cells, inner)))
 			continue
 		}
-		cells = pad(middleTruncate(b.name, nameWidth), nameWidth) + "  " + dimStyle.Render(pad(b.region, regionWidth))
+		cells = pad(middleTruncate(b.label(), nameWidth), nameWidth) + "  " + dimStyle.Render(pad(clean(b.region), regionWidth))
 		if showAccess {
-			cells += "  " + b.access
+			cells += "  " + clean(b.access)
 		}
 		p.lines = append(p.lines, "  "+cells)
 	}
@@ -274,7 +274,7 @@ func (m bucketsModel) bucketInfoPanel() panel {
 		return p
 	}
 	b := m.items[m.cursor]
-	pairs := []kv{{"Region", b.region}}
+	pairs := []kv{{"Region", clean(b.region)}}
 	if b.created != "" {
 		pairs = append(pairs, kv{"Created", b.created})
 	}
@@ -282,9 +282,9 @@ func (m bucketsModel) bucketInfoPanel() panel {
 		pairs = append(pairs, kv{"Objects", formatCount(b.objects)}, kv{"Size", formatSize(b.sizeBytes)})
 	}
 	if b.access != "" {
-		pairs = append(pairs, kv{"Access", b.access})
+		pairs = append(pairs, kv{"Access", clean(b.access)})
 	}
-	p.lines = append([]string{strongStyle.Render(b.name), ""}, kvLines(pairs, innerWidth(infoWidth(m.width)))...)
+	p.lines = append([]string{strongStyle.Render(b.label()), ""}, kvLines(pairs, innerWidth(infoWidth(m.width)))...)
 	return p
 }
 
@@ -321,7 +321,7 @@ func (m bucketsModel) viewListDialog() string {
 		}
 	case bucketsTypeDelete, bucketsConfirmDelete, bucketsConfirmDeleteNonEmpty:
 		title = "Delete bucket"
-		body = "Type the bucket name: " + m.confirmInput.View() + "\nTarget: s3://" + m.currentBucketName() + "\nDeletes the bucket and all object versions. This cannot be undone."
+		body = "Type the bucket name: " + m.confirmInput.View() + "\nTarget: s3://" + clean(m.currentBucketName()) + "\nDeletes the bucket and all object versions. This cannot be undone."
 		if status := m.statusText(); status != "" {
 			body += "\n" + status
 		}
@@ -380,7 +380,7 @@ func (m bucketsModel) viewDetail() string {
 		return renderPanel("Upload from URL", m.urlUpload.View(), "", width, height)
 	}
 	if m.showFilePicker {
-		return renderPanel("Upload to s3://"+b.name+"/"+m.browsePrefix, m.filePicker.view(innerWidth(width)), "", width, height)
+		return renderPanel(clean("Upload to s3://"+b.name+"/"+m.browsePrefix), m.filePicker.view(innerWidth(width)), "", width, height)
 	}
 	if m.mode != bucketDetail {
 		return m.viewDetailDialog()
@@ -393,7 +393,7 @@ func (m bucketsModel) viewDetail() string {
 		return tabsPanel.render(width, height)
 	}
 	if m.bulkDeleting {
-		tabsPanel.lines = []string{"  " + m.deleteProgress}
+		tabsPanel.lines = []string{"  " + clean(m.deleteProgress)}
 		tabsPanel.status = m.statusText()
 		tabsPanel.footer = "Esc / Ctrl+C: Cancel and wait"
 		return tabsPanel.render(width, height)
@@ -434,19 +434,19 @@ func (m bucketsModel) viewDetailDialog() string {
 	switch m.mode {
 	case bucketDetailAddPrefix, bucketDetailAddFolder:
 		title = "New folder"
-		body = "Folder name: " + m.prefixInput.View() + "\nDestination: s3://" + b.name + "/" + m.browsePrefix
+		body = "Folder name: " + m.prefixInput.View() + "\nDestination: " + clean("s3://"+b.name+"/"+m.browsePrefix)
 		footer = "Enter: Create folder  Esc: Cancel"
 	case bucketDetailConfirm:
-		body = "Type yes to apply: " + m.confirmInput2.View() + "\n" + m.confirmAction
+		body = "Type yes to apply: " + m.confirmInput2.View() + "\n" + clean(m.confirmAction)
 	case bucketDetailDeleteFolder:
 		title = "Delete folder"
-		body = "Type delete: " + m.deleteInput.View() + fmt.Sprintf("\nDelete %d current objects under s3://%s/%s?", m.folderDeleteCnt, b.name, m.folderDeleteKey) + "\nPrevious versions may remain. Deletion cannot be undone here."
+		body = "Type delete: " + m.deleteInput.View() + fmt.Sprintf("\nDelete %d current objects under %s?", m.folderDeleteCnt, clean("s3://"+b.name+"/"+m.folderDeleteKey)) + "\nPrevious versions may remain. Deletion cannot be undone here."
 		if !m.folderDeleteKnown {
 			body += "\nPublic grant status unknown (bucket policy not readable)."
 		}
 	case bucketDetailDeleteSelection:
 		title = "Delete selection"
-		body = "Type delete: " + m.deleteInput.View() + "\n" + m.confirmAction + "\nDestination: s3://" + b.name + "/" + m.browsePrefix + "\nDeletes current objects recursively. Previous versions may remain."
+		body = "Type delete: " + m.deleteInput.View() + "\n" + clean(m.confirmAction) + "\nDestination: " + clean("s3://"+b.name+"/"+m.browsePrefix) + "\nDeletes current objects recursively. Previous versions may remain."
 	}
 	if status := m.statusText(); status != "" {
 		body += "\n" + status
@@ -467,7 +467,7 @@ func (m bucketsModel) filesStatus() string {
 	if m.filterScope == "files" {
 		return m.filterView(len(m.browseItems), len(m.fullBrowse))
 	}
-	return m.detailMessage
+	return clean(m.detailMessage)
 }
 
 func (m bucketsModel) filesHints() []keyHint {
@@ -496,11 +496,14 @@ func (m bucketsModel) browseVisibleRows() int {
 // breadcrumb renders s3://bucket/a/b/ with earlier segments dim and the
 // current folder bold.
 func (m bucketsModel) breadcrumb(bucket string, width int) string {
-	plain := "s3://" + bucket + "/" + m.browsePrefix
+	plain := clean("s3://" + bucket + "/" + m.browsePrefix)
 	if ansi.StringWidth(plain) > width {
 		return dimStyle.Render(middleTruncate(plain, width))
 	}
 	segments := append([]string{"s3://" + bucket}, strings.Split(strings.TrimSuffix(m.browsePrefix, "/"), "/")...)
+	for i := range segments {
+		segments[i] = clean(segments[i])
+	}
 	if m.browsePrefix == "" {
 		segments = segments[:1]
 	}
@@ -534,7 +537,7 @@ func newFileColumns(inner int, items []awsClient.BrowseItem) fileColumns {
 	}
 	longest := 24
 	for _, item := range items {
-		longest = max(longest, ansi.StringWidth(item.Name)+2)
+		longest = max(longest, ansi.StringWidth(itemLabel(item))+2)
 	}
 	c.name = max(8, min(room, longest))
 	return c
@@ -564,7 +567,7 @@ func fileModifiedText(item awsClient.BrowseItem) string {
 
 // row renders one file row. The cursor row is plain text on the highlight.
 func (c fileColumns) row(item awsClient.BrowseItem, inner int, cursor, selected bool) string {
-	name := middleTruncate(item.Name, c.name)
+	name := middleTruncate(itemLabel(item), c.name)
 	size := fileSizeText(item)
 	modified := fileModifiedText(item)
 	if cursor {
@@ -663,7 +666,7 @@ func kvLines(pairs []kv, width int) []string {
 }
 
 func (m bucketsModel) fileFacts(item awsClient.BrowseItem) []kv {
-	folder := m.browsePrefix
+	folder := clean(m.browsePrefix)
 	if folder == "" {
 		folder = "/"
 	}
@@ -684,7 +687,7 @@ func (m bucketsModel) fileInfoPanel(width int) panel {
 		return m.folderInfoPanel(p, inner)
 	}
 	item := m.browseItems[m.browseCursor]
-	p.lines = append([]string{strongStyle.Render(middleTruncate(item.Name, inner)), ""}, kvLines(m.fileFacts(item), inner)...)
+	p.lines = append([]string{strongStyle.Render(middleTruncate(itemLabel(item), inner)), ""}, kvLines(m.fileFacts(item), inner)...)
 	if rows := accessRowLines(m.accessRows(m.currentBucketName(), m.browsePrefix), inner); rows != nil {
 		p.lines = append(append(p.lines, ""), rows...)
 	}
@@ -700,10 +703,10 @@ func (m bucketsModel) viewFilePanel(backdrop string) string {
 	if !item.IsFolder {
 		facts = []kv{{"Size", formatSize(item.Size)}, {"Modified", fileModifiedText(item)}}
 	}
-	lines := append([]string{strongStyle.Render(middleTruncate(item.Name, innerWidth(dw))), ""}, kvLines(facts, innerWidth(dw))...)
-	lines = append(lines, "", section("Path"), "s3://"+m.currentBucketName()+"/"+item.Key)
+	lines := append([]string{strongStyle.Render(middleTruncate(itemLabel(item), innerWidth(dw))), ""}, kvLines(facts, innerWidth(dw))...)
+	lines = append(lines, "", section("Path"), clean("s3://"+m.currentBucketName()+"/"+item.Key))
 	if m.filePanelNote != "" {
-		lines = append(lines, "", dimStyle.Render(m.filePanelNote))
+		lines = append(lines, "", dimStyle.Render(clean(m.filePanelNote)))
 	}
 	hints := []keyHint{{"d", "download"}, {"s", "share"}, {"x", "delete"}, {"i", "copy path"}, {"Esc", "close"}}
 	if item.IsFolder {
@@ -719,7 +722,7 @@ func (m bucketsModel) viewUploadChooser(backdrop string) string {
 	b := m.items[m.cursor]
 	dw := dialogWidth(width, 56)
 	choices := []string{"From this computer", "From a URL"}
-	lines := []string{dimStyle.Render(middleTruncate("To s3://"+b.name+"/"+m.browsePrefix, innerWidth(dw))), ""}
+	lines := []string{dimStyle.Render(middleTruncate(clean("To s3://"+b.name+"/"+m.browsePrefix), innerWidth(dw))), ""}
 	for i, c := range choices {
 		if i == m.uploadChoice {
 			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+c, innerWidth(dw))))
@@ -794,10 +797,10 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	b := m.items[m.cursor]
 	labelWidth := len("Bucket")
 	for _, p := range m.prefixes {
-		labelWidth = max(labelWidth, ansi.StringWidth(p.prefix))
+		labelWidth = max(labelWidth, ansi.StringWidth(p.label()))
 	}
 	for _, u := range m.bucketUsers {
-		labelWidth = max(labelWidth, ansi.StringWidth(u.username))
+		labelWidth = max(labelWidth, ansi.StringWidth(u.label()))
 	}
 	labelWidth = min(labelWidth, max(8, inner/2))
 	cursorLine := 0
@@ -870,7 +873,7 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 		if index == m.detailCursor {
 			cursorLine = len(lines)
 		}
-		lines = append(lines, row(index, stateDot(state), p.prefix, text))
+		lines = append(lines, row(index, stateDot(state), p.label(), text))
 	}
 
 	lines = append(lines, "", section("Managed users"))
@@ -896,7 +899,7 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 			if 1+i == m.detailCursor {
 				cursorLine = len(lines)
 			}
-			lines = append(lines, row(1+i, "", u.username, permissionLabel(u.permission)))
+			lines = append(lines, row(1+i, "", u.label(), permissionLabel(u.permission)))
 		}
 	}
 	if public {
@@ -977,12 +980,12 @@ func (m bucketsModel) viewPickUser() string {
 	cursor, offset := viewportBounds(m.userPickerCursor, m.userPickerOffset, len(m.availableUsers), rows)
 	for i := offset; i < min(len(m.availableUsers), offset+rows); i++ {
 		if i == cursor {
-			body += rowSelectedStyle.Render(pad("▸ "+m.availableUsers[i].name, innerWidth(width))) + "\n"
+			body += rowSelectedStyle.Render(pad("▸ "+m.availableUsers[i].label(), innerWidth(width))) + "\n"
 			continue
 		}
-		body += "  " + m.availableUsers[i].name + "\n"
+		body += "  " + m.availableUsers[i].label() + "\n"
 	}
-	return renderPanel("Assign user to "+m.currentBucketName(), body, "/: Filter  Enter: Select  Esc: Cancel", width, height)
+	return renderPanel("Assign user to "+clean(m.currentBucketName()), body, "/: Filter  Enter: Select  Esc: Cancel", width, height)
 }
 
 // --- Details ---
@@ -1020,9 +1023,9 @@ func callerUserName(arn string) string {
 
 func (m bucketsModel) detailsLines(inner int) []string {
 	b := m.items[m.cursor]
-	bucket := []kv{{"Region", b.region}}
+	bucket := []kv{{"Region", clean(b.region)}}
 	if m.client != nil && m.client.Account != "" {
-		bucket = append(bucket, kv{"Account", m.client.Account})
+		bucket = append(bucket, kv{"Account", clean(m.client.Account)})
 	}
 	if b.created != "" {
 		bucket = append(bucket, kv{"Created", b.created})
@@ -1055,9 +1058,9 @@ func (m bucketsModel) detailsLines(inner int) []string {
 	user := ""
 	if m.client != nil {
 		if m.client.Profile != "" {
-			profile = m.client.Profile
+			profile = clean(m.client.Profile)
 		}
-		user = callerUserName(m.client.CallerARN)
+		user = clean(callerUserName(m.client.CallerARN))
 	}
 	key := []kv{{"Profile", profile}}
 	if user != "" {
@@ -1113,7 +1116,7 @@ func (m bucketsModel) accessRows(bucket, prefix string) []accessRow {
 			row.state = dotBad
 		}
 		if source := e.describe(); source != "" {
-			row.note += " (" + source + ")"
+			row.note += " (" + clean(source) + ")"
 		}
 		rows = append(rows, row)
 	}
@@ -1124,15 +1127,15 @@ func (m bucketsModel) accessRows(bucket, prefix string) []accessRow {
 // in an empty folder: its name, the item count and what these credentials
 // may do there.
 func (m bucketsModel) folderInfoPanel(p panel, inner int) panel {
-	bucket := m.currentBucketName()
+	bucket := clean(m.currentBucketName())
 	name, parent := bucket, "s3://"+bucket+"/"
-	if trimmed := strings.TrimSuffix(m.browsePrefix, "/"); trimmed != "" {
+	if trimmed := strings.TrimSuffix(clean(m.browsePrefix), "/"); trimmed != "" {
 		name = trimmed[strings.LastIndex(trimmed, "/")+1:] + "/"
 		parent = "/" + strings.TrimSuffix(trimmed, strings.TrimSuffix(name, "/"))
 	}
 	pairs := []kv{{"In", parent}, {"Type", "Folder"}, {"Contains", plural(len(m.browseItems), "item")}}
 	p.lines = append([]string{strongStyle.Render(middleTruncate(name, inner)), ""}, kvLines(pairs, inner)...)
-	if rows := accessRowLines(m.accessRows(bucket, m.browsePrefix), inner); rows != nil {
+	if rows := accessRowLines(m.accessRows(m.currentBucketName(), m.browsePrefix), inner); rows != nil {
 		p.lines = append(append(p.lines, ""), rows...)
 	}
 	return p

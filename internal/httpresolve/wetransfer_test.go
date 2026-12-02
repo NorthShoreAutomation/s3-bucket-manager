@@ -175,7 +175,7 @@ func TestResolveDirectLink_rejectsMalformedPath(t *testing.T) {
 
 func TestResolveDirectLink_apiNon200(t *testing.T) {
 	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		return makeResponse(http.StatusBadRequest, "boom"), nil
+		return makeResponse(http.StatusBadRequest, "boom\x1b]52;c;ZXZpbA==\x07"), nil
 	})
 
 	_, _, err := ResolveDirectLink(
@@ -189,8 +189,9 @@ func TestResolveDirectLink_apiNon200(t *testing.T) {
 	if !strings.Contains(err.Error(), "400") {
 		t.Errorf("error %q does not contain status 400", err.Error())
 	}
-	if !strings.Contains(err.Error(), "boom") {
-		t.Errorf("error %q does not contain body preview", err.Error())
+	// The API's body is never shown: it can carry terminal escapes.
+	if strings.Contains(err.Error(), "boom") || strings.Contains(err.Error(), "\x1b") {
+		t.Errorf("error %q contains the response body", err.Error())
 	}
 }
 

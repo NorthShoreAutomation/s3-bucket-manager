@@ -328,7 +328,8 @@ func (m shareModel) close() (shareModel, tea.Cmd) {
 }
 
 func (m shareModel) View(width, height int) string {
-	path := "s3://" + m.bucket + "/" + m.key
+	path := clean("s3://" + m.bucket + "/" + m.key)
+	copyStatus := clean(m.copyStatus)
 	var body, footer string
 	switch m.stage {
 	case shareChoose:
@@ -359,7 +360,7 @@ func (m shareModel) View(width, height int) string {
 		body = "File: " + path + "\n\nGenerating a temporary download link..."
 		footer = "Esc: Cancel and close"
 	case shareResult:
-		body = "File: " + path + "\nLink lifetime: " + describeShareDuration(m.result.EffectiveDuration) + "\nEnds no later than: " + formatShareTime(m.result.ExpiresAt) + "\n\n" + m.copyStatus
+		body = "File: " + path + "\nLink lifetime: " + describeShareDuration(m.result.EffectiveDuration) + "\nEnds no later than: " + formatShareTime(m.result.ExpiresAt) + "\n\n" + copyStatus
 		if m.result.SessionExpiryUnknown {
 			body += "\nThe session token may expire sooner."
 		}
@@ -370,11 +371,11 @@ func (m shareModel) View(width, height int) string {
 		}
 		footer = "c: Copy again  s: Show link  d: New duration  g: Generate new  Esc: Close"
 	case shareLink:
-		lines := strings.Split(wrapText(m.result.URL, max(1, width-2)), "\n")
+		lines := strings.Split(wrapText(clean(m.result.URL), max(1, width-2)), "\n")
 		visible := max(1, height-7)
 		start := min(m.linkOffset, max(0, len(lines)-visible))
 		end := min(len(lines), start+visible)
-		body = "Full link. Join wrapped lines when copying manually:\n" + strings.Join(lines[start:end], "\n") + "\n" + m.copyStatus
+		body = "Full link. Join wrapped lines when copying manually:\n" + strings.Join(lines[start:end], "\n") + "\n" + copyStatus
 		footer = "Up/Down/PgUp/PgDn: Scroll  c: Copy again  Esc: Back"
 	}
 	if m.downloadDenied && m.stage != shareLink {

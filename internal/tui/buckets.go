@@ -1624,7 +1624,7 @@ func (m bucketsModel) renderTransferProgress() string {
 		return ""
 	}
 
-	label := m.transferLabel
+	label := clean(m.transferLabel)
 	// A btop-style meter; with an unknown total the meter stays empty.
 	fraction := 0.0
 	if snap.Total > 0 {
@@ -1701,7 +1701,7 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	case "i":
 		if m.browseCursor >= 0 && m.browseCursor < len(m.browseItems) {
 			m.inspectTitle = "File details"
-			m.inspectText = "Full object path\ns3://" + m.currentBucketName() + "/" + m.browseItems[m.browseCursor].Key
+			m.inspectText = "Full object path\n" + clean("s3://"+m.currentBucketName()+"/"+m.browseItems[m.browseCursor].Key)
 			m.dialogOffset = 0
 		}
 	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":

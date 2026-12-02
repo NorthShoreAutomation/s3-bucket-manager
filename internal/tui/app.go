@@ -10,6 +10,7 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
+	"github.com/dcorbell/s3m/internal/safetext"
 )
 
 type screen int
@@ -282,7 +283,25 @@ func (a App) usersScreen() bool {
 	return a.screen == screenUsers || a.screen == screenUserDetail || a.screen == screenCreateUser || a.screen == screenCredentials
 }
 
+// View is the frame Bubble Tea draws. render builds it from screens that
+// show external text only through clean; safetext.Terminal then escapes
+// anything a screen missed, keeping only s3m's own colours and newlines.
 func (a App) View() string {
+	frame := a.render()
+	if safe := safetext.Terminal(frame); safe != frame {
+		width, height := a.width, a.height
+		if width <= 0 {
+			width = 80
+		}
+		if height <= 0 {
+			height = 24
+		}
+		return fitTerminal(safe, width, height)
+	}
+	return frame
+}
+
+func (a App) render() string {
 	if a.width > 0 && (a.width < 60 || a.height < 12) {
 		return fitTerminal("Resize to at least 60 columns and 12 lines. Your place is preserved.", a.width, a.height)
 	}
@@ -321,14 +340,14 @@ func (a App) topBar(width int) string {
 	bucket, region := "", ""
 	if !a.usersScreen() {
 		if b, ok := a.buckets.openBucket(); ok {
-			bucket, region = b.name, b.region
+			bucket, region = b.label(), clean(b.region)
 		}
 	}
 	identity, profile := "", "default"
 	if a.client != nil {
 		identity = callerIdentityName(a.client.CallerARN)
 		if a.client.Profile != "" {
-			profile = a.client.Profile
+			profile = clean(a.client.Profile)
 		}
 	}
 	left, right := topBarText(bucket, region, identity, a.accessSummary().label, profile, width)
@@ -356,15 +375,15 @@ func callerIdentityName(arn string) string {
 		if slash := strings.LastIndex(rest, "/"); slash >= 0 {
 			rest = rest[slash+1:]
 		}
-		return sanitizeDisplay(rest)
+		return clean(rest)
 	case "assumed-role":
 		role, _, _ := strings.Cut(rest, "/")
-		return sanitizeDisplay(role)
+		return clean(role)
 	case "role":
 		if slash := strings.LastIndex(rest, "/"); slash >= 0 {
 			rest = rest[slash+1:]
 		}
-		return sanitizeDisplay(rest)
+		return clean(rest)
 	}
 	return ""
 }

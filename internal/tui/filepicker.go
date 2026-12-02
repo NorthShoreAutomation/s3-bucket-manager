@@ -183,14 +183,14 @@ func (fp filePickerModel) update(msg tea.KeyMsg) (filePickerModel, tea.Cmd, stri
 }
 func (fp filePickerModel) view(detailWidth int) string {
 	width := max(12, detailWidth)
-	s := breadcrumbStyle.Render(truncate("local > "+fp.path, width)) + "\n" + screenTitleStyle.Render("Select file to upload") + "\n" + separator(width) + "\n"
+	s := breadcrumbStyle.Render(truncate(clean("local > "+fp.path), width)) + "\n" + screenTitleStyle.Render("Select file to upload") + "\n" + separator(width) + "\n"
 	if fp.pathActive {
 		s += "Path: " + fp.pathInput.View() + "\n"
 	} else {
-		s += fmt.Sprintf("Filter: %s  (%d of %d)\n", fp.filter, len(fp.items), len(fp.allItems))
+		s += fmt.Sprintf("Filter: %s  (%d of %d)\n", clean(fp.filter), len(fp.items), len(fp.allItems))
 	}
 	if fp.err != nil {
-		return s + errorStyle.Render(truncate("Cannot read folder: "+fp.err.Error(), width)) + "\n" + helpStyle.Render("[p] Enter path  [left] Parent  [esc] Cancel")
+		return s + errorStyle.Render(truncate("Cannot read folder: "+clean(fp.err.Error()), width)) + "\n" + helpStyle.Render("[p] Enter path  [left] Parent  [esc] Cancel")
 	}
 	if len(fp.items) == 0 {
 		if fp.filter != "" {
@@ -204,7 +204,7 @@ func (fp filePickerModel) view(detailWidth int) string {
 	end := min(len(fp.items), fp.offset+fp.visibleRows())
 	for i := fp.offset; i < end; i++ {
 		item := fp.items[i]
-		name := item.name
+		name := clean(item.name)
 		size := formatSize(item.size)
 		if item.isDir {
 			name += "/"

@@ -13,6 +13,7 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/httpcopy"
+	"github.com/dcorbell/s3m/internal/safetext"
 )
 
 var (
@@ -170,7 +171,7 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 		if p.Phase == "done" {
 			elapsed := now.Sub(startTime)
 			fmt.Fprintf(stderr, "\r\033[K[done] %s  %s  elapsed %s\n",
-				p.Filename,
+				safetext.Clean(p.Filename),
 				formatBytes(p.BytesDone),
 				formatDuration(elapsed),
 			)
@@ -180,7 +181,7 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 
 		if p.Phase == "resolving" {
 			if p.ResolvedURL != "" {
-				fmt.Fprintf(stderr, "\r\033[K[resolving] %s\n", p.ResolvedURL)
+				fmt.Fprintf(stderr, "\r\033[K[resolving] %s\n", safetext.Clean(p.ResolvedURL))
 			}
 			return
 		}
@@ -211,6 +212,7 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 		if filename == "" {
 			filename = key
 		}
+		filename = safetext.Clean(filename)
 
 		if p.BytesTotal < 0 {
 			// Content-Length unknown — no percent or ETA.
@@ -269,7 +271,7 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 		return httpCopyError(bucket, finalKey, err)
 	}
 
-	fmt.Fprintf(cmd.OutOrStdout(), "Uploaded to s3://%s/%s\n", bucket, finalKey)
+	fmt.Fprintf(cmd.OutOrStdout(), "Uploaded to %s\n", safetext.Clean("s3://"+bucket+"/"+finalKey))
 	return nil
 }
 
@@ -290,7 +292,7 @@ func prepareOverwrite(ctx context.Context, client *awsClient.Client, opts *httpc
 	case err == nil:
 		opts.Condition = condition // nil when absent: If-None-Match: *
 	case awsClient.Explain(err).Kind == awsClient.KindDenied:
-		fmt.Fprintf(warnings, "Warning: cannot read s3://%s/%s to check it; replacing it without a change check.\n", opts.Bucket, opts.Key)
+		fmt.Fprintf(warnings, "Warning: cannot read %s to check it; replacing it without a change check.\n", safetext.Clean("s3://"+opts.Bucket+"/"+opts.Key))
 		opts.Conditional = false
 	default:
 		return err

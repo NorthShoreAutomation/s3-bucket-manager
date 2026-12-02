@@ -102,7 +102,7 @@ func (f userFilter) matches(name string) bool {
 }
 func (f userFilter) view(count, total int) string {
 	if f.query != "" || f.active {
-		return fmt.Sprintf("Filter: %s  (%d of %d)  esc: clear\n", f.query, count, total)
+		return fmt.Sprintf("Filter: %s  (%d of %d)  esc: clear\n", clean(f.query), count, total)
 	}
 	return fmt.Sprintf("%d entries  /: filter\n", total)
 }
@@ -246,6 +246,7 @@ func (m usersModel) detailsKey() string {
 
 // errorNotice renders a message line, with the details key when err is set.
 func (m usersModel) errorNotice(text string, isError bool, err error) string {
+	text = clean(text)
 	if text == "" || !isError || err == nil {
 		return m.notice(text, isError)
 	}
@@ -1245,6 +1246,7 @@ func userBounds(cursor, offset, count, rows int) (int, int) {
 	return offset, min(count, offset+rows)
 }
 func (m usersModel) notice(text string, isError bool) string {
+	text = clean(text)
 	if text == "" {
 		return ""
 	}
@@ -1341,9 +1343,9 @@ func (m usersModel) view() string {
 	case usersCreateBuckets:
 		return m.viewBucketPicker(true)
 	case usersCreatePerm:
-		return renderScrollablePanel("New user: permission", "Bucket: "+m.pendingBucket+"\n\n"+permissionChoices(), "1/2/3: choose  esc: back", width, height, m.dialogOffset)
+		return renderScrollablePanel("New user: permission", "Bucket: "+clean(m.pendingBucket)+"\n\n"+permissionChoices(), "1/2/3: choose  esc: back", width, height, m.dialogOffset)
 	case usersCreateReview:
-		body := fmt.Sprintf("Username: %s\nBucket: %s\nAccess: %s\n", m.nameInput.Value(), m.pendingBucket, permissionLabel(m.pendingPermission))
+		body := fmt.Sprintf("Username: %s\nBucket: %s\nAccess: %s\n", clean(m.nameInput.Value()), clean(m.pendingBucket), permissionLabel(m.pendingPermission))
 		footer := "enter: Create user  esc: back"
 		if m.partialCreate {
 			body += "\nCreation stopped after creating the user.\nReview the existing user in IAM.\nDo not repeat Create.\n"
@@ -1439,7 +1441,7 @@ func (m usersModel) viewList() string {
 	}
 	nameWidth := 16
 	for _, i := range indices {
-		nameWidth = max(nameWidth, ansi.StringWidth(m.items[i].name)+2)
+		nameWidth = max(nameWidth, ansi.StringWidth(m.items[i].label())+2)
 	}
 	nameWidth = max(10, min(nameWidth, inner-2-2-7-2-10))
 	p.lines = append(p.lines, dimStyle.Render("  "+pad("USERNAME", nameWidth)+"  "+pad("KEYS", 7)+"  CREATED"))
@@ -1450,7 +1452,7 @@ func (m usersModel) viewList() string {
 		if u.keyCountKnown {
 			count = fmt.Sprint(u.keyCount)
 		}
-		cells := pad(middleTruncate(u.name, nameWidth), nameWidth) + "  " + pad(count, 7) + "  "
+		cells := pad(middleTruncate(u.label(), nameWidth), nameWidth) + "  " + pad(count, 7) + "  "
 		if row == m.cursor {
 			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+cells+u.created, inner)))
 			continue
@@ -1463,7 +1465,7 @@ func (m usersModel) viewList() string {
 func (m usersModel) viewDetail() string {
 	width, height := m.size()
 	inner := innerWidth(width)
-	p := panel{tabs: []string{"Bucket access · " + m.detailUser}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr, m.detailError, width)}
+	p := panel{tabs: []string{"Bucket access · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr, m.detailError, width)}
 	p.hints = filterHints(m.detailFilter)
 	if p.hints == nil {
 		p.hints = []keyHint{{"e", "edit"}, {"a", "add"}, {"x", "remove"}, {"K", "keys"}, {"/", "filter"}, {"Esc", "back"}, {"?", "commands"}}
@@ -1497,14 +1499,14 @@ func (m usersModel) viewDetail() string {
 	}
 	nameWidth := 24
 	for _, i := range indices {
-		nameWidth = max(nameWidth, ansi.StringWidth(m.detailAccess[i].Bucket)+2)
+		nameWidth = max(nameWidth, ansi.StringWidth(clean(m.detailAccess[i].Bucket))+2)
 	}
 	nameWidth = max(10, min(nameWidth, inner-2-2-26))
 	p.lines = append(p.lines, dimStyle.Render("  "+pad("BUCKET", nameWidth)+"  PERMISSION"))
 	start, end := userBounds(m.detailCursor, m.detailOffset, len(indices), m.rows())
 	for row := start; row < end; row++ {
 		a := m.detailAccess[indices[row]]
-		cells := pad(middleTruncate(a.Bucket, nameWidth), nameWidth) + "  " + permissionLabel(a.Permission)
+		cells := pad(middleTruncate(clean(a.Bucket), nameWidth), nameWidth) + "  " + permissionLabel(a.Permission)
 		if row == m.detailCursor {
 			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+cells, inner)))
 			continue
@@ -1516,7 +1518,7 @@ func (m usersModel) viewDetail() string {
 
 func (m usersModel) viewBucketPicker(create bool) string {
 	width, height := m.size()
-	title := "Add bucket access · " + m.detailUser
+	title := "Add bucket access · " + clean(m.detailUser)
 	if create {
 		title = "New user: choose bucket"
 	}
@@ -1537,7 +1539,7 @@ func (m usersModel) viewBucketPicker(create bool) string {
 		start, end := userBounds(m.pickerCursor, m.pickerOffset, len(indices), m.rows())
 		for row := start; row < end; row++ {
 			b := m.availableBuckets[indices[row]]
-			line := pad(middleTruncate(b.name, max(15, innerWidth(width)-20)), max(15, innerWidth(width)-20)) + "  " + b.region
+			line := pad(middleTruncate(b.label(), max(15, innerWidth(width)-20)), max(15, innerWidth(width)-20)) + "  " + clean(b.region)
 			if row == m.pickerCursor {
 				s += rowSelectedStyle.Render(pad("▸ "+line, innerWidth(width))) + "\n"
 				continue
@@ -1553,9 +1555,9 @@ func (m usersModel) viewPickBucket() string { return m.viewBucketPicker(false) }
 // detailDialog is the permission choice or review dialog over the access list.
 func (m usersModel) detailDialog() (title, body, footer string) {
 	if m.mode == usersDetailPickPerm {
-		return "Choose permission", "Bucket: " + m.pendingBucket + "\nCurrent: " + permissionLabel(m.pendingOld) + "\n\n" + strings.TrimSuffix(permissionChoices(), "\n"), "1/2/3: choose  esc: back"
+		return "Choose permission", "Bucket: " + clean(m.pendingBucket) + "\nCurrent: " + permissionLabel(m.pendingOld) + "\n\n" + strings.TrimSuffix(permissionChoices(), "\n"), "1/2/3: choose  esc: back"
 	}
-	body = fmt.Sprintf("User: %s\nBucket: %s\nCurrent: %s\n", m.detailUser, m.pendingBucket, permissionLabel(m.pendingOld))
+	body = fmt.Sprintf("User: %s\nBucket: %s\nCurrent: %s\n", clean(m.detailUser), clean(m.pendingBucket), permissionLabel(m.pendingOld))
 	if m.pendingAction == "remove" {
 		body += "Requested: Remove bucket access"
 	} else {
@@ -1577,7 +1579,7 @@ func (m usersModel) keyDialogBody() string {
 	if m.keyAction == "create" {
 		s = "Create new key. Existing keys remain active.\n\n1. Save or copy the new secret.\n2. Update dependent applications.\n3. Select the old key and explicitly deactivate it.\n4. Verify applications before deleting the old key."
 	} else {
-		s = fmt.Sprintf("Selected key: %s\nCurrent status: %s\nAction: %s", m.keyTarget.AccessKeyID, m.keyTarget.Status, m.keyAction)
+		s = fmt.Sprintf("Selected key: %s\nCurrent status: %s\nAction: %s", clean(m.keyTarget.AccessKeyID), clean(m.keyTarget.Status), m.keyAction)
 		if m.currentSessionKeyID != "" && m.keyTarget.AccessKeyID == m.currentSessionKeyID {
 			s += "\n" + warningStyle.Render("This key is used by the current session. Access may stop.")
 		}
@@ -1608,7 +1610,7 @@ func (m usersModel) userDialogNotice(err error, isError bool) string {
 func (m usersModel) viewKeys() string {
 	width, height := m.size()
 	inner := innerWidth(width)
-	p := panel{tabs: []string{"Access keys · " + m.detailUser}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr, m.detailError, width),
+	p := panel{tabs: []string{"Access keys · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr, m.detailError, width),
 		hints: permittedHints([]keyHint{{"c", "create key"}, {"t", "toggle active"}, {"x", "delete"}, {"r", "refresh"}, {"Esc", "back"}, {"?", "commands"}}, screenIDUserKeys, m.record, "", "")}
 	if m.keyLoading {
 		p.lines = []string{"Loading keys..."}
@@ -1624,7 +1626,7 @@ func (m usersModel) viewKeys() string {
 	start, end := userBounds(m.keyCursor, m.keyOffset, len(m.keys), m.rows())
 	for row := start; row < end; row++ {
 		key := m.keys[row]
-		status := key.Status
+		id, status := clean(key.AccessKeyID), clean(key.Status)
 		if status == "" {
 			status = "Unknown"
 		}
@@ -1637,17 +1639,17 @@ func (m usersModel) viewKeys() string {
 		}
 		created := key.CreateDate.Format("2006-01-02")
 		if row == m.keyCursor {
-			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+pad(key.AccessKeyID, idWidth)+"  "+pad("● "+status, 10)+"  "+created, inner)))
+			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+pad(id, idWidth)+"  "+pad("● "+status, 10)+"  "+created, inner)))
 			continue
 		}
-		p.lines = append(p.lines, "  "+pad(key.AccessKeyID, idWidth)+"  "+stateDot(state)+" "+pad(status, 8)+"  "+dimStyle.Render(created))
+		p.lines = append(p.lines, "  "+pad(id, idWidth)+"  "+stateDot(state)+" "+pad(status, 8)+"  "+dimStyle.Render(created))
 	}
 	return p.render(width, height)
 }
 
 func (m usersModel) viewCredentials() string {
 	width, height := m.size()
-	s := fmt.Sprintf("Username: %s\nAccess key ID: %s\n", m.creds.username, m.creds.accessKeyID)
+	s := fmt.Sprintf("Username: %s\nAccess key ID: %s\n", clean(m.creds.username), clean(m.creds.accessKeyID))
 	secret := "********************************"
 	if m.creds.revealed {
 		secret = m.creds.secretKey
@@ -1659,7 +1661,7 @@ func (m usersModel) viewCredentials() string {
 	}
 	s += m.errorNotice(m.creds.saveError, true, m.creds.saveErr) + m.notice(m.creds.message, false)
 	if m.creds.saved {
-		s += "Saved: " + m.creds.savePath + "\n"
+		s += "Saved: " + clean(m.creds.savePath) + "\n"
 	}
 	footer := "v: reveal  c: copy  s: save  a: captured  enter: Done"
 	switch {
@@ -1670,7 +1672,7 @@ func (m usersModel) viewCredentials() string {
 		s += "\nSave to a new file (existing files stay unchanged):\n" + m.creds.pathInput.View()
 		footer = "enter: Save  esc: cancel"
 	case !m.creds.saved:
-		s += "Save destination: " + m.creds.savePath + "\n"
+		s += "Save destination: " + clean(m.creds.savePath) + "\n"
 	}
 	return renderScrollablePanel("New credentials", s, footer, width, height, m.dialogOffset)
 }

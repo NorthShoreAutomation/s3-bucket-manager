@@ -3,9 +3,11 @@ package tui
 import (
 	"fmt"
 	"strings"
-	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
+
+	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/safetext"
 )
 
 // The frame draws every screen as btop-style panels: a plain top bar, then
@@ -294,16 +296,28 @@ func topBar(left, right string, width int) string {
 	return truncate(left, width)
 }
 
-// sanitizeDisplay drops control characters (including ESC) from text that
-// came from outside s3m, so it cannot move the cursor or restyle the screen.
-func sanitizeDisplay(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, s)
-}
+// clean is the one way text from outside s3m reaches a screen: object keys
+// and prefixes, bucket, user, key and profile names, server file names,
+// URLs and error text. It shows control characters, escape sequences and
+// direction overrides as visible escapes (see safetext.Clean), so a name
+// cannot move the cursor, restyle or clear the screen, or disguise itself.
+// Raw values stay in the model for API calls; only what is drawn is clean.
+func clean(s string) string { return safetext.Clean(s) }
+
+// label is the bucket name as shown.
+func (b bucketItem) label() string { return clean(b.name) }
+
+// label is the user name as shown.
+func (u userItem) label() string { return clean(u.name) }
+
+// label is the user name as shown.
+func (u bucketUserItem) label() string { return clean(u.username) }
+
+// label is the prefix as shown.
+func (p prefixItem) label() string { return clean(p.prefix) }
+
+// itemLabel is a listed object or folder name as shown.
+func itemLabel(item awsClient.BrowseItem) string { return clean(item.Name) }
 
 // middleTruncate shortens s to width columns by replacing its middle with
 // "…", keeping the start and the end (and so a file extension or a

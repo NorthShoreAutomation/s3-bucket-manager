@@ -3,6 +3,7 @@ package httpcopy
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -263,8 +264,9 @@ func TestRun_non2xxFromDirect(t *testing.T) {
 	if !strings.Contains(err.Error(), "404") {
 		t.Errorf("error %q does not mention 404", err.Error())
 	}
-	if !strings.Contains(err.Error(), "nope") {
-		t.Errorf("error %q does not contain body preview", err.Error())
+	// The server's body is never shown: it can carry terminal escapes.
+	if strings.Contains(err.Error(), "nope") {
+		t.Errorf("error %q contains the response body", err.Error())
 	}
 	if up.called {
 		t.Error("uploader should not have been called on non-2xx response")
@@ -464,6 +466,38 @@ func TestRun_sanitizesContentDispositionFilename(t *testing.T) {
 				if seg == ".." {
 					t.Errorf("key %q contains a %q path segment", up.key, "..")
 				}
+			}
+		})
+	}
+}
+
+// TestRun_refusesUnsafeDerivedName asserts that a server-chosen name holding
+// control or text-direction characters is refused, not cleaned, because it
+// would become the object key.
+func TestRun_refusesUnsafeDerivedName(t *testing.T) {
+	cases := map[string]struct{ header, url string }{
+		"escape in filename*": {`attachment; filename*=UTF-8''%1b%5d0%3bPWNED%07report.pdf`, "https://cdn.example.com/d"},
+		"CR in filename*":     {`attachment; filename*=UTF-8''evil.sh%0dnotes.txt`, "https://cdn.example.com/d"},
+		"RLO in filename*":    {`attachment; filename*=UTF-8''invoice%E2%80%AEfdp.exe`, "https://cdn.example.com/d"},
+		"C1 in filename*":     {`attachment; filename*=UTF-8''a%C2%9Bb`, "https://cdn.example.com/d"},
+		"escape in URL path":  {"", "https://cdn.example.com/x/%1b%5b2Jevil.bin"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			up := &fakeUploader{}
+			rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				h := http.Header{}
+				if tc.header != "" {
+					h.Set("Content-Disposition", tc.header)
+				}
+				return makeResponse(http.StatusOK, "x", h), nil
+			})
+			_, err := Run(context.Background(), up, Options{URL: tc.url, Bucket: "b", Key: "uploads/", HTTPClient: &http.Client{Transport: rt}})
+			if !errors.Is(err, ErrUnsafeSourceName) {
+				t.Fatalf("err = %v, want ErrUnsafeSourceName", err)
+			}
+			if up.called {
+				t.Fatal("uploader called with an unsafe name")
 			}
 		})
 	}
