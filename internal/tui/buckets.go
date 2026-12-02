@@ -872,40 +872,11 @@ func (m bucketsModel) updateList(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	if m.loading && msg.String() != "r" {
 		return m, nil
 	}
+	if cursor, ok := listMove(msg.String(), m.cursor, len(m.items), m.visibleRows(), true); ok {
+		m.cursor, m.offset = viewportBounds(cursor, m.offset, len(m.items), m.visibleRows())
+		return m, nil
+	}
 	switch msg.String() {
-	case "up", "k":
-		if m.cursor > 0 {
-			m.cursor--
-			if m.cursor < m.offset {
-				m.offset = m.cursor
-			}
-		}
-	case "down", "j":
-		if m.cursor < len(m.items)-1 {
-			m.cursor++
-			visible := m.visibleRows()
-			if m.cursor >= m.offset+visible {
-				m.offset = m.cursor - visible + 1
-			}
-		}
-	case "pgup":
-		visible := m.visibleRows()
-		m.cursor -= visible
-		if m.cursor < 0 {
-			m.cursor = 0
-		}
-		if m.cursor < m.offset {
-			m.offset = m.cursor
-		}
-	case "pgdown":
-		visible := m.visibleRows()
-		m.cursor += visible
-		if m.cursor >= len(m.items) {
-			m.cursor = max(0, len(m.items)-1)
-		}
-		if m.cursor >= m.offset+visible {
-			m.offset = m.cursor - visible + 1
-		}
 	case "c":
 		m.clearError("create")
 		m.mode = bucketsCreate
@@ -1138,7 +1109,7 @@ func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	if m.detailTab == 0 {
 		return m.updateBrowse(msg)
 	}
-	if msg.String() == "esc" || msg.String() == "left" {
+	if msg.String() == "esc" || msg.String() == "left" || msg.String() == "h" {
 		return m.leaveBucket()
 	}
 	if msg.String() == "r" {
@@ -1150,14 +1121,8 @@ func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	}
 	maxRow := len(m.bucketUsers) + len(m.prefixes)
 	switch msg.String() {
-	case "up", "k":
-		m.moveAccessCursor(-1)
-	case "down", "j":
-		m.moveAccessCursor(1)
-	case "pgup":
-		m.moveAccessCursor(-m.browseVisibleRows())
-	case "pgdown":
-		m.moveAccessCursor(m.browseVisibleRows())
+	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
+		m.moveAccessCursor(msg.String())
 	case "e", "enter":
 		if m.cursorSection() == "users" {
 			idx := m.userIndex()
@@ -1235,20 +1200,12 @@ func (m bucketsModel) updateBucketDetailPickUser(msg tea.KeyMsg) (bucketsModel, 
 		m.userPickerOffset = 0
 		return m, nil
 	}
+	if cursor, ok := listMove(msg.String(), m.userPickerCursor, len(m.availableUsers), m.browseVisibleRows(), true); ok {
+		m.userPickerCursor = cursor
+		return m, nil
+	}
 	switch msg.String() {
-	case "up", "k":
-		if m.userPickerCursor > 0 {
-			m.userPickerCursor--
-		}
-	case "down", "j":
-		if m.userPickerCursor < len(m.availableUsers)-1 {
-			m.userPickerCursor++
-		}
-	case "pgup":
-		m.userPickerCursor = max(0, m.userPickerCursor-m.browseVisibleRows())
-	case "pgdown":
-		m.userPickerCursor = min(max(0, len(m.availableUsers)-1), m.userPickerCursor+m.browseVisibleRows())
-	case "enter":
+	case "enter", "right", "l":
 		if len(m.availableUsers) > 0 && m.userPickerCursor < len(m.availableUsers) {
 			m.pendingUser = m.availableUsers[m.userPickerCursor].name
 			m.mode = bucketDetailPickPerm
@@ -1727,39 +1684,10 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			m.inspectText = "Full object path\ns3://" + m.currentBucketName() + "/" + m.browseItems[m.browseCursor].Key
 			m.dialogOffset = 0
 		}
-	case "up", "k":
-		if m.browseCursor > 0 {
-			m.browseCursor--
-			if m.browseCursor < m.browseOffset {
-				m.browseOffset = m.browseCursor
-			}
-		}
-	case "down", "j":
-		if m.browseCursor < len(m.browseItems)-1 {
-			m.browseCursor++
-			visible := m.browseVisibleRows()
-			if m.browseCursor >= m.browseOffset+visible {
-				m.browseOffset = m.browseCursor - visible + 1
-			}
-		}
-	case "pgup":
-		visible := m.browseVisibleRows()
-		m.browseCursor -= visible
-		if m.browseCursor < 0 {
-			m.browseCursor = 0
-		}
-		if m.browseCursor < m.browseOffset {
-			m.browseOffset = m.browseCursor
-		}
-	case "pgdown":
-		visible := m.browseVisibleRows()
-		m.browseCursor += visible
-		if m.browseCursor >= len(m.browseItems) {
-			m.browseCursor = max(0, len(m.browseItems)-1)
-		}
-		if m.browseCursor >= m.browseOffset+visible {
-			m.browseOffset = m.browseCursor - visible + 1
-		}
+	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
+		rows := m.browseVisibleRows()
+		cursor, _ := listMove(msg.String(), m.browseCursor, len(m.browseItems), rows, true)
+		m.browseCursor, m.browseOffset = viewportBounds(cursor, m.browseOffset, len(m.browseItems), rows)
 	case "enter", "right", "l":
 		if m.browseCursor >= 0 && m.browseCursor < len(m.browseItems) && m.browseItems[m.browseCursor].IsFolder {
 			if m.parentPositions == nil {
@@ -1941,15 +1869,17 @@ func (m bucketsModel) openURLUpload() (bucketsModel, tea.Cmd) {
 // updateUploadChooser handles the u dialog: From this computer or From a URL.
 func (m bucketsModel) updateUploadChooser(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	switch msg.String() {
-	case "tab", "shift+tab", "up", "down":
+	case "tab", "shift+tab":
 		m.uploadChoice = 1 - m.uploadChoice
-	case "enter":
+	case "up", "k", "down", "j", "home", "end", "pgup", "pgdown":
+		m.uploadChoice, _ = listMove(msg.String(), m.uploadChoice, 2, 1, true)
+	case "enter", "right", "l":
 		m.uploadChooser = false
 		if m.uploadChoice == 1 {
 			return m.openURLUpload()
 		}
 		return m.openLocalUpload()
-	case "esc":
+	case "esc", "left", "h":
 		m.uploadChooser = false
 	}
 	return m, nil

@@ -75,7 +75,7 @@ func (m bucketsModel) updateFilter(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		m.filterActive = false
 		m.filterInput.Blur()
 		return m, nil
-	case "up", "down", "pgup", "pgdown":
+	case "up", "down", "pgup", "pgdown", "home", "end":
 		if m.filterScope == "buckets" {
 			return m.updateList(msg)
 		}

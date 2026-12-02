@@ -230,8 +230,13 @@ func TestUsersKeymap(t *testing.T) {
 	m.loading = false
 	m.items = []userItem{{name: "alice"}, {name: "bob"}}
 	m, _ = m.update(userKey("k"))
+	if m.mode != usersList || m.cursor != 1 {
+		t.Fatal("k must move up (wrapping), not open access keys")
+	}
+	m.cursor = 0
+	m, _ = m.update(userKey("K"))
 	if m.mode != usersKeys || m.detailUser != "alice" {
-		t.Fatal("k did not open access keys")
+		t.Fatal("K did not open access keys")
 	}
 	m.keyLoading = false
 	m.keyListKnown = true

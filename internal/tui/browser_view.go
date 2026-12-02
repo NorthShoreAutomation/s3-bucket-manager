@@ -708,8 +708,9 @@ func (m bucketsModel) accessOrder() []int {
 	return order
 }
 
-// moveAccessCursor moves the Access cursor by delta rows in display order.
-func (m *bucketsModel) moveAccessCursor(delta int) {
+// moveAccessCursor applies a navigation key to the Access cursor, in
+// display order (see listMove).
+func (m *bucketsModel) moveAccessCursor(key string) {
 	order := m.accessOrder()
 	pos := 0
 	for i, v := range order {
@@ -717,7 +718,7 @@ func (m *bucketsModel) moveAccessCursor(delta int) {
 			pos = i
 		}
 	}
-	pos = max(0, min(len(order)-1, pos+delta))
+	pos, _ = listMove(key, pos, len(order), m.browseVisibleRows(), true)
 	m.detailCursor = order[pos]
 }
 

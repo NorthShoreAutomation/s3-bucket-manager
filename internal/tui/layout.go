@@ -74,3 +74,51 @@ func renderUnboxed(title, body, footer string, width, height int) string {
 	head := activeTabStyle.Render(truncate(title, width)) + "\n" + separator(width)
 	return fitTerminal(head+"\n"+strings.Join(lines, "\n")+"\n"+helpStyle.Render(truncate(footer, width)), width, height)
 }
+
+// listMove applies a navigation key to a cursor over count rows. Up and Down
+// (and k and j when vim is true) wrap around the ends; PgUp and PgDn move a
+// page and stop at the ends; Home and End jump to the first and last row.
+// ok is false when key is not a navigation key. With one row or none the
+// cursor stays on the first row. Callers pass the result through
+// viewportBounds so the viewport follows a wrap.
+func listMove(key string, cursor, count, page int, vim bool) (int, bool) {
+	if vim {
+		switch key {
+		case "k":
+			key = "up"
+		case "j":
+			key = "down"
+		}
+	}
+	switch key {
+	case "up", "down", "pgup", "pgdown", "home", "end":
+	default:
+		return cursor, false
+	}
+	if count <= 1 {
+		return 0, true
+	}
+	cursor = max(0, min(cursor, count-1))
+	page = max(1, page)
+	switch key {
+	case "up":
+		cursor--
+		if cursor < 0 {
+			cursor = count - 1
+		}
+	case "down":
+		cursor++
+		if cursor >= count {
+			cursor = 0
+		}
+	case "pgup":
+		cursor = max(0, cursor-page)
+	case "pgdown":
+		cursor = min(count-1, cursor+page)
+	case "home":
+		cursor = 0
+	case "end":
+		cursor = count - 1
+	}
+	return cursor, true
+}

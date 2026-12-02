@@ -161,7 +161,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	default:
 		if a.screen == screenUsers || a.screen == screenUserDetail || a.screen == screenCreateUser || a.screen == screenCredentials {
-			if k, ok := msg.(tea.KeyMsg); ok && k.String() == "esc" && a.users.mode == usersList && !a.users.ownsInput() && a.users.filter.query == "" {
+			if k, ok := msg.(tea.KeyMsg); ok && (k.String() == "esc" || k.String() == "left" || k.String() == "h") && a.users.mode == usersList && !a.users.ownsInput() && a.users.filter.query == "" {
 				a.screen = screenBuckets
 				return a, nil
 			}

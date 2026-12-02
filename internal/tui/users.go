@@ -83,7 +83,7 @@ func (f *userFilter) key(msg tea.KeyMsg) bool {
 		if len(r) > 0 {
 			f.query = string(r[:len(r)-1])
 		}
-	case "up", "down", "pgup", "pgdown":
+	case "up", "down", "pgup", "pgdown", "home", "end":
 		return false
 	default:
 		switch msg.Type {
@@ -664,20 +664,12 @@ func (m usersModel) accessIndices() []int {
 func (m *usersModel) clampDetail() {
 	m.detailCursor = max(0, min(m.detailCursor, len(m.accessIndices())-1))
 }
+
+// userMove moves a users-screen cursor with listMove: arrows and j/k wrap,
+// PgUp/PgDn clamp, Home/End jump.
 func userMove(cursor *int, key string, count, rows int) {
-	switch key {
-	case "up":
-		*cursor--
-	case "down", "j":
-		*cursor++
-	case "pgup":
-		*cursor -= rows
-	case "pgdown":
-		*cursor += rows
-	case "home":
-		*cursor = 0
-	case "end":
-		*cursor = count - 1
+	if next, ok := listMove(key, *cursor, count, rows, true); ok {
+		*cursor = next
 	}
 	*cursor = max(0, min(*cursor, count-1))
 }
@@ -712,7 +704,7 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			m.deleteUser = m.items[indices[m.cursor]].name
 			m.mode = usersConfirmDelete
 		}
-	case "enter", "right", "e", "a":
+	case "enter", "right", "l", "e", "a":
 		if len(indices) > 0 {
 			// a opens the add-bucket picker once the user's current access
 			// has loaded, so the new grant never replaces unread access.
@@ -726,7 +718,7 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			m.detailKnown = false
 			return m.loadAccess()
 		}
-	case "k":
+	case "K":
 		if len(indices) > 0 {
 			m.detailUser = m.items[indices[m.cursor]].name
 			m.mode = usersKeys
@@ -865,10 +857,10 @@ func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		}
 	case "r":
 		return m.loadAccess()
-	case "k":
+	case "K":
 		m.mode = usersKeys
 		return m.loadKeys()
-	case "esc", "left":
+	case "esc", "left", "h":
 		m.mode = usersList
 		m.resetDetailState()
 	}
@@ -944,7 +936,7 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.mode == usersKeys {
 		userMove(&m.keyCursor, msg.String(), len(m.keys), m.rows())
 		switch msg.String() {
-		case "esc", "left":
+		case "esc", "left", "h":
 			m.mode = usersDetail
 			return m, nil
 		case "r":
@@ -1286,7 +1278,7 @@ func (m usersModel) viewList() string {
 	p := panel{tabs: []string{"Managed users"}, keepLast: true, status: m.messageStatus()}
 	p.hints = filterHints(m.filter)
 	if p.hints == nil {
-		p.hints = []keyHint{{"Enter", "open"}, {"c", "create"}, {"e", "permission"}, {"a", "assign"}, {"k", "keys"}, {"x", "delete"}, {"/", "filter"}, {"?", "commands"}}
+		p.hints = []keyHint{{"Enter", "open"}, {"c", "create"}, {"e", "permission"}, {"a", "assign"}, {"K", "keys"}, {"x", "delete"}, {"/", "filter"}, {"?", "commands"}}
 	}
 	if m.loading {
 		p.lines = []string{"Loading users..."}
@@ -1337,7 +1329,7 @@ func (m usersModel) viewDetail() string {
 	p := panel{tabs: []string{"Bucket access · " + m.detailUser}, keepLast: true, status: m.detailStatus()}
 	p.hints = filterHints(m.detailFilter)
 	if p.hints == nil {
-		p.hints = []keyHint{{"e", "edit"}, {"a", "add"}, {"x", "remove"}, {"k", "keys"}, {"/", "filter"}, {"Esc", "back"}, {"?", "commands"}}
+		p.hints = []keyHint{{"e", "edit"}, {"a", "add"}, {"x", "remove"}, {"K", "keys"}, {"/", "filter"}, {"Esc", "back"}, {"?", "commands"}}
 	}
 	if m.detailLoading {
 		p.lines = []string{"Loading access..."}
@@ -1345,7 +1337,7 @@ func (m usersModel) viewDetail() string {
 	}
 	if !m.detailKnown && m.detailAccess == nil {
 		p.lines = []string{"", "  Current bucket access is unavailable. Press r to retry."}
-		p.hints = []keyHint{{"r", "retry"}, {"k", "keys"}, {"Esc", "back"}, {"?", "commands"}}
+		p.hints = []keyHint{{"r", "retry"}, {"K", "keys"}, {"Esc", "back"}, {"?", "commands"}}
 		return p.render(width, height)
 	}
 	indices := m.accessIndices()

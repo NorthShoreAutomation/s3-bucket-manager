@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"strings"
+
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -53,7 +55,7 @@ var (
 )
 
 // actionTable is every command, in priority order within its group.
-// press "" marks a row that only explains a key (such as ↑/↓); Enter on it
+// press "" marks a row that only explains a key (such as ↑ | k); Enter on it
 // just closes the panel.
 var actionTable = []action{
 	// Bucket list
@@ -74,7 +76,7 @@ var actionTable = []action{
 	{"i", "i", "Show full path", "Info", on(screenIDFiles)},
 
 	// Access
-	{"Enter/e", "e", "Review edit", "Access", on(screenIDAccess)},
+	{"Enter | e", "e", "Review edit", "Access", on(screenIDAccess)},
 	{"a", "a", "Add user", "Access", on(screenIDAccess)},
 	{"x", "x", "Remove user", "Access", on(screenIDAccess)},
 
@@ -83,21 +85,24 @@ var actionTable = []action{
 	{"c", "c", "Create user", "Users", on(screenIDUsers)},
 	{"e", "e", "Review permission", "Users", on(screenIDUsers)},
 	{"a", "a", "Assign bucket", "Users", on(screenIDUsers)},
-	{"k", "k", "Access keys", "Users", on(screenIDUsers)},
+	{"K", "K", "Access keys", "Users", on(screenIDUsers)},
 	{"x", "x", "Delete user", "Users", on(screenIDUsers)},
 	{"e", "e", "Edit permission", "Bucket access", on(screenIDUserAccess)},
 	{"a", "a", "Add bucket", "Bucket access", on(screenIDUserAccess)},
 	{"x", "x", "Remove access", "Bucket access", on(screenIDUserAccess)},
-	{"k", "k", "Access keys", "Bucket access", on(screenIDUserAccess)},
+	{"K", "K", "Access keys", "Bucket access", on(screenIDUserAccess)},
 	{"c", "c", "Create key", "Keys", on(screenIDUserKeys)},
 	{"t", "t", "Toggle active / inactive", "Keys", on(screenIDUserKeys)},
 	{"x", "x", "Delete inactive key", "Keys", on(screenIDUserKeys)},
 
-	// Navigation: the generic keys, last on every screen.
-	{"↑/↓", "", "Move", "Navigation", listScreens},
-	{"PgUp/PgDn", "", "Page", "Navigation", pagedScreens},
-	{"Enter/→", "enter", "Open", "Navigation", on(screenIDFiles, screenIDUsers)},
-	{"←/Esc", "esc", "Back", "Navigation", on(screenIDFiles, screenIDAccess, screenIDDetails, screenIDUsers, screenIDUserAccess, screenIDUserKeys)},
+	// Navigation: the generic keys, last on every screen, listed only where
+	// they work.
+	{"↑ | k", "", "Up (wraps)", "Navigation", listScreens},
+	{"↓ | j", "", "Down (wraps)", "Navigation", listScreens},
+	{"Home | End", "", "First / last", "Navigation", listScreens},
+	{"PgUp | PgDn", "", "Page up / down", "Navigation", pagedScreens},
+	{"Enter | → | l", "enter", "Open", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDUsers)},
+	{"Esc | ← | h", "esc", "Back", "Navigation", on(screenIDFiles, screenIDAccess, screenIDDetails, screenIDUsers, screenIDUserAccess, screenIDUserKeys)},
 	{"Tab", "tab", "Next view", "Navigation", bucketScreens},
 	{"/", "/", "Filter", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDUsers, screenIDUserAccess)},
 	{"r", "r", "Refresh", "Navigation", allScreens},
@@ -151,21 +156,44 @@ type commandsPanel struct {
 }
 
 func newCommandsPanel(s screenID) *commandsPanel {
-	return &commandsPanel{screen: s, items: actionsFor(s)}
+	c := &commandsPanel{screen: s, items: actionsFor(s)}
+	c.cursor, _ = c.selectable()
+	return c
+}
+
+// selectable returns the first row that can run and the indices of every
+// such row. Rows that only explain a key (Move, First / last, Page) are
+// skipped by the cursor.
+func (c commandsPanel) selectable() (int, []int) {
+	var rows []int
+	for i, a := range c.items {
+		if a.press != "" {
+			rows = append(rows, i)
+		}
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	return rows[0], rows
 }
 
 // update handles a key while the panel is open. It returns the action to
 // run, if any, and whether the panel stays open.
 func (c *commandsPanel) update(msg tea.KeyMsg) (run *action, open bool) {
+	_, rows := c.selectable()
+	pos := 0
+	for i, r := range rows {
+		if r == c.cursor {
+			pos = i
+		}
+	}
+	if next, ok := listMove(msg.String(), pos, len(rows), 10, true); ok {
+		if len(rows) > 0 {
+			c.cursor = rows[next]
+		}
+		return nil, true
+	}
 	switch msg.String() {
-	case "up", "k":
-		c.cursor = max(0, c.cursor-1)
-	case "down", "j":
-		c.cursor = min(len(c.items)-1, c.cursor+1)
-	case "home":
-		c.cursor = 0
-	case "end":
-		c.cursor = len(c.items) - 1
 	case "enter":
 		if c.cursor >= 0 && c.cursor < len(c.items) && c.items[c.cursor].press != "" {
 			a := c.items[c.cursor]
@@ -202,11 +230,7 @@ func (c commandsPanel) render(base string, width, height int) string {
 			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+pad(a.key, keyWidth)+"  "+a.label, inner)))
 			continue
 		}
-		if a.group == "Navigation" {
-			lines = append(lines, "  "+dimStyle.Render(pad(a.key, keyWidth)+"  "+a.label))
-			continue
-		}
-		lines = append(lines, "  "+accentStyle.Render(pad(a.key, keyWidth))+"  "+a.label)
+		lines = append(lines, "  "+keyCell(a.key, keyWidth)+"  "+a.label)
 	}
 	dh := min(height, len(lines)+2)
 	rows := max(1, dh-2)
@@ -220,4 +244,15 @@ func (c commandsPanel) render(base string, width, height int) string {
 		hints: []keyHint{{"Enter", "run"}, {"Esc", "close"}},
 	}
 	return overlay(base, p.render(dw, dh), width, height)
+}
+
+// keyCell renders alternative keys ("Enter | → | l") with each key in the
+// accent style and the " | " separators dim, padded to width columns.
+func keyCell(keys string, width int) string {
+	parts := strings.Split(keys, " | ")
+	for i, k := range parts {
+		parts[i] = accentStyle.Render(k)
+	}
+	cell := strings.Join(parts, dimStyle.Render(" | "))
+	return cell + strings.Repeat(" ", max(0, width-ansi.StringWidth(keys)))
 }
