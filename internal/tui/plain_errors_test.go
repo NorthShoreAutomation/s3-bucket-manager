@@ -134,6 +134,39 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 				assertNoRawIdentifiers(t, view)
 			}
 		})
+		t.Run(fmt.Sprintf("%dx%d/commands-with-denied-rows", size[0], size[1]), func(t *testing.T) {
+			for _, tab := range []int{0, 1, 2} {
+				a := withErrors(screenFixture(size[0], size[1]))
+				a.buckets.mode = bucketDetail
+				a.buckets.detailTab = tab
+				a.buckets.clearError(bucketErrorKinds...)
+				step(&a, key("?"))
+				if a.commands == nil {
+					t.Fatal("? did not open Commands")
+				}
+				view := a.View()
+				if tab == 0 && size[1] >= 24 && !strings.Contains(ansi.Strip(view), "not permitted") {
+					t.Fatalf("no denied row:\n%s", ansi.Strip(view))
+				}
+				assertFixtureBounds(t, view, size[0], size[1])
+				assertNoRawIdentifiers(t, view)
+			}
+		})
+		t.Run(fmt.Sprintf("%dx%d/profile-dialog", size[0], size[1]), func(t *testing.T) {
+			a := withErrors(screenFixture(size[0], size[1]))
+			signIn := deniedWithIDs("STS", "GetCallerIdentity", "sts:GetCallerIdentity")
+			a.profiles = &profileDialog{names: []string{"default", "broken", "other"}, current: "default", cursor: 1,
+				ident: map[string]profileOutcome{"broken": {err: signIn}, "other": {err: errors.New("operation error STS: GetCallerIdentity, RequestID: abc, arn:aws:iam::123456789012:user/x")}},
+				err:   signIn, loadErr: errors.New("open /home/x/.aws/config: arn:aws:iam::123456789012:root")}
+			for _, details := range []bool{false, true} {
+				a.profiles.details = details
+				view := a.View()
+				assertFixtureBounds(t, view, size[0], size[1])
+				if !details {
+					assertNoRawIdentifiers(t, view)
+				}
+			}
+		})
 		t.Run(fmt.Sprintf("%dx%d/empty-lists", size[0], size[1]), func(t *testing.T) {
 			a := withErrors(screenFixture(size[0], size[1]))
 			a.buckets.items = nil
@@ -240,7 +273,7 @@ func TestDeniedListBucketsSuggestsOpeningABucket(t *testing.T) {
 	}
 	step(msg)
 	plain := ansi.Strip(app.View())
-	for _, want := range []string{"This key can't list buckets. Press o to open one by name.", "o open by name"} {
+	for _, want := range []string{"Not permitted", "This key can't list buckets.", "Needs s3:ListAllMyBuckets", "Press o to open a bucket by name.", "o open by name"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q:\n%s", want, plain)
 		}

@@ -144,8 +144,11 @@ func TestProfileSwitchFailureStaysOnTheCurrentProfile(t *testing.T) {
 		t.Fatal("a failed switch changed the session")
 	}
 	view := a.view()
-	if !strings.Contains(view, "Error:") || !strings.Contains(view, "e: Details") {
-		t.Fatalf("no plain error line:\n%s", view)
+	// The sign-in was denied: a permission notice inside the dialog.
+	for _, want := range []string{"Not permitted", "Check identity not permitted", "still on the current profile", "e: Details"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("missing %q:\n%s", want, view)
+		}
 	}
 	assertNoRawIdentifiers(t, strings.ReplaceAll(a.body(), "111122223333", ""))
 	a.step(key("e"))

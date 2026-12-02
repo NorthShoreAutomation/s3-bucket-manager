@@ -119,7 +119,7 @@ func TestUnreadablePolicyKeepsPrefixesAsUnknown(t *testing.T) {
 
 	m.width = 100
 	view := ansi.Strip(m.viewAccess())
-	for _, want := range []string{`docs/\s+Unknown`, `images/\s+Unknown`, `Bucket\s+Unknown — policy isn't readable with this key \(s3:GetBucketPolicy\)`} {
+	for _, want := range []string{`docs/\s+Unknown`, `images/\s+Unknown`, `Bucket\s+Unknown`, `Not permitted`, `bucket policy isn't readable with this key`, `Needs s3:GetBucketPolicy`} {
 		if !regexp.MustCompile(want).MatchString(view) {
 			t.Fatalf("access view missing %q:\n%s", want, view)
 		}

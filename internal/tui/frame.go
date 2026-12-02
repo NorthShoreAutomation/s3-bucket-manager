@@ -23,6 +23,9 @@ type panel struct {
 	right  string   // right-aligned note in the top border, e.g. "2 items"
 	lines  []string // body lines; each is fitted to the inner width
 	status string   // optional single line pinned above the bottom border
+	// notice is a permission notice (noticeLines at the inner width) pinned
+	// above the bottom border in place of status.
+	notice []string
 	hints  []keyHint
 	// keepLast keeps the last hint when hints are dropped to fit.
 	keepLast bool
@@ -43,8 +46,15 @@ func (p panel) render(width, height int) string {
 	rows := height - 2
 	out := make([]string, 0, height)
 	out = append(out, p.topBorder(width))
+	notice := p.notice
+	if len(notice) > rows-1 {
+		notice = nil // too small to show it; the caller's status still applies
+	}
 	bodyRows := rows
-	if p.status != "" && rows > 0 {
+	switch {
+	case len(notice) > 0:
+		bodyRows -= len(notice)
+	case p.status != "" && rows > 0:
 		bodyRows--
 	}
 	for i := 0; i < bodyRows; i++ {
@@ -54,7 +64,11 @@ func (p panel) render(width, height int) string {
 		}
 		out = append(out, panelRow(line, inner))
 	}
-	if bodyRows < rows {
+	if len(notice) > 0 {
+		for _, line := range notice {
+			out = append(out, panelRow(line, inner))
+		}
+	} else if bodyRows < rows {
 		out = append(out, panelRow(p.status, inner))
 	}
 	out = append(out, p.bottomBorder(width))

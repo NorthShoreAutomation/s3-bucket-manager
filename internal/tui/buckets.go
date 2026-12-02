@@ -302,6 +302,9 @@ func userPermsToItems(users []model.UserPermission) []bucketUserItem {
 
 func (m bucketsModel) update(msg tea.Msg) (bucketsModel, tea.Cmd) {
 	previousMode := m.mode
+	if key, ok := msg.(tea.KeyMsg); ok {
+		m.clearActionDenial(key.String())
+	}
 	updated, cmd := m.updateContent(msg)
 	if updated.mode != previousMode {
 		updated.dialogOffset = 0
@@ -2102,4 +2105,23 @@ func (m bucketsModel) updateDeleteFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd)
 		m.deleteInput, cmd = m.deleteInput.Update(msg)
 		return m, cmd
 	}
+}
+
+// clearActionDenial clears the notice of an action that just failed with a
+// denial when the next key (other than the details key) is pressed on the
+// list or Files, Access or Details.
+func (m *bucketsModel) clearActionDenial(key string) {
+	if (m.mode != bucketsList && m.mode != bucketDetail) || m.inspectText != "" || m.overlayOpen() || key == m.detailsKey() {
+		return
+	}
+	for _, kind := range mutationErrorKinds {
+		if isDenial(m.errorFor(kind)) {
+			m.clearError(kind)
+		}
+	}
+}
+
+// overlayOpen reports whether a panel or dialog sits over the screen.
+func (m bucketsModel) overlayOpen() bool {
+	return m.filePanel != nil || m.uploadChooser || m.transferReview != nil || m.share != nil || m.urlUpload != nil || m.showFilePicker
 }

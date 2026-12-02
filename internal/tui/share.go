@@ -380,7 +380,9 @@ func (m shareModel) View(width, height int) string {
 	if m.downloadDenied && m.stage != shareLink {
 		body = shareDeniedWarning + "\n\n" + body
 	}
-	if m.errText != "" {
+	if m.errText != "" && isDenial(m.err) {
+		body = noticeBox(noticeTitle, append(denialLines(m.err, ""), "e: Details"), innerWidth(width)) + "\n\n" + body
+	} else if m.errText != "" {
 		line := "Error: " + m.errText
 		if m.err != nil {
 			line += "  e: Details"

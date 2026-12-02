@@ -327,6 +327,16 @@ func (m usersModel) mutationStatus() string {
 }
 func (m usersModel) update(msg tea.Msg) (usersModel, tea.Cmd) {
 	previousMode := m.mode
+	if key, ok := msg.(tea.KeyMsg); ok && m.inspectText == "" && key.String() != m.detailsKey() {
+		// An action's denial notice clears on the next key; a denied list
+		// stays explained in place of the list.
+		if m.mode == usersList && m.messageError && isDenial(m.messageErr) && len(m.items) > 0 {
+			m.message, m.messageError, m.messageErr = "", false, nil
+		}
+		if (m.mode == usersDetail && m.detailKnown || m.mode == usersKeys && m.keyListKnown) && m.detailError && isDenial(m.detailErr) {
+			m.detailMessage, m.detailError, m.detailErr = "", false, nil
+		}
+	}
 	updated, cmd := m.updateContent(msg)
 	if updated.mode != previousMode {
 		updated.dialogOffset = 0
@@ -1245,13 +1255,30 @@ func (m usersModel) messageStatus() string {
 	if m.mutating {
 		return warningStyle.Render(m.mutationStatus())
 	}
+	if m.messageError && isDenial(m.messageErr) {
+		return "" // shown as a permission notice (userNotice)
+	}
 	return strings.TrimSuffix(m.errorNotice(m.message, m.messageError, m.messageErr), "\n")
+}
+
+// userNotice is the permission notice for a denied users-screen action,
+// pinned above the bottom border, or inside a dialog of width dw.
+func (m usersModel) userNotice(err error, isError bool, dw int) []string {
+	if !isError || !isDenial(err) {
+		return nil
+	}
+	lines := denialLines(err, "")
+	lines[len(lines)-1] += "   " + m.detailsKey() + ": Details"
+	return noticeLines(noticeTitle, lines, innerWidth(dw))
 }
 
 // detailStatus is the status line of a user's access and keys screens.
 func (m usersModel) detailStatus() string {
 	if m.mutating {
 		return warningStyle.Render(m.mutationStatus())
+	}
+	if m.detailError && isDenial(m.detailErr) {
+		return "" // shown as a permission notice (userNotice)
 	}
 	return strings.TrimSuffix(m.errorNotice(m.detailMessage, m.detailError, m.detailErr), "\n")
 }
@@ -1284,6 +1311,7 @@ func (m usersModel) view() string {
 		if status := m.messageStatus(); status != "" {
 			body += "\n\n" + status
 		}
+		body += m.userDialogNotice(m.messageErr, m.messageError)
 		return renderScrollablePanel("New user", body, "enter: next  esc: cancel", width, height, m.dialogOffset)
 	case usersCreateBuckets:
 		return m.viewBucketPicker(true)
@@ -1299,6 +1327,7 @@ func (m usersModel) view() string {
 		if status := m.messageStatus(); status != "" {
 			body += "\n" + status
 		}
+		body += m.userDialogNotice(m.messageErr, m.messageError)
 		return renderScrollablePanel("Review new user", body, footer, width, height, m.dialogOffset)
 	case usersConfirmDelete:
 		base := m
@@ -1307,6 +1336,7 @@ func (m usersModel) view() string {
 		if status := m.messageStatus(); status != "" {
 			body += "\n\n" + status
 		}
+		body += m.userDialogNotice(m.messageErr, m.messageError)
 		return renderDialog(base.viewList(), panel{tabs: []string{"Delete user"}, footer: "y: Delete user  any other key: cancel"}, body, width, height, 64, m.dialogOffset)
 	case usersRefreshPolicies:
 		base := m
@@ -1317,6 +1347,7 @@ func (m usersModel) view() string {
 		} else if status := m.messageStatus(); status != "" {
 			body += "\n\n" + status
 		}
+		body += m.userDialogNotice(m.messageErr, m.messageError)
 		return renderDialog(base.viewList(), panel{tabs: []string{"Refresh s3m policies"}, hints: []keyHint{{"Enter", "refresh"}, {"Esc", "cancel"}}, keepLast: true}, body, width, height, 64, m.dialogOffset)
 	case usersDetail:
 		return m.viewDetail()
@@ -1347,6 +1378,9 @@ func (m usersModel) viewList() string {
 	width, height := m.size()
 	inner := innerWidth(width)
 	p := panel{tabs: []string{"Managed users"}, keepLast: true, status: m.messageStatus()}
+	if len(m.items) > 0 || !m.messageError {
+		p.notice = m.userNotice(m.messageErr, m.messageError, width)
+	}
 	p.hints = filterHints(m.filter)
 	if p.hints == nil {
 		p.hints = []keyHint{{"Enter", "open"}, {"c", "create"}, {"e", "permission"}, {"a", "assign"}, {"K", "keys"}, {"x", "delete"}, {"/", "filter"}, {"R", "refresh policies"}, {"?", "commands"}}
@@ -1363,6 +1397,12 @@ func (m usersModel) viewList() string {
 	}
 	if len(indices) == 0 {
 		switch {
+		case len(m.items) == 0 && m.messageError && isDenial(m.messageErr):
+			lines := denialLines(m.messageErr, "Managed users can't be shown.")
+			lines[len(lines)-1] += "   " + m.detailsKey() + ": Details"
+			p.lines = append(p.lines, "")
+			p.lines = append(p.lines, noticeLines(noticeTitle, lines, inner)...)
+			p.lines = append(p.lines, "", "  Press r to retry.")
 		case len(m.items) == 0 && m.messageError:
 			p.lines = append(p.lines, "", "  User list is unavailable. Press r to retry.")
 		case len(m.items) == 0:
@@ -1398,7 +1438,7 @@ func (m usersModel) viewList() string {
 func (m usersModel) viewDetail() string {
 	width, height := m.size()
 	inner := innerWidth(width)
-	p := panel{tabs: []string{"Bucket access · " + m.detailUser}, keepLast: true, status: m.detailStatus()}
+	p := panel{tabs: []string{"Bucket access · " + m.detailUser}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr, m.detailError, width)}
 	p.hints = filterHints(m.detailFilter)
 	if p.hints == nil {
 		p.hints = []keyHint{{"e", "edit"}, {"a", "add"}, {"x", "remove"}, {"K", "keys"}, {"/", "filter"}, {"Esc", "back"}, {"?", "commands"}}
@@ -1491,6 +1531,7 @@ func (m usersModel) detailDialog() (title, body, footer string) {
 	if status := m.detailStatus(); status != "" {
 		body += "\n\n" + status
 	}
+	body += m.userDialogNotice(m.detailErr, m.detailError)
 	footer = "enter: Apply  esc: cancel"
 	if m.mutating {
 		footer = "Esc / Ctrl+C: Cancel and wait"
@@ -1517,13 +1558,24 @@ func (m usersModel) keyDialogBody() string {
 	if status := m.detailStatus(); status != "" {
 		s += "\n\n" + status
 	}
+	s += m.userDialogNotice(m.detailErr, m.detailError)
 	return s
+}
+
+// userDialogNotice is a permission notice inside a 64-column dialog, or "".
+func (m usersModel) userDialogNotice(err error, isError bool) string {
+	width, _ := m.size()
+	lines := m.userNotice(err, isError, dialogWidth(width, 64))
+	if lines == nil {
+		return ""
+	}
+	return "\n\n" + strings.Join(lines, "\n")
 }
 
 func (m usersModel) viewKeys() string {
 	width, height := m.size()
 	inner := innerWidth(width)
-	p := panel{tabs: []string{"Access keys · " + m.detailUser}, keepLast: true, status: m.detailStatus(),
+	p := panel{tabs: []string{"Access keys · " + m.detailUser}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr, m.detailError, width),
 		hints: permittedHints([]keyHint{{"c", "create key"}, {"t", "toggle active"}, {"x", "delete"}, {"r", "refresh"}, {"Esc", "back"}, {"?", "commands"}}, screenIDUserKeys, m.record, "", "")}
 	if m.keyLoading {
 		p.lines = []string{"Loading keys..."}

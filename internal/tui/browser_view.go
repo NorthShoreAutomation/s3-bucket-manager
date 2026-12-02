@@ -39,7 +39,11 @@ func (m bucketsModel) openBucket() (bucketItem, bool) {
 }
 
 func (m bucketsModel) statusText() string {
-	if err := m.errorFor(m.errorScope()...); err != nil {
+	if err := m.errorFor(m.noticeScope()...); err != nil {
+		if isDenial(err) {
+			// Shown as a permission notice instead (statusNotice).
+			return ""
+		}
 		w, _ := m.size()
 		return errorStatus(err, m.detailsKey(), innerWidth(w))
 	}
@@ -175,14 +179,16 @@ func (m bucketsModel) visibleRows() int {
 	if m.listDenied {
 		rows-- // source note
 	}
-	if m.listStatus() != "" {
+	if notice := m.statusNotice(m.width); len(notice) > 0 {
+		rows -= len(notice)
+	} else if m.listStatus() != "" {
 		rows--
 	}
 	return max(1, rows)
 }
 
 func (m bucketsModel) listPanel(width int) panel {
-	p := panel{tabs: []string{"Buckets"}, hints: permittedHints(m.listHints(), screenIDBuckets, m.access, "", ""), keepLast: true, status: m.listStatus()}
+	p := panel{tabs: []string{"Buckets"}, hints: permittedHints(m.listHints(), screenIDBuckets, m.access, "", ""), keepLast: true, status: m.listStatus(), notice: m.statusNotice(width)}
 	inner := innerWidth(width)
 	if m.loading {
 		body := "Loading buckets..."
@@ -200,7 +206,8 @@ func (m bucketsModel) listPanel(width int) panel {
 		case m.filterScope != "":
 			p.lines = []string{"", "  No matching buckets. Esc clears the filter."}
 		case m.listEmptyDenied():
-			p.lines = []string{"", "  " + noteNoSource}
+			p.lines = append([]string{""}, noticeLines(noticeTitle, []string{"This key can't list buckets.", "Needs s3:ListAllMyBuckets"}, inner)...)
+			p.lines = append(p.lines, "", "  Press "+accentStyle.Render("o")+" to open a bucket by name.")
 		case m.errorFor("buckets") != nil:
 			p.lines = []string{"", "  Could not load buckets. Press r to retry."}
 		default:
@@ -294,6 +301,8 @@ func (m bucketsModel) viewListDialog() string {
 	width, height := m.size()
 	base := m
 	base.mode = bucketsList
+	// The dialog reports its own errors; the backdrop does not repeat them.
+	base.clearError(withoutKind(m.errorScope(), "buckets")...)
 	backdrop := base.viewList()
 	title := "Buckets"
 	body := ""
@@ -305,6 +314,7 @@ func (m bucketsModel) viewListDialog() string {
 		if status := m.statusText(); status != "" {
 			body += "\n" + status
 		}
+		body += m.dialogNotice(dialogWidth(width, 64))
 		if m.partialBucketCreated {
 			body += "\nThe bucket exists. Inspect Access before retrying setup."
 			footer = "Esc: Return and inspect created bucket"
@@ -315,6 +325,7 @@ func (m bucketsModel) viewListDialog() string {
 		if status := m.statusText(); status != "" {
 			body += "\n" + status
 		}
+		body += m.dialogNotice(dialogWidth(width, 64))
 		footer = "Enter: Delete bucket and contents  Esc: Cancel"
 	case bucketsOpenByName:
 		title = "Open bucket"
@@ -323,6 +334,8 @@ func (m bucketsModel) viewListDialog() string {
 		switch {
 		case m.openResolving:
 			p.status = m.spinner.View() + " Finding the bucket's region…"
+		case isDenial(m.errorFor("open")):
+			body += "\n" + noticeBox(noticeTitle, append(denialLines(m.errorFor("open"), ""), m.detailsKey()+": Details"), innerWidth(dialogWidth(width, 64)))
 		case m.errorFor("open") != nil:
 			p.status = errorStyle.Render(errorLine(m.errorFor("open")))
 		}
@@ -411,6 +424,8 @@ func (m bucketsModel) viewDetailDialog() string {
 	b := m.items[m.cursor]
 	base := m
 	base.mode = bucketDetail
+	// The dialog reports its own errors; the backdrop does not repeat them.
+	base.clearError(withoutKind(withoutKind(withoutKind(m.errorScope(), "browse"), "prefixes"), "users")...)
 	backdrop := base.viewDetail()
 	title, body := "Confirm", ""
 	footer := "Enter: Apply  Esc: Cancel"
@@ -434,6 +449,7 @@ func (m bucketsModel) viewDetailDialog() string {
 	if status := m.statusText(); status != "" {
 		body += "\n" + status
 	}
+	body += m.dialogNotice(dialogWidth(width, 64))
 	return renderDialog(backdrop, panel{tabs: []string{title}, footer: footer + "  PgUp/PgDn: Scroll"}, body, width, height, 64, m.dialogOffset)
 }
 
@@ -467,7 +483,9 @@ func (m bucketsModel) filesHints() []keyHint {
 func (m bucketsModel) browseVisibleRows() int {
 	_, height := m.size()
 	rows := height - 5 // borders, path, blank line, column header
-	if m.filesStatus() != "" {
+	if notice := m.statusNotice(m.filesWidth()); len(notice) > 0 {
+		rows -= len(notice)
+	} else if m.filesStatus() != "" {
 		rows--
 	}
 	return max(1, rows)
@@ -580,7 +598,7 @@ func (c fileColumns) row(item awsClient.BrowseItem, inner int, cursor, selected 
 func (m bucketsModel) filesPanel(width int) panel {
 	b := m.items[m.cursor]
 	inner := innerWidth(width)
-	p := panel{tabs: detailTabs, active: 0, hints: permittedHints(m.filesHints(), screenIDFiles, m.access, b.name, m.browsePrefix), keepLast: true, status: m.filesStatus()}
+	p := panel{tabs: detailTabs, active: 0, hints: permittedHints(m.filesHints(), screenIDFiles, m.access, b.name, m.browsePrefix), keepLast: true, status: m.filesStatus(), notice: m.statusNotice(width)}
 	if m.loading {
 		p.lines = []string{m.breadcrumb(b.name, inner), "", m.spinner.View() + " Loading..."}
 		return p
@@ -594,6 +612,13 @@ func (m bucketsModel) filesPanel(width int) panel {
 	if len(m.browseItems) == 0 {
 		// No table header over an empty or unlisted folder.
 		p.lines = p.lines[:2]
+		if err := m.errorFor("browse"); isDenial(err) && m.filterScope == "" {
+			notice := denialLines(err, "")
+			notice[len(notice)-1] += "   " + m.detailsKey() + ": Details"
+			p.lines = append(p.lines, noticeLines(noticeTitle, notice, inner)...)
+			p.lines = append(p.lines, "", "  Press r to retry.")
+			return p
+		}
 		message := "This folder is empty"
 		switch {
 		case m.filterScope != "":
@@ -792,14 +817,30 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	}
 	public := false
 	lines := []string{section("Public access")}
+	indent := func(box []string) []string {
+		for i := range box {
+			box[i] = "  " + box[i]
+		}
+		return box
+	}
+	switch err := m.errorFor("prefixes"); {
+	case isDenial(err):
+		notice := denialLines(err, "Public status is shown as unknown.")
+		notice[len(notice)-1] += "   " + m.detailsKey() + ": Details"
+		lines = append(lines, indent(noticeLines(noticeTitle, notice, inner-2))...)
+	case !b.policyKnown && m.policyNote != "":
+		notice := []string{"The bucket policy isn't readable with this key."}
+		if action := policyAction(m.policyNote); action != "" {
+			notice = append(notice, "Needs "+action)
+		}
+		notice = append(notice, "Public status is shown as unknown.")
+		lines = append(lines, indent(noticeLines(noticeTitle, notice, inner-2))...)
+	}
 
 	bucketState, bucketText := dotUnknown, ""
 	switch {
 	case !b.policyKnown && m.policyNote != "":
-		bucketText = "Unknown — policy isn't readable with this key"
-		if action := policyAction(m.policyNote); action != "" {
-			bucketText += " (" + action + ")"
-		}
+		bucketText = "Unknown"
 	case !b.policyKnown:
 		bucketText = "Unknown"
 	case b.managedPublic:
@@ -837,7 +878,11 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	case m.usersUnavailable():
 		err := m.errorFor("users")
 		if deniedIAM(err) {
-			lines = append(lines, "  "+dimStyle.Render("Not available — this key can't list IAM users"))
+			notice := []string{"Managed users can't be listed with this key.", "Needs iam:ListUsers"}
+			if f := awsClient.Explain(err); f != nil && f.Action != "" && f.Action != "iam:ListUsers" {
+				notice[1] = "Needs " + f.Action
+			}
+			lines = append(lines, indent(noticeLines(noticeTitle, notice, inner-2))...)
 		} else {
 			lines = append(lines, "  "+dimStyle.Render(truncate("Not available — "+errorLine(err), inner-2)))
 		}
@@ -871,7 +916,7 @@ func policyAction(note string) string {
 
 func (m bucketsModel) accessPanel(width int) panel {
 	inner := innerWidth(width)
-	p := panel{tabs: detailTabs, active: 1, hints: m.accessHints(), keepLast: true, status: m.statusText()}
+	p := panel{tabs: detailTabs, active: 1, hints: m.accessHints(), keepLast: true, status: m.statusText(), notice: m.statusNotice(width)}
 	lines, cursorLine := m.accessLines(inner)
 	_, height := m.size()
 	rows := height - 2
@@ -981,6 +1026,10 @@ func (m bucketsModel) detailsLines(inner int) []string {
 		bucket = append(bucket, kv{"Created", b.created})
 	}
 	lines := append([]string{section("Bucket")}, kvLines(bucket, inner)...)
+	// Created is only missing on its own when the bucket list is denied.
+	if st, _, _ := m.access.State("", "", capListBuckets); b.created == "" && b.region != "" && st == stateDenied {
+		lines = append(lines, indentLines(noticeLines(noticeTitle, []string{"The creation date isn't available with this key.", "Needs s3:ListAllMyBuckets"}, inner-2))...)
+	}
 
 	lines = append(lines, "", section("Storage"))
 	if b.statsKnown {
@@ -990,6 +1039,12 @@ func (m bucketsModel) detailsLines(inner int) []string {
 		}
 		lines = append(lines, kvBlock([]kv{{"Objects", formatCount(b.objects)}, {"Size", size}})...)
 		lines = append(lines, "  "+dimStyle.Render("Size counts Standard storage; CloudWatch updates daily."))
+	} else if f := awsClient.Explain(b.statsErr); b.statsChecked && f != nil && f.Kind == awsClient.KindDenied {
+		action := f.Action
+		if action == "" {
+			action = "cloudwatch:GetMetricStatistics"
+		}
+		lines = append(lines, indentLines(noticeLines(noticeTitle, []string{"Storage statistics aren't available with this key.", "Needs " + action, "Object count and size are unknown."}, inner-2))...)
 	} else {
 		lines = append(lines, "  "+dimStyle.Render(truncate(statsUnavailable(b), inner-2)))
 	}
@@ -1020,7 +1075,7 @@ func (m bucketsModel) detailsLines(inner int) []string {
 
 func (m bucketsModel) detailsPanel(width int) panel {
 	inner := innerWidth(width)
-	p := panel{tabs: detailTabs, active: 2, hints: []keyHint{{"Tab", "files"}, {"r", "refresh"}, {"Esc", "back"}, {"?", "commands"}}, keepLast: true, status: m.statusText()}
+	p := panel{tabs: detailTabs, active: 2, hints: []keyHint{{"Tab", "files"}, {"r", "refresh"}, {"Esc", "back"}, {"?", "commands"}}, keepLast: true, status: m.statusText(), notice: m.statusNotice(width)}
 	lines := m.detailsLines(inner)
 	_, height := m.size()
 	rows := max(1, height-2)
@@ -1079,4 +1134,44 @@ func (m bucketsModel) folderInfoPanel(p panel, inner int) panel {
 		p.lines = append(append(p.lines, ""), rows...)
 	}
 	return p
+}
+
+// statusNotice is the permission notice for an action that just failed with
+// a denial, pinned above the bottom border in place of the status line. It
+// clears with the error, on the next action or navigation.
+func (m bucketsModel) statusNotice(width int) []string {
+	err := m.errorFor(m.noticeScope()...)
+	if !isDenial(err) {
+		return nil
+	}
+	lines := denialLines(err, "")
+	lines[len(lines)-1] += "   " + m.detailsKey() + ": Details"
+	return noticeLines(noticeTitle, lines, innerWidth(width))
+}
+
+// dialogNotice is the same notice inside a dialog dw columns wide, or "".
+func (m bucketsModel) dialogNotice(dw int) string {
+	err := m.errorFor(m.noticeScope()...)
+	if !isDenial(err) {
+		return ""
+	}
+	return "\n" + noticeBox(noticeTitle, append(denialLines(err, ""), m.detailsKey()+": Details"), innerWidth(dw))
+}
+
+// filesWidth is the Files panel width: the terminal, less the Info panel
+// when it shows.
+func (m bucketsModel) filesWidth() int {
+	width, _ := m.size()
+	if width >= wideWidth {
+		return width - infoWidth(width)
+	}
+	return width
+}
+
+// indentLines indents each line two columns, for notices inside a section.
+func indentLines(lines []string) []string {
+	for i := range lines {
+		lines[i] = "  " + lines[i]
+	}
+	return lines
 }

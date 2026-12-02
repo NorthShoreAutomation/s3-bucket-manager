@@ -275,6 +275,9 @@ func (d profileDialog) render(base string, width, height int) string {
 	switch {
 	case d.switching != "":
 		p.status = "Signing in to " + d.switching + "…"
+	case d.err != nil && isDenial(d.err):
+		lines = append(lines, "")
+		lines = append(lines, noticeLines(noticeTitle, append(denialLines(d.err, "You're still on the current profile."), "e: Details"), inner)...)
 	case d.err != nil:
 		p.status = errorStatus(d.err, "e", inner)
 	case d.loadErr != nil:
