@@ -47,6 +47,7 @@ type urlUploadResolvedMsg struct {
 	ID        uint64
 	resolved  httpcopy.Resolved
 	condition *string
+	denial    string // non-empty when the destination could not be checked
 }
 type urlUploadResolveFailedMsg struct {
 	ID  uint64
@@ -83,6 +84,7 @@ type urlUploadModel struct {
 	id         uint64
 	resolved   httpcopy.Resolved
 	condition  *string
+	denial     string // non-empty: destination unverifiable; upload uses If-None-Match: *
 	inputError string
 	cancelling bool
 	aws        *awsClient.Client
@@ -171,6 +173,7 @@ func (m urlUploadModel) Update(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 		}
 		m.resolved = event.resolved
 		m.condition = event.condition
+		m.denial = event.denial
 		m.phase = urlUploadPhaseReview
 		m.cancel = nil
 		return m, nil
@@ -275,8 +278,11 @@ func (m urlUploadModel) updateInput(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 					return urlUploadResolveFailedMsg{ID: id, err: err}
 				}
 				condition, err := uploader.ObjectWriteCondition(ctx, bucket, resolved.Key, region)
+				if errors.Is(err, awsClient.ErrDestinationUnverifiable) {
+					return urlUploadResolvedMsg{ID: id, resolved: resolved, denial: awsClient.Message(err)}
+				}
 				if err != nil {
-					return urlUploadResolveFailedMsg{ID: id, err: err}
+					return urlUploadResolveFailedMsg{ID: id, err: errors.New(awsClient.Message(err))}
 				}
 				return urlUploadResolvedMsg{ID: id, resolved: resolved, condition: condition}
 			})
@@ -296,7 +302,8 @@ func (m urlUploadModel) updateInput(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 // failed preserves editable inputs after a rejected or failed upload.
 func (m urlUploadModel) failed(err error) urlUploadModel {
 	m.phase = urlUploadPhaseInput
-	m.inputError = err.Error()
+	m.inputError = uploadFailureText(err, m.denial != "")
+	m.denial = ""
 	m.cancel = nil
 	m.cancelling = false
 	m.snap = nil
@@ -427,6 +434,8 @@ func (m urlUploadModel) View() string {
 		}
 		if m.condition != nil {
 			s += "An object already exists at this destination.\n" + helpStyle.Render("[o] Overwrite  [r] Rename  [esc] Cancel")
+		} else if m.denial != "" {
+			s += unverifiableNotice(m.denial) + "\n" + helpStyle.Render("[enter] Upload anyway  [r] Rename  [esc] Cancel")
 		} else {
 			s += helpStyle.Render("[enter] Upload  [r] Rename  [esc] Cancel")
 		}

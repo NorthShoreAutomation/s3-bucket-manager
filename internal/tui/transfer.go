@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -26,6 +27,11 @@ type transferReview struct {
 	editing, checked, exists bool
 	condition                *string
 	err                      error
+	// unverifiable is set when the credentials may not read the destination.
+	// The upload then sends If-None-Match: * (nil condition), so S3 refuses
+	// rather than overwrites an object that already exists.
+	unverifiable bool
+	denial       string // why the destination could not be checked
 }
 
 type transferCheckedMsg struct {
@@ -67,10 +73,17 @@ func (m bucketsModel) updateTransferChecked(msg transferCheckedMsg) (bucketsMode
 	if m.transferReview == nil || msg.id != m.transferReview.id {
 		return m, nil
 	}
-	m.transferReview.condition = msg.condition
-	m.transferReview.checked = msg.err == nil
-	m.transferReview.exists = msg.condition != nil
-	m.transferReview.err = msg.err
+	r := m.transferReview
+	r.condition = msg.condition
+	r.exists = msg.condition != nil
+	r.unverifiable = errors.Is(msg.err, awsClient.ErrDestinationUnverifiable)
+	r.denial = ""
+	r.err = msg.err
+	if r.unverifiable {
+		r.condition, r.exists, r.err = nil, false, nil
+		r.denial = awsClient.Message(msg.err)
+	}
+	r.checked = r.err == nil
 	return m, nil
 }
 
@@ -195,7 +208,7 @@ func (m bucketsModel) viewTransferReview() string {
 		body += "Source: s3://" + m.currentBucketName() + "/" + r.key + "\n"
 	}
 	if r.err != nil {
-		body += "Error: " + r.err.Error() + "\nUse r to edit and retry."
+		body += "Error: " + uploadFailureText(r.err, r.unverifiable) + "\nUse r to edit and retry."
 	} else if !r.editing && !r.checked {
 		body += "Checking destination..."
 	}
@@ -204,7 +217,24 @@ func (m bucketsModel) viewTransferReview() string {
 		if r.exists {
 			body += "Destination exists. Overwrite replaces its current content."
 			footer = "o: Overwrite  r: Rename  Esc: Cancel"
+		} else if r.unverifiable && r.err == nil {
+			body += unverifiableNotice(r.denial)
+			footer = "Enter: Upload anyway  r: Rename  Esc: Cancel"
 		}
 	}
 	return renderPanel(title, body, footer, m.width, m.height)
+}
+
+// unverifiableNotice explains an upload whose destination could not be checked.
+func unverifiableNotice(denial string) string {
+	return "Can't check whether the destination exists.\n" + denial + "\nUpload will fail rather than overwrite an existing object."
+}
+
+// uploadFailureText describes an upload failure. When the destination was
+// unverifiable, a failed precondition means If-None-Match found an object.
+func uploadFailureText(err error, unverifiable bool) string {
+	if unverifiable && awsClient.Explain(err).Kind == awsClient.KindPrecondition {
+		return "An object already exists at this key. Nothing was overwritten."
+	}
+	return awsClient.Message(err)
 }
