@@ -134,10 +134,15 @@ func TestEnterOnAFileOpensTheFilePanel(t *testing.T) {
 func TestFilesKeymap(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("g"))
+	a.listProfiles = func() ([]string, error) { return nil, nil }
 	step(&a, key("p"))
 	if a.buckets.transferReview != nil || a.buckets.showFilePicker || a.buckets.uploadChooser {
-		t.Fatal("old download and upload keys must do nothing")
+		t.Fatal("old download and upload keys must not transfer")
 	}
+	if a.profiles == nil {
+		t.Fatal("p is Switch profile now")
+	}
+	step(&a, tea.KeyMsg{Type: tea.KeyEsc})
 	step(&a, key("d"))
 	if a.buckets.transferReview == nil || a.buckets.transferReview.upload {
 		t.Fatal("d did not start a download")

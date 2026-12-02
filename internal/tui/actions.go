@@ -108,6 +108,7 @@ var actionTable = []action{
 	{"Tab", "tab", "Next view", "Navigation", bucketScreens, capNone},
 	{"/", "/", "Filter", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDUsers, screenIDUserAccess), capNone},
 	{"r", "r", "Refresh", "Navigation", allScreens, capNone},
+	{"p", "p", "Switch profile", "Navigation", allScreens, capNone},
 	{"b", "b", "Buckets", "Navigation", on(screenIDUsers, screenIDUserAccess, screenIDUserKeys), capNone},
 	{"U", "U", "Managed users", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDAccess, screenIDDetails), capNone},
 	{"q", "q", "Quit", "Navigation", allScreens, capNone},

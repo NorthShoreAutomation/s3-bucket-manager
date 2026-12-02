@@ -163,9 +163,9 @@ func (m bucketsModel) listHints() []keyHint {
 		if len(m.items) > 0 {
 			hints = append(hints, keyHint{"Enter", "open"})
 		}
-		return append(hints, keyHint{"o", "open by name"}, keyHint{"q", "quit"}, keyHint{"?", "commands"})
+		return append(hints, keyHint{"o", "open by name"}, keyHint{"p", "profile"}, keyHint{"q", "quit"}, keyHint{"?", "commands"})
 	}
-	return []keyHint{{"Enter", "open"}, {"o", "open by name"}, {"/", "filter"}, {"c", "create"}, {"x", "delete"}, {"U", "users"}, {"q", "quit"}, {"?", "commands"}}
+	return []keyHint{{"Enter", "open"}, {"o", "open by name"}, {"/", "filter"}, {"c", "create"}, {"x", "delete"}, {"U", "users"}, {"p", "profile"}, {"q", "quit"}, {"?", "commands"}}
 }
 
 // visibleRows returns how many bucket rows fit in the list panel.

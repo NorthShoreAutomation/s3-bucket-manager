@@ -72,7 +72,7 @@ func TestStaleFolderCountCannotOpenDeleteInAnotherBucket(t *testing.T) {
 		t.Fatalf("expected spinner and count commands, got %#v", batch)
 	}
 	// Execute only mocked reads and hold the result to model delayed delivery.
-	lateCount, ok := batch[1]().(folderCountedMsg)
+	lateCount, ok := unstamp(batch[1]()).(folderCountedMsg)
 	if !ok || stub.countBucket != "bucket-a" || lateCount.count != 3 {
 		t.Fatalf("expected actual count command result from A, got %#v, bucket=%q", lateCount, stub.countBucket)
 	}

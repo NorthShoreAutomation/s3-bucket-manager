@@ -37,6 +37,13 @@ type App struct {
 	// access is the session access record, shared with the sub-models by
 	// pointer and written only in Update.
 	access *sessionAccess
+	// session counts profile switches; command results carry it.
+	session uint64
+	// profiles is the p "Switch profile" dialog, when open.
+	profiles *profileDialog
+	// newClient and listProfiles default to the AWS implementations.
+	newClient    clientFactory
+	listProfiles profileLister
 }
 
 // NewApp creates the root app model.
@@ -55,19 +62,35 @@ func NewApp(client *awsClient.Client) App {
 
 func (a App) Init() tea.Cmd {
 	if a.buckets.directBucket {
-		return tea.Batch(
+		return stampCmd(a.session, tea.Batch(
 			a.buckets.spinner.Tick,
 			a.buckets.loadDirectBucketMetadata(),
 			a.buckets.loadBrowse(),
 			a.buckets.loadPrefixes(),
 			a.buckets.loadBucketUsers(),
 			loadOwnAccess(a.client),
-		)
+		))
 	}
-	return tea.Batch(a.buckets.init(), loadOwnAccess(a.client), loadRecentBuckets(a.client))
+	return stampCmd(a.session, tea.Batch(a.buckets.init(), loadOwnAccess(a.client), loadRecentBuckets(a.client)))
 }
 
+// Update unwraps a result from a command of this session and drops one
+// from an earlier session (before a profile switch), so a stale result never
+// reaches the new client's screens or access record. Commands it returns are
+// stamped with the current session.
 func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if s, ok := msg.(sessionMsg); ok {
+		if s.session != a.session {
+			return a, nil
+		}
+		msg = s.msg
+	}
+	next, cmd := a.handle(msg)
+	app := next.(App)
+	return app, stampCmd(app.session, cmd)
+}
+
+func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
 		a.width = size.Width
 		a.height = size.Height
@@ -90,6 +113,10 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return a, nil
 		}
+		if a.profiles != nil && k.String() != "ctrl+c" {
+			next, cmd, _ := a.updateProfiles(k)
+			return next, cmd
+		}
 		if a.commands != nil && k.String() != "ctrl+c" {
 			run, open, denied := a.commands.update(k)
 			if !open {
@@ -100,7 +127,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, nil
 			}
 			if run != nil {
-				return a.Update(keyMsgFor(run.press))
+				return a.handle(keyMsgFor(run.press))
 			}
 			return a, nil
 		}
@@ -123,6 +150,12 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					a.commands = newCommandsPanel(id, a.access, bucket, prefix)
 				}
 				return a, nil
+			case "p":
+				if a.operationActive() || a.currentScreenID() == screenNone {
+					break
+				}
+				cmd := a.openProfiles()
+				return a, cmd
 			case "U":
 				a.screen = screenUsers
 				if len(a.users.items) == 0 {
@@ -135,6 +168,14 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, nil
 			}
 		}
+	}
+	switch msg.(type) {
+	case profilesLoadedMsg, profileIdentityMsg, profileSwitchedMsg:
+		if a.profiles == nil {
+			return a, nil
+		}
+		next, cmd, _ := a.updateProfiles(msg)
+		return next, cmd
 	}
 	a.learn(msg)
 	var cmd tea.Cmd
@@ -245,6 +286,8 @@ func (a App) View() string {
 			"Completed changes will remain. Stay to continue monitoring.", width, bodyHeight, 60, 0)
 	case a.commands != nil:
 		content = a.commands.render(content, width, bodyHeight)
+	case a.profiles != nil:
+		content = a.profiles.render(content, width, bodyHeight)
 	}
 	return fitTerminal(a.topBar(width)+"\n"+content, width, height)
 }

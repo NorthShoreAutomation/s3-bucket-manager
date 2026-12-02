@@ -162,7 +162,7 @@ func TestUnreadablePolicyFolderDeleteReachesConfirm(t *testing.T) {
 		t.Fatalf("expected spinner and count commands, got %#v", batch)
 	}
 	counted := batch[1]()
-	if _, ok := counted.(folderCountedMsg); !ok {
+	if _, ok := unstamp(counted).(folderCountedMsg); !ok {
 		t.Fatalf("unreadable policy blocked folder delete: %#v", counted)
 	}
 	step(counted)
@@ -175,7 +175,7 @@ func TestUnreadablePolicyFolderDeleteReachesConfirm(t *testing.T) {
 
 	app.buckets.deleteInput.SetValue("delete")
 	cmd := step(tea.KeyMsg{Type: tea.KeyEnter})
-	done, ok := cmd().(operationDoneMsg)
+	done, ok := unstamp(cmd()).(operationDoneMsg)
 	if !ok {
 		t.Fatalf("folder delete reported failure")
 	}
@@ -199,7 +199,7 @@ func TestUnreadablePolicySelectionDeleteWarnsInsteadOfFailing(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("confirmed deletion queued nothing")
 	}
-	msg := cmd()
+	msg := unstamp(cmd())
 	done, ok := msg.(operationDoneMsg)
 	if !ok {
 		t.Fatalf("selection delete reported failure: %#v", msg)
