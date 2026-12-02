@@ -77,6 +77,8 @@ type Client struct {
 	PresignS3          PresignGetObjectAPI
 	Credentials        aws.CredentialsProvider
 	CurrentAccessKeyID string
+	// CallerARN is the ARN from GetCallerIdentity at startup; empty if unknown.
+	CallerARN string
 }
 
 // NewClient creates an AWS client with the given profile and region.
@@ -120,6 +122,7 @@ func NewClient(ctx context.Context, profile, region string) (*Client, error) {
 		return nil, fmt.Errorf("unable to get AWS account info: %w", err)
 	}
 	c.Account = aws.ToString(identity.Account)
+	c.CallerARN = aws.ToString(identity.Arn)
 	if credentials, retrieveErr := cfg.Credentials.Retrieve(ctx); retrieveErr == nil {
 		c.CurrentAccessKeyID = credentials.AccessKeyID
 	}
