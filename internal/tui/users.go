@@ -1186,7 +1186,7 @@ func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		} else {
 			m.creds.saveError = ""
 			m.creds.saveErr = nil
-			m.creds.message = "Credentials copied. Save them before leaving."
+			m.creds.message = copiedSecretNote + " Save the credentials before leaving."
 		}
 	case "s":
 		if m.creds.pathInput.Value() == "" {

@@ -308,7 +308,8 @@ func (m *shareModel) copyLink() {
 		m.copyStatus = "Copy failed: " + sentence(errorLine(err)) + " Use Show link for manual copy."
 		return
 	}
-	m.copyStatus = "Copied to clipboard."
+	// The link works for anyone until it expires.
+	m.copyStatus = copiedSecretNote
 }
 
 func (m shareModel) close() (shareModel, tea.Cmd) {
