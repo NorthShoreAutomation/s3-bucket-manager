@@ -439,6 +439,8 @@ func (m bucketsModel) viewDetail() string {
 	switch {
 	case m.transferReview != nil:
 		return m.transferReviewFrame().render(m.detailScreen(), width, height)
+	case m.share != nil && m.share.stage == shareLink:
+		return m.share.linkPage(width, height)
 	case m.share != nil:
 		return m.share.frame(width, height).render(m.detailScreen(), width, height)
 	case m.urlUpload != nil:

@@ -15,7 +15,12 @@ func (m bucketsModel) viewTransferReview() string {
 	return m.transferReviewFrame().box(width, height)
 }
 
-func (m shareModel) View(width, height int) string { return m.frame(width, height).box(width, height) }
+func (m shareModel) View(width, height int) string {
+	if m.stage == shareLink {
+		return m.linkPage(width, height)
+	}
+	return m.frame(width, height).box(width, height)
+}
 
 func (m urlUploadModel) View() string {
 	width := m.width

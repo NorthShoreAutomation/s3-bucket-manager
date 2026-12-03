@@ -8,6 +8,7 @@ import (
 	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
@@ -355,10 +356,6 @@ func (m shareModel) frame(width, height int) popupFrame {
 		}
 		f.hints = []keyHint{{"c", "copy again"}, {"s", "show link"}, {"d", "new duration"}, {"g", "generate new"}, {"Esc", "close"}}
 		f.offset = m.bodyOffset
-	case shareLink:
-		body = "Full link. Join wrapped lines when copying manually:\n" + clean(m.result.URL) + "\n" + copyStatus
-		f.hints = []keyHint{{"c", "copy"}, {"↑/↓", "scroll"}, {"Esc", "back"}}
-		f.offset = m.linkOffset
 	}
 	if m.downloadDenied && m.stage != shareLink {
 		body = warningStyle.Render(shareDeniedWarning) + "\n\n" + body
@@ -377,6 +374,36 @@ func (m shareModel) frame(width, height int) popupFrame {
 		f.lines = append(f.lines, choices...)
 	}
 	return f
+}
+
+// linkPage is the full-link stage, the fallback when c cannot reach a
+// clipboard (SSH, a headless host). It is deliberately not a popup: the
+// link wraps at the full width with no side borders, padding or dimmed
+// backdrop beside it, so a mouse selection of its lines copies only the
+// link. The keys stay pinned to the last line.
+func (m shareModel) linkPage(width, height int) string {
+	width, height = screenSize(width, height)
+	var lines []string
+	if m.err != nil {
+		lines = append(append(lines, errorLines(m.err, "", width, m.detailsKey())...), "")
+	}
+	lines = append(lines, activeTabStyle.Render(truncate("Temporary download link", width)),
+		dimStyle.Render(truncate("Join wrapped lines when copying manually.", width)), "")
+	lines = append(lines, strings.Split(ansi.Hardwrap(clean(m.result.URL), width, false), "\n")...)
+	if status := clean(m.copyStatus); status != "" {
+		lines = append(append(lines, ""), wrap(status, width)...)
+	}
+	rows := max(1, height-1)
+	offset := max(0, min(m.linkOffset, len(lines)-rows))
+	lines = lines[offset:]
+	if len(lines) > rows {
+		lines = lines[:rows]
+	}
+	for len(lines) < rows {
+		lines = append(lines, "")
+	}
+	hints := fitHints([]keyHint{{"c", "copy"}, {"↑/↓", "scroll"}, {"Esc", "back"}}, width, true)
+	return fitTerminal(strings.Join(lines, "\n")+"\n"+panel{}.renderHints(hints), width, height)
 }
 
 func describeShareDuration(duration time.Duration) string {
