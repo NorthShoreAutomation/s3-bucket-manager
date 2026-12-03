@@ -290,8 +290,10 @@ func dropRestated(prefix string) string {
 	}
 }
 
-// requestIDs matches a request or host ID with the separator after it.
-const requestIDs = `(RequestID|HostID): [^,]*,? ?`
+// requestIDs matches a request or host ID with the separator after it. An
+// ID ends at a comma, a line break or the end of the text, so the lines
+// after it are kept.
+const requestIDs = `(RequestID|HostID): [^,\r\n]*,? ?`
 
 var (
 	noisePattern = regexp.MustCompile(`operation error [^:,]+: [^,]+, |https? response error StatusCode: \d+, |` + requestIDs + `|api error [^:]*: `)

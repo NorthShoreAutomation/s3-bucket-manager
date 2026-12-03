@@ -519,3 +519,22 @@ func TestNamesNearAWSHostnamesSurvive(t *testing.T) {
 		}
 	}
 }
+
+// A request or host ID ends at a comma or at the end of its line; the lines
+// after it are kept.
+func TestScrubIDsStopsAtTheEndOfALine(t *testing.T) {
+	for name, tc := range map[string]struct{ in, want string }{
+		"host id ends a line":    {"HostID: abc\nnext line", "\nnext line"},
+		"request id ends a line": {"denied, RequestID: ABC\r\nnext line", "denied, \r\nnext line"},
+		"both, then a comma":     {"RequestID: ABC, HostID: xyz=\nnext line", "\nnext line"},
+		"id ends the text":       {"denied, HostID: xyz=", "denied, "},
+	} {
+		if got := ScrubIDs(tc.in); got != tc.want {
+			t.Errorf("%s: ScrubIDs(%q) = %q, want %q", name, tc.in, got, tc.want)
+		}
+	}
+	err := errors.New("upload failed, HostID: abc\nretry the next part")
+	if got := Line(err, "retry"); got != "upload failed, retry the next part" {
+		t.Errorf("Line lost the line after a host ID: %q", got)
+	}
+}
