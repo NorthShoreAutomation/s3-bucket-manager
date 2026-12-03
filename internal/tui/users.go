@@ -26,16 +26,12 @@ type usersMode int
 
 const (
 	usersList usersMode = iota
-	usersCreate
-	usersCreateBuckets
-	usersCreatePerm
 	usersConfirmDelete
 	usersShowCreds
 	usersDetail
 	usersDetailPickBucket
 	usersDetailPickPerm
 	usersDetailConfirmRemove
-	usersCreateReview
 	usersDetailReview
 	usersKeys
 	usersRefreshPolicies
@@ -140,7 +136,6 @@ type usersModel struct {
 	loading       bool
 	width, height int
 	mode          usersMode
-	nameInput     textinput.Model
 	confirmField  confirmField // the typed text of the open confirmation
 	// message is the users list status line when it shows no error.
 	message string
@@ -165,10 +160,9 @@ type usersModel struct {
 	// The latest read of each list; older results are dropped.
 	listLoad, accessLoad latest
 	// mutation is the change on its way; Esc or Ctrl+C asks to cancel it.
-	mutation      task
-	partialCreate bool
-	deleteUser    string
-	keys          keyManager
+	mutation   task
+	deleteUser string
+	keys       keyManager
 	// popup is the dialog open over the screen, or nil.
 	popup        usersPopup
 	dialogOffset int
@@ -178,15 +172,10 @@ type usersModel struct {
 	errView *errorDetailsView // the open error details
 	// assignAfterLoad opens the add-bucket picker when the user's access loads.
 	assignAfterLoad bool
-	// discard asks before Esc drops a typed new user name.
-	discard discardPrompt
 }
 
 func newUsersModel(client *awsClient.Client) usersModel {
-	ni := textinput.New()
-	ni.Placeholder = "username"
-	ni.CharLimit = 64
-	m := usersModel{client: client, nameInput: ni, confirmField: newConfirmField(), loading: true}
+	m := usersModel{client: client, confirmField: newConfirmField(), loading: true}
 	if client != nil {
 		m.keys.sessionKeyID = client.CurrentAccessKeyID
 	}
@@ -305,15 +294,12 @@ func (m usersModel) visibleError() error {
 	switch m.mode {
 	case usersShowCreds:
 		return detailsOf(m.creds.saveErr)
-	case usersCreateBuckets, usersDetailPickBucket:
+	case usersDetailPickBucket:
 		if err := m.errs.get(errUserPicker); err != nil {
 			return err
 		}
-		if m.mode == usersCreateBuckets {
-			return detailsOf(m.messageErr())
-		}
 		return nil
-	case usersList, usersCreate, usersCreatePerm, usersCreateReview, usersConfirmDelete, usersRefreshPolicies:
+	case usersList, usersConfirmDelete, usersRefreshPolicies:
 		return detailsOf(m.messageErr())
 	case usersDetail, usersDetailReview, usersDetailConfirmRemove, usersKeys:
 		return detailsOf(m.detailErr())
@@ -329,7 +315,7 @@ func (m usersModel) detailsKey() string {
 		return "ctrl+o"
 	case m.popup != nil && m.popup.typing(m):
 		return "ctrl+o"
-	case m.mode == usersCreate, m.mode == usersShowCreds && m.creds.editingPath:
+	case m.mode == usersShowCreds && m.creds.editingPath:
 		return "ctrl+o"
 	case m.mode == usersConfirmDelete, m.mode == usersRefreshPolicies, m.mode == usersDetailReview, m.mode == usersDetailConfirmRemove:
 		if m.confirmSpec().tier != confirm.Review {
@@ -388,7 +374,6 @@ func (m usersModel) update(msg tea.Msg) (usersModel, tea.Cmd) {
 	updated, cmd := m.updateContent(msg)
 	if updated.mode != previousMode {
 		updated.dialogOffset = 0
-		updated.discard = discardPrompt{}
 	}
 	return updated, cmd
 }
@@ -424,7 +409,7 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 			m.popup = next
 			return m, cmd
 		}
-		if m.mode != usersList && m.mode != usersDetail && m.mode != usersKeys && m.mode != usersCreateBuckets && m.mode != usersDetailPickBucket && !m.creds.editingPath {
+		if m.mode != usersList && m.mode != usersDetail && m.mode != usersKeys && m.mode != usersDetailPickBucket && !m.creds.editingPath {
 			if msg.String() == "pgdown" {
 				m.dialogOffset += max(1, m.height-3)
 				return m, nil
@@ -437,14 +422,6 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 		switch m.mode {
 		case usersList:
 			return m.updateList(msg)
-		case usersCreate:
-			return m.updateCreateName(msg)
-		case usersCreateBuckets:
-			return m.updateCreateBuckets(msg)
-		case usersCreatePerm:
-			return m.updateCreatePerm(msg)
-		case usersCreateReview:
-			return m.updateCreateReview(msg)
 		case usersConfirmDelete:
 			return m.updateConfirmDelete(msg)
 		case usersRefreshPolicies:
@@ -515,16 +492,15 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			}
 		}
 	case resultBuckets:
-		if !m.picker.accepts(r) || (m.mode != usersCreateBuckets && m.mode != usersDetailPickBucket) {
+		if w, ok := m.popup.(newUserWizard); ok {
+			m.popup = w.applyBuckets(&m, r)
+			return m, nil
+		}
+		if !m.picker.accepts(r) || m.mode != usersDetailPickBucket {
 			return m, nil
 		}
 		m.errs.set(errUserPicker, r.err)
-		if m.mode == usersCreateBuckets {
-			// Back in the wizard, the bucket chosen before stays chosen.
-			m.picker.apply(r, nil, m.pendingBucket)
-		} else {
-			m.picker.apply(r, m.detailAccess, "")
-		}
+		m.picker.apply(r, m.detailAccess, "")
 	case resultPermission:
 		if !m.mutation.current(r.id) || r.username != m.detailUser {
 			return m, nil
@@ -554,8 +530,11 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			if r.kind == resultNewKey {
 				m.setDetailError(r.err)
 			}
-			var partial *awsClient.PartialUserCreationError
-			m.partialCreate = errors.As(r.err, &partial)
+			if w, ok := m.popup.(newUserWizard); ok {
+				var partial *awsClient.PartialUserCreationError
+				w.partial = errors.As(r.err, &partial)
+				m.popup = w
+			}
 			return m, nil
 		}
 		if r.key != nil {
@@ -690,12 +669,7 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		}
 	case "c":
 		m.resetDetailState()
-		m.pendingPermission = ""
-		m.discard = discardPrompt{}
-		m.mode = usersCreate
-		m.nameInput.SetValue("")
-		m.nameInput.Focus()
-		m.partialCreate = false
+		m.popup = newNewUserWizard()
 		m.setMessage("")
 		return m, textinput.Blink
 	case "r":
@@ -734,52 +708,6 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	}
 	return m, nil
 }
-func (m usersModel) updateCreateName(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	// Esc on step 1 cancels the wizard; a typed name asks first.
-	if handled, discard := m.discard.key(msg.String(), m.nameInput.Value() != ""); handled {
-		if discard {
-			m.mode = usersList
-			m.nameInput.SetValue("")
-			m.pendingBucket, m.pendingPermission = "", ""
-			m.setMessage("")
-		}
-		return m, nil
-	}
-	switch msg.String() {
-	case "enter":
-		name := strings.TrimSpace(m.nameInput.Value())
-		if name == "" {
-			m.setMessageError("", plainError("Enter a username."))
-			return m, nil
-		}
-		m.mode = usersCreateBuckets
-		return m, m.picker.start(m, m.detailUser)
-	default:
-		var cmd tea.Cmd
-		m.nameInput, cmd = m.nameInput.Update(msg)
-		return m, cmd
-	}
-}
-func (m usersModel) updateCreateBuckets(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	who, err := m.pickerFor(true)
-	if m.picker.key(msg, m.pickerRows(m.picker, who, err)) {
-		return m, nil
-	}
-	switch msg.String() {
-	case "enter":
-		if b, ok := m.picker.selected(); ok && !m.picker.loading {
-			m.pendingBucket = b.name
-			m.mode = usersCreatePerm
-		}
-	case "esc":
-		m.mode = usersCreate
-		m.nameInput.Focus()
-		return m, textinput.Blink
-	case "r":
-		return m, m.picker.start(m, m.detailUser)
-	}
-	return m, nil
-}
 func permissionKey(key string) (model.PermissionLevel, bool) {
 	switch key {
 	case "1":
@@ -790,38 +718,6 @@ func permissionKey(key string) (model.PermissionLevel, bool) {
 		return model.PermReadWriteDelete, true
 	}
 	return "", false
-}
-func (m usersModel) updateCreatePerm(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	if msg.String() == "esc" {
-		m.mode = usersCreateBuckets
-		return m, nil
-	}
-	if p, ok := permissionKey(msg.String()); ok {
-		m.pendingPermission = p
-		m.mode = usersCreateReview
-	}
-	return m, nil
-}
-func (m usersModel) updateCreateReview(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		m.mode = usersCreatePerm
-	case "enter":
-		if m.partialCreate {
-			return m, nil
-		}
-		ctx, id := m.mutation.start()
-		client, username, bucket, permission := m.client, strings.TrimSpace(m.nameInput.Value()), m.pendingBucket, m.pendingPermission
-		return m, func() tea.Msg {
-			key, written, err := client.CreateManagedUserReport(ctx, username, []model.BucketAccess{{Bucket: bucket, Permission: permission}})
-			note := ""
-			if written.SelfReadOmitted {
-				note = awsClient.SelfReadOmittedNote
-			}
-			return usersResultMsg{id: id, kind: resultCreate, username: username, key: key, note: note, err: err}
-		}
-	}
-	return m, nil
 }
 
 // updateRefreshPolicies handles the R review: typing REFRESH and Enter
@@ -946,7 +842,7 @@ func copyAccessWithout(access []model.BucketAccess, bucket string) []model.Bucke
 	return out
 }
 func (m usersModel) updateDetailPickBucket(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	who, err := m.pickerFor(false)
+	who, err := m.pickerFor()
 	if m.picker.key(msg, m.pickerRows(m.picker, who, err)) {
 		return m, nil
 	}
@@ -1229,11 +1125,6 @@ func (m usersModel) view() string {
 	switch m.mode {
 	case usersShowCreds:
 		return m.viewCredentials()
-	case usersCreate, usersCreateBuckets, usersCreatePerm, usersCreateReview:
-		base := m
-		base.mode = usersList
-		base.setMessage("")
-		return m.newUserFrame().render(base.viewList(), width, height)
 	case usersConfirmDelete, usersRefreshPolicies:
 		base := m
 		base.mode = usersList
@@ -1424,57 +1315,6 @@ func (m usersModel) viewDetail() string {
 	return p.render(width, height)
 }
 
-// newUserFrame is the New user wizard: one popup over the users list,
-// four steps (name, bucket, permission, review) counted in its top border.
-// Esc steps back; on step 1 it cancels, asking first if a name was typed.
-func (m usersModel) newUserFrame() popupFrame {
-	width, _ := m.size()
-	inner := popupInner(popupMedium, width)
-	f := popupFrame{title: "New user", steps: 4, size: popupMedium, keepLast: true, cursor: -1, offset: m.dialogOffset}
-	notice := func() []string {
-		if lines := m.dialogStatus(m.listErr(), m.message, inner); lines != nil {
-			return append([]string{""}, lines...)
-		}
-		return nil
-	}
-	switch m.mode {
-	case usersCreate:
-		f.step = 1
-		m.nameInput.Width = max(8, inner-4)
-		f.lines = append([]string{"New username:", m.nameInput.View()}, notice()...)
-		f.hints = []keyHint{{"Enter", "next"}, {"Esc", "cancel"}}
-		if m.discard.asking {
-			f.status = m.discard.status()
-			f.hints = discardHints
-		}
-	case usersCreateBuckets:
-		f.step = 2
-		f.offset = 0
-		who, err := m.pickerFor(true)
-		f.lines = m.pickerLines(m.picker, who, err)
-		f.hints = m.pickerHints(m.picker)
-	case usersCreatePerm:
-		f.step = 3
-		f.lines = permissionPicker(strings.TrimSpace(m.nameInput.Value()), m.pendingBucket, "", m.pendingPermission, inner)
-		f.hints = permissionHints
-	case usersCreateReview:
-		f.step = 4
-		f.lines = append(f.lines, "Review the new user:", "")
-		f.lines = append(f.lines, kvBlock([]kv{{"Username", clean(m.nameInput.Value())}, {"Bucket", clean(m.pendingBucket)}, {"Access", permissionLabel(m.pendingPermission)}}, inner)...)
-		f.lines = append(f.lines, "", dimStyle.Render("Creates the IAM user, its s3m policy and one access key."))
-		f.hints = []keyHint{{"Enter", "create user"}, {"Esc", "back"}}
-		if m.partialCreate {
-			f.lines = append(f.lines, "", "Creation stopped after creating the user.", "Review the existing user in IAM.", "Do not repeat Create.")
-			f.hints = []keyHint{{"Esc", "back"}}
-		}
-		if m.mutation.running {
-			f.hints = cancelWaitHints
-		}
-		f.lines = append(f.lines, notice()...)
-	}
-	return f
-}
-
 // viewPickBucket draws Add bucket access over the user's access.
 func (m usersModel) viewPickBucket() string {
 	width, height := m.size()
@@ -1483,12 +1323,9 @@ func (m usersModel) viewPickBucket() string {
 	return m.addAccessFrame().render(base.viewDetail(), width, height)
 }
 
-// pickerFor is whom the bucket picker is for, and the error shown above
-// it: the New user wizard's, or Add bucket access's.
-func (m usersModel) pickerFor(create bool) (string, error) {
-	if create {
-		return "Choose a bucket for " + clean(strings.TrimSpace(m.nameInput.Value())), m.listErr()
-	}
+// pickerFor is whom Add bucket access's picker is for, and the error
+// shown above it.
+func (m usersModel) pickerFor() (string, error) {
 	return "For " + clean(m.detailUser), nil
 }
 
@@ -1503,7 +1340,7 @@ func (m usersModel) addAccessFrame() popupFrame {
 		f.hints = permissionHints
 		return f
 	}
-	who, err := m.pickerFor(false)
+	who, err := m.pickerFor()
 	f.lines = m.pickerLines(m.picker, who, err)
 	f.hints = m.pickerHints(m.picker)
 	return f

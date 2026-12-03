@@ -54,9 +54,8 @@ func TestCreateUserShowsTheSelfReadNote(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{IAM: keyMakingIAM{tooBigOnce()}})
 	m.width, m.height = 100, 40
 	m.loading = false
-	m.mode = usersCreateReview
-	m.nameInput.SetValue("new-user")
-	m.pendingBucket, m.pendingPermission = "demo-media-archive", model.PermRead
+	setUsersMode(&m, usersCreateReview)
+	editUsersDraft(&m, func(d *usersDraft) { d.name, d.bucket, d.permission = "new-user", "demo-media-archive", model.PermRead })
 	m, cmd := m.update(key("enter"))
 	if cmd == nil {
 		t.Fatal("Enter did not create the user")

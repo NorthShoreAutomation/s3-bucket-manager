@@ -9,21 +9,30 @@ import "github.com/dcorbell/s3m/internal/model"
 // The places a dialog is open over a users screen. usersModel keeps the
 // dialog in its popup, not its mode, so these are the tests' own.
 const (
-	usersKeyReview usersMode = 100 + iota // a key change's review, over the keys
-	usersKeyDelete                        // deleting a key, over the keys
+	usersKeyReview     usersMode = 100 + iota // a key change's review, over the keys
+	usersKeyDelete                            // deleting a key, over the keys
+	usersCreate                               // New user: the name
+	usersCreateBuckets                        // New user: the bucket
+	usersCreatePerm                           // New user: the permission
+	usersCreateReview                         // New user: the review
 )
 
 // usersDialogs are the tests' own places.
-var usersDialogs = []usersMode{usersKeyReview, usersKeyDelete}
+var usersDialogs = []usersMode{usersKeyReview, usersKeyDelete, usersCreate, usersCreateBuckets, usersCreatePerm, usersCreateReview}
+
+// wizardModes are the New user wizard's steps as places.
+var wizardModes = map[wizardStep]usersMode{stepName: usersCreate, stepBucket: usersCreateBuckets, stepPermission: usersCreatePerm, stepReview: usersCreateReview}
 
 // usersModeOf is where m is: its screen and the dialog open over it.
 func usersModeOf(m usersModel) usersMode {
-	switch m.popup.(type) {
+	switch p := m.popup.(type) {
 	case keyChange:
 		if m.keys.action == keyDelete {
 			return usersKeyDelete
 		}
 		return usersKeyReview
+	case newUserWizard:
+		return wizardModes[p.step]
 	}
 	return m.mode
 }
@@ -32,6 +41,15 @@ func usersModeOf(m usersModel) usersMode {
 // screen.
 func setUsersMode(m *usersModel, mode usersMode) {
 	m.popup = nil
+	for step, at := range wizardModes {
+		if mode == at {
+			m.mode = usersList
+			w := newNewUserWizard()
+			w.step = step
+			m.popup = w
+			return
+		}
+	}
 	switch mode {
 	case usersKeyReview, usersKeyDelete:
 		m.mode = usersKeys
@@ -60,45 +78,80 @@ type usersDraft struct {
 
 // draftOf is what m's dialogs hold.
 func draftOf(m usersModel) usersDraft {
-	return usersDraft{name: m.nameInput.Value(), bucket: m.pendingBucket, permission: m.pendingPermission, old: m.pendingOld,
+	d := usersDraft{bucket: m.pendingBucket, permission: m.pendingPermission, old: m.pendingOld,
 		action: m.pendingAction, access: m.pendingAccess, deleteUser: m.deleteUser}
+	if w, ok := m.popup.(newUserWizard); ok {
+		d.name, d.bucket, d.permission = w.name.Value(), w.bucket, w.permission
+	}
+	return d
 }
 
 // editUsersDraft changes what m's dialogs hold.
 func editUsersDraft(m *usersModel, edit func(d *usersDraft)) {
 	d := draftOf(*m)
 	edit(&d)
-	if d.name != m.nameInput.Value() {
-		m.nameInput.SetValue(d.name)
+	if w, ok := m.popup.(newUserWizard); ok {
+		if d.name != w.name.Value() {
+			w.name.SetValue(d.name)
+		}
+		w.bucket, w.permission = d.bucket, d.permission
+		m.popup = w
+	} else {
+		m.pendingBucket, m.pendingPermission = d.bucket, d.permission
 	}
-	m.pendingBucket, m.pendingPermission, m.pendingOld = d.bucket, d.permission, d.old
-	m.pendingAction, m.pendingAccess, m.deleteUser = d.action, d.access, d.deleteUser
+	m.pendingOld, m.pendingAction, m.pendingAccess, m.deleteUser = d.old, d.action, d.access, d.deleteUser
+}
+
+// pickerOf is the open bucket picker.
+func pickerOf(m usersModel) bucketPicker {
+	if w, ok := m.popup.(newUserWizard); ok {
+		return w.picker
+	}
+	return m.picker
+}
+
+// editPicker changes the open bucket picker.
+func editPicker(m *usersModel, edit func(p *bucketPicker)) {
+	if w, ok := m.popup.(newUserWizard); ok {
+		edit(&w.picker)
+		m.popup = w
+		return
+	}
+	edit(&m.picker)
 }
 
 // pickerCursor is the bucket picker's cursor row.
-func pickerCursor(m usersModel) int { return m.picker.cursor }
+func pickerCursor(m usersModel) int { return pickerOf(m).cursor }
 
 // pickerBuckets is the buckets the bucket picker offers.
-func pickerBuckets(m usersModel) []bucketItem { return m.picker.items }
+func pickerBuckets(m usersModel) []bucketItem { return pickerOf(m).items }
 
 // pickerLoading reports whether the bucket picker is loading.
-func pickerLoading(m usersModel) bool { return m.picker.loading }
+func pickerLoading(m usersModel) bool { return pickerOf(m).loading }
 
 // pickerRequest is the bucket picker's newest request.
-func pickerRequest(m usersModel) uint64 { return uint64(m.picker.load) }
+func pickerRequest(m usersModel) uint64 { return uint64(pickerOf(m).load) }
 
 // setPickerBuckets shows buckets in the bucket picker, loaded.
 func setPickerBuckets(m *usersModel, buckets ...bucketItem) {
-	m.picker.loading = false
-	m.picker.items = buckets
+	editPicker(m, func(p *bucketPicker) {
+		p.loading = false
+		p.items = buckets
+	})
 }
 
 // setPickerRequest makes id the bucket picker's newest request, for the
 // open user's buckets, loading.
 func setPickerRequest(m *usersModel, id uint64) {
-	m.picker.load = latest(id)
-	m.picker.user = m.detailUser
-	m.picker.loading = true
+	_, wizard := m.popup.(newUserWizard)
+	editPicker(m, func(p *bucketPicker) {
+		p.load = latest(id)
+		p.user = m.detailUser
+		if wizard {
+			p.user = ""
+		}
+		p.loading = true
+	})
 }
 
 // fillUsersDialog gives the dialog open over the users screens sample
