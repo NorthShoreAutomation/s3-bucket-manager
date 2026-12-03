@@ -1197,8 +1197,40 @@ func permissionLabel(p model.PermissionLevel) string {
 		return "Read"
 	}
 }
-func permissionChoices() string {
-	return "[1] Read: list and download files\n[2] Read and upload: also create or replace files\n[3] Read, upload, and delete: also remove files\n"
+
+// permissionLevels are the levels a permission picker offers, in key
+// order: 1, 2 and 3.
+var permissionLevels = []model.PermissionLevel{model.PermRead, model.PermReadWrite, model.PermReadWriteDelete}
+
+// permissionHelp says what each level lets the user do.
+var permissionHelp = map[model.PermissionLevel]string{
+	model.PermRead:            "list and download files",
+	model.PermReadWrite:       "also create or replace files",
+	model.PermReadWriteDelete: "also remove files",
+}
+
+// permissionHints are a permission picker's keys.
+var permissionHints = []keyHint{{"1/2/3", "choose"}, {"Esc", "back"}}
+
+// permissionPicker is every permission choice: who and which bucket, the
+// current level when one is being changed, then the three levels, the
+// selected one highlighted. user and bucket are raw; current and selected
+// may be "".
+func permissionPicker(user, bucket string, current, selected model.PermissionLevel, inner int) []string {
+	lines := []string{"User: " + clean(user), "Bucket: " + clean(bucket)}
+	if current != "" {
+		lines = append(lines, "Current: "+permissionLabel(current))
+	}
+	lines = append(lines, "", "Choose the access:")
+	for i, level := range permissionLevels {
+		line := fmt.Sprintf("[%d] %s: %s", i+1, permissionLabel(level), permissionHelp[level])
+		if level == selected {
+			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+line, inner)))
+			continue
+		}
+		lines = append(lines, "  "+line)
+	}
+	return lines
 }
 func (m usersModel) notice(text string, isError bool) string {
 	text = clean(text)
@@ -1314,8 +1346,7 @@ func (m usersModel) view() string {
 		if m.pendingAction == accessAdd {
 			return m.addAccessFrame().render(base.viewDetail(), width, height)
 		}
-		title, body, footer := m.detailDialog()
-		return renderDialog(base.viewDetail(), panel{tabs: []string{title}, footer: footer}, body, width, height, 64, m.dialogOffset)
+		return m.editPermissionFrame().render(base.viewDetail(), width, height)
 	case usersDetailReview, usersDetailConfirmRemove:
 		base := m
 		base.mode = usersDetail
@@ -1531,15 +1562,8 @@ func (m usersModel) newUserFrame() popupFrame {
 		f.hints = m.pickerHints()
 	case usersCreatePerm:
 		f.step = 3
-		f.lines = []string{"User: " + clean(strings.TrimSpace(m.nameInput.Value())), "Bucket: " + clean(m.pendingBucket), "", "Choose the access:"}
-		for _, line := range strings.Split(strings.TrimSuffix(permissionChoices(), "\n"), "\n") {
-			if p, ok := permissionKey(line[1:2]); ok && p == m.pendingPermission {
-				f.lines = append(f.lines, rowSelectedStyle.Render(pad("▸ "+line, inner)))
-				continue
-			}
-			f.lines = append(f.lines, "  "+line)
-		}
-		f.hints = []keyHint{{"1/2/3", "choose"}, {"Esc", "back"}}
+		f.lines = permissionPicker(strings.TrimSpace(m.nameInput.Value()), m.pendingBucket, "", m.pendingPermission, inner)
+		f.hints = permissionHints
 	case usersCreateReview:
 		f.step = 4
 		f.lines = append(f.lines, "Review the new user:", "")
@@ -1645,8 +1669,9 @@ func (m usersModel) addAccessFrame() popupFrame {
 	f := popupFrame{title: "Add bucket access", step: 1, steps: 2, size: popupMedium, keepLast: true, cursor: -1}
 	if m.mode == usersDetailPickPerm {
 		f.step = 2
-		f.lines = append([]string{"User: " + clean(m.detailUser), "Bucket: " + clean(m.pendingBucket), ""}, strings.Split(strings.TrimSuffix(permissionChoices(), "\n"), "\n")...)
-		f.hints = []keyHint{{"1/2/3", "choose"}, {"Esc", "back"}}
+		width, _ := m.size()
+		f.lines = permissionPicker(m.detailUser, m.pendingBucket, "", "", popupInner(popupMedium, width))
+		f.hints = permissionHints
 		return f
 	}
 	f.lines = m.bucketPickerLines(false)
@@ -1654,9 +1679,12 @@ func (m usersModel) addAccessFrame() popupFrame {
 	return f
 }
 
-// detailDialog is the permission choice over the access list.
-func (m usersModel) detailDialog() (title, body, footer string) {
-	return "Choose permission", "Bucket: " + clean(m.pendingBucket) + "\nCurrent: " + permissionLabel(m.pendingOld) + "\n\n" + strings.TrimSuffix(permissionChoices(), "\n"), "1/2/3: choose  esc: back"
+// editPermissionFrame changes a grant: the permission choice over the
+// access list.
+func (m usersModel) editPermissionFrame() popupFrame {
+	width, _ := m.size()
+	return popupFrame{title: "Change access", size: popupMedium, keepLast: true, cursor: -1, offset: m.dialogOffset,
+		lines: permissionPicker(m.detailUser, m.pendingBucket, m.pendingOld, "", popupInner(popupMedium, width)), hints: permissionHints}
 }
 
 // detailExtra is the status and notice under a users dialog.

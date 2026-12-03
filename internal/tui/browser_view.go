@@ -10,6 +10,7 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/confirm"
+	"github.com/dcorbell/s3m/internal/model"
 )
 
 // Terminals at least this wide show the Info panel beside the main panel.
@@ -1199,11 +1200,24 @@ func (m bucketsModel) viewAccessDialog() string {
 	case m.mode == bucketDetailPickPerm && m.permFromPicker:
 		return m.assignFrame().render(backdrop, width, height)
 	case m.mode == bucketDetailPickPerm:
-		body := "[1] read\n[2] read-write\n[3] read-write-delete"
-		return renderDialog(backdrop, panel{tabs: []string{fmt.Sprintf("Permission for %q", clean(m.pendingUser))}, footer: "Press 1, 2, or 3  Esc: Cancel"}, body, width, height, 56, 0)
+		return m.editPermissionFrame().render(backdrop, width, height)
 	default:
 		return m.confirmSpec().render(m.confirmField, backdrop, width, height, 56, 0, "")
 	}
+}
+
+// editPermissionFrame changes a managed user's access from the Access
+// tab: the permission choice, with the user's current level.
+func (m bucketsModel) editPermissionFrame() popupFrame {
+	width, _ := m.size()
+	current := model.PermissionLevel("")
+	for _, u := range m.bucketUsers {
+		if u.username == m.pendingUser {
+			current = u.permission
+		}
+	}
+	return popupFrame{title: "Change access", size: popupMedium, keepLast: true, cursor: -1,
+		lines: permissionPicker(m.pendingUser, "s3://"+m.currentBucketName(), current, "", popupInner(popupMedium, width)), hints: permissionHints}
 }
 
 // viewPickUser draws Assign user over the Access tab.
@@ -1242,8 +1256,8 @@ func (m bucketsModel) assignFrame() popupFrame {
 	f := popupFrame{title: "Assign user", step: 1, steps: 2, size: popupMedium, keepLast: true, cursor: -1}
 	if m.mode == bucketDetailPickPerm {
 		f.step = 2
-		f.lines = append([]string{"User: " + clean(m.pendingUser), "Bucket: " + clean("s3://"+m.currentBucketName()), ""}, strings.Split(strings.TrimSuffix(permissionChoices(), "\n"), "\n")...)
-		f.hints = []keyHint{{"1/2/3", "choose"}, {"Esc", "back"}}
+		f.lines = permissionPicker(m.pendingUser, "s3://"+m.currentBucketName(), "", "", inner)
+		f.hints = permissionHints
 		return f
 	}
 	lines := m.pickUserHead(inner)

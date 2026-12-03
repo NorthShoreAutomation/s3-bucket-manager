@@ -13,11 +13,11 @@ s3m dev                                               demo-uploader · 1 bucket 
 │             │ User: demo-uploader                                                  │             │
 │             │ Bucket: app-logs                                                     │             │
 │             │                                                                      │             │
-│             │ [1] Read: list and download files                                    │             │
-│             │ [2] Read and upload: also create or replace files                    │             │
-│             │ [3] Read, upload, and delete: also remove files                      │             │
+│             │ Choose the access:                                                   │             │
+│             │   [1] Read: list and download files                                  │             │
+│             │   [2] Read and upload: also create or replace files                  │             │
+│             │   [3] Read, upload, and delete: also remove files                    │             │
 │             ╰─ 1/2/3 choose ─ Esc back ────────────────────────────────────────────╯             │
-│                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

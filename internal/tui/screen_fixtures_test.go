@@ -86,7 +86,7 @@ func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
 		{usersList, "Enter open"}, {usersCreate, "New username:"}, {usersCreateBuckets, "Enter select"},
 		{usersCreatePerm, "1/2/3 choose"}, {usersCreateReview, "Create user"}, {usersConfirmDelete, "Delete user"},
 		{usersShowCreds, "Enter done"}, {usersDetail, "e edit"}, {usersDetailPickBucket, "Enter select"},
-		{usersDetailPickPerm, "1/2/3: choose"}, {usersDetailConfirmRemove, "Enter: Remove access"}, {usersDetailReview, "Enter: Change access"},
+		{usersDetailPickPerm, "1/2/3 choose"}, {usersDetailConfirmRemove, "Enter: Remove access"}, {usersDetailReview, "Enter: Change access"},
 		{usersKeys, "c create key"}, {usersKeyReview, "Enter: Deactivate key"}, {usersKeyDelete, "Enter: Delete key"}, {usersRefreshPolicies, "Enter: Refresh"},
 	}
 	for _, mode := range allUsersModes() {
@@ -130,7 +130,7 @@ func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
 		{bucketDetailAddFolder, 0, "Enter: Create folder"},
 		{bucketDetailConfirm, 0, "Enter: Apply"}, {bucketDetailDeleteFolder, 0, "Enter: Delete folder"},
 		{bucketDetailDeleteSelection, 0, "Enter: Delete"}, {bucketDetailPickUser, 0, "Enter select"},
-		{bucketDetailPickPerm, 0, "Press 1, 2, or 3"}, {bucketDetailConfirmRemoveUser, 1, "Enter: Remove access"},
+		{bucketDetailPickPerm, 0, "1/2/3 choose"}, {bucketDetailConfirmRemoveUser, 1, "Enter: Remove access"},
 		{bucketsOpenByName, 0, "Enter open"},
 	}
 	for _, mode := range allBucketModes() {
