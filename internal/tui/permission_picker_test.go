@@ -49,3 +49,25 @@ func TestEveryPermissionPickerUsesTheSameWording(t *testing.T) {
 		})
 	}
 }
+
+// The confirmation after an Access edit names the levels in the picker's
+// words, in the same User/Bucket/Current/Requested rows as the Bucket
+// access review.
+func TestAccessEditConfirmUsesThePickerWording(t *testing.T) {
+	a := layoutApp(100, 30)
+	accessReadableScene(&a)
+	for range 3 { // past the bucket and both folders to the first user
+		step(&a, key("j"))
+	}
+	step(&a, key("enter"))
+	step(&a, key("1"))
+	view := ansi.Strip(a.View())
+	for _, row := range [][2]string{{"User", "demo-uploader"}, {"Bucket", "demo-media-archive"}, {"Current", "Read and upload"}, {"Requested", "Read"}} {
+		if !hasRow(view, row[0], row[1]) {
+			t.Errorf("no %s row %q:\n%s", row[0], row[1], view)
+		}
+	}
+	if strings.Contains(view, "read-write") {
+		t.Errorf("raw level in the confirmation:\n%s", view)
+	}
+}

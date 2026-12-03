@@ -1234,17 +1234,19 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 	}
 	bucket := m.items[m.list.cursor]
 	username := m.pendingUser
-	old := "None"
+	old := model.PermissionLevel("")
 	for _, u := range m.bucketUsers {
 		if u.username == username {
-			old = string(u.permission)
+			old = u.permission
 		}
 	}
-	m.confirmAction = fmt.Sprintf("Apply access for %s on s3://%s? Current: %s. Requested: %s.", username, bucket.name, old, perm)
+	m.confirmAction = fmt.Sprintf("Apply access for %s on s3://%s? Current: %s. Requested: %s.", username, bucket.name, permissionLabel(old), permissionLabel(perm))
+	// The rows and level names of the Bucket access review.
+	lines := kvBlock([]kv{{"User", clean(username)}, {"Bucket", clean(bucket.name)}, {"Current", permissionLabel(old)}, {"Requested", permissionLabel(perm)}}, popupInner(popupSmall, m.width))
 	// A new grant needs a review; changing one a user relies on needs yes.
-	m.pendingConfirm = confirmSpec{tier: confirm.Review, title: "Grant access", action: "Grant access", lines: []string{clean(m.confirmAction)}}
-	if old != "None" {
-		m.pendingConfirm = confirmSpec{tier: confirm.TypeYes, title: "Change access", action: "Change access", lines: []string{clean(m.confirmAction)}}
+	m.pendingConfirm = confirmSpec{tier: confirm.Review, title: "Grant access", action: "Grant access", lines: lines}
+	if old != "" {
+		m.pendingConfirm = confirmSpec{tier: confirm.TypeYes, title: "Change access", action: "Change access", lines: lines}
 	}
 	m.mode = bucketDetailConfirm
 	m.permFromPicker = false
