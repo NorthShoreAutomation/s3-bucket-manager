@@ -283,6 +283,19 @@ func profileReason(err error) string {
 	return "can't sign in — " + errorLine(err)
 }
 
+// profileResult handles a profile dialog result: for the open dialog, or
+// an identity check kept for the next time it opens.
+func (a App) profileResult(msg tea.Msg) (App, tea.Cmd) {
+	d, open := overlayOf[*profileDialog](a)
+	if open {
+		return a.updateProfiles(d, msg)
+	}
+	if id, ok := msg.(profileIdentityMsg); ok && a.profileCache != nil {
+		a.profileCache[id.profile] = id.outcome
+	}
+	return a, nil
+}
+
 // updateProfiles handles a message while dialog d is open.
 func (a App) updateProfiles(d *profileDialog, msg tea.Msg) (App, tea.Cmd) {
 	switch msg := msg.(type) {
