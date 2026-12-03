@@ -29,14 +29,11 @@ const (
 // a raw AWS error. This is expected for bucket-scoped credentials.
 var ErrIAMAccessDenied = errors.New("IAM access denied: current credentials cannot list users")
 
-// isAccessDenied reports whether err is an AWS AccessDenied API error.
+// isAccessDenied reports whether err is an AWS permission denial
+// (AccessDenied, AccessDeniedException, or a body-less 403 Forbidden).
 func isAccessDenied(err error) bool {
-	var apiErr smithy.APIError
-	if errors.As(err, &apiErr) {
-		code := apiErr.ErrorCode()
-		return code == "AccessDenied" || code == "AccessDeniedException"
-	}
-	return false
+	f := Explain(err)
+	return f != nil && f.Kind == KindDenied
 }
 
 // ListManagedUsers returns IAM users tagged with s3m:managed=true.
