@@ -278,7 +278,8 @@ func (c *Client) SetPrefixPublic(ctx context.Context, bucket, prefix, region str
 	if err != nil {
 		return fmt.Errorf("could not build bucket policy: %w", err)
 	}
-	previous, previousKnown := c.readPublicAccessBlock(ctx, bucket, region)
+	previous, readErr := c.readPublicAccessBlock(ctx, bucket, region)
+	previousKnown := readErr == nil
 	_, err = c.S3.PutPublicAccessBlock(ctx, &s3.PutPublicAccessBlockInput{Bucket: aws.String(bucket), PublicAccessBlockConfiguration: &s3types.PublicAccessBlockConfiguration{BlockPublicAcls: aws.Bool(true), BlockPublicPolicy: aws.Bool(false), IgnorePublicAcls: aws.Bool(true), RestrictPublicBuckets: aws.Bool(false)}}, withBucketRegion(region))
 	if err != nil {
 		return fmt.Errorf("could not update public access settings: %w", err)
@@ -298,22 +299,35 @@ func (c *Client) SetPrefixPublic(ctx context.Context, bucket, prefix, region str
 
 const restoreTimeout = 30 * time.Second
 
-// readPublicAccessBlock returns the bucket's current block configuration for a
-// later restore. A nil configuration with known=true means none was set.
-// known=false means the settings could not be read.
-func (c *Client) readPublicAccessBlock(ctx context.Context, bucket, region string) (*s3types.PublicAccessBlockConfiguration, bool) {
+// readPublicAccessBlock returns the bucket's current block configuration.
+// A nil configuration with a nil error means none is set.
+func (c *Client) readPublicAccessBlock(ctx context.Context, bucket, region string) (*s3types.PublicAccessBlockConfiguration, error) {
 	out, err := c.S3.GetPublicAccessBlock(ctx, &s3.GetPublicAccessBlockInput{Bucket: aws.String(bucket)}, withBucketRegion(region))
 	if err != nil {
-		var api smithy.APIError
-		if errors.As(err, &api) && api.ErrorCode() == "NoSuchPublicAccessBlockConfiguration" {
-			return nil, true
+		if Explain(err).Code == "NoSuchPublicAccessBlockConfiguration" {
+			return nil, nil
 		}
-		return nil, false
+		return nil, fmt.Errorf("cannot read public settings for %q: %w", bucket, err)
 	}
 	if out == nil || out.PublicAccessBlockConfiguration == nil {
-		return nil, false
+		return nil, fmt.Errorf("public settings response for %q was empty", bucket)
 	}
-	return out.PublicAccessBlockConfiguration, true
+	return out.PublicAccessBlockConfiguration, nil
+}
+
+// PublicAccessStatus reports bucket-level block settings, not object reachability.
+// allowed means the four public-access protections are not all enabled.
+// Errors remain unknown; only an explicit missing configuration counts as known.
+func (c *Client) PublicAccessStatus(ctx context.Context, bucket, region string) (allowed, known bool, err error) {
+	p, err := c.readPublicAccessBlock(ctx, bucket, region)
+	if err != nil {
+		return false, false, err
+	}
+	if p == nil {
+		return true, true, nil
+	}
+	allBlocked := aws.ToBool(p.BlockPublicAcls) && aws.ToBool(p.IgnorePublicAcls) && aws.ToBool(p.BlockPublicPolicy) && aws.ToBool(p.RestrictPublicBuckets)
+	return !allBlocked, true, nil
 }
 
 // restorePublicAccessBlock puts back previous, or removes the configuration
