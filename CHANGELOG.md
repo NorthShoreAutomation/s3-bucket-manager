@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- An upload from a URL whose source stops sending in the middle of a part shows "source stalled" instead of "sending…". "sending…" now means a whole part has been read and is being sent to S3. Fixes #114.
+
 ## [1.0.0] - 2026-12-03
 ### Added
 - **Restricted credentials.** When AWS denies a call, s3m keeps working with what it can read and says what is missing, instead of failing. Fixes #89.
