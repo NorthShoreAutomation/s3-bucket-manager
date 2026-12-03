@@ -360,3 +360,36 @@ func TestCredentialSaveNeverOverwrites(t *testing.T) {
 		t.Fatalf("permissions: %o", info.Mode().Perm())
 	}
 }
+
+// A failed save or copy of new credentials keeps the error, so the details
+// key shows it in full.
+func TestCredentialSaveAndCopyFailuresHaveDetails(t *testing.T) {
+	m := newUsersModel(nil)
+	m.mode = usersShowCreds
+	m.creds = newCredentials("alice", "key", "secret")
+	m.creds.copyText = func(string) error { return errors.New("no clipboard available") }
+	m, _ = m.update(key("c"))
+	if m.visibleError() == nil {
+		t.Fatal("copy failure has no details")
+	}
+	m, _ = m.update(key("!"))
+	if m.errView == nil {
+		t.Fatal("! did not open the copy failure's details")
+	}
+	m, _ = m.update(key("esc"))
+
+	existing := t.TempDir() + "/taken.json"
+	if err := os.WriteFile(existing, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = m.update(key("s"))
+	m.creds.pathInput.SetValue(existing)
+	m, _ = m.update(key("enter"))
+	if m.creds.saved || m.visibleError() == nil {
+		t.Fatalf("save failure has no details (saved %v)", m.creds.saved)
+	}
+	m, _ = m.update(key("ctrl+o"))
+	if m.errView == nil {
+		t.Fatal("ctrl+o did not open the save failure's details")
+	}
+}

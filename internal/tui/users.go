@@ -1150,7 +1150,7 @@ func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			}
 			if err := saveCredentialsAt(path, m.creds.username, m.creds.accessKeyID, m.creds.secretKey); err != nil {
 				m.creds.saveError = errorLine(err)
-				m.creds.saveErr = nil
+				m.creds.saveErr = err
 				return m, nil
 			}
 			m.creds.saved = true
@@ -1187,7 +1187,7 @@ func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		data := fmt.Sprintf("AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s", m.creds.accessKeyID, m.creds.secretKey)
 		if err := writer(data); err != nil {
 			m.creds.saveError = "Copy failed: " + errorLine(err)
-			m.creds.saveErr = nil
+			m.creds.saveErr = err
 			m.creds.message = "The secret remains available. Press c to retry."
 		} else {
 			m.creds.saveError = ""
