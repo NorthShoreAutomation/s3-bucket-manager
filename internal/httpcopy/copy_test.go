@@ -413,6 +413,8 @@ func TestRun_refusesUnsafeDerivedName(t *testing.T) {
 		"invisible in filename*": {`attachment; filename*=UTF-8''invoice%E2%81%A3.pdf`, "https://cdn.example.com/d"},
 		"invisible in URL path":  {"", "https://cdn.example.com/x/invoice%E2%81%A3.pdf"},
 		"tag rune in filename*":  {`attachment; filename*=UTF-8''invoice%F3%A0%81%81.pdf`, "https://cdn.example.com/d"},
+		// A backslash is shown doubled, so the key would not read as given.
+		"backslash in filename*": {`attachment; filename*=UTF-8''a%5Cb.pdf`, "https://cdn.example.com/d"},
 		// Default-ignorable runes that are not format runes.
 		"CGJ in filename*":           {`attachment; filename*=UTF-8''invoice%CD%8F.pdf`, "https://cdn.example.com/d"},
 		"CGJ in URL path":            {"", "https://cdn.example.com/x/invoice%CD%8F.pdf"},

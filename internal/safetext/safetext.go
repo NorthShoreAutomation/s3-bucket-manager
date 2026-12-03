@@ -137,7 +137,8 @@ func joiningScript(r rune) *unicode.RangeTable {
 
 // Clean returns s with every unsafe rune replaced by a visible escape:
 // \t, \n, \r, \xHH for other C0 controls and DEL, \uHHHH for C1, format
-// and default-ignorable runes, and \UHHHHHHHH for those past U+FFFF.
+// and default-ignorable runes, and \UHHHHHHHH for those past U+FFFF. A
+// backslash becomes \\, so the text itself cannot fake an escape.
 // Invalid UTF-8 becomes U+FFFD. Other text, including accents, CJK and
 // emoji sequences, and joiners in Persian or Indic words, is unchanged.
 // Clean does not allocate when s is already safe.
@@ -159,7 +160,7 @@ func firstUnsafe(s string) int {
 	for i := 0; i < len(s); {
 		c := s[i]
 		if c < utf8.RuneSelf {
-			if c < 0x20 || c == 0x7f {
+			if c < 0x20 || c == 0x7f || c == '\\' {
 				return i
 			}
 			i++
@@ -179,6 +180,11 @@ func firstUnsafe(s string) int {
 func writeClean(b *strings.Builder, s string, from int) {
 	for i := from; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == '\\' {
+			b.WriteString(`\\`)
+			i++
+			continue
+		}
 		writeRune(b, s, i, r, size)
 		i += size
 	}
@@ -214,7 +220,8 @@ func writeEscape(b *strings.Builder, r rune) {
 
 // Terminal is a last line of defence for a fully rendered screen. It keeps
 // newlines and SGR colour sequences (ESC [ digits ; : m), which s3m's own
-// styling produces, and escapes every other unsafe rune as Clean does.
+// styling produces, and escapes every other unsafe rune as Clean does. It
+// leaves backslashes alone: the screen holds text Clean already escaped.
 // External text must still be passed through Clean before it is styled:
 // Terminal cannot tell an injected colour sequence or newline from s3m's.
 func Terminal(s string) string {

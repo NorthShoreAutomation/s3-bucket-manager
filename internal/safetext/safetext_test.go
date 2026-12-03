@@ -141,8 +141,25 @@ func TestCleanJoinersOnlyWhereTheyJoin(t *testing.T) {
 	}
 }
 
+// A literal backslash is escaped too, so an escape in Clean's output can
+// only have come from Clean: the text `a\u200bb` and "a<ZWSP>b" differ.
+func TestCleanEscapesBackslash(t *testing.T) {
+	if got, want := Clean(`back\slash`), `back\\slash`; got != want {
+		t.Errorf("Clean = %q, want %q", got, want)
+	}
+	literal := "a" + bs + "u200bb"
+	if Clean(literal) == Clean("a"+r(0x200b)+"b") {
+		t.Errorf("Clean(%q) and Clean(a<ZWSP>b) look the same: %q", literal, Clean(literal))
+	}
+	// Terminal works on text that Clean already escaped; it leaves
+	// backslashes alone.
+	if got := Terminal(`a\\b`); got != `a\\b` {
+		t.Errorf("Terminal = %q", got)
+	}
+}
+
 func TestCleanLeavesNormalTextUntouched(t *testing.T) {
-	for _, s := range []string{"", "plain.txt", "résumé.pdf", "資料/報告.xlsx", "emoji 🎉" + r(0x1f469) + r(0x200d) + r(0x1f4bb) + ".png", "back\\slash", "日本語 テキスト"} {
+	for _, s := range []string{"", "plain.txt", "résumé.pdf", "資料/報告.xlsx", "emoji 🎉" + r(0x1f469) + r(0x200d) + r(0x1f4bb) + ".png", "日本語 テキスト"} {
 		if got := Clean(s); got != s {
 			t.Errorf("Clean(%q) = %q, want unchanged", s, got)
 		}
