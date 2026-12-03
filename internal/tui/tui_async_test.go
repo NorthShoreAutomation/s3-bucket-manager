@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/charmbracelet/x/ansi"
@@ -16,52 +17,53 @@ import (
 	"github.com/dcorbell/s3m/internal/progress"
 )
 
-type stubS3ForBucketInit struct {
+// regionS3 answers GetBucketLocation with region.
+type regionS3 struct {
 	awsClient.S3API
 	region string
 }
 
-type stubS3ForBulkDelete struct {
+// publicFolderS3 is a bucket with an s3m public grant on folder/, which
+// holds two objects; it records deletes and policy writes.
+type publicFolderS3 struct {
 	awsClient.S3API
 	directDeletes []string
 	bulkDeletes   []string
 	updatedPolicy string
 }
 
-func (s *stubS3ForBulkDelete) GetBucketPolicy(_ context.Context, _ *s3.GetBucketPolicyInput, _ ...func(*s3.Options)) (*s3.GetBucketPolicyOutput, error) {
-	return &s3.GetBucketPolicyOutput{Policy: ptr(`{"Version":"2012-10-17","Statement":[{"Sid":"s3m-public-folder","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket-a/folder/*"},{"Sid":"unrelated","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket-a/other/*"}]}`)}, nil
+func (s *publicFolderS3) GetBucketPolicy(_ context.Context, _ *s3.GetBucketPolicyInput, _ ...func(*s3.Options)) (*s3.GetBucketPolicyOutput, error) {
+	return &s3.GetBucketPolicyOutput{Policy: awssdk.String(`{"Version":"2012-10-17","Statement":[{"Sid":"s3m-public-folder","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket-a/folder/*"},{"Sid":"unrelated","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket-a/other/*"}]}`)}, nil
 }
 
-func (s *stubS3ForBulkDelete) PutBucketPolicy(_ context.Context, input *s3.PutBucketPolicyInput, _ ...func(*s3.Options)) (*s3.PutBucketPolicyOutput, error) {
+func (s *publicFolderS3) PutBucketPolicy(_ context.Context, input *s3.PutBucketPolicyInput, _ ...func(*s3.Options)) (*s3.PutBucketPolicyOutput, error) {
 	s.updatedPolicy = *input.Policy
 	return &s3.PutBucketPolicyOutput{}, nil
 }
 
-func (s *stubS3ForBulkDelete) DeleteObject(_ context.Context, input *s3.DeleteObjectInput, _ ...func(*s3.Options)) (*s3.DeleteObjectOutput, error) {
+func (s *publicFolderS3) DeleteObject(_ context.Context, input *s3.DeleteObjectInput, _ ...func(*s3.Options)) (*s3.DeleteObjectOutput, error) {
 	s.directDeletes = append(s.directDeletes, *input.Key)
 	return &s3.DeleteObjectOutput{}, nil
 }
 
-func (s *stubS3ForBulkDelete) ListObjectsV2(_ context.Context, input *s3.ListObjectsV2Input, _ ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
+func (s *publicFolderS3) ListObjectsV2(_ context.Context, input *s3.ListObjectsV2Input, _ ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
 	if *input.Prefix != "folder/" {
 		return &s3.ListObjectsV2Output{}, nil
 	}
 	return &s3.ListObjectsV2Output{Contents: []s3types.Object{
-		{Key: ptr("folder/one.txt")},
-		{Key: ptr("folder/two.txt")},
+		{Key: awssdk.String("folder/one.txt")},
+		{Key: awssdk.String("folder/two.txt")},
 	}}, nil
 }
 
-func (s *stubS3ForBulkDelete) DeleteObjects(_ context.Context, input *s3.DeleteObjectsInput, _ ...func(*s3.Options)) (*s3.DeleteObjectsOutput, error) {
+func (s *publicFolderS3) DeleteObjects(_ context.Context, input *s3.DeleteObjectsInput, _ ...func(*s3.Options)) (*s3.DeleteObjectsOutput, error) {
 	for _, object := range input.Delete.Objects {
 		s.bulkDeletes = append(s.bulkDeletes, *object.Key)
 	}
 	return &s3.DeleteObjectsOutput{}, nil
 }
 
-func ptr(value string) *string { return &value }
-
-func (s *stubS3ForBucketInit) GetBucketLocation(ctx context.Context, params *s3.GetBucketLocationInput, optFns ...func(*s3.Options)) (*s3.GetBucketLocationOutput, error) {
+func (s *regionS3) GetBucketLocation(ctx context.Context, params *s3.GetBucketLocationInput, optFns ...func(*s3.Options)) (*s3.GetBucketLocationOutput, error) {
 	return &s3.GetBucketLocationOutput{
 		LocationConstraint: s3types.BucketLocationConstraint(s.region),
 	}, nil
@@ -71,7 +73,7 @@ func (s *stubS3ForBucketInit) GetBucketLocation(ctx context.Context, params *s3.
 // GetBucketRegion helper reads the bucket region from raw HTTP headers via
 // middleware that only runs against real SDK clients, so in-process tests
 // rely on the GetBucketLocation fallback path in Client.GetBucketRegion.
-func (s *stubS3ForBucketInit) HeadBucket(ctx context.Context, params *s3.HeadBucketInput, optFns ...func(*s3.Options)) (*s3.HeadBucketOutput, error) {
+func (s *regionS3) HeadBucket(ctx context.Context, params *s3.HeadBucketInput, optFns ...func(*s3.Options)) (*s3.HeadBucketOutput, error) {
 	return &s3.HeadBucketOutput{}, nil
 }
 
@@ -255,7 +257,7 @@ func TestBrowseViewMarksSelectedRows(t *testing.T) {
 }
 
 func TestBrowseBulkDeleteRunsFilesAndFoldersAfterOneConfirmation(t *testing.T) {
-	s3Client := &stubS3ForBulkDelete{}
+	s3Client := &publicFolderS3{}
 	m := newBucketsModel(&awsClient.Client{S3: s3Client})
 	m.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
 	m.mode = bucketDetailDeleteSelection
@@ -546,7 +548,7 @@ func TestBucketsRendersRawErrorForUnrelatedFailures(t *testing.T) {
 func TestNewAppForBucketStartsUserAccessLoading(t *testing.T) {
 	app := NewAppForBucket(context.Background(), &awsClient.Client{
 		Region: "us-west-2",
-		S3:     &stubS3ForBucketInit{region: "us-west-2"},
+		S3:     &regionS3{region: "us-west-2"},
 	}, "bucket-a")
 
 	if !app.buckets.bucketUsersLoading {
@@ -557,7 +559,7 @@ func TestNewAppForBucketStartsUserAccessLoading(t *testing.T) {
 func TestDirectBucketDetailKeepsLoadingStateUntilUsersArrive(t *testing.T) {
 	app := NewAppForBucket(context.Background(), &awsClient.Client{
 		Region: "us-west-2",
-		S3:     &stubS3ForBucketInit{region: "us-west-2"},
+		S3:     &regionS3{region: "us-west-2"},
 	}, "bucket-a")
 
 	updated, _ := app.buckets.update(prefixesLoadedMsg{

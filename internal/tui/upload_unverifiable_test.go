@@ -136,7 +136,7 @@ func TestUploadReviewUnverifiableDestinationExistsFailsWithoutOverwrite(t *testi
 }
 
 func TestUploadReviewExistingDestinationStillNeedsOverwriteConsent(t *testing.T) {
-	stub := &writeOnlyS3{etag: ptr(`"old"`)}
+	stub := &writeOnlyS3{etag: awssdk.String(`"old"`)}
 	m := uploadReviewModel(t, stub)
 	if !m.transferReview.exists {
 		t.Fatal("existing destination not detected")

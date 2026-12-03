@@ -429,14 +429,11 @@ func TestOwnAccessUnavailableMakesNoClaims(t *testing.T) {
 
 func writeRecent(t *testing.T, config string, buckets ...recentBucket) {
 	t.Helper()
-	file := recentFile{Version: 1, Profiles: map[string][]recentBucket{recentKey("111122223333", "work"): buckets}}
-	raw, _ := json.Marshal(file)
-	if err := os.MkdirAll(filepath.Join(config, "s3m"), 0o700); err != nil {
+	raw, err := json.Marshal(recentFile{Version: 1, Profiles: map[string][]recentBucket{recentKey("111122223333", "work"): buckets}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(config, "s3m", "recent.json"), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeRecentFile(t, config, raw)
 }
 
 func bucketNames(items []bucketItem) []string {
