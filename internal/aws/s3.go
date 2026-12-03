@@ -508,26 +508,6 @@ func (c *Client) ListContents(ctx context.Context, bucket, prefix, region string
 	return items, nil
 }
 
-// DownloadObject returns the body of an S3 object as an io.ReadCloser
-// along with the object's size in bytes (or -1 when the server did not
-// supply a Content-Length). The caller is responsible for closing the
-// returned reader.
-func (c *Client) DownloadObject(ctx context.Context, bucket, key, region string) (io.ReadCloser, int64, error) {
-	opts := withBucketRegion(region)
-	output, err := c.S3.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-	}, opts)
-	if err != nil {
-		return nil, 0, fmt.Errorf("could not download %q: %w", key, err)
-	}
-	size := int64(-1)
-	if output.ContentLength != nil {
-		size = *output.ContentLength
-	}
-	return output.Body, size, nil
-}
-
 // AutoPartSize returns an appropriate S3 multipart part size for the given
 // content length, keeping the part count comfortably under the 10,000-part
 // S3 cap. Mirrors httpcopy.ComputePartSize so disk uploads and URL uploads
@@ -550,8 +530,8 @@ func AutoPartSize(contentLength int64) int64 {
 
 // DownloadFile downloads an S3 object to dest using concurrent ranged GETs
 // via manager.Downloader. partSize and concurrency are optional; pass 0 to
-// use manager defaults. Returns bytes written. Unlike DownloadObject (single
-// GetObject), this parallelizes large downloads and has no 5 GiB ceiling.
+// use manager defaults. Returns bytes written. It parallelizes large
+// downloads and has no 5 GiB ceiling.
 //
 //nolint:staticcheck // Retain the installed multipart manager for this phase.
 func (c *Client) DownloadFile(ctx context.Context, bucket, key, region string, dest io.WriterAt, partSize int64, concurrency int) (int64, error) {
@@ -589,32 +569,6 @@ func (c *Client) GetObjectSize(ctx context.Context, bucket, key, region string) 
 		return 0, fmt.Errorf("could not head %q: %w", key, err)
 	}
 	return aws.ToInt64(output.ContentLength), nil
-}
-
-// UploadObject uploads a file to S3 at the given key.
-// Single-PUT only: S3 caps a single PutObject at 5 GiB. Callers uploading
-// user-chosen files must use UploadStream (multipart) instead.
-func (c *Client) UploadObject(ctx context.Context, bucket, key, region string, body io.Reader) error {
-	return c.UploadObjectSized(ctx, bucket, key, region, body, -1)
-}
-
-// UploadObjectSized uploads a file to S3 at the given key, setting
-// Content-Length when size is known.
-func (c *Client) UploadObjectSized(ctx context.Context, bucket, key, region string, body io.Reader, size int64) error {
-	opts := withBucketRegion(region)
-	input := &s3.PutObjectInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-		Body:   body,
-	}
-	if size >= 0 {
-		input.ContentLength = aws.Int64(size)
-	}
-	_, err := c.S3.PutObject(ctx, input, opts)
-	if err != nil {
-		return fmt.Errorf("could not upload %q: %w", key, err)
-	}
-	return nil
 }
 
 // UploadStream uploads an io.Reader to S3 using multipart upload via manager.Uploader.

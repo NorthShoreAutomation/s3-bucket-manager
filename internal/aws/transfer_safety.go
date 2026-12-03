@@ -100,10 +100,3 @@ func WriteDownloadSafely(ctx context.Context, destination string, overwrite bool
 	}
 	return n, nil
 }
-
-// DownloadToPath writes an object safely. Existing destinations need explicit consent.
-func (c *Client) DownloadToPath(ctx context.Context, bucket, key, region, destination string, overwrite bool, partSize int64, concurrency int) (int64, error) {
-	return WriteDownloadSafely(ctx, destination, overwrite, func(w io.WriterAt) (int64, error) {
-		return c.DownloadFile(ctx, bucket, key, region, w, partSize, concurrency)
-	})
-}
