@@ -224,7 +224,7 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case probeResultMsg, listCheckMsg:
 		// Recorded by learn.
-	case recentLoadedMsg, bucketRegionMsg, bucketOpenResolvedMsg, folderFocusMsg:
+	case recentLoadedMsg, bucketRegionMsg, bucketOpenResolvedMsg, folderFocusMsg, filterPauseMsg:
 		a.buckets, cmd = a.buckets.update(msg)
 	case bucketDeleteCompleteMsg, bucketsLoadedMsg, bucketStatsMsg, deleteProgressMsg, prefixesLoadedMsg, browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg, downloadDoneMsg, uploadDoneMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg, directBucketMetadataLoadedMsg, bucketErrorMsg, operationDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, sharePreparedMsg, shareGeneratedMsg, shareClosedMsg, transferTickMsg, transferCheckedMsg:
 		a.buckets, cmd = a.buckets.update(msg)

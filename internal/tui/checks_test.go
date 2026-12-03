@@ -388,3 +388,19 @@ func TestQuickFilterChangesAreDebounced(t *testing.T) {
 	}
 	assertVisibleRowsClaimed(t, a, "after the typing paused")
 }
+
+// A filter pause that ends while Users is showing still checks the rows the
+// filter shows: it is routed to the bucket list whatever screen is up.
+func TestFilterPauseEndingOnUsersStillChecks(t *testing.T) {
+	old := focusCheckDelay
+	focusCheckDelay = time.Millisecond
+	defer func() { focusCheckDelay = old }()
+	a, _ := manyBuckets(t, 500)
+	a.feed(a.step(key("/")))
+	pause := a.step(key("7"))
+	a.feed(a.step(key("enter")))
+	a.app.screen = screenUsers
+	a.feed(pause)
+	a.app.screen = screenBuckets
+	assertVisibleRowsClaimed(t, a, "after a pause that ended on Users")
+}
