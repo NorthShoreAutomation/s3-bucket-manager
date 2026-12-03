@@ -379,22 +379,32 @@ func transferTick(id uint64) tea.Cmd {
 	})
 }
 
+// stallAfter is how long a measured transfer may move no bytes before its
+// pace shows "stalled" instead of its last speed and ETA.
+const stallAfter = 3 * time.Second
+
 // rateMeter measures a transfer's speed between ticks.
 type rateMeter struct {
 	lastDone int64
 	lastTime time.Time
-	rate     float64 // bytes per second; 0 until measured
+	lastMove time.Time // when bytes last moved
+	rate     float64   // bytes per second; 0 until measured
+	stalled  bool
 }
 
-func newRateMeter(now time.Time) rateMeter { return rateMeter{lastTime: now} }
+func newRateMeter(now time.Time) rateMeter { return rateMeter{lastTime: now, lastMove: now} }
 
-// observe records done bytes at now. The rate keeps its last value while
-// nothing moves.
+// observe records done bytes at now. The rate keeps its last value through
+// a short pause; after stallAfter with no bytes the transfer is stalled.
 func (r *rateMeter) observe(done int64, now time.Time) {
 	elapsed := now.Sub(r.lastTime).Seconds()
-	if delta := done - r.lastDone; elapsed > 0.01 && delta > 0 {
-		r.rate = float64(delta) / elapsed
+	if delta := done - r.lastDone; delta > 0 {
+		if elapsed > 0.01 {
+			r.rate = float64(delta) / elapsed
+		}
+		r.lastMove = now
 	}
+	r.stalled = r.rate > 0 && now.Sub(r.lastMove) >= stallAfter
 	r.lastDone, r.lastTime = done, now
 }
 
@@ -419,8 +429,11 @@ func (r rateMeter) amounts(p transferProgress, withPct bool) string {
 }
 
 // pace is "<rate> - ETA <eta>"; the ETA appears once a rate is measured
-// and the total is known.
+// and the total is known. A stalled transfer's pace is "stalled".
 func (r rateMeter) pace(p transferProgress) string {
+	if r.stalled {
+		return "stalled"
+	}
 	rate := progress.FormatRate(r.rate)
 	if p.total <= 0 || r.rate <= 0 {
 		return rate

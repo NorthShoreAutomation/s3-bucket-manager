@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -234,5 +235,29 @@ func TestURLUploadReviewEscapesTheRedactedSource(t *testing.T) {
 	}
 	if !strings.Contains(ansi.Strip(view), `\u200b`) {
 		t.Fatalf("review does not show the escape visibly: %q", ansi.Strip(view))
+	}
+}
+
+// A transfer that stops moving shows "stalled" instead of its last speed
+// and ETA, and the speed comes back when bytes move again.
+// Review: 4785346048.
+func TestRateMeterShowsAStall(t *testing.T) {
+	const mib = 1 << 20
+	t0 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	p := transferProgress{done: mib, total: 10 * mib}
+	r := newRateMeter(t0)
+	r.observe(mib, t0.Add(time.Second))
+	r.observe(mib, t0.Add(2*time.Second)) // one quiet tick: not yet
+	if got := r.pace(p); !strings.Contains(got, "ETA") {
+		t.Fatalf("pace after one quiet second = %q", got)
+	}
+	r.observe(mib, t0.Add(time.Second+stallAfter))
+	if got := r.pace(p); got != "stalled" {
+		t.Fatalf("pace after %v without bytes = %q, want stalled", stallAfter, got)
+	}
+	r.observe(2*mib, t0.Add(2*time.Second+stallAfter))
+	p.done = 2 * mib
+	if got := r.pace(p); got != "1.0 MiB/s - ETA 8s" {
+		t.Fatalf("pace after bytes moved again = %q", got)
 	}
 }
