@@ -13,7 +13,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
-	"github.com/aws/smithy-go"
 
 	"github.com/dcorbell/s3m/internal/model"
 )
@@ -31,8 +30,7 @@ var ErrPolicyUnreadable = errors.New("bucket policy not readable with these cred
 func (c *Client) readBucketPolicy(ctx context.Context, bucket, region string) (rawBucketPolicy, bool, error) {
 	out, err := c.S3.GetBucketPolicy(ctx, &s3.GetBucketPolicyInput{Bucket: aws.String(bucket)}, withBucketRegion(region))
 	if err != nil {
-		var api smithy.APIError
-		if errors.As(err, &api) && api.ErrorCode() == "NoSuchBucketPolicy" {
+		if Explain(err).Code == "NoSuchBucketPolicy" {
 			return rawBucketPolicy{document: map[string]json.RawMessage{"Version": json.RawMessage(`"2012-10-17"`)}}, false, nil
 		}
 		if Explain(err).Kind == KindDenied {

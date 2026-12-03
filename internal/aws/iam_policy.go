@@ -10,8 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/aws/smithy-go"
-
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 
@@ -186,8 +184,7 @@ func (c *Client) readBucketAccess(ctx context.Context, username string) (accesse
 		PolicyName: awssdk.String(policyName),
 	})
 	if err != nil {
-		var apiErr smithy.APIError
-		if errors.As(err, &apiErr) && apiErr.ErrorCode() == "NoSuchEntity" {
+		if Explain(err).Code == "NoSuchEntity" {
 			return nil, false, nil
 		}
 		return nil, false, fmt.Errorf("could not get policy for user %q: %w", username, err)
@@ -361,8 +358,7 @@ func (c *Client) writeBucketAccess(ctx context.Context, username string, accesse
 			PolicyName: awssdk.String(policyName),
 		})
 		if err != nil {
-			var apiErr smithy.APIError
-			if errors.As(err, &apiErr) && apiErr.ErrorCode() == "NoSuchEntity" {
+			if Explain(err).Code == "NoSuchEntity" {
 				return nil
 			}
 			return fmt.Errorf("could not delete policy for user %q: %w", username, err)

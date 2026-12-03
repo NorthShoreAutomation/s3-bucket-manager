@@ -7,7 +7,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials/ssocreds"
-	"github.com/aws/smithy-go"
 )
 
 // Profile kinds, as the profile dialog shows them.
@@ -79,14 +78,11 @@ func ProfileFailureReason(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "timed out"
 	}
-	var api smithy.APIError
-	if errors.As(err, &api) {
-		switch api.ErrorCode() {
-		case "InvalidClientTokenId", "SignatureDoesNotMatch", "UnrecognizedClientException", "InvalidAccessKeyId":
-			return "invalid key"
-		case "ExpiredToken", "ExpiredTokenException", "RequestExpired", "TokenRefreshRequired":
-			return "session expired"
-		}
+	switch code := Explain(err).Code; {
+	case invalidKeyCodes[code]:
+		return "invalid key"
+	case expiredCodes[code]:
+		return "session expired"
 	}
 	text := strings.ToLower(err.Error())
 	switch {

@@ -10,7 +10,6 @@ import (
 
 	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/smithy-go"
 )
 
 // ErrDestinationUnverifiable means the credentials may not read the upload
@@ -31,11 +30,10 @@ var ErrDestinationUnverifiable = errors.New("destination cannot be verified")
 func (c *Client) ObjectWriteCondition(ctx context.Context, bucket, key, region string) (*string, error) {
 	out, err := c.S3.HeadObject(ctx, &s3.HeadObjectInput{Bucket: sdkaws.String(bucket), Key: sdkaws.String(key)}, withBucketRegion(region))
 	if err != nil {
-		var api smithy.APIError
-		if errors.As(err, &api) && (api.ErrorCode() == "NotFound" || api.ErrorCode() == "NoSuchKey" || api.ErrorCode() == "404") {
+		switch Explain(err).Kind {
+		case KindNotFound:
 			return nil, nil
-		}
-		if Explain(err).Kind == KindDenied {
+		case KindDenied:
 			return nil, fmt.Errorf("cannot check destination %q: %w: %w", key, ErrDestinationUnverifiable, err)
 		}
 		return nil, fmt.Errorf("cannot check destination %q: %w", key, err)

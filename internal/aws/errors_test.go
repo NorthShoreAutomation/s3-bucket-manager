@@ -111,6 +111,20 @@ func explainCases() []explainCase {
 			kind: KindPrecondition, service: "S3", op: "PutObject", action: "s3:PutObject", code: "PreconditionFailed"},
 		{name: "conditional conflict", err: sdkErr("S3", "CompleteMultipartUpload", 409, "ConditionalRequestConflict", "A conflicting operation occurred."),
 			kind: KindPrecondition, service: "S3", op: "CompleteMultipartUpload", action: "s3:PutObject", code: "ConditionalRequestConflict"},
+		{name: "missing key", err: sdkErr("S3", "GetObject", 404, "NoSuchKey", "The specified key does not exist."),
+			kind: KindNotFound, service: "S3", op: "GetObject", action: "s3:GetObject", code: "NoSuchKey"},
+		{name: "head of missing key", err: sdkErr("S3", "HeadObject", 404, "NotFound", "Not Found"),
+			kind: KindNotFound, service: "S3", op: "HeadObject", action: "s3:GetObject", code: "NotFound"},
+		{name: "404 without code", err: sdkErr("S3", "DeleteObject", 404, "", ""),
+			kind: KindNotFound, service: "S3", op: "DeleteObject", action: "s3:DeleteObject"},
+		{name: "missing bucket is not a missing key", err: sdkErr("S3", "GetObject", 404, "NoSuchBucket", "The specified bucket does not exist"),
+			kind: KindOther, service: "S3", op: "GetObject", action: "s3:GetObject", code: "NoSuchBucket"},
+		{name: "unrecognized client", err: sdkErr("IAM", "ListUsers", 403, "UnrecognizedClientException", "The security token included in the request is invalid."),
+			kind: KindCredentials, service: "IAM", op: "ListUsers", action: "iam:ListUsers", code: "UnrecognizedClientException"},
+		{name: "request expired", err: sdkErr("STS", "GetCallerIdentity", 400, "RequestExpired", "Request has expired."),
+			kind: KindCredentials, service: "STS", op: "GetCallerIdentity", action: "sts:GetCallerIdentity", code: "RequestExpired"},
+		{name: "token refresh required", err: sdkErr("S3", "ListBuckets", 400, "TokenRefreshRequired", "token must be refreshed"),
+			kind: KindCredentials, service: "S3", op: "ListBuckets", action: "s3:ListAllMyBuckets", code: "TokenRefreshRequired"},
 		{name: "plain error", err: errors.New("dial tcp: connection refused"), kind: KindOther},
 	}
 }
@@ -212,6 +226,7 @@ func TestKindString(t *testing.T) {
 		KindWrongRegion:  "wrong region",
 		KindThrottled:    "throttled",
 		KindPrecondition: "precondition",
+		KindNotFound:     "not found",
 	}
 	for k, s := range want {
 		if k.String() != s {

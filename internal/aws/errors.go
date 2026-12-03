@@ -27,6 +27,9 @@ const (
 	KindThrottled
 	// KindPrecondition means a conditional request did not hold.
 	KindPrecondition
+	// KindNotFound means the object (key) does not exist. A missing bucket
+	// is not this kind.
+	KindNotFound
 )
 
 // String returns a short lowercase name for the kind.
@@ -42,6 +45,8 @@ func (k Kind) String() string {
 		return "throttled"
 	case KindPrecondition:
 		return "precondition"
+	case KindNotFound:
+		return "not found"
 	default:
 		return "other"
 	}
@@ -72,13 +77,17 @@ func (f *Failure) Error() string {
 func (f *Failure) Unwrap() error { return f.Err }
 
 var (
-	deniedCodes     = codeSet("AccessDenied", "AccessDeniedException", "Forbidden")
-	credentialCodes = codeSet("InvalidAccessKeyId", "SignatureDoesNotMatch", "ExpiredToken",
-		"ExpiredTokenException", "InvalidClientTokenId", "RequestTimeTooSkewed")
+	deniedCodes = codeSet("AccessDenied", "AccessDeniedException", "Forbidden")
+	// invalidKeyCodes and expiredCodes are the credential failures
+	// ProfileFailureReason tells apart; all of them are KindCredentials.
+	invalidKeyCodes = codeSet("InvalidAccessKeyId", "SignatureDoesNotMatch", "InvalidClientTokenId",
+		"UnrecognizedClientException")
+	expiredCodes  = codeSet("ExpiredToken", "ExpiredTokenException", "RequestExpired", "TokenRefreshRequired")
 	regionCodes   = codeSet("PermanentRedirect", "MovedPermanently")
 	throttleCodes = codeSet("SlowDown", "Throttling", "ThrottlingException",
 		"TooManyRequestsException", "RequestLimitExceeded")
 	preconditionCodes = codeSet("PreconditionFailed", "ConditionalRequestConflict")
+	notFoundCodes     = codeSet("NotFound", "NoSuchKey", "404")
 )
 
 func codeSet(codes ...string) map[string]bool {
@@ -145,7 +154,7 @@ func classify(code string, status int) Kind {
 	switch {
 	case deniedCodes[code]:
 		return KindDenied
-	case credentialCodes[code]:
+	case invalidKeyCodes[code], expiredCodes[code], code == "RequestTimeTooSkewed":
 		return KindCredentials
 	case regionCodes[code]:
 		return KindWrongRegion
@@ -153,6 +162,8 @@ func classify(code string, status int) Kind {
 		return KindThrottled
 	case preconditionCodes[code]:
 		return KindPrecondition
+	case notFoundCodes[code]:
+		return KindNotFound
 	case code != "":
 		return KindOther
 	}
@@ -165,6 +176,8 @@ func classify(code string, status int) Kind {
 		return KindThrottled
 	case http.StatusPreconditionFailed:
 		return KindPrecondition
+	case http.StatusNotFound:
+		return KindNotFound
 	}
 	return KindOther
 }

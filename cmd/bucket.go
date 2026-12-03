@@ -125,7 +125,7 @@ var bucketCreateCmd = &cobra.Command{
 // hint is generic: it must not print the account ID.
 func createBucketError(name string, err error) error {
 	hint := fmt.Sprintf("try another name, such as %s-<suffix>; bucket names are shared by all AWS accounts.", name)
-	switch awsErrorCode(err) {
+	switch awsClient.Explain(err).Code {
 	case "BucketAlreadyExists":
 		return &cliError{msg: fmt.Sprintf("Could not create bucket: the name %q is already taken.", name), hint: hint, err: err}
 	case "BucketAlreadyOwnedByYou":

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net/http"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -181,9 +180,7 @@ func classifyMissingKeyProbe(err error) (allowed, known bool, _ error) {
 	switch {
 	case f.Kind == KindDenied:
 		return false, true, nil
-	case f.Kind == KindPrecondition, f.Code == "NoSuchKey":
-		return true, true, nil
-	case f.Code == "" && httpStatus(err) == http.StatusNotFound:
+	case f.Kind == KindPrecondition, f.Kind == KindNotFound:
 		return true, true, nil
 	}
 	return false, false, err

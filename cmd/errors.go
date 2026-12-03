@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/aws/smithy-go"
 	"github.com/spf13/cobra"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
@@ -128,13 +127,4 @@ func cliMessage(err error) string {
 		return "Bucket is in another region; reopen with the bucket's --region."
 	}
 	return errtext.Line(err, "retry")
-}
-
-// awsErrorCode returns the AWS error code behind err, or "".
-func awsErrorCode(err error) string {
-	var api smithy.APIError
-	if errors.As(err, &api) {
-		return api.ErrorCode()
-	}
-	return ""
 }

@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aws/smithy-go"
-
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
@@ -117,8 +115,7 @@ func (c *Client) DeleteBucket(ctx context.Context, name, region string) error {
 			return nil
 		}
 		// Check if it's a 409 BucketNotEmpty - retry after a delay
-		var apiErr smithy.APIError
-		if errors.As(err, &apiErr) && apiErr.ErrorCode() == "BucketNotEmpty" && attempt < 4 {
+		if Explain(err).Code == "BucketNotEmpty" && attempt < 4 {
 			time.Sleep(time.Duration(attempt+1) * 2 * time.Second)
 			continue
 		}
