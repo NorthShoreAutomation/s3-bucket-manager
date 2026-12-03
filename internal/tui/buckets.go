@@ -163,9 +163,12 @@ type bucketsModel struct {
 
 	// Transfer progress (upload via p, download via g).
 	// transferSnap is non-nil while a transfer is in flight.
-	transferSnap     *atomic.Pointer[progress.Snapshot]
-	transferBar      bubprogress.Model // bubbles progress bar
-	transferLabel    string            // e.g. "Uploading photo.jpg"
+	transferSnap  *atomic.Pointer[progress.Snapshot]
+	transferBar   bubprogress.Model // bubbles progress bar
+	transferLabel string            // e.g. "Uploading photo.jpg"
+	// cancelAsk is set while the progress popup asks whether Esc should
+	// cancel the transfer.
+	cancelAsk        bool
 	transferLastDone int64
 	transferLastTime time.Time
 	transferRate     float64
@@ -1635,7 +1638,24 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		return m, cmd
 	}
 
-	if m.transferSnap != nil && msg.String() != "esc" && msg.String() != "ctrl+c" {
+	if m.transferSnap != nil {
+		// Esc asks first; y cancels. Ctrl+C cancels at once.
+		switch {
+		case m.cancelAsk:
+			m.cancelAsk = false
+			if msg.String() != "y" && msg.String() != "Y" {
+				return m, nil
+			}
+		case msg.String() == "esc":
+			m.cancelAsk = true
+			return m, nil
+		case msg.String() != "ctrl+c":
+			return m, nil
+		}
+		if m.transferCancel != nil {
+			m.transferCancel()
+			m.cancelling = true
+		}
 		return m, nil
 	}
 	if m.bulkDeleting {

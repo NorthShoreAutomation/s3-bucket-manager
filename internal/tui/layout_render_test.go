@@ -248,6 +248,8 @@ var layoutScenes = []layoutScene{
 	{"user-keys", setupUserKeys},
 	{"popup-share", func(a *App) { step(a, key("s")) }},
 	{"popup-path", func(a *App) { step(a, key("i")) }},
+	{"popup-transfer-review", func(a *App) { transferScene(a, true) }},
+	{"popup-transfer-progress", func(a *App) { progressScene(a, 34*1024*1024) }},
 }
 
 func setupBucketsList(a *App) {

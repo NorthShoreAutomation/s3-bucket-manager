@@ -423,7 +423,7 @@ func (m bucketsModel) viewDetail() string {
 	// Tasks open as popups over the screen they started from.
 	switch {
 	case m.transferReview != nil:
-		return m.viewTransferReview()
+		return m.transferReviewFrame().render(m.detailScreen(), width, height)
 	case m.share != nil:
 		return m.share.frame(width, height).render(m.detailScreen(), width, height)
 	case m.urlUpload != nil:
@@ -437,11 +437,7 @@ func (m bucketsModel) viewDetail() string {
 	out := m.detailScreen()
 	switch {
 	case m.transferSnap != nil:
-		tabsPanel := panel{tabs: detailTabs, active: m.detailTab}
-		tabsPanel.lines = strings.Split(strings.TrimRight(m.renderTransferProgress(), "\n"), "\n")
-		tabsPanel.status = m.statusText()
-		tabsPanel.footer = "Esc / Ctrl+C: Cancel and wait"
-		return tabsPanel.render(width, height)
+		return m.transferProgressFrame().render(out, width, height)
 	case m.filePanel != nil:
 		return m.viewFilePanel(out)
 	case m.uploadChooser:
@@ -488,6 +484,22 @@ func (m bucketsModel) inspectFrame() popupFrame {
 		hints = []keyHint{{"c", "copy"}, {"Esc", "close"}}
 	}
 	return popupFrame{title: title, size: popupSmall, body: body, hints: hints, keepLast: true, offset: m.dialogOffset, cursor: -1}
+}
+
+// transferProgressFrame is the small popup over the files while a
+// transfer runs.
+func (m bucketsModel) transferProgressFrame() popupFrame {
+	title := "Downloading"
+	if strings.HasPrefix(m.transferLabel, "Uploading") {
+		title = "Uploading"
+	}
+	f := popupFrame{title: title, size: popupSmall, lines: strings.Split(strings.TrimRight(m.renderTransferProgress(), "\n"), "\n"), status: m.statusText(), cursor: -1, keepLast: true,
+		hints: []keyHint{{"Esc", "cancel"}}}
+	if m.cancelAsk {
+		f.status = warningStyle.Render("Cancel the transfer? y/N")
+		f.hints = []keyHint{{"y", "cancel transfer"}, {"n", "keep going"}}
+	}
+	return f
 }
 
 func (m bucketsModel) viewDetailDialog() string {

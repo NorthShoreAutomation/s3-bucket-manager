@@ -35,6 +35,12 @@ type transferReview struct {
 	denial       string // why the destination could not be checked
 	// overwrite is the typed "yes" an existing destination needs.
 	overwrite confirmField
+	// size is the file's size, or -1 when unknown.
+	size int64
+	// suggested is the destination first offered; discard asks before Esc
+	// drops a path the user changed.
+	suggested string
+	discard   discardPrompt
 }
 
 // overwriteSpec is the confirmation for replacing an existing destination,
@@ -53,7 +59,11 @@ type transferCheckedMsg struct {
 func (m bucketsModel) prepareLocalUpload(source string) (bucketsModel, tea.Cmd) {
 	input := textinput.New()
 	input.SetValue(m.browsePrefix + filepath.Base(source))
-	m.transferReview = &transferReview{id: transferIDs.Add(1), upload: true, source: source, key: input.Value(), name: filepath.Base(source), path: input, overwrite: newConfirmField()}
+	size := int64(-1)
+	if info, err := os.Stat(source); err == nil && info.Mode().IsRegular() {
+		size = info.Size()
+	}
+	m.transferReview = &transferReview{id: transferIDs.Add(1), upload: true, source: source, key: input.Value(), name: filepath.Base(source), path: input, overwrite: newConfirmField(), size: size, suggested: input.Value()}
 	return m, m.checkUploadDestination()
 }
 
@@ -77,7 +87,11 @@ func (m bucketsModel) prepareDownload(item awsClient.BrowseItem) (bucketsModel, 
 	input := textinput.New()
 	input.SetValue(destination)
 	input.Focus()
-	m.transferReview = &transferReview{id: transferIDs.Add(1), key: item.Key, name: item.Name, path: input, editing: true, overwrite: newConfirmField()}
+	size := int64(-1)
+	if !item.IsFolder && (item.Size > 0 || !item.LastModified.IsZero()) {
+		size = item.Size
+	}
+	m.transferReview = &transferReview{id: transferIDs.Add(1), key: item.Key, name: item.Name, path: input, editing: true, overwrite: newConfirmField(), size: size, suggested: destination}
 	return m, textinput.Blink
 }
 
@@ -104,8 +118,11 @@ func (m bucketsModel) updateTransferChecked(msg transferCheckedMsg) (bucketsMode
 
 func (m bucketsModel) updateTransferReview(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	r := m.transferReview
-	if msg.String() == "esc" {
-		m.transferReview = nil
+	// Esc closes the review; a destination the user changed asks first.
+	if handled, discard := r.discard.key(msg.String(), r.editing && r.path.Value() != r.suggested); handled {
+		if discard {
+			m.transferReview = nil
+		}
 		return m, nil
 	}
 	if r.editing {
@@ -182,6 +199,7 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	m.transferSnap = snap
 	m.transferCancel = cancel
 	m.transferLastTime = time.Now()
+	m.cancelAsk = false
 	m.transferLastDone = 0
 	m.transferRate = 0
 	m.clearError("transfer", "other")
@@ -225,38 +243,64 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	})
 }
 
+// viewTransferReview is the review popup on its own.
 func (m bucketsModel) viewTransferReview() string {
+	width, height := m.size()
+	return m.transferReviewFrame().box(width, height)
+}
+
+// transferReviewFrame is the medium popup that reviews an upload or a
+// download: source to destination, size, and an overwrite that needs yes.
+func (m bucketsModel) transferReviewFrame() popupFrame {
 	r := m.transferReview
-	title := "Download file"
-	destination := r.path.View()
-	footer := "Enter: Review destination  Esc: Cancel"
+	inner := popupInner(popupMedium, m.width)
+	f := popupFrame{title: "Download file", size: popupMedium, keepLast: true, cursor: -1, offset: m.dialogOffset,
+		hints: []keyHint{{"Enter", "review destination"}, {"Esc", "cancel"}}}
 	if r.upload {
-		title = "Upload file"
+		f.title = "Upload file"
 	}
-	body := "Destination: " + destination + "\n"
-	if r.upload {
-		body += "Source: " + clean(r.source) + "\nBucket: " + clean(m.currentBucketName()) + "\n"
-	} else {
-		body += "Source: " + clean("s3://"+m.currentBucketName()+"/"+r.key) + "\n"
-	}
-	if r.err != nil && isDenial(r.err) {
-		body += noticeBoxHint(noticeTitle, append(denialLines(r.err, ""), "Use r to edit and retry."), innerWidth(m.width), m.detailsKey())
-	} else if r.err != nil {
-		body += errorStyle.Render("Error: "+uploadFailureText(r.err, r.unverifiable)) + "\nUse r to edit and retry." + detailsHint(m.detailsKey())
-	} else if !r.editing && !r.checked {
-		body += "Checking destination..."
-	}
-	if !r.editing && r.checked {
-		footer = "Enter: Transfer  r: Rename  Esc: Cancel"
-		if r.exists {
-			body += overwriteSpec().body(r.overwrite)
-			footer = "Enter: Overwrite  Tab: Rename  Esc: Cancel"
-		} else if r.unverifiable && r.err == nil {
-			body += unverifiableNotice(r.denial)
-			footer = "Enter: Upload anyway  r: Rename  Esc: Cancel"
+	to := r.path.View()
+	if !r.editing {
+		to = clean(r.path.Value())
+		if r.upload {
+			to = clean("s3://" + m.currentBucketName() + "/" + r.key)
 		}
 	}
-	return renderPanel(title, body, footer, m.width, m.height)
+	var body string
+	if r.upload {
+		body = "From: " + clean(r.source) + "\n  →  " + to + "\n"
+		if r.editing {
+			body += "     in " + clean("s3://"+m.currentBucketName()+"/") + "\n"
+		}
+	} else {
+		body = "From: " + clean("s3://"+m.currentBucketName()+"/"+r.key) + "\n  →  " + to + "\n"
+	}
+	if r.size >= 0 {
+		body += "Size: " + formatSize(r.size) + "\n"
+	}
+	if r.err != nil && isDenial(r.err) {
+		body += "\n" + noticeBoxHint(noticeTitle, append(denialLines(r.err, ""), "Use r to edit and retry."), inner, m.detailsKey())
+	} else if r.err != nil {
+		body += "\n" + errorStyle.Render("Error: "+clean(uploadFailureText(r.err, r.unverifiable))) + detailsHint(m.detailsKey()) + "\nUse r to edit and retry."
+	} else if !r.editing && !r.checked {
+		body += "\nChecking destination..."
+	}
+	if !r.editing && r.checked {
+		f.hints = []keyHint{{"Enter", "transfer"}, {"r", "rename"}, {"Esc", "cancel"}}
+		if r.exists {
+			body += "\n" + overwriteSpec().body(r.overwrite)
+			f.hints = []keyHint{{"Enter", "overwrite"}, {"Tab", "rename"}, {"Esc", "cancel"}}
+		} else if r.unverifiable && r.err == nil {
+			body += "\n" + unverifiableNotice(r.denial)
+			f.hints = []keyHint{{"Enter", "upload anyway"}, {"r", "rename"}, {"Esc", "cancel"}}
+		}
+	}
+	if r.discard.asking {
+		f.status = r.discard.status()
+		f.hints = discardHints
+	}
+	f.body = body
+	return f
 }
 
 // unverifiableNotice explains an upload whose destination could not be checked.

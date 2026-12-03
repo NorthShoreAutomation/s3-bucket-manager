@@ -2,11 +2,14 @@ package tui
 
 import (
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/dcorbell/s3m/internal/progress"
 )
 
 // assertPopupOver checks that view shows a popup titled title over the
@@ -128,5 +131,108 @@ func TestPathPopupShowsAndCopiesThePath(t *testing.T) {
 	step(&a, esc())
 	if a.buckets.inspectText != "" || strings.Contains(ansi.Strip(a.View()), "Full path") {
 		t.Fatal("Esc closes the path popup")
+	}
+}
+
+// transferScene starts an upload review of a local file over Files and,
+// with exists, reports that the destination already exists.
+func transferScene(a *App, exists bool) {
+	next, _ := a.buckets.prepareLocalUpload("/home/editor/renders/2026-11-2_ACM_v1.zip")
+	a.buckets = next
+	var etag *string
+	if exists {
+		tag := "\"etag\""
+		etag = &tag
+	}
+	step(a, transferCheckedMsg{id: a.buckets.transferReview.id, condition: etag})
+}
+
+// progressScene shows an upload part way through.
+func progressScene(a *App, done int64) {
+	snap := &atomic.Pointer[progress.Snapshot]{}
+	snap.Store(&progress.Snapshot{Done: done, Total: 56728371})
+	a.buckets.transferSnap = snap
+	a.buckets.transferLabel = "Uploading 2026-11-2_ACM_v1.zip"
+	a.buckets.transferRate = 4.2 * 1024 * 1024
+	a.buckets.transferCancel = func() {}
+}
+
+func TestTransferReviewOpensOverFilesAndOverwriteNeedsYes(t *testing.T) {
+	a := layoutApp(100, 30)
+	transferScene(&a, true)
+	view := a.View()
+	assertPopupOver(t, view, "Upload file", "Files")
+	text := strings.Join(popupLines(t, view, "Upload file"), " ")
+	for _, want := range []string{"From: /home/editor/renders/2026-11-2_ACM_v1.zip", "→  s3://demo-media-archive/clients/acme/2026-11-2_ACM_v1.zip", "Destination exists", "yes"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("review missing %q:\n%s", want, ansi.Strip(view))
+		}
+	}
+	step(&a, enter())
+	if a.buckets.transferSnap != nil {
+		t.Fatal("overwrite started without yes")
+	}
+	step(&a, esc())
+	if a.buckets.transferReview != nil {
+		t.Fatal("Esc closes the review")
+	}
+}
+
+func TestTransferReviewAsksBeforeDroppingAnEditedPath(t *testing.T) {
+	a := layoutApp(100, 30)
+	step(&a, key("d"))
+	if a.buckets.transferReview == nil || !a.buckets.transferReview.editing {
+		t.Fatal("d opens the download review with the path field")
+	}
+	assertPopupOver(t, a.View(), "Download file", "Files")
+	step(&a, key("x"))
+	step(&a, esc())
+	if a.buckets.transferReview == nil || !strings.Contains(ansi.Strip(a.View()), discardQuestion) {
+		t.Fatalf("Esc on an edited path must ask:\n%s", ansi.Strip(a.View()))
+	}
+	step(&a, key("n"))
+	if a.buckets.transferReview == nil || !strings.HasSuffix(a.buckets.transferReview.path.Value(), "x") {
+		t.Fatal("n keeps the edited path")
+	}
+	step(&a, esc())
+	step(&a, key("y"))
+	if a.buckets.transferReview != nil {
+		t.Fatal("y discards the review")
+	}
+	// The suggested path, unchanged, closes at once.
+	step(&a, key("d"))
+	step(&a, esc())
+	if a.buckets.transferReview != nil {
+		t.Fatal("Esc with the suggested path closes at once")
+	}
+}
+
+func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
+	a := layoutApp(100, 30)
+	cancelled := false
+	progressScene(&a, 10*1024*1024)
+	a.buckets.transferCancel = func() { cancelled = true }
+	view := a.View()
+	assertPopupOver(t, view, "Uploading", "Files")
+	if !strings.Contains(strings.Join(popupLines(t, view, "Uploading"), " "), "18%") {
+		t.Fatalf("progress:\n%s", ansi.Strip(view))
+	}
+	a.buckets.transferSnap.Store(&progress.Snapshot{Done: 40 * 1024 * 1024, Total: 56728371})
+	step(&a, transferTickMsg{})
+	if text := strings.Join(popupLines(t, a.View(), "Uploading"), " "); !strings.Contains(text, "74%") {
+		t.Fatalf("progress did not update in the popup:\n%s", ansi.Strip(a.View()))
+	}
+	step(&a, esc())
+	if cancelled || !strings.Contains(ansi.Strip(a.View()), "Cancel the transfer? y/N") {
+		t.Fatalf("Esc must ask first:\n%s", ansi.Strip(a.View()))
+	}
+	step(&a, key("n"))
+	if cancelled || a.buckets.cancelAsk {
+		t.Fatal("n keeps the transfer going")
+	}
+	step(&a, esc())
+	step(&a, key("y"))
+	if !cancelled {
+		t.Fatal("y cancels the transfer")
 	}
 }
