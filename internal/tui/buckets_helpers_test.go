@@ -39,22 +39,40 @@ func goToTab(m *bucketsModel, tab int) {
 }
 
 // reviewPopup is the open upload or download review, or nil.
-func reviewPopup(m bucketsModel) *transferReview { return m.transferReview }
+func reviewPopup(m bucketsModel) *transferReview { r, _ := m.popup.(*transferReview); return r }
 
 // sharePopup is the open share dialog, or nil.
-func sharePopup(m bucketsModel) *shareModel { return m.share }
+func sharePopup(m bucketsModel) *shareModel { s, _ := m.popup.(*shareModel); return s }
 
 // urlUploadPopup is the open URL upload, or nil.
-func urlUploadPopup(m bucketsModel) *urlUploadModel { return m.urlUpload }
+func urlUploadPopup(m bucketsModel) *urlUploadModel { return m.activeURLUpload() }
 
 // filePanelItem is the item the open file panel shows, or nil.
-func filePanelItem(m bucketsModel) *awsClient.BrowseItem { return m.filePanel }
+func filePanelItem(m bucketsModel) *awsClient.BrowseItem {
+	if p, ok := m.popup.(*filePanel); ok {
+		return &p.item
+	}
+	return nil
+}
 
 // uploadChooserOpen reports whether the u dialog is open.
-func uploadChooserOpen(m bucketsModel) bool { return m.uploadChooser }
+func uploadChooserOpen(m bucketsModel) bool { _, ok := m.popup.(*uploadChooser); return ok }
+
+// uploadChoice is the u dialog's choice: 0 local, 1 URL.
+func uploadChoice(m bucketsModel) int {
+	if c, ok := m.popup.(*uploadChooser); ok {
+		return c.choice
+	}
+	return -1
+}
 
 // pickerOpen reports whether the local file picker is open.
-func pickerOpen(m bucketsModel) bool { return m.showFilePicker }
+func pickerOpen(m bucketsModel) bool { _, ok := m.popup.(*localPicker); return ok }
+
+// openPicker opens the local file picker on fp, as u then Enter would.
+func openPicker(m *bucketsModel, fp filePickerModel) {
+	m.popup = &localPicker{picker: fp, destination: "s3://" + m.currentBucketName() + "/" + m.browsePrefix}
+}
 
 // openItem is the open bucket, for a test to change what is known about it.
 func openItem(m *bucketsModel) *bucketItem { return &m.open.bucket }

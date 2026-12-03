@@ -119,8 +119,6 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.buckets.height = max(1, size.Height-1)
 		a.users.width = size.Width
 		a.users.height = max(1, size.Height-1)
-		a.buckets.filePicker.width = size.Width
-		a.buckets.filePicker.height = max(1, size.Height-1)
 		a.buckets.fitPathField()
 		if a.screen == screenBuckets && a.buckets.mode == bucketsList {
 			// A taller list shows rows the first check did not reach.
@@ -502,26 +500,7 @@ func (a App) currentScreenID() screenID {
 		}
 		return screenNone
 	}
-	b := a.buckets
-	if b.inspecting() || b.filePanel != nil {
-		return screenNone
-	}
-	switch b.mode {
-	case bucketsList:
-		return screenIDBuckets
-	case bucketDetail:
-		if b.transfer.active() || b.bulkDelete.running || b.showFilePicker || b.share != nil || b.urlUpload != nil || b.transferReview != nil {
-			return screenNone
-		}
-		switch b.open.tab {
-		case tabAccess:
-			return screenIDAccess
-		case tabDetails:
-			return screenIDDetails
-		}
-		return screenIDFiles
-	}
-	return screenNone
+	return a.buckets.screenID()
 }
 
 func (a App) isTextInputActive() bool {

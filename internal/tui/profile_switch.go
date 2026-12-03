@@ -396,7 +396,6 @@ func (a App) switchTo(client *awsClient.Client) (App, tea.Cmd) {
 	}
 	b := newBucketsModel(client)
 	b.width, b.height = a.buckets.width, a.buckets.height
-	b.filePicker.width, b.filePicker.height = a.buckets.filePicker.width, a.buckets.filePicker.height
 	b.message = "Switched to profile " + profileName(client) + "."
 	u := newUsersModel(client)
 	u.width, u.height = a.users.width, a.users.height

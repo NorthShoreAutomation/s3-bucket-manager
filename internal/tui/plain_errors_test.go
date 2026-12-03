@@ -155,22 +155,22 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 			a := withErrors(screenFixture(size[0], size[1]))
 			openListed(&a.buckets)
 			review := &transferReview{upload: true, source: "/tmp/example.txt", key: "example.txt", err: denied("PutObject", "s3:PutObject")}
-			a.buckets.transferReview = review
+			a.buckets.popup = review
 			assertNoRawIdentifiers(t, a.View())
-			a.buckets.transferReview = nil
+			a.buckets.popup = nil
 
 			share := newShare(nil, "example-bucket", "example.txt", "us-west-2")
 			share.stage = shareReview
 			share, _ = share.Update(sharePreparedMsg{request: share.request.id, err: denied("GetObject", "s3:GetObject")})
 			share.stage = shareReview
-			a.buckets.share = &share
+			a.buckets.popup = &share
 			assertNoRawIdentifiers(t, a.View())
-			a.buckets.share = nil
+			a.buckets.popup = nil
 
 			upload := newURLUpload(nil, "example-bucket", "us-west-2", "")
 			upload.width = size[0]
 			upload, _ = upload.Update(urlUploadResolveFailedMsg{ID: upload.id, err: denied("HeadObject", "s3:GetObject")})
-			a.buckets.urlUpload = &upload
+			a.buckets.popup = &upload
 			assertNoRawIdentifiers(t, a.View())
 		})
 	}

@@ -224,8 +224,8 @@ func TestPickersWrap(t *testing.T) {
 	step(&a, key("esc"))
 	step(&a, key("u"))
 	step(&a, key("up"))
-	if a.buckets.uploadChoice != 1 {
-		t.Fatalf("upload chooser up went to %d", a.buckets.uploadChoice)
+	if uploadChoice(a.buckets) != 1 {
+		t.Fatalf("upload chooser up went to %d", uploadChoice(a.buckets))
 	}
 }
 

@@ -86,11 +86,6 @@ func (m bucketsModel) view() string {
 		base.errView = nil
 		return m.errView.render(base.view(), width, height)
 	}
-	if m.inspectPath != "" {
-		base := m
-		base.inspectPath = ""
-		return m.inspectFrame().render(base.view(), width, height)
-	}
 	switch m.mode {
 	case bucketsList:
 		return m.viewList()
@@ -435,29 +430,19 @@ func (m bucketsModel) viewDetail() string {
 		return panel{tabs: []string{"Bucket"}, lines: []string{"No bucket selected. Esc: Back"}}.render(width, height)
 	}
 	// Tasks open as popups over the screen they started from.
-	switch {
-	case m.transferReview != nil:
-		return m.transferReviewFrame().render(m.detailScreen(), width, height)
-	case m.share != nil && m.share.stage == shareLink:
-		return m.share.linkPage(width, height)
-	case m.share != nil:
-		return m.share.frame(width, height).render(m.detailScreen(), width, height)
-	case m.urlUpload != nil:
-		return m.urlUpload.frame(width, height).render(m.detailScreen(), width, height)
-	case m.showFilePicker:
-		return m.filePickerFrame().render(m.detailScreen(), width, height)
+	if s, ok := m.popup.(*shareModel); ok && s.stage == shareLink {
+		// The full link is unboxed, so it copies cleanly.
+		return s.linkPage(width, height)
+	}
+	if m.popup != nil {
+		return m.popup.frame(width, height).render(m.detailScreen(), width, height)
 	}
 	if m.mode != bucketDetail {
 		return m.viewDetailDialog()
 	}
 	out := m.detailScreen()
-	switch {
-	case m.transfer.active():
+	if m.transfer.active() {
 		return m.transferProgressFrame().render(out, width, height)
-	case m.filePanel != nil:
-		return m.viewFilePanel(out)
-	case m.uploadChooser:
-		return m.viewUploadChooser(out)
 	}
 	return out
 }
@@ -483,25 +468,6 @@ func (m bucketsModel) detailScreen() string {
 		return joinColumns(m.filesPanel(width-info).render(width-info, height), m.fileInfoPanel(info).render(info, height))
 	}
 	return m.filesPanel(width).render(width, height)
-}
-
-// filePickerFrame is the large popup that picks a local file to upload,
-// over the destination folder.
-func (m bucketsModel) filePickerFrame() popupFrame {
-	width, height := m.size()
-	fp := m.filePicker
-	fp.width, fp.height = width, height
-	return popupFrame{title: clean("Upload to s3://" + m.currentBucketName() + "/" + m.browsePrefix), size: popupLarge,
-		lines: fp.lines(popupInner(popupLarge, width)), hints: fp.hints(), keepLast: true, cursor: -1}
-}
-
-// inspectFrame is the i popup: the full s3:// path, with c to copy it.
-func (m bucketsModel) inspectFrame() popupFrame {
-	body := "Full object path\n" + wrapPath(clean(m.inspectPath), popupInner(popupMedium, m.width))
-	if m.inspectNote != "" {
-		body += "\n\n" + successStyle.Render(m.inspectNote)
-	}
-	return popupFrame{title: "Full path", size: popupMedium, body: body, hints: []keyHint{{"c", "copy"}, {"Esc", "close"}}, keepLast: true, offset: m.dialogOffset, cursor: -1}
 }
 
 func (m bucketsModel) viewDetailDialog() string {
@@ -836,40 +802,6 @@ func (m bucketsModel) fileInfoPanel(width int) panel {
 		p.lines = append(append(p.lines, ""), rows...)
 	}
 	return p
-}
-
-// viewFilePanel draws the panel Enter opens on a file.
-func (m bucketsModel) viewFilePanel(backdrop string) string {
-	width, height := m.size()
-	item := *m.filePanel
-	inner := popupInner(popupMedium, width)
-	facts := []kv{{"Type", "Folder"}}
-	if !item.IsFolder {
-		facts = []kv{{"Size", progress.FormatBytes(item.Size)}, {"Modified", fileModifiedText(item)}}
-	}
-	lines := append([]string{strongStyle.Render(middleTruncate(itemLabel(item), inner)), ""}, kvBlock(facts, inner)...)
-	lines = append(lines, "", section("Path"), clean("s3://"+m.currentBucketName()+"/"+item.Key))
-	if m.filePanelNote != "" {
-		lines = append(lines, "", dimStyle.Render(clean(m.filePanelNote)))
-	}
-	copyPath, closePanel := gatedHint{keyHint{"i", "copy path"}, capNone}, gatedHint{keyHint{"Esc", "close"}, capNone}
-	hints := []gatedHint{hintFor(screenIDFiles, "d"), hintFor(screenIDFiles, "s"), hintFor(screenIDFiles, "x"), copyPath, closePanel}
-	if item.IsFolder {
-		hints = []gatedHint{hintFor(screenIDFiles, "x"), copyPath, closePanel}
-	}
-	return popupFrame{title: "File", size: popupMedium, body: strings.Join(lines, "\n"), cursor: -1, fit: true,
-		hints: permitted(hints, m.access, m.currentBucketName(), m.browsePrefix), keepLast: true}.render(backdrop, width, height)
-}
-
-// viewUploadChooser draws the u dialog.
-func (m bucketsModel) viewUploadChooser(backdrop string) string {
-	width, height := m.size()
-	b := m.open.bucket
-	inner := popupInner(popupSmall, width)
-	choices := []string{"From this computer", "From a URL"}
-	lines := append([]string{dimStyle.Render(middleTruncate(clean("To s3://"+b.name+"/"+m.browsePrefix), inner)), ""}, choiceLines(choices, m.uploadChoice, inner)...)
-	return popupFrame{title: "Upload", size: popupSmall, body: strings.Join(lines, "\n"), cursor: -1, fit: true,
-		hints: []keyHint{{"Tab", "switch"}, {"Enter", "choose"}, {"Esc", "cancel"}}, keepLast: true}.render(backdrop, width, height)
 }
 
 // --- Access ---

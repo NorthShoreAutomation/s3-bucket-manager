@@ -177,7 +177,7 @@ func TestDialogsShowDenialsAsNotices(t *testing.T) {
 	}
 
 	a = layoutApp(100, 30)
-	a.buckets.transferReview = &transferReview{upload: true, source: "/tmp/x", key: "x", name: "x", path: a.buckets.openInput, checked: true,
+	a.buckets.popup = &transferReview{upload: true, source: "/tmp/x", key: "x", name: "x", path: a.buckets.openInput, checked: true,
 		err: awstest.Denied("S3", "PutObject", "s3:PutObject")}
 	if view := a.View(); noticeCount(view) != 1 || strings.Contains(ansi.Strip(view), "Error:") {
 		t.Fatalf("upload review:\n%s", ansi.Strip(view))

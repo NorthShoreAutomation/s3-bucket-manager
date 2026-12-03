@@ -91,17 +91,12 @@ func (m bucketsModel) noticeScope() []errKind {
 // visibleError is the error the current screen or dialog shows, if any.
 func (m bucketsModel) visibleError() error {
 	switch {
-	case m.inspecting(), m.showFilePicker:
+	case m.inspecting():
 		return nil
-	case m.transferReview != nil:
-		return m.transferReview.err
-	case m.share != nil:
-		return detailsOf(m.share.err)
-	case m.urlUpload != nil:
-		if m.urlUpload.phase == urlUploadPhaseInput {
-			return detailsOf(m.urlUpload.inputErr)
+	case m.popup != nil:
+		if err, owns := m.popup.details(); owns {
+			return err
 		}
-		return nil
 	}
 	if err := m.errs.get(m.errorScope()...); err != nil {
 		return err
@@ -138,13 +133,10 @@ func (m bucketsModel) detailsKey() string {
 // textFocused reports whether a text field has focus and takes typed keys.
 func (m bucketsModel) textFocused() bool {
 	switch {
-	case m.filterActive, m.userPickerFilter.active, m.urlUpload != nil:
+	case m.filterActive, m.userPickerFilter.active:
 		return true
-	case m.transferReview != nil:
-		r := m.transferReview
-		return r.editing || r.checked && r.err == nil && r.exists
-	case m.share != nil:
-		return m.share.typing()
+	case m.popup != nil && m.popup.textFocused():
+		return true
 	}
 	switch m.mode {
 	case bucketsCreate, bucketsOpenByName, bucketDetailAddFolder:

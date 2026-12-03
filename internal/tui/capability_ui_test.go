@@ -109,7 +109,7 @@ func TestShareWarnsWhenDownloadIsDenied(t *testing.T) {
 	if strings.Contains(ansi.Strip(a.View()), shareDeniedWarning[:30]) {
 		t.Fatal("warning shown without a known denial")
 	}
-	a.buckets.share = nil
+	a.buckets.popup = nil
 	a.access.record("demo-media-archive", "clients/acme/", capDownload, stateDenied, sourceProbe, "")
 	step(&a, key("s"))
 	if sharePopup(a.buckets) == nil {

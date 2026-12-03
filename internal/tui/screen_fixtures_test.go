@@ -234,7 +234,6 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d/local-picker", size[0], size[1]), func(t *testing.T) {
 			a := screenFixture(size[0], size[1])
 			openListed(&a.buckets)
-			a.buckets.showFilePicker = true
 			fp := filePickerModel{path: "/example/資料/" + strings.Repeat("long-folder/", 3), width: size[0], height: size[1] - 7}
 			for i := 0; i < 50; i++ {
 				fp.items = append(fp.items, localFileItem{name: fmt.Sprintf("local-%02d-資料.txt", i), size: 1024})
@@ -243,7 +242,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 			for i := 0; i < 50; i++ {
 				fp, _, _ = fp.update(key("pgdown"))
 			}
-			a.buckets.filePicker = fp
+			openPicker(&a.buckets, fp)
 			view := a.View()
 			assertFixtureBounds(t, view, size[0], size[1])
 			plain := ansi.Strip(view)
@@ -259,7 +258,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 				m.width = size[0]
 				m.phase = phase
 				m.resolved = httpcopy.Resolved{Key: "sample.txt", BytesTotal: 1024}
-				a.buckets.urlUpload = &m
+				a.buckets.popup = &m
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
 				// The review steps back with Esc; the other phases cancel.
@@ -277,7 +276,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 				m.choice = 3
 				m.plan = &awsClient.PresignedDownloadPlan{AvailableDuration: 30 * time.Minute, KnownCredentialExpiry: time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)}
 				m.result = awsClient.PresignedDownload{URL: strings.Repeat("EXAMPLE_LINK_TEXT_", 50), EffectiveDuration: time.Hour, ExpiresAt: time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)}
-				a.buckets.share = &m
+				a.buckets.popup = &m
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
 				plain := ansi.Strip(view)

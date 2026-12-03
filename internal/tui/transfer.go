@@ -21,8 +21,12 @@ import (
 	"github.com/dcorbell/s3m/internal/progress"
 )
 
+// transferReview is the popup that reviews an upload or a download before
+// it starts: where from, where to, and an overwrite that needs yes.
 type transferReview struct {
 	id                       uint64
+	client                   *awsClient.Client
+	bucket                   bucketItem // the open bucket
 	upload                   bool
 	source, key, name        string
 	path                     textinput.Model
@@ -64,17 +68,18 @@ func (m bucketsModel) prepareLocalUpload(source string) (bucketsModel, tea.Cmd) 
 	if info, err := os.Stat(source); err == nil && info.Mode().IsRegular() {
 		size = info.Size()
 	}
-	m.transferReview = &transferReview{id: newRequestID(), upload: true, source: source, key: input.Value(), name: filepath.Base(source), path: input, overwrite: newConfirmField(), size: size, suggested: input.Value()}
-	m.fitPathField()
-	return m, m.checkUploadDestination()
+	r := &transferReview{id: newRequestID(), client: m.client, bucket: m.open.bucket, upload: true, source: source, key: input.Value(), name: filepath.Base(source), path: input, overwrite: newConfirmField(), size: size, suggested: input.Value()}
+	r.fitPathField(m.width)
+	m.popup = r
+	return m, r.checkDestination()
 }
 
-func (m bucketsModel) checkUploadDestination() tea.Cmd {
-	review := *m.transferReview
-	bucket := m.open.bucket
+// checkDestination reads whether the upload's destination exists.
+func (r *transferReview) checkDestination() tea.Cmd {
+	client, bucket, key, id := r.client, r.bucket, r.key, r.id
 	return func() tea.Msg {
-		condition, err := m.client.ObjectWriteCondition(context.Background(), bucket.name, review.key, bucket.region)
-		return transferCheckedMsg{id: review.id, condition: condition, err: err}
+		condition, err := client.ObjectWriteCondition(context.Background(), bucket.name, key, bucket.region)
+		return transferCheckedMsg{id: id, condition: condition, err: err}
 	}
 }
 
@@ -93,16 +98,28 @@ func (m bucketsModel) prepareDownload(item awsClient.BrowseItem) (bucketsModel, 
 	if !item.IsFolder && (item.Size > 0 || !item.LastModified.IsZero()) {
 		size = item.Size
 	}
-	m.transferReview = &transferReview{id: newRequestID(), key: item.Key, name: item.Name, path: input, editing: true, overwrite: newConfirmField(), size: size, suggested: destination}
-	m.fitPathField()
+	r := &transferReview{id: newRequestID(), client: m.client, bucket: m.open.bucket, key: item.Key, name: item.Name, path: input, editing: true, overwrite: newConfirmField(), size: size, suggested: destination}
+	r.fitPathField(m.width)
+	m.popup = r
 	return m, textinput.Blink
 }
 
-func (m bucketsModel) updateTransferChecked(msg transferCheckedMsg) (bucketsModel, tea.Cmd) {
-	if m.transferReview == nil || msg.id != m.transferReview.id {
-		return m, nil
+func (r *transferReview) update(msg tea.Msg, env popupEnv) (bucketPopup, tea.Cmd, tea.Msg) {
+	switch msg := msg.(type) {
+	case tea.KeyMsg:
+		r.fitPathField(env.width)
+		return r.updateKey(msg)
+	case transferCheckedMsg:
+		if msg.id == r.id {
+			r.applyCheck(msg)
+		}
+		return r, nil, nil
 	}
-	r := m.transferReview
+	return r, nil, msg
+}
+
+// applyCheck records whether the upload's destination exists.
+func (r *transferReview) applyCheck(msg transferCheckedMsg) {
 	r.condition = msg.condition
 	r.exists = msg.condition != nil
 	r.unverifiable = errors.Is(msg.err, awsClient.ErrDestinationUnverifiable)
@@ -116,24 +133,21 @@ func (m bucketsModel) updateTransferChecked(msg transferCheckedMsg) (bucketsMode
 	if r.checked && r.exists {
 		r.overwrite.start()
 	}
-	return m, nil
 }
 
-func (m bucketsModel) updateTransferReview(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	r := m.transferReview
-	m.fitPathField()
+func (r *transferReview) updateKey(msg tea.KeyMsg) (bucketPopup, tea.Cmd, tea.Msg) {
 	// Esc closes the review; a destination the user changed asks first.
 	if handled, discard := r.discard.key(msg.String(), r.editing && r.path.Value() != r.suggested); handled {
 		if discard {
-			m.transferReview = nil
+			return nil, nil, nil
 		}
-		return m, nil
+		return r, nil, nil
 	}
 	if r.editing {
 		if msg.String() == "enter" {
 			if r.path.Value() == "" {
 				r.err = fmt.Errorf("enter a destination")
-				return m, nil
+				return r, nil, nil
 			}
 			r.editing = false
 			r.path.Blur()
@@ -142,27 +156,27 @@ func (m bucketsModel) updateTransferReview(msg tea.KeyMsg) (bucketsModel, tea.Cm
 				r.key = r.path.Value()
 				r.checked = false
 				r.id = newRequestID()
-				return m, m.checkUploadDestination()
+				return r, r.checkDestination(), nil
 			}
 			info, err := os.Lstat(r.path.Value())
 			r.exists = err == nil
 			if err != nil && !os.IsNotExist(err) {
 				r.err = err
-				return m, nil
+				return r, nil, nil
 			}
 			if info != nil && !info.Mode().IsRegular() {
 				r.err = fmt.Errorf("destination must be a regular file")
-				return m, nil
+				return r, nil, nil
 			}
 			r.checked = true
 			if r.exists {
 				r.overwrite.start()
 			}
-			return m, nil
+			return r, nil, nil
 		}
 		var cmd tea.Cmd
 		r.path, cmd = r.path.Update(msg)
-		return m, cmd
+		return r, cmd, nil
 	}
 	if r.checked && r.err == nil && r.exists {
 		// Overwriting needs "yes"; Tab renames instead.
@@ -170,35 +184,35 @@ func (m bucketsModel) updateTransferReview(msg tea.KeyMsg) (bucketsModel, tea.Cm
 			r.editing = true
 			r.overwrite.input.Blur()
 			r.path.Focus()
-			return m, textinput.Blink
+			return r, textinput.Blink, nil
 		}
 		result, cmd := overwriteSpec().handle(&r.overwrite, msg)
 		if result == confirmAccepted {
-			return m.startReviewedTransfer()
+			return nil, nil, transferAcceptedMsg{r}
 		}
-		return m, cmd
+		return r, cmd, nil
 	}
 	switch msg.String() {
 	case "r":
 		r.editing = true
 		r.path.Focus()
-		return m, textinput.Blink
+		return r, textinput.Blink, nil
 	case "enter":
 		if !r.checked || r.err != nil || r.exists {
-			return m, nil
+			return r, nil, nil
 		}
-		return m.startReviewedTransfer()
+		return nil, nil, transferAcceptedMsg{r}
 	}
-	return m, nil
+	return r, nil, nil
 }
 
-func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
-	r := *m.transferReview
+// startReviewedTransfer starts the transfer review accepted.
+func (m bucketsModel) startReviewedTransfer(review *transferReview) (bucketsModel, tea.Cmd) {
+	r := *review
 	bucket := m.open.bucket
 	snap := newProgressFeed(transferProgress{total: -1})
 	ctx, id := m.transfer.start()
 	m.transfer = transferRun{task: m.transfer.task, snap: snap, meter: newRateMeter(time.Now()), failedReview: &r, label: "Downloading " + r.name}
-	m.transferReview = nil
 	m.errs.clear(errTransfer, errOther)
 	if r.upload {
 		m.transfer.label = "Uploading " + r.name
@@ -238,12 +252,12 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	}))
 }
 
-// transferReviewFrame is the medium popup that reviews an upload or a
-// download: source to destination, size, and an overwrite that needs yes.
-func (m bucketsModel) transferReviewFrame() popupFrame {
-	r := m.transferReview
-	inner := popupInner(popupMedium, m.width)
-	f := popupFrame{title: "Download file", size: popupMedium, keepLast: true, cursor: -1, offset: m.dialogOffset,
+// frame is the medium popup that reviews an upload or a download: source
+// to destination, size, and an overwrite that needs yes.
+func (r *transferReview) frame(width, _ int) popupFrame {
+	inner := popupInner(popupMedium, width)
+	bucket := r.bucket.name
+	f := popupFrame{title: "Download file", size: popupMedium, keepLast: true, cursor: -1,
 		hints: []keyHint{{"Enter", "review destination"}, {"Esc", "cancel"}}}
 	if r.upload {
 		f.title = "Upload file"
@@ -251,18 +265,18 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 	// A long path is shortened in the middle so it stays on one line and
 	// keeps its file name. While editing, the field instead scrolls within
 	// the row (see fitPathField), so the part being edited is never hidden.
-	rows := m.transferRows()
+	rows := r.rows()
 	switch {
 	case r.editing:
 		rows[1].value = r.path.View()
 	case r.upload:
-		rows[1].value = clean("s3://" + m.currentBucketName() + "/" + r.key)
+		rows[1].value = clean("s3://" + bucket + "/" + r.key)
 	default:
 		rows[1].value = clean(r.path.Value())
 	}
 	body := strings.Join(kvBlock(rows, inner), "\n") + "\n"
 	if r.err != nil {
-		body += "\n" + strings.Join(errorLines(uploadFailure(r.err, r.unverifiable), "Use r to edit and retry.", inner, m.detailsKey()), "\n")
+		body += "\n" + strings.Join(errorLines(uploadFailure(r.err, r.unverifiable), "Use r to edit and retry.", inner, r.detailsKey()), "\n")
 	} else if !r.editing && !r.checked {
 		body += "\nChecking destination..."
 	}
@@ -284,14 +298,14 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 	return f
 }
 
-// transferRows are the review's rows, with the To value left empty.
-func (m bucketsModel) transferRows() []kv {
-	r := m.transferReview
-	rows := []kv{{"From", clean("s3://" + m.currentBucketName() + "/" + r.key)}, {"To", ""}}
+// rows are the review's rows, with the To value left empty.
+func (r *transferReview) rows() []kv {
+	bucket := r.bucket.name
+	rows := []kv{{"From", clean("s3://" + bucket + "/" + r.key)}, {"To", ""}}
 	if r.upload {
 		rows[0].value = clean(r.source)
 		if r.editing {
-			rows = append(rows, kv{"In", clean("s3://" + m.currentBucketName() + "/")})
+			rows = append(rows, kv{"In", clean("s3://" + bucket + "/")})
 		}
 	}
 	if r.size >= 0 {
@@ -300,18 +314,14 @@ func (m bucketsModel) transferRows() []kv {
 	return rows
 }
 
-// fitPathField sizes the stored path field to the To row's room, prompt
-// and end cursor included, so the textinput scrolls with its cursor
-// instead of overflowing the row. It runs from Update: when the review
-// opens, before each key and on resize.
-func (m bucketsModel) fitPathField() {
-	r := m.transferReview
-	if r == nil {
-		return
-	}
-	room := kvRoom(m.transferRows(), popupInner(popupMedium, m.width))
-	if width := max(1, room-ansi.StringWidth(r.path.Prompt)-1); r.path.Width != width {
-		r.path.Width = width
+// fitPathField sizes the path field to the To row's room at the screen's
+// width, prompt and end cursor included, so the textinput scrolls with
+// its cursor instead of overflowing the row. It runs from Update: when the
+// review opens, before each key and on resize.
+func (r *transferReview) fitPathField(width int) {
+	room := kvRoom(r.rows(), popupInner(popupMedium, width))
+	if w := max(1, room-ansi.StringWidth(r.path.Prompt)-1); r.path.Width != w {
+		r.path.Width = w
 		// The textinput only scrolls when the cursor leaves its window, so
 		// a window kept from a wider field would stay too wide. Rebuild it
 		// from the end (moving there always scrolls), then bring the
@@ -320,6 +330,30 @@ func (m bucketsModel) fitPathField() {
 		r.path.CursorEnd()
 		r.path.SetCursor(pos)
 	}
+}
+
+// fitPathField fits the open review's path field to the screen (see
+// transferReview.fitPathField), on resize.
+func (m bucketsModel) fitPathField() {
+	if r, ok := m.popup.(*transferReview); ok {
+		r.fitPathField(m.width)
+	}
+}
+
+// textFocused reports whether the path or the overwrite field takes keys.
+func (r *transferReview) textFocused() bool {
+	return r.editing || r.checked && r.err == nil && r.exists
+}
+
+func (r *transferReview) details() (error, bool) { return r.err, true }
+
+// detailsKey opens the review error's details: "!", or ctrl+o while a
+// field has focus.
+func (r *transferReview) detailsKey() string {
+	if r.textFocused() {
+		return "ctrl+o"
+	}
+	return "!"
 }
 
 // unverifiableNotice explains an upload whose destination could not be checked.

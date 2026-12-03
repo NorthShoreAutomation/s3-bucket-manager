@@ -104,7 +104,7 @@ func TestPathPopupShowsAndCopiesThePath(t *testing.T) {
 		t.Fatalf("copied %q:\n%s", copied, ansi.Strip(a.View()))
 	}
 	step(&a, key("esc"))
-	if a.buckets.inspectPath != "" || strings.Contains(ansi.Strip(a.View()), "Full path") {
+	if _, open := a.buckets.popup.(*pathPopup); open || strings.Contains(ansi.Strip(a.View()), "Full path") {
 		t.Fatal("Esc closes the path popup")
 	}
 }
@@ -160,7 +160,7 @@ func TestDownloadReviewOpensOverFilesWithThePathField(t *testing.T) {
 func TestDownloadPathFieldScrollsWhileEditing(t *testing.T) {
 	a := layoutApp(80, 24)
 	step(&a, key("d"))
-	r := a.buckets.transferReview
+	r := reviewPopup(a.buckets)
 	if r == nil || !r.editing {
 		t.Fatal("d opens the download review with the path field")
 	}
@@ -201,7 +201,7 @@ func TestDownloadPathFieldFollowsTheCursor(t *testing.T) {
 	} {
 		a := layoutApp(80, 24)
 		step(&a, key("d"))
-		a.buckets.transferReview.path.SetValue(long)
+		reviewPopup(a.buckets).path.SetValue(long)
 		c.place(&a)
 		found := false
 		for _, line := range strings.Split(ansi.Strip(a.View()), "\n") {
@@ -229,7 +229,7 @@ func TestTransferReviewShowsALongLocalErrorWhole(t *testing.T) {
 	a := layoutApp(80, 24)
 	step(&a, key("d"))
 	long := "/home/alice/exports/clients/example/quarterly/2026/final/reports/report.pdf"
-	a.buckets.transferReview.err = &os.PathError{Op: "write", Path: long, Err: syscall.ENOSPC}
+	reviewPopup(a.buckets).err = &os.PathError{Op: "write", Path: long, Err: syscall.ENOSPC}
 	view := ansi.Strip(a.View())
 	for _, want := range []string{"Error: write", "device"} {
 		if !strings.Contains(view, want) {
@@ -243,7 +243,7 @@ func TestDownloadPathFieldRefitsOnResize(t *testing.T) {
 	long := "/home/alice/exports/clients/acme/report-HERE.pdf"
 	a := layoutApp(80, 24)
 	step(&a, key("d"))
-	a.buckets.transferReview.path.SetValue(long)
+	reviewPopup(a.buckets).path.SetValue(long)
 	step(&a, key("home"))
 	for range 25 {
 		step(&a, key("right"))

@@ -185,7 +185,7 @@ func TestFilesKeymap(t *testing.T) {
 	a = layoutApp(100, 30)
 	step(&a, key("u"))
 	step(&a, key("tab"))
-	if !uploadChooserOpen(a.buckets) || a.buckets.uploadChoice != 1 {
+	if !uploadChooserOpen(a.buckets) || uploadChoice(a.buckets) != 1 {
 		t.Fatal("u did not open the upload chooser or Tab did not switch")
 	}
 	step(&a, key("enter"))

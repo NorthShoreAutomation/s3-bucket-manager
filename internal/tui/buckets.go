@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/atotto/clipboard"
-	bubprogress "github.com/charmbracelet/bubbles/progress"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -81,9 +80,9 @@ type bucketsModel struct {
 	errs                 errorSet // see errorScope
 	partialBucketCreated bool
 	errView              *errorDetailsView // the open error details
-	// inspectPath is the raw path the i popup shows, for c to copy, and
-	// is set only while it is open; inspectNote says whether it was copied.
-	inspectPath, inspectNote string
+	// popup is the popup over the bucket screen, or nil. It gets keys and
+	// messages first.
+	popup bucketPopup
 	// The latest read of each kind; older results are dropped.
 	listLoad, browseLoad latest
 	access               *sessionAccess // shared with App; written only in Update
@@ -101,8 +100,6 @@ type bucketsModel struct {
 	// confirm is the open confirmation of the confirm modes.
 	confirm          confirmation
 	quitAfterCancel  bool
-	share            *shareModel
-	transferReview   *transferReview
 	deleteBucket     bucketItem
 	userPickerSource []userItem
 	userPickerFilter userFilter
@@ -143,24 +140,11 @@ type bucketsModel struct {
 	browse         listState              // cursor and scroll in browse view
 	browseSelected map[string]bool        // selected keys in the current browse listing
 
-	// File picker fields
-	filePicker     filePickerModel
-	showFilePicker bool
-
-	// URL upload sub-model (non-nil while active)
-	urlUpload *urlUploadModel
-
 	// directBucket is true when the app was launched with --bucket, so the
 	// bucket list is unreachable and esc from the detail view should quit.
 	directBucket bool
 
-	// filePanel is the file Enter opened, shown in a small panel.
-	filePanel     *awsClient.BrowseItem
-	filePanelNote string
-	copyText      func(string) error // clipboard writer; nil uses the system clipboard
-	// uploadChooser is the u dialog; uploadChoice 0 is local, 1 is URL.
-	uploadChooser bool
-	uploadChoice  int
+	copyText func(string) error // clipboard writer; nil uses the system clipboard
 	// Open bucket by name (o).
 	openInput     textinput.Model
 	openResolving bool
@@ -280,28 +264,12 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if key, ok := msg.(tea.KeyMsg); ok && m.inspectPath != "" {
-		switch key.String() {
-		case "esc", "enter", "q":
-			m.inspectPath, m.inspectNote = "", ""
-			m.dialogOffset = 0
-		case "c":
-			m.inspectNote = "Path copied."
-			if err := m.copy(m.inspectPath); err != nil {
-				m.inspectNote = "Couldn't copy; select the path above."
-			}
-		case "up", "k", "pgup":
-			m.dialogOffset = max(0, m.dialogOffset-1)
-		case "down", "j", "pgdown":
-			m.dialogOffset++
+	if m.popup != nil {
+		updated, cmd, handled := m.updatePopup(msg)
+		if handled {
+			return updated, cmd
 		}
-		return m, nil
-	}
-	if key, ok := msg.(tea.KeyMsg); ok && m.filePanel != nil {
-		return m.updateFilePanel(key)
-	}
-	if key, ok := msg.(tea.KeyMsg); ok && m.uploadChooser {
-		return m.updateUploadChooser(key)
+		m = updated
 	}
 	if key, ok := msg.(tea.KeyMsg); ok && m.mode == bucketsOpenByName {
 		return m.updateOpenByName(key)
@@ -322,23 +290,6 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			return m, nil
 		}
 	}
-	if result, ok := msg.(transferCheckedMsg); ok {
-		return m.updateTransferChecked(result)
-	}
-	if key, ok := msg.(tea.KeyMsg); ok && m.transferReview != nil {
-		return m.updateTransferReview(key)
-	}
-	if m.share != nil {
-		switch msg.(type) {
-		case tea.KeyMsg, sharePreparedMsg, shareGeneratedMsg:
-			updated, cmd := m.share.Update(msg)
-			m.share = &updated
-			return m, cmd
-		case shareClosedMsg:
-			m.share = nil
-			return m, nil
-		}
-	}
 	if msg, ok := msg.(tea.KeyMsg); ok {
 		if m.filterActive {
 			return m.updateFilter(msg)
@@ -356,19 +307,6 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 				m.mutation.requestCancel()
 			}
 			return m, nil
-		}
-	}
-	// Delegate all messages to the URL upload sub-model while it is active.
-	// urlUploadDoneMsg / urlUploadErrMsg fall through so the cases below can
-	// clean up m.urlUpload and refresh the browse listing.
-	if m.urlUpload != nil {
-		switch msg.(type) {
-		case urlUploadDoneMsg, urlUploadErrMsg:
-			// handled below - fall through
-		case tea.KeyMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, transferTickMsg, spinner.TickMsg, bubprogress.FrameMsg:
-			updated, cmd := m.urlUpload.Update(msg)
-			m.urlUpload = &updated
-			return m, cmd
 		}
 	}
 
@@ -718,25 +656,26 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		return m, cmd
 
 	case urlUploadDoneMsg:
-		if m.urlUpload == nil || msg.ID != m.urlUpload.id {
+		if u := m.activeURLUpload(); u == nil || msg.ID != u.id {
 			return m, nil
 		}
-		m.urlUpload = nil
+		m.popup = nil
 		m.setDetailMessage(fmt.Sprintf("Uploaded %s (%s)", msg.Key, progress.FormatBytes(msg.Bytes)))
 		// Reload the browse view to show the new file
 		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
 		return m, cmd
 
 	case urlUploadErrMsg:
-		if m.urlUpload == nil || msg.ID != m.urlUpload.id {
+		u := m.activeURLUpload()
+		if u == nil || msg.ID != u.id {
 			return m, nil
 		}
 		if !errors.Is(msg.Err, errURLUploadCancelled) {
-			updated := m.urlUpload.failed(msg.Err)
-			m.urlUpload = &updated
+			updated := u.failed(msg.Err)
+			m.popup = &updated
 			return m, nil
 		}
-		m.urlUpload = nil
+		m.popup = nil
 		m.setDetailMessage("URL upload cancelled")
 		return m, nil
 
@@ -788,7 +727,8 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 // busy reports whether a change, transfer, bulk delete or URL upload is on
 // its way.
 func (m bucketsModel) busy() bool {
-	return m.mutation.running || m.transfer.running || m.bulkDelete.running || m.urlUpload != nil && m.urlUpload.Active()
+	u := m.activeURLUpload()
+	return m.mutation.running || m.transfer.running || m.bulkDelete.running || u != nil && u.Active()
 }
 
 // cancel asks everything on its way to stop.
@@ -796,9 +736,9 @@ func (m *bucketsModel) cancel() tea.Cmd {
 	m.mutation.requestCancel()
 	m.transfer.requestCancel()
 	m.bulkDelete.requestCancel()
-	if m.urlUpload != nil {
-		updated, cmd := m.urlUpload.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
-		m.urlUpload = &updated
+	if u := m.activeURLUpload(); u != nil {
+		updated, cmd := u.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+		m.popup = &updated
 		return cmd
 	}
 	return nil
@@ -820,9 +760,9 @@ func (m bucketsModel) failRun(err error, id uint64) (bucketsModel, tea.Cmd) {
 	m.open.usersLoading = false
 	wasTransfer := m.transfer.current(id)
 	if wasTransfer {
-		if !errors.Is(err, context.Canceled) && m.transfer.failedReview != nil {
-			m.transferReview = m.transfer.failedReview
-			m.transferReview.err = err
+		if failed := m.transfer.failedReview; !errors.Is(err, context.Canceled) && failed != nil {
+			failed.err = err
+			m.popup = failed
 		}
 		m.transfer.end()
 	}
@@ -1004,7 +944,7 @@ func (m bucketsModel) prefixIndex() int {
 }
 
 func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	if m.showFilePicker || m.transfer.active() || m.bulkDelete.running {
+	if m.popup != nil || m.transfer.active() || m.bulkDelete.running {
 		return m.updateBrowse(msg)
 	}
 	if msg.String() == "tab" {
@@ -1350,24 +1290,6 @@ func (m *bucketsModel) loadBrowse() tea.Cmd {
 }
 
 func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	// When the file picker is active, delegate all keys to it
-	if m.showFilePicker {
-		ownedInput := m.filePicker.ownsInput()
-		fp, cmd, selected := m.filePicker.update(msg)
-		m.filePicker = fp
-		m.filePicker.width = m.width
-		m.filePicker.height = m.height
-		if msg.String() == "esc" && !ownedInput {
-			m.showFilePicker = false
-			return m, nil
-		}
-		if selected != "" {
-			m.showFilePicker = false
-			return m.prepareLocalUpload(selected)
-		}
-		return m, cmd
-	}
-
 	if m.transfer.active() {
 		m.transfer.updateKey(msg.String())
 		return m, nil
@@ -1383,9 +1305,7 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	switch msg.String() {
 	case "i":
 		if m.browse.cursor >= 0 && m.browse.cursor < len(m.browseItems) {
-			m.inspectPath = "s3://" + m.currentBucketName() + "/" + m.browseItems[m.browse.cursor].Key
-			m.inspectNote = ""
-			m.dialogOffset = 0
+			m.popup = &pathPopup{path: "s3://" + m.currentBucketName() + "/" + m.browseItems[m.browse.cursor].Key}
 		}
 	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
 		rows := m.browseVisibleRows()
@@ -1411,9 +1331,7 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			return m, cmd
 		}
 		if m.browse.cursor >= 0 && m.browse.cursor < len(m.browseItems) && msg.String() == "enter" {
-			item := m.browseItems[m.browse.cursor]
-			m.filePanel = &item
-			m.filePanelNote = ""
+			m.popup = &filePanel{item: m.browseItems[m.browse.cursor], bucket: m.currentBucketName(), prefix: m.browsePrefix, access: m.access}
 		}
 	case "left", "h", "esc":
 		if msg.String() == "esc" && len(m.browseSelected) > 0 {
@@ -1488,8 +1406,8 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			if m.access.lookup(bucket.name, m.browsePrefix, capDownload).state == stateDenied {
 				share.downloadDenied = true
 			}
-			m.share = &share
-			return m, m.share.Init()
+			m.popup = &share
+			return m, share.Init()
 		}
 	case "n":
 		// Create a new folder at the current browse prefix
@@ -1498,8 +1416,7 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		m.prefixInput.Focus()
 		return m, textinput.Blink
 	case "u":
-		m.uploadChooser = true
-		m.uploadChoice = 0
+		m.popup = &uploadChooser{destination: "s3://" + m.currentBucketName() + "/" + m.browsePrefix}
 		return m, nil
 	case "r":
 		m.loading = true
@@ -1511,14 +1428,12 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 }
 
 // openLocalUpload opens the local file picker for an upload.
-func (m bucketsModel) openLocalUpload() (bucketsModel, tea.Cmd) {
+func (m bucketsModel) openLocalUpload() bucketsModel {
 	fp := newFilePicker()
 	fp.width = m.width
 	fp.height = m.height
-	fp = fp.loadDir()
-	m.filePicker = fp
-	m.showFilePicker = true
-	return m, nil
+	m.popup = &localPicker{picker: fp.loadDir(), destination: "s3://" + m.currentBucketName() + "/" + m.browsePrefix}
+	return m
 }
 
 // openURLUpload opens the upload-from-URL flow.
@@ -1526,47 +1441,8 @@ func (m bucketsModel) openURLUpload() (bucketsModel, tea.Cmd) {
 	bucket := m.open.bucket
 	um := newURLUpload(m.client, bucket.name, bucket.region, m.browsePrefix)
 	um.width = m.width
-	m.urlUpload = &um
-	return m, m.urlUpload.Init()
-}
-
-// updateUploadChooser handles the u dialog: From this computer or From a URL.
-func (m bucketsModel) updateUploadChooser(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	switch msg.String() {
-	case "tab", "shift+tab":
-		m.uploadChoice = 1 - m.uploadChoice
-	case "up", "k", "down", "j", "home", "end", "pgup", "pgdown":
-		m.uploadChoice, _ = listMove(msg.String(), m.uploadChoice, 2, 1, true)
-	case "enter", "right", "l":
-		m.uploadChooser = false
-		if m.uploadChoice == 1 {
-			return m.openURLUpload()
-		}
-		return m.openLocalUpload()
-	case "esc", "left", "h":
-		m.uploadChooser = false
-	}
-	return m, nil
-}
-
-// updateFilePanel handles keys in the panel Enter opens on a file.
-func (m bucketsModel) updateFilePanel(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	item := *m.filePanel
-	switch msg.String() {
-	case "esc", "left", "q":
-		m.filePanel = nil
-	case "d", "s", "x":
-		m.filePanel = nil
-		return m.updateBrowse(msg)
-	case "i":
-		path := "s3://" + m.currentBucketName() + "/" + item.Key
-		if err := m.copy(path); err != nil {
-			m.filePanelNote = "Couldn't copy; the full path is shown above."
-		} else {
-			m.filePanelNote = "Path copied."
-		}
-	}
-	return m, nil
+	m.popup = &um
+	return m, um.Init()
 }
 
 // copy writes text to the clipboard (m.copyText in tests).
@@ -1592,10 +1468,8 @@ func (m *bucketsModel) clearActionDenial(key string) {
 	}
 }
 
-// inspecting reports whether the error details or the path popup is open.
-func (m bucketsModel) inspecting() bool { return m.errView != nil || m.inspectPath != "" }
+// inspecting reports whether the error details are open.
+func (m bucketsModel) inspecting() bool { return m.errView != nil }
 
-// overlayOpen reports whether a panel or dialog sits over the screen.
-func (m bucketsModel) overlayOpen() bool {
-	return m.filePanel != nil || m.uploadChooser || m.transferReview != nil || m.share != nil || m.urlUpload != nil || m.showFilePicker
-}
+// overlayOpen reports whether a popup sits over the screen.
+func (m bucketsModel) overlayOpen() bool { return m.popup != nil }

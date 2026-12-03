@@ -87,7 +87,7 @@ func (m bucketsModel) openBucketNamed(name string) (bucketsModel, tea.Cmd) {
 	m.browseSelected = nil
 	m.detailCursor = 0
 	m.setDetailMessage("")
-	m.filePanel = nil
+	m.popup = nil
 	m.errs.clear(bucketErrorKinds...)
 	m.loading = true
 	cmd := tea.Batch(m.spinner.Tick, m.loadBrowse(), m.loadPrefixes(), m.loadBucketUsers(), m.loadDirectBucketMetadata())
@@ -225,4 +225,28 @@ func (m *bucketsModel) reloadBucketUsers() tea.Cmd {
 	}
 	m.open.usersLoading = true
 	return m.loadBucketUsers()
+}
+
+// screenID is the screen whose Commands panel opens, or screenNone while a
+// popup, a dialog or a long task is in front.
+func (m bucketsModel) screenID() screenID {
+	if m.inspecting() || m.popup != nil {
+		return screenNone
+	}
+	switch m.mode {
+	case bucketsList:
+		return screenIDBuckets
+	case bucketDetail:
+		if m.transfer.active() || m.bulkDelete.running {
+			return screenNone
+		}
+		switch m.open.tab {
+		case tabAccess:
+			return screenIDAccess
+		case tabDetails:
+			return screenIDDetails
+		}
+		return screenIDFiles
+	}
+	return screenNone
 }

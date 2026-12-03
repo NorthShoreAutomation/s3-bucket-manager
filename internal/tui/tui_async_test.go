@@ -346,16 +346,13 @@ func TestAppConfirmsBulkDeleteCancellationAndWaitsBeforeQuitting(t *testing.T) {
 
 func TestRootFilePickerKeysRouteThroughDetail(t *testing.T) {
 	m := bucketsModel{
-		items:          []bucketItem{{name: "bucket-a"}},
-		open:           openBucket{bucket: bucketItem{name: "bucket-a"}},
-		mode:           bucketDetail,
-		showFilePicker: true,
-		filePicker: filePickerModel{
-			items: []localFileItem{{name: "file.txt"}},
-		},
+		items: []bucketItem{{name: "bucket-a"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a"}},
+		mode:  bucketDetail,
+		popup: &localPicker{picker: filePickerModel{items: []localFileItem{{name: "file.txt"}}}},
 	}
 
-	updated, cmd := m.updateDetail(key("esc"))
+	updated, cmd := m.updateContent(key("esc"))
 	if cmd != nil {
 		t.Fatal("expected root picker escape not to start a command")
 	}

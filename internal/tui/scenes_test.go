@@ -375,12 +375,11 @@ func urlReviewScene(a *App) {
 
 // pickerScene opens the local file picker with sample files.
 func pickerScene(a *App) {
-	a.buckets.showFilePicker = true
 	fp := filePickerModel{path: "/home/editor/renders/acme", width: a.width, height: a.height - 1}
 	fp.items = []localFileItem{{name: "drafts", isDir: true}, {name: "2026-11-2_ACM_v1.zip", size: 56728371}, {name: "ACME-spot-final-30s.mov", size: 912 * 1024 * 1024}, {name: "notes.txt", size: 912}}
 	fp.allItems = append([]localFileItem(nil), fp.items...)
 	fp.cursor = 1
-	a.buckets.filePicker = fp
+	openPicker(&a.buckets, fp)
 }
 
 // assignScene opens Assign user on the Access tab with three users listed.

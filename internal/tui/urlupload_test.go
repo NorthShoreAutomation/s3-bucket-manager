@@ -98,7 +98,7 @@ func TestURLUploadStatusLineUsesCurrentRate(t *testing.T) {
 func TestAppCtrlCCancelsURLUploadInsteadOfQuitting(t *testing.T) {
 	app := NewApp(nil)
 	cancelled := false
-	app.buckets.urlUpload = &urlUploadModel{
+	app.buckets.popup = &urlUploadModel{
 		phase:  urlUploadPhaseProgress,
 		cancel: func() { cancelled = true },
 	}

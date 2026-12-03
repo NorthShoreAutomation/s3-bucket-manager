@@ -101,7 +101,6 @@ func hostilize(a *App) {
 	b.bulkDelete.progress = hostile("progress")
 	b.listNote = hostile("note")
 	b.open.policyNote = hostile("policy note")
-	b.filePanelNote = hostile("file note")
 	b.transfer.label = hostile("Uploading")
 	b.errs.set(errOther, hostileError())
 	u := &a.users
@@ -190,12 +189,11 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				return a
 			}
 			a := base()
-			item := a.buckets.browseItems[0]
-			a.buckets.filePanel = &item
+			a.buckets.popup = &filePanel{item: a.buckets.browseItems[0], bucket: a.buckets.currentBucketName(), prefix: a.buckets.browsePrefix, access: a.buckets.access, note: hostile("file note")}
 			assertNoHostileRunes(t, a.render())
 
 			a = base()
-			a.buckets.uploadChooser = true
+			step(&a, key("u"))
 			assertNoHostileRunes(t, a.render())
 
 			a = base()
@@ -224,7 +222,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				m.inputErr = reword(hostileText, hostileError())
 				m.denial = hostileText
 				m.lastSnap = &transferProgress{phase: "uploading", key: hostile("upload"), done: 1, total: 2}
-				a.buckets.urlUpload = &m
+				a.buckets.popup = &m
 				assertNoHostileRunes(t, a.render())
 			}
 
@@ -235,7 +233,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				m.plan = &aws.PresignedDownloadPlan{AvailableDuration: 30 * time.Minute}
 				m.result = aws.PresignedDownload{URL: "https://example.com/x", EffectiveDuration: time.Hour}
 				m.err = hostileError()
-				a.buckets.share = &m
+				a.buckets.popup = &m
 				assertNoHostileRunes(t, a.render())
 			}
 
@@ -247,14 +245,13 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 					next, _ := a.buckets.prepareDownload(aws.BrowseItem{Name: hostile("file"), Key: a.buckets.browsePrefix + hostile("file")})
 					r.path = reviewPopup(next).path
 				}
-				a.buckets.transferReview = r
+				a.buckets.popup = r
 				assertNoHostileRunes(t, a.render())
 			}
 
 			a = base()
-			a.buckets.showFilePicker = true
-			a.buckets.filePicker = filePickerModel{path: "/example/" + hostileText, width: size[0], height: size[1] - 7,
-				items: []localFileItem{{name: hostile("local")}}, allItems: []localFileItem{{name: hostile("local")}}}
+			openPicker(&a.buckets, filePickerModel{path: "/example/" + hostileText, width: size[0], height: size[1] - 7,
+				items: []localFileItem{{name: hostile("local")}}, allItems: []localFileItem{{name: hostile("local")}}})
 			assertNoHostileRunes(t, a.render())
 		})
 	}

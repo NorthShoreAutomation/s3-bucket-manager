@@ -70,7 +70,7 @@ func uploadReviewModel(t *testing.T, stub *writeOnlyS3) bucketsModel {
 	if !ok {
 		t.Fatal("upload review did not check the destination")
 	}
-	m, _ = m.updateTransferChecked(checked)
+	m, _ = m.updateContent(checked)
 	return m
 }
 
@@ -102,7 +102,7 @@ func TestUploadReviewUnverifiableDestinationUploadsWithoutOverwrite(t *testing.T
 			t.Fatalf("review missing %q:\n%s", want, view)
 		}
 	}
-	m, cmd := m.updateTransferReview(key("enter"))
+	m, cmd := m.updateContent(key("enter"))
 	if cmd == nil || m.transfer.snap == nil {
 		t.Fatal("Enter did not start the upload")
 	}
@@ -118,7 +118,7 @@ func TestUploadReviewUnverifiableDestinationUploadsWithoutOverwrite(t *testing.T
 func TestUploadReviewUnverifiableDestinationExistsFailsWithoutOverwrite(t *testing.T) {
 	stub := &writeOnlyS3{putErr: awstest.APIErr("S3", "PutObject", "PreconditionFailed", "At least one of the pre-conditions you specified did not hold")}
 	m := uploadReviewModel(t, stub)
-	m, cmd := m.updateTransferReview(key("enter"))
+	m, cmd := m.updateContent(key("enter"))
 	msg := runTransfer(t, cmd)
 	m, _ = m.update(msg)
 	if reviewPopup(m) == nil || reviewPopup(m).err == nil {
@@ -129,7 +129,7 @@ func TestUploadReviewUnverifiableDestinationExistsFailsWithoutOverwrite(t *testi
 		t.Fatalf("refusal not explained:\n%s", view)
 	}
 	for _, k := range []tea.KeyMsg{key("enter"), key("o")} {
-		if _, cmd := m.updateTransferReview(k); cmd != nil {
+		if _, cmd := m.updateContent(k); cmd != nil {
 			t.Fatalf("%s retried after the destination was found to exist", k)
 		}
 	}
@@ -141,20 +141,20 @@ func TestUploadReviewExistingDestinationStillNeedsOverwriteConsent(t *testing.T)
 	if !reviewPopup(m).exists {
 		t.Fatal("existing destination not detected")
 	}
-	m, cmd := m.updateTransferReview(key("enter"))
+	m, cmd := m.updateContent(key("enter"))
 	if cmd != nil || m.transfer.snap != nil {
 		t.Fatal("Enter replaced an existing object without consent")
 	}
 	// Overwriting needs "yes" (it used to be the o key).
 	for _, k := range []string{"o", "y"} {
-		m, _ = m.updateTransferReview(key(k))
+		m, _ = m.updateContent(key(k))
 	}
-	m, cmd = m.updateTransferReview(key("enter"))
+	m, cmd = m.updateContent(key("enter"))
 	if cmd != nil || m.transfer.snap != nil {
 		t.Fatal("o or y replaced an existing object")
 	}
 	reviewPopup(m).overwrite.input.SetValue("Yes")
-	m, cmd = m.updateTransferReview(key("enter"))
+	m, cmd = m.updateContent(key("enter"))
 	if cmd == nil {
 		t.Fatal("explicit overwrite did not start")
 	}

@@ -251,7 +251,7 @@ func TestShareLinkStageCopiesCleanly(t *testing.T) {
 		m := newShare(nil, "example-bucket", a.buckets.browsePrefix+"report.pdf", "us-west-2")
 		m.stage = shareLink
 		m.result = awsClient.PresignedDownload{URL: link, EffectiveDuration: time.Hour, ExpiresAt: time.Now().Add(time.Hour)}
-		a.buckets.share = &m
+		a.buckets.popup = &m
 		view := a.View()
 		assertFixtureBounds(t, view, size[0], size[1])
 		lines := strings.Split(ansi.Strip(view), "\n")
