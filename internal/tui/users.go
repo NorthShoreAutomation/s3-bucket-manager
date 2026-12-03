@@ -342,6 +342,7 @@ func (m usersModel) update(msg tea.Msg) (usersModel, tea.Cmd) {
 	updated, cmd := m.updateContent(msg)
 	if updated.mode != previousMode {
 		updated.dialogOffset = 0
+		updated.discard = discardPrompt{}
 	}
 	return updated, cmd
 }

@@ -104,6 +104,8 @@ type bucketsModel struct {
 	deleteBucket             bucketItem
 	userPickerSource         []userItem
 	userPickerFilter         userFilter
+	// discard asks before Esc drops a typed bucket, folder or open name.
+	discard discardPrompt
 	// permFromPicker is set when the permission choice is step 2 of
 	// assigning a user picked from the list: Esc goes back to the list.
 	permFromPicker   bool
@@ -311,6 +313,7 @@ func (m bucketsModel) update(msg tea.Msg) (bucketsModel, tea.Cmd) {
 	updated, cmd := m.updateContent(msg)
 	if updated.mode != previousMode {
 		updated.dialogOffset = 0
+		updated.discard = discardPrompt{}
 	}
 	return updated, cmd
 }
@@ -962,6 +965,12 @@ func (m bucketsModel) openBucketNamed(name string) (bucketsModel, tea.Cmd) {
 }
 
 func (m bucketsModel) updateCreate(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
+	if handled, discard := m.discard.key(msg.String(), strings.TrimSpace(m.nameInput.Value()) != "" && !m.partialBucketCreated); handled {
+		if !discard {
+			return m, nil
+		}
+		msg = tea.KeyMsg{Type: tea.KeyEsc}
+	}
 	switch msg.String() {
 	case "enter":
 		if m.partialBucketCreated {
@@ -1349,6 +1358,12 @@ func (m bucketsModel) toggleSelected() (bucketsModel, tea.Cmd) {
 }
 
 func (m bucketsModel) updateDetailAddPrefix(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
+	if handled, discard := m.discard.key(msg.String(), strings.TrimSpace(m.prefixInput.Value()) != ""); handled {
+		if !discard {
+			return m, nil
+		}
+		msg = tea.KeyMsg{Type: tea.KeyEsc}
+	}
 	switch msg.String() {
 	case "enter":
 		name := strings.TrimSpace(m.prefixInput.Value())
@@ -1389,6 +1404,12 @@ func (m bucketsModel) updateDetailAddPrefix(msg tea.KeyMsg) (bucketsModel, tea.C
 }
 
 func (m bucketsModel) updateBrowseAddFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
+	if handled, discard := m.discard.key(msg.String(), strings.TrimSpace(m.prefixInput.Value()) != ""); handled {
+		if !discard {
+			return m, nil
+		}
+		msg = tea.KeyMsg{Type: tea.KeyEsc}
+	}
 	switch msg.String() {
 	case "enter":
 		raw := strings.TrimSpace(m.prefixInput.Value())

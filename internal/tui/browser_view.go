@@ -371,6 +371,9 @@ func (m bucketsModel) viewListDialog() string {
 			body += "\nThe bucket exists. Inspect Access before retrying setup."
 			footer = "Esc: Return and inspect created bucket"
 		}
+		if m.discard.asking {
+			return renderDialog(backdrop, panel{tabs: []string{title}, status: m.discard.status(), hints: discardHints}, body, width, height, 64, m.dialogOffset)
+		}
 	case bucketsConfirmDeleteNonEmpty:
 		extra := ""
 		if status := m.statusText(); status != "" {
@@ -382,6 +385,9 @@ func (m bucketsModel) viewListDialog() string {
 		title = "Open bucket"
 		body = m.openInput.View()
 		p := panel{tabs: []string{title}, hints: []keyHint{{"Enter", "open"}, {"Esc", "cancel"}}}
+		if m.discard.asking {
+			p.status, p.hints = m.discard.status(), discardHints
+		}
 		switch {
 		case m.openResolving:
 			p.status = m.spinner.View() + " Finding the bucket's region…"
@@ -526,7 +532,11 @@ func (m bucketsModel) viewDetailDialog() string {
 			body += "\n" + status
 		}
 		body += m.dialogNotice(dialogWidth(width, 64))
-		return renderDialog(backdrop, panel{tabs: []string{"New folder"}, footer: "Enter: Create folder  Esc: Cancel  PgUp/PgDn: Scroll"}, body, width, height, 64, m.dialogOffset)
+		p := panel{tabs: []string{"New folder"}, footer: "Enter: Create folder  Esc: Cancel  PgUp/PgDn: Scroll"}
+		if m.discard.asking {
+			p.status, p.hints = m.discard.status(), discardHints
+		}
+		return renderDialog(backdrop, p, body, width, height, 64, m.dialogOffset)
 	}
 	extra := ""
 	if status := m.statusText(); status != "" {

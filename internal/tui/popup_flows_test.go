@@ -642,3 +642,47 @@ func TestNewKeyCredentialsShowOverTheKeys(t *testing.T) {
 	a.users.mode = usersShowCreds
 	assertPopupOver(t, a.View(), "New credentials", "Access keys · demo-uploader")
 }
+
+func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
+	cases := []struct {
+		name  string
+		open  func(a *App)
+		mode  bucketsMode
+		after bucketsMode
+	}{
+		{"open by name", func(a *App) { setupBucketsList(a); step(a, key("o")) }, bucketsOpenByName, bucketsList},
+		{"create bucket", func(a *App) { setupBucketsList(a); step(a, key("c")) }, bucketsCreate, bucketsList},
+		{"new folder", func(a *App) { step(a, key("n")) }, bucketDetailAddFolder, bucketDetail},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a := layoutApp(100, 30)
+			c.open(&a)
+			if a.buckets.mode != c.mode {
+				t.Fatalf("mode %d, want %d", a.buckets.mode, c.mode)
+			}
+			// Empty: Esc closes at once.
+			step(&a, esc())
+			if a.buckets.mode != c.after {
+				t.Fatal("Esc on an empty field closes at once")
+			}
+			c.open(&a)
+			for _, r := range "abc" {
+				step(&a, key(string(r)))
+			}
+			step(&a, esc())
+			if a.buckets.mode != c.mode || !strings.Contains(ansi.Strip(a.View()), discardQuestion) {
+				t.Fatalf("Esc with typed text must ask:\n%s", ansi.Strip(a.View()))
+			}
+			step(&a, key("n"))
+			if a.buckets.mode != c.mode {
+				t.Fatal("n keeps editing")
+			}
+			step(&a, esc())
+			step(&a, key("y"))
+			if a.buckets.mode != c.after {
+				t.Fatal("y discards and closes")
+			}
+		})
+	}
+}

@@ -51,6 +51,12 @@ func (m bucketsModel) updateOpenByName(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if handled, discard := m.discard.key(msg.String(), strings.TrimSpace(m.openInput.Value()) != ""); handled {
+		if !discard {
+			return m, nil
+		}
+		msg = tea.KeyMsg{Type: tea.KeyEsc}
+	}
 	switch msg.String() {
 	case "esc":
 		m.mode = bucketsList
