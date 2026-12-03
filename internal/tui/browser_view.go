@@ -487,33 +487,6 @@ func folderName(key string) string {
 
 // --- Access ---
 
-// accessOrder lists detailCursor values in display order: the bucket row,
-// prefixes, then users.
-func (m bucketsModel) accessOrder() []int {
-	order := []int{0}
-	for i := range m.open.prefixes {
-		order = append(order, 1+len(m.open.users)+i)
-	}
-	for i := range m.open.users {
-		order = append(order, 1+i)
-	}
-	return order
-}
-
-// moveAccessCursor applies a navigation key to the Access cursor, in
-// display order (see listMove).
-func (m *bucketsModel) moveAccessCursor(key string) {
-	order := m.accessOrder()
-	pos := 0
-	for i, v := range order {
-		if v == m.detailCursor {
-			pos = i
-		}
-	}
-	pos, _ = listMove(key, pos, len(order), m.browseVisibleRows(), true)
-	m.detailCursor = order[pos]
-}
-
 // usersUnavailable reports whether the IAM user list could not be read.
 func (m bucketsModel) usersUnavailable() bool {
 	return m.errs.get(errUsers) != nil
@@ -560,7 +533,7 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	labelWidth = min(labelWidth, max(8, inner/2))
 	cursorLine := 0
 	row := func(index int, dot, label, value string) string {
-		if index == m.detailCursor {
+		if index == m.open.accessCursor {
 			lead := ansi.Strip(dot) + " "
 			if dot == "" {
 				lead = "  "
@@ -607,12 +580,12 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	default:
 		bucketText = "No managed public grant · public settings unknown"
 	}
-	if m.detailCursor == 0 {
+	if m.open.accessCursor == 0 {
 		cursorLine = len(lines)
 	}
 	lines = append(lines, row(0, stateDot(bucketState), "Bucket", bucketText))
 	for i, p := range m.open.prefixes {
-		index := 1 + len(m.open.users) + i
+		index := 1 + i
 		state, text := dotUnknown, "Unknown"
 		if b.policyKnown {
 			text = "Private · no managed public grant"
@@ -623,7 +596,7 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 				state, text, public = dotPublic, "Public · managed public grant", true
 			}
 		}
-		if index == m.detailCursor {
+		if index == m.open.accessCursor {
 			cursorLine = len(lines)
 		}
 		lines = append(lines, row(index, stateDot(state), p.label(), text))
@@ -645,10 +618,11 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	}
 	if !m.open.usersLoading {
 		for i, u := range m.open.users {
-			if 1+i == m.detailCursor {
+			index := 1 + len(m.open.prefixes) + i
+			if index == m.open.accessCursor {
 				cursorLine = len(lines)
 			}
-			lines = append(lines, row(1+i, "", u.label(), permissionLabel(u.permission)))
+			lines = append(lines, row(index, "", u.label(), permissionLabel(u.permission)))
 		}
 	}
 	if public {

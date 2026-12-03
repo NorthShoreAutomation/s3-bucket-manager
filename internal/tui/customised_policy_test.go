@@ -59,7 +59,7 @@ func TestPrivateToggleWithoutGrantSaysNothingChanged(t *testing.T) {
 	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-east-1", policyKnown: true}}...)
 	openListed(&m)
 	m.open.prefixes = []prefixItem{{prefix: "docs/", isPublic: true}} // stale: the grant is already gone
-	m.detailCursor = 1
+	m.open.accessCursor = 1
 	m, _ = m.toggleSelected()
 	if m.confirm.run == nil {
 		t.Fatal("toggle did not reach its confirmation")

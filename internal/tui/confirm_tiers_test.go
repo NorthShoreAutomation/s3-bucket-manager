@@ -159,7 +159,7 @@ func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 	m := filesModel("a.txt")
 	goToTab(&m, 1)
 	m.open.users = []bucketUserItem{{"alice", model.PermRead}}
-	m.detailCursor = 1
+	m.open.accessCursor = 1
 	m, _ = m.update(key("x"))
 	if m.mode != bucketDetailConfirmRemoveUser {
 		t.Fatalf("x did not open the confirmation: %v", m.mode)

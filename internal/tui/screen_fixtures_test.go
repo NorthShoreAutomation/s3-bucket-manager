@@ -31,7 +31,7 @@ func screenFixture(width, height int) App {
 	a.buckets.prefixInput.SetValue("new-folder")
 	a.buckets.nameInput.SetValue("new-example-bucket")
 	a.buckets.confirm.field.input.SetValue("example-bucket")
-	a.buckets.detailCursor = 1
+	a.buckets.open.accessCursor = 1
 	a.users.detailUser = "sample-user"
 	a.users.detailKnown = true
 	a.users.pendingBucket = "example-bucket"

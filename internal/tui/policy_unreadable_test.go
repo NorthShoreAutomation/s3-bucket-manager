@@ -121,7 +121,7 @@ func TestUnreadablePolicyKeepsPrefixesAsUnknown(t *testing.T) {
 	}
 
 	// The edit guard still blocks changes.
-	app.buckets.detailCursor = 1
+	app.buckets.open.accessCursor = 1
 	updated, _ := app.buckets.toggleSelected()
 	if updated.errs.get(errAccess) == nil || updated.mode == bucketDetailConfirm {
 		t.Fatal("edit guard must block changes while the policy is unknown")

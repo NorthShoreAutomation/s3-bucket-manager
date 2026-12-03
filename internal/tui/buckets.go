@@ -117,7 +117,6 @@ type bucketsModel struct {
 	spinner        spinner.Model
 
 	// Detail view fields
-	detailCursor  int             // cursor position in detail view (0 = bucket row, 1+ = users, then prefixes)
 	prefixInput   textinput.Model // for adding new prefixes
 	detailMessage string          // status message in detail view
 	accessNote    string          // boxed note on Access: the self-read note of the last edit
@@ -465,7 +464,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		if msg.bucket != m.currentBucketName() || !m.open.prefixLoad.current(msg.request) {
 			return m, nil
 		}
-		m.open.prefixes = msg.prefixes
+		m.open.setPrefixes(msg.prefixes)
 		m.open.bucket.managedPublic = msg.rootPublic
 		m.open.bucket.managedCustomised = msg.rootCustomised
 		m.open.bucket.policyKnown = msg.known
@@ -842,67 +841,6 @@ func (m bucketsModel) updateCreate(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 
 // --- Detail view updates ---
 
-// accessSection is a part of the Access tab's list.
-type accessSection string
-
-const (
-	sectionBucket   accessSection = "bucket"   // the bucket's public access row
-	sectionUsers    accessSection = "users"    // the managed users with access
-	sectionPrefixes accessSection = "prefixes" // the folders
-)
-
-// cursorSection is the part of the Access list the cursor is in.
-// cursorRowKind is the kind of Access row under the cursor.
-func (m bucketsModel) cursorRowKind() rowKind {
-	if m.cursorSection() == sectionUsers {
-		return userRow
-	}
-	return policyRow
-}
-
-func (m bucketsModel) cursorSection() accessSection {
-	if m.detailCursor == 0 {
-		return sectionBucket
-	}
-	if m.detailCursor <= len(m.open.users) {
-		return sectionUsers
-	}
-	return sectionPrefixes
-}
-
-// setBucketUsers replaces the users with access, keeping the Access cursor
-// on the same row: the bucket, the same folder, or the same user. A removed
-// user leaves the cursor on the row that took its place.
-func (m *bucketsModel) setBucketUsers(users []bucketUserItem) {
-	section, user, prefix := m.cursorSection(), m.userIndex(), m.prefixIndex()
-	focused := ""
-	if section == sectionUsers {
-		focused = m.open.users[user].username
-	}
-	m.open.users = users
-	switch section {
-	case sectionPrefixes:
-		m.detailCursor = 1 + len(users) + prefix
-	case sectionUsers:
-		m.detailCursor = min(m.detailCursor, len(users))
-		for i, u := range users {
-			if u.username == focused {
-				m.detailCursor = 1 + i
-			}
-		}
-	}
-}
-
-// userIndex returns the index into bucketUsers for the current cursor position.
-func (m bucketsModel) userIndex() int {
-	return m.detailCursor - 1
-}
-
-// prefixIndex returns the index into prefixes for the current cursor position.
-func (m bucketsModel) prefixIndex() int {
-	return m.detailCursor - 1 - len(m.open.users)
-}
-
 func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	if m.popup != nil || m.transfer.active() || m.bulkDelete.running {
 		return m.updateBrowse(msg)
@@ -931,7 +869,7 @@ func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	}
 	switch msg.String() {
 	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
-		m.moveAccessCursor(msg.String())
+		m.open.moveAccessCursor(msg.String(), m.browseVisibleRows())
 	case "e", "enter":
 		if m.cursorSection() == sectionUsers {
 			idx := m.userIndex()
@@ -1126,7 +1064,7 @@ func (m bucketsModel) toggleSelected() (bucketsModel, tea.Cmd) {
 	}
 	prefix := ""
 	current := bucket.managedPublic
-	if m.detailCursor > len(m.open.users) {
+	if m.cursorSection() == sectionPrefixes {
 		idx := m.prefixIndex()
 		if idx < 0 || idx >= len(m.open.prefixes) {
 			return m, nil

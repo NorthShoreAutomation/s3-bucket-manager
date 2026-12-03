@@ -25,6 +25,9 @@ type openBucket struct {
 	policyNote   string           // why the bucket policy state is unknown; empty when known or not loaded
 	users        []bucketUserItem // the managed users with access
 	usersLoading bool
+	// accessCursor is the Access row under the cursor, in display order:
+	// 0 is the bucket, then the folders, then the users.
+	accessCursor int
 	// The latest read of each kind; a zero value drops every result, so
 	// results still on their way for a bucket that was left never land.
 	prefixLoad, usersLoad, metadataLoad latest
@@ -81,7 +84,6 @@ func (m bucketsModel) openBucketNamed(name string) (bucketsModel, tea.Cmd) {
 	m.open = openBucket{bucket: m.items[m.list.cursor], usersLoading: true}
 	m.open.bucket.policyKnown = false
 	m.files = fileBrowser{}
-	m.detailCursor = 0
 	m.setDetailMessage("")
 	m.popup = nil
 	m.errs.clear(bucketErrorKinds...)
