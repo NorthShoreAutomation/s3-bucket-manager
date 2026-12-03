@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -198,16 +197,9 @@ func (browseDeniedS3) ListBuckets(context.Context, *s3.ListBucketsInput, ...func
 	return nil, awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
 }
 
-// usersDeniedIAM denies every user listing.
-type usersDeniedIAM struct{ awsClient.IAMAPI }
-
-func (usersDeniedIAM) ListUsers(context.Context, *iam.ListUsersInput, ...func(*iam.Options)) (*iam.ListUsersOutput, error) {
-	return nil, awstest.Denied("IAM", "ListUsers", "iam:ListUsers")
-}
-
 func deniedApp(t *testing.T) *App {
 	t.Helper()
-	app := NewApp(&awsClient.Client{S3: browseDeniedS3{}, IAM: usersDeniedIAM{}})
+	app := NewApp(&awsClient.Client{S3: browseDeniedS3{}, IAM: selfReadIAM{}})
 	step(&app, tea.WindowSizeMsg{Width: 100, Height: 30})
 	setBuckets(&app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	app.buckets.mode = bucketDetail

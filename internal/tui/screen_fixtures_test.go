@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,9 +8,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	awssdk "github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/iam"
-	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
@@ -293,20 +289,8 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 	}
 }
 
-type fixtureIAM struct{ awsClient.IAMAPI }
-
-func (*fixtureIAM) ListUsers(context.Context, *iam.ListUsersInput, ...func(*iam.Options)) (*iam.ListUsersOutput, error) {
-	return &iam.ListUsersOutput{Users: []iamtypes.User{{UserName: awssdk.String("sample-user")}}}, nil
-}
-func (*fixtureIAM) ListUserTags(context.Context, *iam.ListUserTagsInput, ...func(*iam.Options)) (*iam.ListUserTagsOutput, error) {
-	return &iam.ListUserTagsOutput{Tags: []iamtypes.Tag{{Key: awssdk.String("s3m:managed"), Value: awssdk.String("true")}}}, nil
-}
-func (*fixtureIAM) ListAccessKeys(context.Context, *iam.ListAccessKeysInput, ...func(*iam.Options)) (*iam.ListAccessKeysOutput, error) {
-	return &iam.ListAccessKeysOutput{}, nil
-}
-
 func TestUserLoadFinishesAfterSwitchingToBuckets(t *testing.T) {
-	a := NewApp(&awsClient.Client{IAM: &fixtureIAM{}})
+	a := NewApp(&awsClient.Client{IAM: &fakeIAM{users: []string{"sample-user"}}})
 	cmd := step(&a, key("U"))
 	if cmd == nil || a.users.listRequest == 0 {
 		t.Fatal("opening users must retain the new request identity")

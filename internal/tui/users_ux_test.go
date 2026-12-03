@@ -10,59 +10,15 @@ import (
 	"time"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/iam"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
-	"github.com/aws/smithy-go"
 	tea "github.com/charmbracelet/bubbletea"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
 )
 
-type userServiceMock struct {
-	awsClient.IAMAPI
-	created    int
-	policies   int
-	policyErr  error
-	policyFunc func(context.Context) error
-	keys       []iamtypes.AccessKeyMetadata
-	deleted    int
-}
-
-// ListUserTags marks every user as managed by s3m.
-func (m *userServiceMock) ListUserTags(context.Context, *iam.ListUserTagsInput, ...func(*iam.Options)) (*iam.ListUserTagsOutput, error) {
-	return &iam.ListUserTagsOutput{Tags: []iamtypes.Tag{{Key: awssdk.String("s3m:managed"), Value: awssdk.String("true")}}}, nil
-}
-
-// GetUserPolicy reports that the user has no s3m policy yet.
-func (m *userServiceMock) GetUserPolicy(context.Context, *iam.GetUserPolicyInput, ...func(*iam.Options)) (*iam.GetUserPolicyOutput, error) {
-	return nil, &smithy.GenericAPIError{Code: "NoSuchEntity", Message: "none"}
-}
-
-func (m *userServiceMock) ListUsers(context.Context, *iam.ListUsersInput, ...func(*iam.Options)) (*iam.ListUsersOutput, error) {
-	return &iam.ListUsersOutput{}, nil
-}
-func (m *userServiceMock) CreateAccessKey(context.Context, *iam.CreateAccessKeyInput, ...func(*iam.Options)) (*iam.CreateAccessKeyOutput, error) {
-	m.created++
-	return nil, errors.New("unexpected key creation")
-}
-func (m *userServiceMock) PutUserPolicy(ctx context.Context, _ *iam.PutUserPolicyInput, _ ...func(*iam.Options)) (*iam.PutUserPolicyOutput, error) {
-	m.policies++
-	if m.policyFunc != nil {
-		return nil, m.policyFunc(ctx)
-	}
-	return nil, m.policyErr
-}
-func (m *userServiceMock) ListAccessKeys(context.Context, *iam.ListAccessKeysInput, ...func(*iam.Options)) (*iam.ListAccessKeysOutput, error) {
-	return &iam.ListAccessKeysOutput{AccessKeyMetadata: m.keys}, nil
-}
-func (m *userServiceMock) DeleteAccessKey(context.Context, *iam.DeleteAccessKeyInput, ...func(*iam.Options)) (*iam.DeleteAccessKeyOutput, error) {
-	m.deleted++
-	return &iam.DeleteAccessKeyOutput{}, nil
-}
-
 func TestUserRefreshDoesNotCreateKey(t *testing.T) {
-	service := &userServiceMock{}
+	service := &fakeIAM{}
 	m := newUsersModel(&awsClient.Client{IAM: service})
 	m.loading = false
 	m.items = []userItem{{name: "alice"}}
@@ -74,7 +30,7 @@ func TestUserRefreshDoesNotCreateKey(t *testing.T) {
 		t.Fatal("refresh must not advertise key creation")
 	}
 	updated, _ = updated.update(cmd())
-	if updated.loading || service.created != 0 {
+	if created, _ := service.counts(); updated.loading || created != 0 {
 		t.Fatal("refresh created a credential or failed to complete")
 	}
 }
@@ -110,14 +66,14 @@ func TestUserFilterMatchesBucketPickerNames(t *testing.T) {
 }
 
 func TestPermissionFailureKeepsConfirmedStateAndRetry(t *testing.T) {
-	service := &userServiceMock{policyErr: errors.New("denied")}
+	service := &fakeIAM{putErr: errors.New("denied")}
 	m := newUsersModel(&awsClient.Client{IAM: service})
 	m.mode = usersDetail
 	m.detailUser = "alice"
 	m.detailAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}
 	m, _ = m.update(key("enter"))
 	m, _ = m.update(key("3"))
-	if service.policies != 0 || m.detailAccess[0].Permission != model.PermRead {
+	if len(service.putUsers()) != 0 || m.detailAccess[0].Permission != model.PermRead {
 		t.Fatal("permission choice mutated service or confirmed state")
 	}
 	// Changing an existing grant needs "yes".
@@ -127,7 +83,7 @@ func TestPermissionFailureKeepsConfirmedStateAndRetry(t *testing.T) {
 	m.confirmField.input.SetValue("yes")
 	m, cmd := m.update(key("enter"))
 	m, _ = m.update(cmd())
-	if service.policies != 1 || m.detailAccess[0].Permission != model.PermRead || !m.detailError || m.mutating {
+	if len(service.putUsers()) != 1 || m.detailAccess[0].Permission != model.PermRead || !m.detailError || m.mutating {
 		t.Fatal("failed apply must retain old access and allow retry")
 	}
 	if _, cmd = m.update(key("enter")); cmd == nil {
@@ -176,7 +132,7 @@ func TestCredentialCopyFailureKeepsSecretForRetry(t *testing.T) {
 }
 
 func TestCredentialDoneClearsSecretAfterAcknowledgement(t *testing.T) {
-	m := newUsersModel(&awsClient.Client{IAM: &userServiceMock{}})
+	m := newUsersModel(&awsClient.Client{IAM: &fakeIAM{}})
 	m.mode = usersShowCreds
 	m.creds = newCredentials("alice", "key", "secret")
 	m, _ = m.update(key("enter"))
@@ -287,7 +243,7 @@ func TestUnavailableUserPolicyCannotBeOverwritten(t *testing.T) {
 }
 
 func TestUserMutationCancellationWaitsForResult(t *testing.T) {
-	service := &userServiceMock{policyFunc: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }}
+	service := &fakeIAM{putFunc: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }}
 	m := newUsersModel(&awsClient.Client{IAM: service})
 	m.mode = usersDetailReview
 	m.detailUser = "alice"
@@ -325,7 +281,7 @@ func TestUserCancellationRetainsSecretProducedBeforeCompletion(t *testing.T) {
 }
 
 func TestKeyDeletionRechecksInactiveStatusBeforeDelete(t *testing.T) {
-	service := &userServiceMock{keys: []iamtypes.AccessKeyMetadata{{AccessKeyId: awssdk.String("selected"), Status: iamtypes.StatusTypeActive}}}
+	service := &fakeIAM{keys: []iamtypes.AccessKeyMetadata{{AccessKeyId: awssdk.String("selected"), Status: iamtypes.StatusTypeActive}}}
 	m := newUsersModel(&awsClient.Client{IAM: service})
 	m.mode = usersKeyDelete
 	m.detailUser = "alice"
@@ -334,7 +290,7 @@ func TestKeyDeletionRechecksInactiveStatusBeforeDelete(t *testing.T) {
 	m.confirmField.input.SetValue("cted")
 	m, cmd := m.update(key("enter"))
 	m, _ = m.update(cmd())
-	if service.deleted != 0 || !m.detailError {
+	if _, deleted := service.counts(); deleted != 0 || !m.detailError {
 		t.Fatal("a key reactivated after review must not be deleted")
 	}
 }

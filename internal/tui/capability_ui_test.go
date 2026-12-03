@@ -1,14 +1,9 @@
 package tui
 
 import (
-	"context"
 	"strings"
-	"sync"
 	"testing"
 
-	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/iam"
-	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
@@ -123,35 +118,8 @@ func TestShareWarnsWhenDownloadIsDenied(t *testing.T) {
 	}
 }
 
-// refreshIAM lists two managed users with s3m policies and records the
-// policies written back.
-type refreshIAM struct {
-	awsClient.IAMAPI
-	mu  sync.Mutex
-	put []string
-}
-
-func (*refreshIAM) ListUsers(context.Context, *iam.ListUsersInput, ...func(*iam.Options)) (*iam.ListUsersOutput, error) {
-	return &iam.ListUsersOutput{Users: []iamtypes.User{{UserName: sdkaws.String("alice")}, {UserName: sdkaws.String("bob")}}}, nil
-}
-
-func (*refreshIAM) ListUserTags(context.Context, *iam.ListUserTagsInput, ...func(*iam.Options)) (*iam.ListUserTagsOutput, error) {
-	return &iam.ListUserTagsOutput{Tags: []iamtypes.Tag{{Key: sdkaws.String("s3m:managed"), Value: sdkaws.String("true")}}}, nil
-}
-
-func (*refreshIAM) GetUserPolicy(context.Context, *iam.GetUserPolicyInput, ...func(*iam.Options)) (*iam.GetUserPolicyOutput, error) {
-	return &iam.GetUserPolicyOutput{PolicyDocument: sdkaws.String(rwPolicy)}, nil
-}
-
-func (r *refreshIAM) PutUserPolicy(_ context.Context, in *iam.PutUserPolicyInput, _ ...func(*iam.Options)) (*iam.PutUserPolicyOutput, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.put = append(r.put, sdkaws.ToString(in.UserName))
-	return &iam.PutUserPolicyOutput{}, nil
-}
-
 func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
-	fake := &refreshIAM{}
+	fake := &fakeIAM{users: []string{"alice", "bob"}, policy: rwPolicy}
 	m := newUsersModel(&awsClient.Client{IAM: fake})
 	m.loading = false
 	m.items = []userItem{{name: "alice"}, {name: "bob"}}
@@ -168,7 +136,7 @@ func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
 	}
 	var cmd tea.Cmd
 	m, cmd = m.update(key("enter"))
-	if cmd != nil || m.mutating || len(fake.put) != 0 {
+	if cmd != nil || m.mutating || len(fake.putUsers()) != 0 {
 		t.Fatal("refresh ran without typing REFRESH")
 	}
 	m.confirmField.input.SetValue("REFRESH")
@@ -177,7 +145,7 @@ func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
 		t.Fatal("REFRESH did not start the refresh")
 	}
 	m, _ = m.update(cmd())
-	if len(fake.put) != 2 || m.mode != usersList || m.message != "Refreshed s3m policies for 2 managed users." {
-		t.Fatalf("put %v, mode %v, message %q", fake.put, m.mode, m.message)
+	if len(fake.putUsers()) != 2 || m.mode != usersList || m.message != "Refreshed s3m policies for 2 managed users." {
+		t.Fatalf("put %v, mode %v, message %q", fake.putUsers(), m.mode, m.message)
 	}
 }
