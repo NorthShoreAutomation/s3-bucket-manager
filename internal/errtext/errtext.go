@@ -28,7 +28,9 @@ func Line(err error, retry string) string {
 	if err == nil {
 		return ""
 	}
-	return strings.TrimSpace(oneLine(line(err, retry)))
+	// line scrubs what it takes from err, but an identifier can be split
+	// across a %w boundary, so the assembled line is scrubbed again.
+	return strings.TrimSpace(scrub(line(err, retry)))
 }
 
 func line(err error, retry string) string {
@@ -201,7 +203,8 @@ func IsAWS(err error) bool {
 
 // peel keeps the text a wrapper adds around the errors it wraps and words
 // each wrapped error with line. It fails when the wrapped text cannot be
-// found in the wrapper's text.
+// found in the wrapper's text. The wrapper text is not scrubbed here: an
+// identifier can straddle the boundary, so Line scrubs the whole line.
 func peel(err error, retry string) (string, bool) {
 	var inner []error
 	switch w := err.(type) {
@@ -227,14 +230,14 @@ func peel(err error, retry string) (string, bool) {
 		if i == 0 && IsAWS(e) {
 			literal = dropRestated(literal)
 		}
-		b.WriteString(scrub(literal))
+		b.WriteString(literal) // Line scrubs the assembled text
 		b.WriteString(line(e, retry))
 		text = text[at+len(raw):]
 		if strings.HasSuffix(b.String(), ".") {
 			text = strings.TrimPrefix(text, ".")
 		}
 	}
-	b.WriteString(scrub(text))
+	b.WriteString(text)
 	return b.String(), true
 }
 

@@ -295,3 +295,18 @@ func TestIsAWS(t *testing.T) {
 		t.Fatal("a local error is not an AWS error")
 	}
 }
+
+// Identifiers split across a %w boundary are caught once the line is
+// assembled.
+func TestLineScrubsIdentifiersAcrossWrapBoundaries(t *testing.T) {
+	cases := map[string]error{
+		"account": fmt.Errorf("account 1234%w", errors.New("56789012 is not allowed")),
+		"arn":     fmt.Errorf("denied for arn:aws:%w", errors.New("iam::123456789012:user/alice")),
+	}
+	for name, err := range cases {
+		got := Line(err, "retry")
+		if strings.Contains(got, "123456789012") || strings.Contains(got, "56789012") || strings.Contains(got, "arn:aws") || strings.Contains(got, "user/alice") {
+			t.Errorf("%s: identifier on screen: %q", name, got)
+		}
+	}
+}
