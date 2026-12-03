@@ -167,8 +167,8 @@ func (e accessEdit) frame(m usersModel) popupFrame {
 			f.hints = permissionHints
 			return f
 		}
-		f.lines = m.pickerLines(e.picker, e.who(m), nil)
-		f.hints = m.pickerHints(e.picker)
+		f.lines = m.pickerLines(e.picker, e.who(m), nil, m.detail.loading)
+		f.hints = m.pickerHints(e.picker, m.detail.loading)
 		return f
 	}
 	return popupFrame{title: "Change access", size: popupMedium, keepLast: true, cursor: -1, offset: e.offset,

@@ -178,8 +178,8 @@ func pickerCursor(m usersModel) int { return pickerOf(m).cursor }
 // pickerBuckets is the buckets the bucket picker offers.
 func pickerBuckets(m usersModel) []bucketItem { return pickerOf(m).items }
 
-// pickerLoading reports whether the bucket picker is loading.
-func pickerLoading(m usersModel) bool { return pickerOf(m).loading }
+// pickerBusy reports whether the bucket picker's own list is loading.
+func pickerBusy(m usersModel) bool { return pickerOf(m).loading }
 
 // pickerRequest is the bucket picker's newest request.
 func pickerRequest(m usersModel) uint64 { return uint64(pickerOf(m).load) }

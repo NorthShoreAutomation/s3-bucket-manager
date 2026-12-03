@@ -432,8 +432,8 @@ func TestCreateBucketPickerDoesNotUseDetailAccessFilter(t *testing.T) {
 	setPickerRequest(&m, id)
 	m, _ = m.update(usersResultMsg{id: id, kind: resultBuckets,
 		buckets: []bucketItem{{name: "bucket-a"}, {name: "bucket-b"}}})
-	if pickerLoading(m) || len(pickerBuckets(m)) != 2 {
-		t.Fatalf("create picker: loading=%v buckets=%#v", pickerLoading(m), pickerBuckets(m))
+	if pickerBusy(m) || len(pickerBuckets(m)) != 2 {
+		t.Fatalf("create picker: loading=%v buckets=%#v", pickerBusy(m), pickerBuckets(m))
 	}
 }
 

@@ -171,8 +171,8 @@ func (w newUserWizard) frame(m usersModel) popupFrame {
 		}
 	case stepBucket:
 		f.offset = 0
-		f.lines = m.pickerLines(w.picker, w.who(), m.listErr())
-		f.hints = m.pickerHints(w.picker)
+		f.lines = m.pickerLines(w.picker, w.who(), m.listErr(), false)
+		f.hints = m.pickerHints(w.picker, false)
 	case stepPermission:
 		f.lines = permissionPicker(w.username(), w.bucket, "", w.permission, inner)
 		f.hints = permissionHints

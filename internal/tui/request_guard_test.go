@@ -35,7 +35,7 @@ const current, stale = 5, 4
 // of it.
 func usersState(m usersModel) string {
 	return fmt.Sprintf("mode=%d loading=%v/%v/%v/%v mutating=%v items=%v access=%v buckets=%v keys=%v picker=%v msg=%q detail=%q creds=%v",
-		usersModeOf(m), m.list.loading, m.detail.loading, m.keys.loading, pickerLoading(m), m.mutation.running, m.list.items, m.detail.items, pickerBuckets(m), m.keys.items,
+		usersModeOf(m), m.list.loading, m.detail.loading, m.keys.loading, pickerBusy(m), m.mutation.running, m.list.items, m.detail.items, pickerBuckets(m), m.keys.items,
 		m.errs.get(errUserPicker), m.message, m.detailMessage, m.creds.username)
 }
 

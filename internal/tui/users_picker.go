@@ -118,16 +118,14 @@ func (m usersModel) pickerRows(p bucketPicker, who string, err error) int {
 	return max(1, bodyRows(popupMedium, width, height, false)-len(m.pickerHead(p, who, err, popupInner(popupMedium, width)))-1)
 }
 
-// pickerLoading reports whether p, or the access it adds to, is loading.
-func (m usersModel) pickerLoading(p bucketPicker) bool { return p.loading || m.detail.loading }
-
 // pickerLines is a bucket picker popup's body: the head, then the buckets
-// around the cursor and where the list is.
-func (m usersModel) pickerLines(p bucketPicker, who string, err error) []string {
+// around the cursor and where the list is. waiting says something besides
+// the bucket list, such as the access being added to, is still loading.
+func (m usersModel) pickerLines(p bucketPicker, who string, err error, waiting bool) []string {
 	width, _ := m.size()
 	inner := popupInner(popupMedium, width)
 	lines := m.pickerHead(p, who, err, inner)
-	if m.pickerLoading(p) {
+	if p.loading || waiting {
 		return append(lines, "Loading buckets...")
 	}
 	indices := p.indices()
@@ -152,11 +150,11 @@ func (m usersModel) pickerLines(p bucketPicker, who string, err error) []string 
 }
 
 // pickerHints are a bucket picker's keys.
-func (m usersModel) pickerHints(p bucketPicker) []keyHint {
+func (m usersModel) pickerHints(p bucketPicker, waiting bool) []keyHint {
 	if hints := filterHints(p.filter.active); hints != nil {
 		return hints
 	}
-	if m.pickerLoading(p) {
+	if p.loading || waiting {
 		return []keyHint{{"r", "retry"}, {"Esc", "back"}}
 	}
 	return []keyHint{{"Enter", "select"}, {"/", "filter"}, {"r", "refresh"}, {"Esc", "back"}}
