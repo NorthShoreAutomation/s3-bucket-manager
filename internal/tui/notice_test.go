@@ -53,7 +53,7 @@ func TestDenialsRenderAsNoticesAndOtherErrorsAsALine(t *testing.T) {
 		{"files action", func(a *App, err error) { a.buckets.errs.set(errDelete, err) }},
 		{"access action", func(a *App, err error) {
 			a.buckets.errs.clear(errUsers)
-			a.buckets.items[0].policyKnown, a.buckets.policyNote = true, ""
+			a.buckets.items[0].policyKnown, a.buckets.open.policyNote = true, ""
 			step(a, key("tab"))
 			a.buckets.errs.set(errAccess, err)
 		}},

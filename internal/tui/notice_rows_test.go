@@ -65,9 +65,9 @@ func TestCursorStaysAboveAPinnedNotice(t *testing.T) {
 		}},
 		{"access tab", func(a *App) string {
 			accessReadableScene(a)
-			a.buckets.bucketUsers = nil
+			a.buckets.open.users = nil
 			for i := range 40 {
-				a.buckets.bucketUsers = append(a.buckets.bucketUsers, bucketUserItem{fmt.Sprintf("user-%02d", i), model.PermRead})
+				a.buckets.open.users = append(a.buckets.open.users, bucketUserItem{fmt.Sprintf("user-%02d", i), model.PermRead})
 			}
 			step(a, key("end"))
 			a.buckets.errs.set(errAccess, denied)

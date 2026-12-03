@@ -329,7 +329,7 @@ func (m *bucketsModel) scheduleFocusCheck() tea.Cmd {
 // focusCheck runs the checks for the folder the cursor rested on, unless the
 // cursor moved since.
 func (m bucketsModel) focusCheck(msg folderFocusMsg) tea.Cmd {
-	if !m.focusPause.current(msg.id) || m.mode != bucketDetail || m.detailTab != 0 {
+	if !m.focusPause.current(msg.id) || m.mode != bucketDetail || m.open.tab != tabFiles {
 		return nil
 	}
 	if m.browse.cursor < 0 || m.browse.cursor >= len(m.browseItems) || m.currentBucketName() != msg.bucket {

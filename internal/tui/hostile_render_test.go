@@ -69,6 +69,9 @@ func hostilize(a *App) {
 		b.items[i].access = hostile("level")
 	}
 	setBuckets(b, b.items...)
+	if o := openItem(b); o.name != "" {
+		o.name, o.region, o.access = hostile(o.name), hostile("region"), hostile("level")
+	}
 	b.browsePrefix = hostile("folder") + "/" + hostile("sub") + "/"
 	for i := range b.browseItems {
 		name := hostile(b.browseItems[i].Name)
@@ -76,11 +79,11 @@ func hostilize(a *App) {
 		b.browseItems[i].Key = b.browsePrefix + name
 	}
 	setBrowse(b, b.browseItems...)
-	for i := range b.prefixes {
-		b.prefixes[i].prefix = hostile(b.prefixes[i].prefix) + "/"
+	for i := range b.open.prefixes {
+		b.open.prefixes[i].prefix = hostile(b.open.prefixes[i].prefix) + "/"
 	}
-	for i := range b.bucketUsers {
-		b.bucketUsers[i].username = hostile(b.bucketUsers[i].username)
+	for i := range b.open.users {
+		b.open.users[i].username = hostile(b.open.users[i].username)
 	}
 	for i := range b.availableUsers {
 		b.availableUsers[i].name = hostile(b.availableUsers[i].name)
@@ -98,7 +101,7 @@ func hostilize(a *App) {
 	b.detailMessage = hostile("detail message")
 	b.deleteProgress = hostile("progress")
 	b.listNote = hostile("note")
-	b.policyNote = hostile("policy note")
+	b.open.policyNote = hostile("policy note")
 	b.filePanelNote = hostile("file note")
 	b.transferLabel = hostile("Uploading")
 	b.errs.set(errOther, hostileError())

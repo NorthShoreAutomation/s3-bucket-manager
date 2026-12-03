@@ -769,8 +769,8 @@ func selectedAccessRow(t *testing.T, a App) string {
 func TestAccessUpdateKeepsTheCursorOnItsFolderRow(t *testing.T) {
 	a := layoutApp(120, 35)
 	a.buckets.errs.clear(errUsers)
-	a.buckets.items[0].policyKnown = true
-	a.buckets.bucketUsers = []bucketUserItem{{username: "alice", permission: model.PermRead}}
+	openItem(&a.buckets).policyKnown = true
+	a.buckets.open.users = []bucketUserItem{{username: "alice", permission: model.PermRead}}
 	step(&a, key("tab"))
 	step(&a, key("j"))
 	step(&a, key("j"))

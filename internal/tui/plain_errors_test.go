@@ -194,7 +194,7 @@ func deniedApp(t *testing.T) *App {
 	setBuckets(&app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	openListed(&app.buckets)
 	app.buckets.loading = false
-	app.buckets.bucketUsersLoading = false
+	app.buckets.open.usersLoading = false
 	return &app
 }
 
@@ -262,7 +262,7 @@ func TestErrorDetailsShowTheCallAndCloseToThePlainLine(t *testing.T) {
 
 func TestAccessErrorStaysOnAccessTabAndClearsOnLoad(t *testing.T) {
 	app := deniedApp(t)
-	request := app.buckets.prefixLoad.next()
+	request := app.buckets.open.prefixLoad.next()
 	step(app, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: errPrefixes, bucket: "bucket-a", request: request})
 	if plain := ansi.Strip(app.View()); strings.Contains(plain[strings.Index(plain, "\n"):], "not permitted") {
 		t.Fatalf("Access error shown on Files:\n%s", plain)

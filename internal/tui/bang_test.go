@@ -36,7 +36,7 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 		{"access", func(a *App) { goToTab(&a.buckets, 1); a.buckets.errs.set(errPrefixes, denied) }, "", "DeleteObject"},
 		{"access listing denied", func(a *App) {
 			goToTab(&a.buckets, 1)
-			step(a, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: errPrefixes, bucket: "demo-media-archive", request: a.buckets.prefixLoad.next()})
+			step(a, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: errPrefixes, bucket: "demo-media-archive", request: a.buckets.open.prefixLoad.next()})
 		}, "List files not permitted", "ListObjectsV2"},
 		{"users", func(a *App) {
 			layoutSceneNamed(t, "users-list").setup(a)
@@ -136,7 +136,7 @@ func TestEStillEditsOnAccessAndUsers(t *testing.T) {
 	}
 	b := layoutApp(100, 30)
 	goToTab(&b.buckets, 1)
-	b.buckets.items[0].policyKnown = true
+	openItem(&b.buckets).policyKnown = true
 	b.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&b, key("e"))
 	if detailsOpen(b) || b.buckets.mode != bucketDetailConfirm {

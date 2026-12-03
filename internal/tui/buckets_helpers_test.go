@@ -13,6 +13,9 @@ import (
 // would, without loading anything.
 func openListed(m *bucketsModel) {
 	m.mode = bucketDetail
+	if m.list.cursor >= 0 && m.list.cursor < len(m.items) {
+		m.open.bucket = m.items[m.list.cursor]
+	}
 }
 
 // openTestBucket lists item, unless a bucket of that name is listed, and
@@ -32,7 +35,7 @@ func openTestBucket(m *bucketsModel, item bucketItem) {
 
 // goToTab shows tab (0 Files, 1 Access, 2 Details) of the open bucket.
 func goToTab(m *bucketsModel, tab int) {
-	m.detailTab = tab
+	m.open.tab = tab
 }
 
 // reviewPopup is the open upload or download review, or nil.
@@ -52,3 +55,6 @@ func uploadChooserOpen(m bucketsModel) bool { return m.uploadChooser }
 
 // pickerOpen reports whether the local file picker is open.
 func pickerOpen(m bucketsModel) bool { return m.showFilePicker }
+
+// openItem is the open bucket, for a test to change what is known about it.
+func openItem(m *bucketsModel) *bucketItem { return &m.open.bucket }

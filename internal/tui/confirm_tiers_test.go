@@ -161,7 +161,7 @@ func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 	// Remove a user's access from the bucket Access tab: y used to do it.
 	m := filesModel("a.txt")
 	goToTab(&m, 1)
-	m.bucketUsers = []bucketUserItem{{"alice", model.PermRead}}
+	m.open.users = []bucketUserItem{{"alice", model.PermRead}}
 	m.detailCursor = 1
 	m, _ = m.update(key("x"))
 	if m.mode != bucketDetailConfirmRemoveUser {
@@ -181,7 +181,7 @@ func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 	// Make public.
 	p := filesModel("a.txt")
 	goToTab(&p, 1)
-	p.items[0].policyKnown = true
+	openItem(&p).policyKnown = true
 	p, _ = p.update(key("enter"))
 	if p.mode != bucketDetailConfirm || !strings.Contains(ansi.Strip(p.view()), "Enter make public") {
 		t.Fatalf("public dialog:\n%s", ansi.Strip(p.view()))

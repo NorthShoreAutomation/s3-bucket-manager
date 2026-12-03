@@ -51,8 +51,8 @@ func (m bucketsModel) errorScope() []errKind {
 	case bucketDetailPickUser:
 		kinds = []errKind{errPicker}
 	default:
-		switch m.detailTab {
-		case 1:
+		switch m.open.tab {
+		case tabAccess:
 			kinds = accessErrorKinds
 			// A denied user listing is explained in the Managed users
 			// section, so the status line does not repeat it.
@@ -74,8 +74,8 @@ func (m bucketsModel) errorScope() []errKind {
 func (m bucketsModel) noticeScope() []errKind {
 	kinds := m.errorScope()
 	if m.mode == bucketDetail {
-		switch m.detailTab {
-		case 0:
+		switch m.open.tab {
+		case tabFiles:
 			if isDenial(m.errs.get(errBrowse)) {
 				kinds = withoutKind(kinds, errBrowse)
 			}
@@ -111,8 +111,8 @@ func (m bucketsModel) visibleError() error {
 	}
 	// Denials explained in a section's own notice, with its details key.
 	if m.mode == bucketDetail {
-		switch b := m.currentItem(); m.detailTab {
-		case 1:
+		switch b := m.currentItem(); m.open.tab {
+		case tabAccess:
 			if err := m.errs.get(errUsers); isDenial(err) {
 				return err
 			}
@@ -180,7 +180,7 @@ func (m bucketsModel) matchesError(msg bucketErrorMsg) bool {
 	case errBrowse:
 		return msg.prefix == m.browsePrefix && m.browseLoad.current(msg.request)
 	case errPrefixes:
-		return m.prefixLoad.current(msg.request)
+		return m.open.prefixLoad.current(msg.request)
 	case errBuckets:
 		return m.listLoad.current(msg.request)
 	}

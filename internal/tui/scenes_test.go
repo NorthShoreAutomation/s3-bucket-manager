@@ -43,9 +43,9 @@ func layoutApp(width, height int) App {
 		{Name: "notes.txt", Key: "clients/acme/notes.txt", Size: 912, LastModified: modified.Add(-72 * time.Hour)},
 	}...)
 	b.browse.cursor = 1
-	b.prefixes = []prefixItem{{prefix: "clients/"}, {prefix: "public/"}}
-	b.policyNote = policyUnreadableNote(awstest.Denied("S3", "GetBucketPolicy", "s3:GetBucketPolicy"))
-	b.bucketUsersLoading = false
+	b.open.prefixes = []prefixItem{{prefix: "clients/"}, {prefix: "public/"}}
+	b.open.policyNote = policyUnreadableNote(awstest.Denied("S3", "GetBucketPolicy", "s3:GetBucketPolicy"))
+	b.open.usersLoading = false
 	b.errs.set(errUsers, awstest.Denied("IAM", "ListUsers", "iam:ListUsers"))
 	a.screen = screenBucketDetail
 	return a
@@ -112,13 +112,13 @@ var layoutScenes = []layoutScene{
 		step(a, key("x"))
 	}},
 	{"confirm-yes-public", func(a *App) {
-		a.buckets.items[0].policyKnown = true
+		openItem(&a.buckets).policyKnown = true
 		a.buckets.errs.clear(errUsers)
 		step(a, key("tab"))
 		step(a, key("enter"))
 	}},
 	{"confirm-yes-mismatch", func(a *App) {
-		a.buckets.items[0].policyKnown = true
+		openItem(&a.buckets).policyKnown = true
 		a.buckets.errs.clear(errUsers)
 		step(a, key("tab"))
 		step(a, key("enter"))
@@ -169,7 +169,7 @@ var layoutScenes = []layoutScene{
 	{"commands-access", func(a *App) { step(a, key("tab")); step(a, key("?")) }},
 	{"details-stats-denied", func(a *App) { goToTab(&a.buckets, 2) }},
 	{"details-stats-known", func(a *App) {
-		b := &a.buckets.items[0]
+		b := openItem(&a.buckets)
 		b.statsKnown, b.statsErr, b.objects, b.sizeBytes = true, nil, 63, 453400000
 		b.statsUpdated = time.Date(2026, 12, 1, 0, 0, 0, 0, time.Local)
 		goToTab(&a.buckets, 2)
@@ -225,7 +225,7 @@ var layoutScenes = []layoutScene{
 	}},
 	{"access-unreadable", func(a *App) {
 		a.buckets.errs.clear(errUsers)
-		a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermReadWrite}}
+		a.buckets.open.users = []bucketUserItem{{"demo-uploader", model.PermReadWrite}}
 		step(a, key("tab"))
 	}},
 	{"files-record", func(a *App) { populateRecord(a) }},
@@ -284,10 +284,10 @@ func setupBucketsList(a *App) {
 // accessReadableScene is the Access tab of a bucket whose policy and users
 // were read: one public prefix and two users.
 func accessReadableScene(a *App) {
-	a.buckets.items[0].policyKnown = true
-	a.buckets.prefixes[1].isPublic = true
+	openItem(&a.buckets).policyKnown = true
+	a.buckets.open.prefixes[1].isPublic = true
 	a.buckets.errs.clear(errUsers)
-	a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermReadWrite}, {"reviewer", model.PermRead}}
+	a.buckets.open.users = []bucketUserItem{{"demo-uploader", model.PermReadWrite}, {"reviewer", model.PermRead}}
 	step(a, key("tab"))
 }
 

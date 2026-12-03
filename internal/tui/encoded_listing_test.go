@@ -33,7 +33,7 @@ func TestEncodedKeyListsAndShowsAsEscape(t *testing.T) {
 	setBuckets(&app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	openListed(&app.buckets)
 	app.buckets.loading = true
-	app.buckets.bucketUsersLoading = false
+	app.buckets.open.usersLoading = false
 	step(&app, app.buckets.loadBrowse()())
 	if len(app.buckets.browseItems) != 1 || app.buckets.browseItems[0].Key != "evil\x1b[2Jname.txt" {
 		t.Fatalf("items: %+v", app.buckets.browseItems)

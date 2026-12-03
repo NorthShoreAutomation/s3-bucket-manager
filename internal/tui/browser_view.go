@@ -432,7 +432,7 @@ func (m bucketsModel) clientRegion() string {
 
 func (m bucketsModel) viewDetail() string {
 	width, height := m.size()
-	if m.list.cursor < 0 || m.list.cursor >= len(m.items) {
+	if m.open.bucket.name == "" {
 		return panel{tabs: []string{"Bucket"}, lines: []string{"No bucket selected. Esc: Back"}}.render(width, height)
 	}
 	// Tasks open as popups over the screen they started from.
@@ -467,16 +467,16 @@ func (m bucketsModel) viewDetail() string {
 func (m bucketsModel) detailScreen() string {
 	width, height := m.size()
 	if m.bulkDelete.running {
-		tabsPanel := panel{tabs: detailTabs, active: m.detailTab}
+		tabsPanel := panel{tabs: detailTabs, active: m.open.tab}
 		tabsPanel.lines = []string{"  " + clean(m.deleteProgress)}
 		tabsPanel.status = m.statusText()
 		tabsPanel.hints = cancelWaitHints
 		return tabsPanel.render(width, height)
 	}
-	switch m.detailTab {
-	case 1:
+	switch m.open.tab {
+	case tabAccess:
 		return m.accessPanel(width).render(width, height)
-	case 2:
+	case tabDetails:
 		return m.detailsPanel(width).render(width, height)
 	}
 	if m.filesShowInfo() {
@@ -523,7 +523,7 @@ func (m bucketsModel) transferProgressFrame() popupFrame {
 
 func (m bucketsModel) viewDetailDialog() string {
 	width, height := m.size()
-	b := m.items[m.list.cursor]
+	b := m.open.bucket
 	base := m
 	base.mode = bucketDetail
 	// The dialog reports its own errors; the backdrop does not repeat them.
@@ -576,8 +576,8 @@ func (m bucketsModel) confirmSpec() confirmSpec {
 			"Deletes current objects recursively. Previous versions may remain. This cannot be undone."}}
 	case bucketDetailConfirmRemoveUser:
 		user := ""
-		if idx := m.userIndex(); idx >= 0 && idx < len(m.bucketUsers) {
-			user = m.bucketUsers[idx].label()
+		if idx := m.userIndex(); idx >= 0 && idx < len(m.open.users) {
+			user = m.open.users[idx].label()
 		}
 		return confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: []string{
 			"Remove " + user + "'s access to " + clean("s3://"+bucket) + "?",
@@ -812,7 +812,7 @@ func (c fileColumns) row(item awsClient.BrowseItem, inner int, cursor, marked bo
 }
 
 func (m bucketsModel) filesPanel(width int) panel {
-	b := m.items[m.list.cursor]
+	b := m.open.bucket
 	inner := innerWidth(width)
 	p := m.filesChrome(width)
 	p.hints = m.filesHints()
@@ -929,7 +929,7 @@ func (m bucketsModel) viewFilePanel(backdrop string) string {
 // viewUploadChooser draws the u dialog.
 func (m bucketsModel) viewUploadChooser(backdrop string) string {
 	width, height := m.size()
-	b := m.items[m.list.cursor]
+	b := m.open.bucket
 	inner := popupInner(popupSmall, width)
 	choices := []string{"From this computer", "From a URL"}
 	lines := append([]string{dimStyle.Render(middleTruncate(clean("To s3://"+b.name+"/"+m.browsePrefix), inner)), ""}, choiceLines(choices, m.uploadChoice, inner)...)
@@ -943,10 +943,10 @@ func (m bucketsModel) viewUploadChooser(backdrop string) string {
 // prefixes, then users.
 func (m bucketsModel) accessOrder() []int {
 	order := []int{0}
-	for i := range m.prefixes {
-		order = append(order, 1+len(m.bucketUsers)+i)
+	for i := range m.open.prefixes {
+		order = append(order, 1+len(m.open.users)+i)
 	}
-	for i := range m.bucketUsers {
+	for i := range m.open.users {
 		order = append(order, 1+i)
 	}
 	return order
@@ -980,7 +980,7 @@ func deniedIAM(err error) bool {
 }
 
 func (m bucketsModel) accessHints() []keyHint {
-	b := m.items[m.list.cursor]
+	b := m.open.bucket
 	var hints []gatedHint
 	// Enter edits the row under the cursor: a user's permission, or the
 	// bucket's or a folder's public access once the policy is known. The
@@ -989,7 +989,7 @@ func (m bucketsModel) accessHints() []keyHint {
 	if row == userRow || b.policyKnown {
 		hints = append(hints, rowHint(screenIDAccess, row, "e"))
 	}
-	if !m.usersUnavailable() && !m.bucketUsersLoading {
+	if !m.usersUnavailable() && !m.open.usersLoading {
 		hints = append(hints, hintFor(screenIDAccess, "a"))
 		if row == userRow {
 			hints = append(hints, rowHint(screenIDAccess, row, "x"))
@@ -1001,12 +1001,12 @@ func (m bucketsModel) accessHints() []keyHint {
 
 // accessLines builds the Access body and the line the cursor is on.
 func (m bucketsModel) accessLines(inner int) ([]string, int) {
-	b := m.items[m.list.cursor]
+	b := m.open.bucket
 	labelWidth := len("Bucket")
-	for _, p := range m.prefixes {
+	for _, p := range m.open.prefixes {
 		labelWidth = max(labelWidth, ansi.StringWidth(p.label()))
 	}
-	for _, u := range m.bucketUsers {
+	for _, u := range m.open.users {
 		labelWidth = max(labelWidth, ansi.StringWidth(u.label()))
 	}
 	labelWidth = min(labelWidth, max(8, inner/2))
@@ -1032,9 +1032,9 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	switch err := m.errs.get(errPrefixes); {
 	case isDenial(err):
 		lines = append(lines, indentLines(denialNotice(err, "Public status is shown as unknown.", inner-2, m.sectionKey(err)), 2)...)
-	case !b.policyKnown && m.policyNote != "":
+	case !b.policyKnown && m.open.policyNote != "":
 		notice := []string{"The bucket policy isn't readable with this key."}
-		if action := policyAction(m.policyNote); action != "" {
+		if action := policyAction(m.open.policyNote); action != "" {
 			notice = append(notice, "Needs "+action)
 		}
 		notice = append(notice, "Public status is shown as unknown.")
@@ -1044,7 +1044,7 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	// Only public rows carry a dot (amber ◉); private and unknown have none.
 	bucketState, bucketText := dotUnknown, ""
 	switch {
-	case !b.policyKnown && m.policyNote != "":
+	case !b.policyKnown && m.open.policyNote != "":
 		bucketText = "Unknown"
 	case !b.policyKnown:
 		bucketText = "Unknown"
@@ -1063,8 +1063,8 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 		cursorLine = len(lines)
 	}
 	lines = append(lines, row(0, stateDot(bucketState), "Bucket", bucketText))
-	for i, p := range m.prefixes {
-		index := 1 + len(m.bucketUsers) + i
+	for i, p := range m.open.prefixes {
+		index := 1 + len(m.open.users) + i
 		state, text := dotUnknown, "Unknown"
 		if b.policyKnown {
 			text = "Private · no managed public grant"
@@ -1083,7 +1083,7 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 
 	lines = append(lines, "", section("Managed users"))
 	switch {
-	case m.bucketUsersLoading:
+	case m.open.usersLoading:
 		lines = append(lines, "  "+dimStyle.Render("Loading assigned users..."))
 	case m.usersUnavailable():
 		err := m.errs.get(errUsers)
@@ -1092,11 +1092,11 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 		} else {
 			lines = append(lines, "  "+dimStyle.Render(truncate("Not available — "+errorLine(err), inner-2)))
 		}
-	case len(m.bucketUsers) == 0:
+	case len(m.open.users) == 0:
 		lines = append(lines, "  "+dimStyle.Render("No managed users have access. Press a to add one."))
 	}
-	if !m.bucketUsersLoading {
-		for i, u := range m.bucketUsers {
+	if !m.open.usersLoading {
+		for i, u := range m.open.users {
 			if 1+i == m.detailCursor {
 				cursorLine = len(lines)
 			}
@@ -1148,7 +1148,7 @@ func (m bucketsModel) viewAccessDialog() string {
 	width, height := m.size()
 	base := m
 	base.mode = bucketDetail
-	base.detailTab = 1
+	base.open.tab = tabAccess
 	backdrop := base.viewDetail()
 	switch {
 	case m.mode == bucketDetailPickPerm && m.permFromPicker:
@@ -1165,7 +1165,7 @@ func (m bucketsModel) viewAccessDialog() string {
 func (m bucketsModel) editPermissionFrame() popupFrame {
 	width, _ := m.size()
 	current := model.PermissionLevel("")
-	for _, u := range m.bucketUsers {
+	for _, u := range m.open.users {
 		if u.username == m.pendingUser {
 			current = u.permission
 		}
@@ -1179,7 +1179,7 @@ func (m bucketsModel) viewPickUser() string {
 	width, height := m.size()
 	base := m
 	base.mode = bucketDetail
-	base.detailTab = 1
+	base.open.tab = tabAccess
 	return m.assignFrame().render(base.viewDetail(), width, height)
 }
 
@@ -1256,7 +1256,7 @@ func callerUserName(arn string) string {
 }
 
 func (m bucketsModel) detailsLines(inner int) []string {
-	b := m.items[m.list.cursor]
+	b := m.open.bucket
 	bucket := []kv{{"Region", clean(b.region)}}
 	if m.client != nil && m.client.Account != "" {
 		bucket = append(bucket, kv{"Account", clean(m.client.Account)})

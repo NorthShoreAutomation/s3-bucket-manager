@@ -165,24 +165,6 @@ func (s *sessionAccess) learnRefreshError(updated int, err error) {
 	}
 }
 
-// currentItem is the bucket under the cursor, or a zero item.
-func (m bucketsModel) currentItem() bucketItem {
-	if m.list.cursor < 0 || m.list.cursor >= len(m.items) {
-		return bucketItem{}
-	}
-	return m.items[m.list.cursor]
-}
-
-// openScope is the bucket and folder whose access the header summarises:
-// the open bucket, or the account on the bucket list.
-func (m bucketsModel) openScope() (bucket, prefix string) {
-	switch m.mode {
-	case bucketsList, bucketsCreate, bucketsConfirmDeleteNonEmpty, bucketsOpenByName:
-		return "", ""
-	}
-	return m.currentBucketName(), m.browsePrefix
-}
-
 // Bucket list sources when s3:ListAllMyBuckets is denied.
 const (
 	noteFromPolicy = "From your s3m access policy"
@@ -198,13 +180,11 @@ func (m *bucketsModel) setOwnBuckets(accesses []model.BucketAccess) tea.Cmd {
 }
 
 // refreshFallbackList rebuilds the bucket list from the own policy and the
-// remembered buckets while ListBuckets is denied. It waits while a bucket is
-// open, so the cursor keeps pointing at it; leaving the bucket rebuilds.
+// remembered buckets while ListBuckets is denied. The open bucket is its own
+// value, so the list may change under it; the list's region lookups and
+// checks start once it shows, when the bucket is left.
 func (m *bucketsModel) refreshFallbackList() tea.Cmd {
 	if !m.listDenied {
-		return nil
-	}
-	if bucket, _ := m.openScope(); bucket != "" {
 		return nil
 	}
 	focused := m.currentBucketName()
@@ -220,6 +200,9 @@ func (m *bucketsModel) refreshFallbackList() tea.Cmd {
 		if item.name == focused {
 			m.list.cursor = i
 		}
+	}
+	if m.inBucket() {
+		return nil
 	}
 	return tea.Batch(m.resolveRegions(), m.checkBucketList())
 }
@@ -259,6 +242,9 @@ func (m *bucketsModel) setRegion(name, region string) {
 		m.knownRegions = map[string]string{}
 	}
 	m.knownRegions[name] = region
+	if m.open.bucket.name == name && m.open.bucket.region == "" {
+		m.open.bucket.region = region
+	}
 	for _, list := range [][]bucketItem{m.items, m.fullBuckets} {
 		for i := range list {
 			if list[i].name == name && list[i].region == "" {

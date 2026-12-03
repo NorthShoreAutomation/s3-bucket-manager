@@ -99,6 +99,7 @@ func TestBrowseKeysIgnoredDuringTransferExceptCancel(t *testing.T) {
 	cancelled := false
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-a"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a"}},
 		mode:  bucketDetail,
 		browseItems: []awsClient.BrowseItem{
 			{Name: "file.txt", Key: "file.txt"},
@@ -186,6 +187,7 @@ func TestBrowseSelectAllTogglesCurrentListing(t *testing.T) {
 func TestBrowseNavigationClearsSelection(t *testing.T) {
 	m := bucketsModel{
 		items:          []bucketItem{{name: "bucket-a"}},
+		open:           openBucket{bucket: bucketItem{name: "bucket-a"}},
 		browsePrefix:   "parent/",
 		browseItems:    []awsClient.BrowseItem{{Name: "child/", Key: "parent/child/", IsFolder: true}},
 		browseSelected: map[string]bool{"parent/child/": true},
@@ -218,6 +220,7 @@ func TestBrowseDeleteUsesOneBulkConfirmationForSelection(t *testing.T) {
 func TestBrowseViewMarksSelectedRows(t *testing.T) {
 	m := bucketsModel{
 		items:          []bucketItem{{name: "bucket-a"}},
+		open:           openBucket{bucket: bucketItem{name: "bucket-a"}},
 		mode:           bucketDetail,
 		height:         20,
 		browseItems:    []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
@@ -234,6 +237,7 @@ func TestBrowseBulkDeleteRunsFilesAndFoldersAfterOneConfirmation(t *testing.T) {
 	s3Client := &publicFolderS3{}
 	m := newBucketsModel(&awsClient.Client{S3: s3Client})
 	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
+	openListed(&m)
 	m.mode = bucketDetailDeleteSelection
 	setBrowse(&m, []awsClient.BrowseItem{
 		{Name: "folder/", Key: "folder/", IsFolder: true},
@@ -268,6 +272,7 @@ func TestBrowseBulkDeleteRunsFilesAndFoldersAfterOneConfirmation(t *testing.T) {
 func TestBulkDeleteProgressUpdatesAndClears(t *testing.T) {
 	m := bucketsModel{
 		items:          []bucketItem{{name: "bucket-a"}},
+		open:           openBucket{bucket: bucketItem{name: "bucket-a"}},
 		mode:           bucketDetail,
 		browseItems:    []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
 		deleteProgress: "Deleting selected items...",
@@ -290,6 +295,7 @@ func TestBulkDeleteCanBeCancelledAndRefreshesAfterFailure(t *testing.T) {
 	m := bucketsModel{
 		client:         &awsClient.Client{},
 		items:          []bucketItem{{name: "bucket-a"}},
+		open:           openBucket{bucket: bucketItem{name: "bucket-a"}},
 		mode:           bucketDetail,
 		browseItems:    []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
 		browseSelected: map[string]bool{"file.txt": true},
@@ -313,6 +319,7 @@ func TestAppDoesNotRecordBulkDeleteCancellationAsGlobalError(t *testing.T) {
 	m := bucketsModel{
 		client:      &awsClient.Client{},
 		items:       []bucketItem{{name: "bucket-a"}},
+		open:        openBucket{bucket: bucketItem{name: "bucket-a"}},
 		browseItems: []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
 		bulkDelete:  task{running: true, id: 7},
 	}
@@ -342,6 +349,7 @@ func TestAppConfirmsBulkDeleteCancellationAndWaitsBeforeQuitting(t *testing.T) {
 func TestRootFilePickerKeysRouteThroughDetail(t *testing.T) {
 	m := bucketsModel{
 		items:          []bucketItem{{name: "bucket-a"}},
+		open:           openBucket{bucket: bucketItem{name: "bucket-a"}},
 		mode:           bucketDetail,
 		showFilePicker: true,
 		filePicker: filePickerModel{
@@ -366,6 +374,7 @@ func TestRootTransferCancelRoutesThroughDetail(t *testing.T) {
 	cancelled := false
 	m := bucketsModel{
 		items:        []bucketItem{{name: "bucket-a"}},
+		open:         openBucket{bucket: bucketItem{name: "bucket-a"}},
 		mode:         bucketDetail,
 		transferSnap: snap,
 		transfer: task{running: true, cancel: func() {
@@ -389,29 +398,31 @@ func TestRootTransferCancelRoutesThroughDetail(t *testing.T) {
 func TestBucketsIgnoreStaleBucketUsersLoadedMsg(t *testing.T) {
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-b"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-b"}},
 		mode:  bucketDetail,
 	}
-	m.bucketUsersLoading = true
+	m.open.usersLoading = true
 
 	updated, _ := m.update(bucketUsersLoadedMsg{
 		bucket:  "bucket-a",
-		request: m.usersLoad.next(),
+		request: m.open.usersLoad.next(),
 		users: []model.UserPermission{
 			{Username: "alice", Permission: model.PermRead},
 		},
 	})
 
-	if !updated.bucketUsersLoading {
+	if !updated.open.usersLoading {
 		t.Fatal("expected stale bucket response to be ignored")
 	}
-	if len(updated.bucketUsers) != 0 {
-		t.Fatalf("expected stale bucket users not to be applied, got %#v", updated.bucketUsers)
+	if len(updated.open.users) != 0 {
+		t.Fatalf("expected stale bucket users not to be applied, got %#v", updated.open.users)
 	}
 }
 
 func TestBucketDetailShowsLoadErrorInsteadOfEmptyState(t *testing.T) {
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-a", region: "us-west-2", created: "2026-04-12"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a", region: "us-west-2", created: "2026-04-12"}},
 		mode:  bucketDetail,
 	}
 	m.errs.set(errUsers, errors.New("failed to fetch access"))
@@ -433,17 +444,18 @@ func TestBucketsRendersFriendlyIAMAccessDeniedMessage(t *testing.T) {
 	// detail view stays usable.
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-a", region: "us-west-2"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a", region: "us-west-2"}},
 		mode:  bucketDetail,
 	}
-	m.bucketUsersLoading = true
+	m.open.usersLoading = true
 
 	updated, _ := m.update(bucketUsersLoadedMsg{
 		bucket:  "bucket-a",
-		request: m.usersLoad.next(),
+		request: m.open.usersLoad.next(),
 		err:     awsClient.ErrIAMAccessDenied,
 	})
 
-	if updated.bucketUsersLoading {
+	if updated.open.usersLoading {
 		t.Fatal("expected loading state to clear on error")
 	}
 	usersError := errorLine(updated.errs.get(errUsers))
@@ -461,13 +473,14 @@ func TestBucketsRendersRawErrorForUnrelatedFailures(t *testing.T) {
 	// gets the friendly substitution.
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-a", region: "us-west-2"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a", region: "us-west-2"}},
 		mode:  bucketDetail,
 	}
-	m.bucketUsersLoading = true
+	m.open.usersLoading = true
 
 	updated, _ := m.update(bucketUsersLoadedMsg{
 		bucket:  "bucket-a",
-		request: m.usersLoad.next(),
+		request: m.open.usersLoad.next(),
 		err:     errors.New("throttled: rate exceeded"),
 	})
 
@@ -482,7 +495,7 @@ func TestNewAppForBucketStartsUserAccessLoading(t *testing.T) {
 		S3:     &regionS3{region: "us-west-2"},
 	}, "bucket-a")
 
-	if !app.buckets.bucketUsersLoading {
+	if !app.buckets.open.usersLoading {
 		t.Fatal("expected direct bucket mode to mark user access as loading")
 	}
 }
@@ -513,6 +526,7 @@ func TestDirectBucketDetailKeepsLoadingStateUntilUsersArrive(t *testing.T) {
 func TestBucketDetailOmitsCreatedWhenUnknown(t *testing.T) {
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-a", region: "us-west-2"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a", region: "us-west-2"}},
 		mode:  bucketDetail,
 	}
 	goToTab(&m, 2)
@@ -537,6 +551,7 @@ func TestAddFolderModeIsTextInputActive(t *testing.T) {
 func TestBrowseAddFolderKeepsCurrentPrefixUntilCreateSucceeds(t *testing.T) {
 	m := bucketsModel{
 		items:        []bucketItem{{name: "bucket-a", region: "us-west-2"}},
+		open:         openBucket{bucket: bucketItem{name: "bucket-a", region: "us-west-2"}},
 		mode:         bucketDetailAddFolder,
 		browsePrefix: "parent/",
 		browseItems: []awsClient.BrowseItem{

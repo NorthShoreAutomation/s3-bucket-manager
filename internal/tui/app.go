@@ -238,9 +238,8 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case usersResultMsg:
 		a.users, cmd = a.users.update(msg)
-		if msg.kind == resultPermission && msg.err == nil && a.buckets.mode == bucketDetail && len(a.buckets.items) > 0 {
-			a.buckets.bucketUsersLoading = true
-			cmd = tea.Batch(cmd, a.buckets.loadBucketUsers())
+		if msg.kind == resultPermission && msg.err == nil && a.buckets.mode == bucketDetail {
+			cmd = tea.Batch(cmd, a.buckets.reloadBucketUsers())
 		}
 	default:
 		if a.usersScreen() {
@@ -514,10 +513,10 @@ func (a App) currentScreenID() screenID {
 		if b.transferSnap != nil || b.bulkDelete.running || b.showFilePicker || b.share != nil || b.urlUpload != nil || b.transferReview != nil {
 			return screenNone
 		}
-		switch b.detailTab {
-		case 1:
+		switch b.open.tab {
+		case tabAccess:
 			return screenIDAccess
-		case 2:
+		case tabDetails:
 			return screenIDDetails
 		}
 		return screenIDFiles
@@ -686,8 +685,8 @@ func NewAppForBucket(ctx context.Context, client *awsClient.Client, bucket strin
 	b.items = []bucketItem{{name: bucket, region: bucketRegion}}
 	b.list.cursor = 0
 	b.mode = bucketDetail
+	b.open = openBucket{bucket: b.items[0], usersLoading: true}
 	b.loading = true
-	b.bucketUsersLoading = true
 	b.directBucket = true
 	a := App{
 		client:  client,

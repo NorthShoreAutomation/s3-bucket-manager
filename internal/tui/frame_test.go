@@ -239,9 +239,9 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 			t.Fatalf("Access offers %q with an unreadable policy and IAM denied: %q", hidden, last)
 		}
 	}
-	a.buckets.items[0].policyKnown = true
+	openItem(&a.buckets).policyKnown = true
 	a.buckets.errs.clear(errUsers)
-	a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermRead}}
+	a.buckets.open.users = []bucketUserItem{{"demo-uploader", model.PermRead}}
 	last = lastLine(a.View())
 	for _, want := range []string{"Enter edit", "a add user", "? commands"} {
 		if !strings.Contains(last, want) {
@@ -253,7 +253,7 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 		t.Fatalf("Access offers x remove on the bucket row: %q", last)
 	}
 	// The cursor moves through the bucket, the folders, then the users.
-	a.buckets.prefixes = []prefixItem{{prefix: "clients/"}}
+	a.buckets.open.prefixes = []prefixItem{{prefix: "clients/"}}
 	step(&a, key("down"))
 	if a.buckets.cursorSection() != sectionPrefixes {
 		t.Fatalf("down from Bucket went to %s", a.buckets.cursorSection())

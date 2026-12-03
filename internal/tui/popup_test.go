@@ -53,7 +53,7 @@ var partialCases = []struct {
 		step(a, bucketErrorMsg{kind: errDeleteBucket, err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket"), task: 9})
 	}},
 	{"public rollback", "Public settings left changed", `grant for "public/" was not applied`, func(a *App) {
-		a.buckets.items[0].policyKnown, a.buckets.policyNote = true, ""
+		openItem(&a.buckets).policyKnown, a.buckets.open.policyNote = true, ""
 		a.buckets.errs.clear(errUsers)
 		step(a, key("tab"))
 		step(a, bucketErrorMsg{kind: errAccess, bucket: "demo-media-archive", err: &awsClient.PublicSettingsLoosenedError{Prefix: "public/", Err: errors.New("restore failed")}})

@@ -99,8 +99,8 @@ func TestUnreadablePolicyKeepsPrefixesAsUnknown(t *testing.T) {
 	}
 	step(app, msg)
 	m := app.buckets
-	if len(m.prefixes) != 2 || m.prefixes[0].prefix != "docs/" || m.prefixes[1].prefix != "images/" {
-		t.Fatalf("prefix list dropped: %#v", m.prefixes)
+	if len(m.open.prefixes) != 2 || m.open.prefixes[0].prefix != "docs/" || m.open.prefixes[1].prefix != "images/" {
+		t.Fatalf("prefix list dropped: %#v", m.open.prefixes)
 	}
 	if m.items[m.list.cursor].policyKnown {
 		t.Fatal("unreadable policy reported as known")
@@ -212,15 +212,15 @@ func TestOpeningAnotherBucketNeverShowsPreviousPrefixes(t *testing.T) {
 	}
 	app := unreadablePolicyApp(stub, "bucket-a", "bucket-b")
 	step(app, app.buckets.loadPrefixes()())
-	if len(app.buckets.prefixes) != 1 {
-		t.Fatalf("bucket-a prefixes not loaded: %#v", app.buckets.prefixes)
+	if len(app.buckets.open.prefixes) != 1 {
+		t.Fatalf("bucket-a prefixes not loaded: %#v", app.buckets.open.prefixes)
 	}
 
 	step(app, key("esc"))
 	if app.buckets.mode != bucketsList {
 		t.Fatalf("Escape did not leave the bucket: %v", app.buckets.mode)
 	}
-	if len(app.buckets.prefixes) != 0 {
+	if len(app.buckets.open.prefixes) != 0 {
 		t.Fatal("leaving the bucket kept its prefixes")
 	}
 	step(app, key("down"))
@@ -228,12 +228,12 @@ func TestOpeningAnotherBucketNeverShowsPreviousPrefixes(t *testing.T) {
 	if app.buckets.currentBucketName() != "bucket-b" {
 		t.Fatalf("expected bucket-b open, got %q", app.buckets.currentBucketName())
 	}
-	if len(app.buckets.prefixes) != 0 {
-		t.Fatalf("bucket-b shows bucket-a prefixes on open: %#v", app.buckets.prefixes)
+	if len(app.buckets.open.prefixes) != 0 {
+		t.Fatalf("bucket-b shows bucket-a prefixes on open: %#v", app.buckets.open.prefixes)
 	}
 	step(app, app.buckets.loadPrefixes()())
-	if len(app.buckets.prefixes) != 0 || app.buckets.errs.get(errPrefixes) == nil {
-		t.Fatalf("failed bucket-b load: prefixes=%#v err=%v", app.buckets.prefixes, app.buckets.errs.last())
+	if len(app.buckets.open.prefixes) != 0 || app.buckets.errs.get(errPrefixes) == nil {
+		t.Fatalf("failed bucket-b load: prefixes=%#v err=%v", app.buckets.open.prefixes, app.buckets.errs.last())
 	}
 	if view := app.buckets.viewAccess(); strings.Contains(view, "a-only/") {
 		t.Fatalf("bucket-a prefix shown for bucket-b:\n%s", view)

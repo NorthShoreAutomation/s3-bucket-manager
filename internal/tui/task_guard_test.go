@@ -10,12 +10,13 @@ import (
 
 // readFailure is a failed prefix listing for the open bucket, current for m.
 func readFailure(m *bucketsModel) bucketErrorMsg {
-	return bucketErrorMsg{err: errors.New("network"), kind: errPrefixes, bucket: "example-bucket", request: m.prefixLoad.next()}
+	return bucketErrorMsg{err: errors.New("network"), kind: errPrefixes, bucket: "example-bucket", request: m.open.prefixLoad.next()}
 }
 
 func taskTestModel() bucketsModel {
-	m := bucketsModel{client: &awsClient.Client{}, mode: bucketDetail, detailTab: 1}
-	setBuckets(&m, bucketItem{name: "example-bucket"})
+	m := bucketsModel{client: &awsClient.Client{}}
+	openTestBucket(&m, bucketItem{name: "example-bucket"})
+	goToTab(&m, tabAccess)
 	return m
 }
 

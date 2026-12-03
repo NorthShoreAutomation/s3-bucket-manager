@@ -151,6 +151,9 @@ func TestIsTickMatchesOnlySelfRearmingMessages(t *testing.T) {
 func setBuckets(m *bucketsModel, items ...bucketItem) {
 	m.items = items
 	m.fullBuckets = append([]bucketItem(nil), items...)
+	if m.inBucket() && m.list.cursor >= 0 && m.list.cursor < len(items) {
+		m.open.bucket = items[m.list.cursor] // the bucket a test opened first
+	}
 }
 
 // setBrowse makes items the open folder's listing, filtered and

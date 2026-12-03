@@ -71,7 +71,7 @@ func TestObsoleteBrowseAndPrefixResultsCannotReplaceCurrentResource(t *testing.T
 		t.Fatal("obsolete browse response changed state")
 	}
 	m, _ = m.update(prefixesLoadedMsg{bucket: "old", prefixes: []prefixItem{{prefix: "wrong/"}}})
-	if len(m.prefixes) != 0 || !m.loading {
+	if len(m.open.prefixes) != 0 || !m.loading {
 		t.Fatal("obsolete prefix response changed state")
 	}
 }

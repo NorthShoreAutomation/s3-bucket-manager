@@ -23,6 +23,7 @@ func screenFixture(width, height int) App {
 	a.buckets.loading = false
 	a.users.loading = false
 	setBuckets(&a.buckets, []bucketItem{{name: "example-bucket", region: "us-west-2", created: "2026-01-02", statsKnown: true, accessKnown: true}}...)
+	*openItem(&a.buckets) = a.buckets.items[0] // the bucket the detail modes show
 	a.buckets.browsePrefix = "資料/" + strings.Repeat("long-folder/", 3)
 	a.buckets.folderDeleteKey = a.buckets.browsePrefix + "old/"
 	a.buckets.folderDeleteCnt = 50
@@ -54,7 +55,7 @@ func screenFixture(width, height int) App {
 		a.users.detailAccess = append(a.users.detailAccess, model.BucketAccess{Bucket: name, Permission: model.PermRead})
 		a.users.availableBuckets = append(a.users.availableBuckets, bucketItem{name: name, region: "us-west-2"})
 		a.buckets.availableUsers = append(a.buckets.availableUsers, userItem{name: name, created: "2026-01-02"})
-		a.buckets.bucketUsers = append(a.buckets.bucketUsers, bucketUserItem{username: name, permission: model.PermRead})
+		a.buckets.open.users = append(a.buckets.open.users, bucketUserItem{username: name, permission: model.PermRead})
 		files = append(files, awsClient.BrowseItem{Name: name + ".txt", Key: a.buckets.browsePrefix + name + ".txt", Size: 1024})
 	}
 	setBrowse(&a.buckets, append(a.buckets.browseItems, files...)...)
