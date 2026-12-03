@@ -264,9 +264,9 @@ func statusError(resp *http.Response) error {
 }
 
 // ErrUnsafeSourceName is returned when the file name the source supplies
-// contains control or text-direction characters. Such a name would become
-// the object key, so it is refused rather than altered.
-var ErrUnsafeSourceName = errors.New("the source's file name contains control or text-direction characters; give an explicit destination key")
+// contains control, text-direction or invisible characters. Such a name
+// would become the object key, so it is refused rather than altered.
+var ErrUnsafeSourceName = errors.New("the source's file name contains control, text-direction or invisible characters; give an explicit destination key")
 
 // unsafeName reports whether name holds a rune that could drive a
 // terminal or disguise the name, or invalid UTF-8.
@@ -284,8 +284,8 @@ func unsafeName(name string) bool {
 //  3. Last path segment of the direct URL.
 //
 // The base is then appended to the opt.Key prefix and the result is sanitized
-// by stripping any leading "/". A derived name holding a control or
-// text-direction character is refused with ErrUnsafeSourceName.
+// by stripping any leading "/". A derived name holding a control,
+// text-direction or invisible character is refused with ErrUnsafeSourceName.
 func deriveKey(optKey, contentDisposition, resolverFilename, directURL string) (string, error) {
 	// Verbatim key: non-empty and does not end with "/".
 	if optKey != "" && !strings.HasSuffix(optKey, "/") {

@@ -11,30 +11,40 @@ package safetext
 import (
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
 // Unsafe reports whether r must not reach a terminal as-is: C0 controls
-// (tab and newline included), DEL, C1 controls, and the Unicode format
-// runes that reorder or split text (bidi embeddings, overrides and
-// isolates, LRM/RLM/ALM, BOM, line and paragraph separators).
+// (tab and newline included), DEL, C1 controls, the line and paragraph
+// separators, and every Unicode format rune (category Cf). Cf holds the
+// runes that reorder text (bidi embeddings, overrides and isolates,
+// LRM/RLM/ALM) and the invisible ones that can hide inside a name (zero
+// width space, joiners, word joiner, invisible operators, soft hyphen,
+// BOM, interlinear annotation marks, tag characters).
+//
+// ZWJ (U+200D) is included on purpose: it is what joins emoji sequences,
+// but it is equally invisible between letters, and s3m shows names so the
+// user can tell them apart. An emoji ZWJ sequence is shown with its joiner
+// escaped.
 func Unsafe(r rune) bool {
 	switch {
 	case r < 0x20, r == 0x7f, r >= 0x80 && r <= 0x9f:
 		return true
-	case r == 0x061c, r == 0x200e, r == 0x200f, r == 0x2028, r == 0x2029, r == 0xfeff:
+	case r == 0x2028, r == 0x2029:
 		return true
-	case r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069:
-		return true
+	case r < 0xa0:
+		return false
 	}
-	return false
+	return unicode.Is(unicode.Cf, r)
 }
 
 // Clean returns s with every Unsafe rune replaced by a visible escape:
-// \t, \n, \r, \xHH for other C0 controls and DEL, and \uHHHH for C1 and
-// format runes. Invalid UTF-8 becomes U+FFFD. Other text, including
-// accents, CJK and emoji, is unchanged. Clean does not allocate when s
-// is already safe.
+// \t, \n, \r, \xHH for other C0 controls and DEL, \uHHHH for C1 and
+// format runes, and \UHHHHHHHH for format runes past U+FFFF. Invalid
+// UTF-8 becomes U+FFFD. Other text, including accents, CJK and emoji, is
+// unchanged (an emoji ZWJ sequence shows its joiner escaped). Clean does
+// not allocate when s is already safe.
 func Clean(s string) string {
 	i := firstUnsafe(s)
 	if i < 0 {
@@ -93,6 +103,8 @@ func writeEscape(b *strings.Builder, r rune) {
 		b.WriteString(`\r`)
 	case r < 0x80:
 		fmt.Fprintf(b, `\x%02x`, r)
+	case r > 0xffff:
+		fmt.Fprintf(b, `\U%08x`, r)
 	default:
 		fmt.Fprintf(b, `\u%04x`, r)
 	}

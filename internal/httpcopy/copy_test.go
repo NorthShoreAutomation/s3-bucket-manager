@@ -400,7 +400,7 @@ func TestRun_sanitizesContentDispositionFilename(t *testing.T) {
 }
 
 // TestRun_refusesUnsafeDerivedName asserts that a server-chosen name holding
-// control or text-direction characters is refused, not cleaned, because it
+// control, text-direction or invisible characters is refused, not cleaned, because it
 // would become the object key.
 func TestRun_refusesUnsafeDerivedName(t *testing.T) {
 	cases := map[string]struct{ header, url string }{
@@ -409,6 +409,10 @@ func TestRun_refusesUnsafeDerivedName(t *testing.T) {
 		"RLO in filename*":    {`attachment; filename*=UTF-8''invoice%E2%80%AEfdp.exe`, "https://cdn.example.com/d"},
 		"C1 in filename*":     {`attachment; filename*=UTF-8''a%C2%9Bb`, "https://cdn.example.com/d"},
 		"escape in URL path":  {"", "https://cdn.example.com/x/%1b%5b2Jevil.bin"},
+		// U+2063 INVISIBLE SEPARATOR: shows as "invoice.pdf".
+		"invisible in filename*": {`attachment; filename*=UTF-8''invoice%E2%81%A3.pdf`, "https://cdn.example.com/d"},
+		"invisible in URL path":  {"", "https://cdn.example.com/x/invoice%E2%81%A3.pdf"},
+		"tag rune in filename*":  {`attachment; filename*=UTF-8''invoice%F3%A0%81%81.pdf`, "https://cdn.example.com/d"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -38,8 +38,30 @@ func TestCleanEscapesControlAndBidiRunes(t *testing.T) {
 	}
 }
 
+// Invisible format runes (Unicode category Cf) can hide inside a name so
+// that "invoice<U+2063>.pdf" shows as "invoice.pdf". All of them are
+// escaped, including ZWJ: an emoji ZWJ sequence then shows its parts and
+// the joiner, which is the price of never showing a disguised name.
+func TestCleanEscapesInvisibleFormatRunes(t *testing.T) {
+	for _, n := range []rune{0x00ad, 0x180e, 0x200b, 0x200c, 0x200d, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064,
+		0x206a, 0x206b, 0x206c, 0x206d, 0x206e, 0x206f, 0xfff9, 0xfffa, 0xfffb, 0x110bd, 0xe0001, 0xe0020, 0xe0041, 0xe007f} {
+		in := "invoice" + r(n) + ".pdf"
+		if !Unsafe(n) {
+			t.Errorf("Unsafe(%U) = false", n)
+		}
+		got := Clean(in)
+		if got == in || strings.ContainsRune(got, n) {
+			t.Errorf("Clean(%q) = %q, want %U escaped", in, got, n)
+		}
+	}
+	// Runes past U+FFFF get an unambiguous eight-digit escape.
+	if got, want := Clean("a"+r(0xe0041)+"1"), "a"+bs+"U000e00411"; got != want {
+		t.Errorf("Clean = %q, want %q", got, want)
+	}
+}
+
 func TestCleanLeavesNormalTextUntouched(t *testing.T) {
-	for _, s := range []string{"", "plain.txt", "résumé.pdf", "資料/報告.xlsx", "emoji 🎉" + r(0x1f469) + r(0x200d) + r(0x1f4bb) + ".png", "back\\slash", "日本語 テキスト"} {
+	for _, s := range []string{"", "plain.txt", "résumé.pdf", "資料/報告.xlsx", "emoji 🎉" + r(0x1f469) + r(0x1f4bb) + ".png", "back\\slash", "日本語 テキスト"} {
 		if got := Clean(s); got != s {
 			t.Errorf("Clean(%q) = %q, want unchanged", s, got)
 		}
@@ -49,6 +71,9 @@ func TestCleanLeavesNormalTextUntouched(t *testing.T) {
 func TestCleanOutputHasNoDangerousRunes(t *testing.T) {
 	var all strings.Builder
 	for n := rune(0); n < 0x3000; n++ {
+		all.WriteRune(n)
+	}
+	for n := rune(0xe0000); n < 0xe0100; n++ {
 		all.WriteRune(n)
 	}
 	all.WriteString("\xff\xfe" + r(0xfeff))
