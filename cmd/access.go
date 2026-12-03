@@ -27,9 +27,9 @@ var accessShowCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		bucket := args[0]
 		ctx := context.Background()
-		client, err := awsClient.NewClient(ctx, profile, region)
+		client, err := connect(ctx)
 		if err != nil {
-			return fmt.Errorf("Could not connect to AWS. Check your credentials.\n  Detail: %w", err)
+			return err
 		}
 
 		bucketRegion, err := client.GetBucketRegion(ctx, bucket)
@@ -111,9 +111,9 @@ var accessSetCmd = &cobra.Command{
 		}
 
 		ctx := context.Background()
-		client, err := awsClient.NewClient(ctx, profile, region)
+		client, err := connect(ctx)
 		if err != nil {
-			return fmt.Errorf("Could not connect to AWS. Check your credentials.\n  Detail: %w", err)
+			return err
 		}
 		bucketRegion, err := client.GetBucketRegion(ctx, bucket)
 		if err != nil {

@@ -12,7 +12,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
 )
 
@@ -26,9 +25,9 @@ var userListCmd = &cobra.Command{
 	Short: "List s3m-managed IAM users",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx := context.Background()
-		client, err := awsClient.NewClient(ctx, profile, region)
+		client, err := connect(ctx)
 		if err != nil {
-			return fmt.Errorf("Could not connect to AWS. Check your credentials.\n  Detail: %w", err)
+			return err
 		}
 
 		users, listErr := client.ListManagedUsers(ctx)
@@ -99,9 +98,9 @@ var userCreateCmd = &cobra.Command{
 		}
 
 		ctx := context.Background()
-		client, err := awsClient.NewClient(ctx, profile, region)
+		client, err := connect(ctx)
 		if err != nil {
-			return fmt.Errorf("Could not connect to AWS. Check your credentials.\n  Detail: %w", err)
+			return err
 		}
 
 		key, err := client.CreateManagedUser(ctx, username, accesses)
@@ -167,9 +166,9 @@ var userDeleteCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		username := args[0]
 		ctx := context.Background()
-		client, err := awsClient.NewClient(ctx, profile, region)
+		client, err := connect(ctx)
 		if err != nil {
-			return fmt.Errorf("Could not connect to AWS. Check your credentials.\n  Detail: %w", err)
+			return err
 		}
 
 		if !deleteUserYes {
@@ -202,9 +201,9 @@ var userRotateKeyCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		username := args[0]
 		ctx := context.Background()
-		client, err := awsClient.NewClient(ctx, profile, region)
+		client, err := connect(ctx)
 		if err != nil {
-			return fmt.Errorf("Could not connect to AWS. Check your credentials.\n  Detail: %w", err)
+			return err
 		}
 
 		key, err := client.RotateAccessKey(ctx, username)

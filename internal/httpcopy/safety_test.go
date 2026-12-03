@@ -54,3 +54,19 @@ func TestSourceFailureDoesNotExposeSignedQuery(t *testing.T) {
 		t.Fatalf("source query leaked: %v", err)
 	}
 }
+
+type failingSafeFake struct{ fakeUploader }
+
+func (f *failingSafeFake) UploadStreamConditional(context.Context, string, string, string, io.Reader, int64, int, *string) error {
+	return errors.New("precondition failed")
+}
+
+func TestUploadFailureReportsResolvedKey(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return makeResponse(200, "body", http.Header{"Content-Disposition": []string{`attachment; filename="report.txt"`}}), nil
+	})}
+	key, err := Run(context.Background(), &failingSafeFake{}, Options{URL: "https://example.com/d", Key: "folder/", Conditional: true, HTTPClient: client})
+	if err == nil || key != "folder/report.txt" {
+		t.Fatalf("key %q err %v", key, err)
+	}
+}
