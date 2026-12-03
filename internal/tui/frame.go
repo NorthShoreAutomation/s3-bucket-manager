@@ -671,6 +671,15 @@ const (
 // kvBlock renders label/value rows indented two columns, labels dim and
 // padded to a common width, values in the normal colour. With width > 0 a
 // value too wide for its row is fitted by fit (kvShorten by default).
+// kvRoom is the room kvBlock leaves for a value of pairs at width.
+func kvRoom(pairs []kv, width int) int {
+	labelWidth := 0
+	for _, p := range pairs {
+		labelWidth = max(labelWidth, ansi.StringWidth(p.label))
+	}
+	return max(4, width-labelWidth-5)
+}
+
 func kvBlock(pairs []kv, width int, fit ...kvFit) []string {
 	mode := kvShorten
 	if len(fit) > 0 {
@@ -680,7 +689,7 @@ func kvBlock(pairs []kv, width int, fit ...kvFit) []string {
 	for _, p := range pairs {
 		labelWidth = max(labelWidth, ansi.StringWidth(p.label))
 	}
-	room := max(4, width-labelWidth-5)
+	room := kvRoom(pairs, width)
 	hang := strings.Repeat(" ", labelWidth+5)
 	lines := make([]string, 0, len(pairs))
 	for _, p := range pairs {

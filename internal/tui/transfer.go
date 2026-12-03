@@ -13,6 +13,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/confirm"
@@ -247,16 +248,10 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 	if r.upload {
 		f.title = "Upload file"
 	}
-	to := r.path.View()
-	if !r.editing {
-		to = clean(r.path.Value())
-		if r.upload {
-			to = clean("s3://" + m.currentBucketName() + "/" + r.key)
-		}
-	}
 	// A long path is shortened in the middle so it stays on one line and
-	// keeps its file name; the full path is in the field when editing.
-	rows := []kv{{"From", clean("s3://" + m.currentBucketName() + "/" + r.key)}, {"To", to}}
+	// keeps its file name. While editing, the field instead scrolls within
+	// the row, so the part being edited is never hidden.
+	rows := []kv{{"From", clean("s3://" + m.currentBucketName() + "/" + r.key)}, {"To", ""}}
 	if r.upload {
 		rows[0].value = clean(r.source)
 		if r.editing {
@@ -265,6 +260,14 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 	}
 	if r.size >= 0 {
 		rows = append(rows, kv{"Size", progress.FormatBytes(r.size)})
+	}
+	switch {
+	case r.editing:
+		rows[1].value = pathFieldView(r.path, kvRoom(rows, inner))
+	case r.upload:
+		rows[1].value = clean("s3://" + m.currentBucketName() + "/" + r.key)
+	default:
+		rows[1].value = clean(r.path.Value())
 	}
 	body := strings.Join(kvBlock(rows, inner), "\n") + "\n"
 	if r.err != nil {
@@ -288,6 +291,14 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 	}
 	f.body = body
 	return f
+}
+
+// pathFieldView renders a copy of the path field sized to room columns,
+// prompt and end cursor included, so it scrolls instead of overflowing.
+func pathFieldView(in textinput.Model, room int) string {
+	in.Width = max(1, room-ansi.StringWidth(in.Prompt)-1)
+	in.SetCursor(in.Position()) // recompute the visible window for the new width
+	return in.View()
 }
 
 // unverifiableNotice explains an upload whose destination could not be checked.

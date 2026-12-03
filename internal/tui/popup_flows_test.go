@@ -152,6 +152,34 @@ func TestDownloadReviewOpensOverFilesWithThePathField(t *testing.T) {
 	assertPopupOver(t, a.View(), "Download file", "Files")
 }
 
+// While the download path is edited, the field scrolls inside the To row
+// instead of being middle-truncated, so the end being typed stays in
+// view. Review: #102 comment 4785344790.
+func TestDownloadPathFieldScrollsWhileEditing(t *testing.T) {
+	a := layoutApp(80, 24)
+	step(&a, key("d"))
+	r := a.buckets.transferReview
+	if r == nil || !r.editing {
+		t.Fatal("d opens the download review with the path field")
+	}
+	long := "/home/alice/projects/example/exports/clients/acme/quarterly/2026/final/report-ending-HERE.pdf"
+	r.path.SetValue(long)
+	r.path.CursorEnd()
+	for _, line := range strings.Split(ansi.Strip(a.View()), "\n") {
+		if !strings.Contains(line, " To ") {
+			continue
+		}
+		if strings.Contains(line, "…") {
+			t.Fatalf("path field middle-truncated while editing: %q", line)
+		}
+		if !strings.Contains(line, "report-ending-HERE.pdf") {
+			t.Fatalf("the end being edited is hidden: %q", line)
+		}
+		return
+	}
+	t.Fatalf("no To row:\n%s", ansi.Strip(a.View()))
+}
+
 func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 	a := layoutApp(100, 30)
 	cancelled := false
