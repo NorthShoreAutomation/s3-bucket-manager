@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 
 	"github.com/aws/smithy-go"
@@ -148,12 +149,82 @@ func cliMessage(err error) string {
 		}
 		return "Bucket is in another region; reopen with the bucket's --region."
 	}
-	msg := awsClient.Message(err)
+	msg := withContext(err)
 	// Message is shared with the TUI, where r retries.
 	if base, ok := strings.CutSuffix(msg, " and press r."); ok {
 		msg = base + " and retry."
 	}
 	return msg
+}
+
+// withContext is awsClient.Message(err) with the context s3m wrapped around
+// the AWS failure, such as which step stopped or what was left changed.
+func withContext(err error) string {
+	leaf := awsLeaf(err)
+	text, raw := err.Error(), leaf.Error()
+	if text == raw {
+		return awsClient.Message(err)
+	}
+	msg := awsClient.Message(leaf)
+	i := strings.Index(text, raw)
+	if i < 0 {
+		return scrubLine(text)
+	}
+	rest := oneLine(text[i+len(raw):])
+	if strings.HasSuffix(msg, ".") {
+		rest = strings.TrimPrefix(rest, ".")
+	}
+	return scrubLine(dropRestated(text[:i]) + msg + rest)
+}
+
+// restated is a "could not <do something>: " clause. It only restates the
+// failed operation, which the message already names, so it is not kept.
+var restated = regexp.MustCompile(`(?i)(^|: )could not (?:[^:"]|"(?:[^"\\]|\\.)*")*: `)
+
+func dropRestated(prefix string) string {
+	for {
+		next := restated.ReplaceAllString(prefix, "$1")
+		if next == prefix {
+			return prefix
+		}
+		prefix = next
+	}
+}
+
+// awsLeaf is the outermost AWS error in err's chain.
+func awsLeaf(err error) error {
+	var failure *awsClient.Failure
+	var op *smithy.OperationError
+	var api smithy.APIError
+	switch {
+	case errors.As(err, &failure):
+		return failure
+	case errors.As(err, &op):
+		return op
+	case errors.As(err, &api):
+		return api
+	}
+	return err
+}
+
+var (
+	idPattern      = regexp.MustCompile(`(RequestID|HostID): [^,]*,? ?`)
+	arnPattern     = regexp.MustCompile(`"?arn:aws[a-zA-Z-]*:\S*`)
+	accountPattern = regexp.MustCompile(`\b\d{12}\b`)
+	noisePattern   = regexp.MustCompile(`operation error [^:,]+: [^,]+, |https? response error StatusCode: \d+, |api error [^:]*: `)
+	spacePattern   = regexp.MustCompile(`\s+`)
+)
+
+func oneLine(s string) string { return spacePattern.ReplaceAllString(s, " ") }
+
+// scrubLine removes SDK noise, request IDs, ARNs and account IDs and
+// collapses s to one line.
+func scrubLine(s string) string {
+	s = noisePattern.ReplaceAllString(s, "")
+	s = idPattern.ReplaceAllString(s, "")
+	s = arnPattern.ReplaceAllString(s, "<resource>")
+	s = accountPattern.ReplaceAllString(s, "<account>")
+	return strings.TrimSpace(oneLine(s))
 }
 
 func isAWSError(err error) bool {
