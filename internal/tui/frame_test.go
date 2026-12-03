@@ -219,7 +219,7 @@ func TestOpenBucketByName(t *testing.T) {
 	if cmd == nil || !a.buckets.openResolving {
 		t.Fatal("Enter did not start resolving the bucket")
 	}
-	step(&a, bucketOpenResolvedMsg{name: "typed-bucket", region: "eu-west-1", request: a.buckets.openRequest})
+	step(&a, bucketOpenResolvedMsg{name: "typed-bucket", region: "eu-west-1", request: uint64(a.buckets.openLoad)})
 	if a.buckets.mode != bucketDetail || a.buckets.currentBucketName() != "typed-bucket" || a.buckets.items[a.buckets.list.cursor].region != "eu-west-1" {
 		t.Fatalf("bucket not opened: mode=%v name=%q", a.buckets.mode, a.buckets.currentBucketName())
 	}
@@ -324,7 +324,7 @@ func TestUsersAssignOpensPickerAfterAccessLoads(t *testing.T) {
 	if cmd == nil || m.mode != usersDetail || !m.assignAfterLoad {
 		t.Fatal("a did not load the user's access first")
 	}
-	m, _ = m.update(usersResultMsg{id: m.detailRequest, kind: "access", username: "alice", access: []model.BucketAccess{{Bucket: "b", Permission: model.PermRead}}})
+	m, _ = m.update(usersResultMsg{id: uint64(m.accessLoad), kind: "access", username: "alice", access: []model.BucketAccess{{Bucket: "b", Permission: model.PermRead}}})
 	if m.mode != usersDetailPickBucket || m.pendingAction != "add" {
 		t.Fatalf("picker did not open after access loaded: mode=%v", m.mode)
 	}

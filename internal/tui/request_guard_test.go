@@ -19,9 +19,9 @@ func usersInFlight(mode usersMode) usersModel {
 	m := newUsersModel(&awsClient.Client{IAM: &fakeIAM{}})
 	m.width, m.height = 100, 30
 	m.mode = mode
-	m.listRequest, m.detailRequest, m.pickerRequest, m.mutationRequest, m.keyRequest = current, current, current, current, current
+	m.listLoad, m.accessLoad, m.pickerLoad, m.mutation.id, m.keyLoad = current, current, current, current, current
 	m.detailUser = "alice"
-	m.loading, m.detailLoading, m.keyLoading, m.mutating = true, true, true, true
+	m.loading, m.detailLoading, m.keyLoading, m.mutation.running = true, true, true, true
 	m.items = []userItem{{name: "alice"}}
 	m.detailAccess = []model.BucketAccess{{Bucket: "old-bucket", Permission: model.PermRead}}
 	return m
@@ -34,7 +34,7 @@ const current, stale = 5, 4
 // of it.
 func usersState(m usersModel) string {
 	return fmt.Sprintf("mode=%d loading=%v/%v/%v mutating=%v items=%v access=%v buckets=%v keys=%v picker=%v msg=%q detail=%q creds=%v",
-		m.mode, m.loading, m.detailLoading, m.keyLoading, m.mutating, m.items, m.detailAccess, m.availableBuckets, m.keys,
+		m.mode, m.loading, m.detailLoading, m.keyLoading, m.mutation.running, m.items, m.detailAccess, m.availableBuckets, m.keys,
 		m.pickerErr, m.message, m.detailMessage, m.creds.username)
 }
 
@@ -57,19 +57,19 @@ func TestUsersResultsFromOldRequestsOrOtherUsersAreDropped(t *testing.T) {
 		{"buckets", usersDetailPickBucket, usersResultMsg{buckets: []bucketItem{{name: "new-bucket"}}}, true,
 			func(m usersModel) bool { return len(m.availableBuckets) == 1 }},
 		{"permission", usersDetailReview, usersResultMsg{access: []model.BucketAccess{{Bucket: "new-bucket", Permission: model.PermRead}}, message: "changed"}, true,
-			func(m usersModel) bool { return !m.mutating && m.detailMessage == "changed" }},
+			func(m usersModel) bool { return !m.mutation.running && m.detailMessage == "changed" }},
 		{"create", usersCreateReview, usersResultMsg{err: failed}, false,
-			func(m usersModel) bool { return !m.mutating && m.messageErr == failed }},
+			func(m usersModel) bool { return !m.mutation.running && m.messageErr == failed }},
 		{"new-key", usersKeyReview, usersResultMsg{key: &model.AccessKey{AccessKeyID: "EXAMPLEKEYID0001", SecretAccessKey: "sample"}}, false,
 			func(m usersModel) bool { return m.mode == usersShowCreds }},
 		{"keys", usersKeys, usersResultMsg{keys: []model.AccessKey{{AccessKeyID: "EXAMPLEKEYID0001"}}}, true,
 			func(m usersModel) bool { return !m.keyLoading && len(m.keys) == 1 }},
 		{"key-change", usersKeyReview, usersResultMsg{message: "deactivated"}, true,
-			func(m usersModel) bool { return !m.mutating && m.detailMessage == "deactivated" }},
+			func(m usersModel) bool { return !m.mutation.running && m.detailMessage == "deactivated" }},
 		{"refresh", usersRefreshPolicies, usersResultMsg{message: "refreshed"}, false,
-			func(m usersModel) bool { return !m.mutating && m.message == "refreshed" }},
+			func(m usersModel) bool { return !m.mutation.running && m.message == "refreshed" }},
 		{"delete", usersConfirmDelete, usersResultMsg{message: "deleted"}, false,
-			func(m usersModel) bool { return !m.mutating && m.message == "deleted" }},
+			func(m usersModel) bool { return !m.mutation.running && m.message == "deleted" }},
 	} {
 		t.Run(c.kind, func(t *testing.T) {
 			send := func(id uint64, user string) (usersModel, usersModel) {
@@ -105,26 +105,26 @@ func TestBucketMutationCancellationWaitsForResult(t *testing.T) {
 			m := filesModel("a.txt")
 			m.width, m.height = 100, 30
 			cancels := 0
-			m.mutationPending = true
-			m.mutationCancel = func() { cancels++ }
+			m.mutation.running = true
+			m.mutation.cancel = func() { cancels++ }
 
 			for _, other := range []string{"x", "enter", "q", "d"} {
 				next, cmd := m.update(key(other))
-				if cmd != nil || cancels != 0 || next.cancelling || next.mode != bucketDetail || !next.mutationPending {
-					t.Fatalf("%s while a change is pending: cmd %v, cancels %d, cancelling %v, mode %v", other, cmd != nil, cancels, next.cancelling, next.mode)
+				if cmd != nil || cancels != 0 || next.cancelling() || next.mode != bucketDetail || !next.mutation.running {
+					t.Fatalf("%s while a change is pending: cmd %v, cancels %d, cancelling %v, mode %v", other, cmd != nil, cancels, next.cancelling(), next.mode)
 				}
 			}
 			m, cmd := m.update(key(k))
-			if cmd != nil || cancels != 1 || !m.cancelling || !m.mutationPending || m.mode != bucketDetail {
-				t.Fatalf("%s: cmd %v, cancels %d, cancelling %v, pending %v", k, cmd != nil, cancels, m.cancelling, m.mutationPending)
+			if cmd != nil || cancels != 1 || !m.cancelling() || !m.mutation.running || m.mode != bucketDetail {
+				t.Fatalf("%s: cmd %v, cancels %d, cancelling %v, pending %v", k, cmd != nil, cancels, m.cancelling(), m.mutation.running)
 			}
 			if view := ansi.Strip(m.view()); !strings.Contains(view, "Cancelling. Waiting for completion...") {
 				t.Fatalf("no waiting notice:\n%s", view)
 			}
 			// The result, cancelled, ends the wait.
 			m, _ = m.failRun(context.Canceled)
-			if m.cancelling || m.mutationPending || m.mutationCancel != nil {
-				t.Fatalf("still waiting after the result: cancelling %v, pending %v", m.cancelling, m.mutationPending)
+			if m.cancelling() || m.mutation.running || m.mutation.cancel != nil {
+				t.Fatalf("still waiting after the result: cancelling %v, pending %v", m.cancelling(), m.mutation.running)
 			}
 		})
 	}

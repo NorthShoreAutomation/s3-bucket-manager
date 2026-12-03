@@ -23,7 +23,7 @@ var partialCases = []struct {
 		a.screen = screenUsers
 		a.users.loading = false
 		a.users.mode = usersCreateReview
-		a.users.mutationRequest = 9
+		a.users.mutation.id = 9
 		step(a, usersResultMsg{id: 9, kind: "create", username: "new-user", err: &awsClient.PartialUserCreationError{Username: "new-user", Step: "attaching access", Err: awstest.Denied("IAM", "PutUserPolicy", "iam:PutUserPolicy")}})
 	}},
 	{"user deletion", "Deletion stopped partway", `"old-user" still exists`, func(a *App) {
@@ -31,7 +31,7 @@ var partialCases = []struct {
 		a.users.loading = false
 		a.users.mode = usersConfirmDelete
 		a.users.deleteUser = "old-user"
-		a.users.mutationRequest = 9
+		a.users.mutation.id = 9
 		step(a, usersResultMsg{id: 9, kind: "delete", username: "old-user", err: &awsClient.PartialUserDeletionError{Username: "old-user", Step: "deleting keys", Completed: []string{"removed policy"}, Err: awstest.Denied("IAM", "DeleteAccessKey", "iam:DeleteAccessKey")}})
 	}},
 	{"bucket creation", "Bucket created partway", `bucket "new-bucket" was created`, func(a *App) {
@@ -40,14 +40,14 @@ var partialCases = []struct {
 		step(a, bucketErrorMsg{kind: "create", err: &awsClient.PartialBucketCreationError{Bucket: "new-bucket", Err: awstest.Denied("S3", "PutPublicAccessBlock", "s3:PutBucketPublicAccessBlock")}})
 	}},
 	{"folder delete", "Deletion stopped partway", "1,200 objects were removed", func(a *App) {
-		a.buckets.bulkDeleting = true
+		a.buckets.bulkDelete.running = true
 		step(a, folderDeleteProgressMsg{deleted: 1200})
 		step(a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
 	}},
 	{"emptied bucket", "Bucket deletion stopped partway", "40 objects were removed", func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
-		a.buckets.bulkDeleting = true
+		a.buckets.bulkDelete.running = true
 		step(a, deleteProgressMsg{deleted: 40})
 		step(a, bucketErrorMsg{kind: "delete-bucket", err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket")})
 	}},
@@ -60,7 +60,7 @@ var partialCases = []struct {
 	{"credentials expired", "Credentials stopped working", "AWS now rejects them", func(a *App) {
 		a.started = true
 		a.buckets.loading = true
-		step(a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
+		step(a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
 	}},
 }
 
@@ -128,7 +128,7 @@ func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
 
 	// A folder delete stopped before removing anything is not partial.
 	a = layoutApp(100, 30)
-	a.buckets.bulkDeleting = true
+	a.buckets.bulkDelete.running = true
 	step(&a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
 	if a.popup != nil {
 		t.Fatal("a delete that removed nothing opened a popup")
@@ -138,7 +138,7 @@ func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
 	a = layoutApp(100, 30)
 	a.started = false
 	a.buckets.loading = true
-	step(&a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
+	step(&a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
 	if a.popup != nil {
 		t.Fatal("credentials failing at startup opened the expiry popup")
 	}
@@ -148,7 +148,7 @@ func TestSuccessfulLoadMarksTheSessionStarted(t *testing.T) {
 	a := layoutApp(100, 30)
 	a.started = false
 	a.buckets.loading = true
-	step(&a, browseLoadedMsg{bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load()})
+	step(&a, browseLoadedMsg{bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next()})
 	if !a.started {
 		t.Fatal("a successful listing did not mark the session started")
 	}
@@ -159,7 +159,7 @@ func TestSuccessfulLoadMarksTheSessionStarted(t *testing.T) {
 // hidden prompt.
 func TestPopupOverQuitPromptTakesTheKeys(t *testing.T) {
 	a := layoutApp(100, 30)
-	a.buckets.bulkDeleting = true
+	a.buckets.bulkDelete.running = true
 	step(&a, folderDeleteProgressMsg{deleted: 1200})
 	step(&a, key("q"))
 	if !a.quitPrompt {

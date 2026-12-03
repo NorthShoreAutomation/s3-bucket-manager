@@ -156,7 +156,7 @@ func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 	a := layoutApp(100, 30)
 	cancelled := false
 	progressScene(&a, 10*1024*1024)
-	a.buckets.transferCancel = func() { cancelled = true }
+	a.buckets.transfer = task{running: true, cancel: func() { cancelled = true }}
 	view := a.View()
 	assertPopupOver(t, view, "Uploading", "Files")
 	if !strings.Contains(strings.Join(popupLines(t, view, "Uploading"), " "), "18%") {
@@ -311,7 +311,7 @@ func TestNewUserIsOnePopupOfFourSteps(t *testing.T) {
 	}
 	// Enter creates the user, as before.
 	cmd := step(&a, key("enter"))
-	if cmd == nil || !a.users.mutating {
+	if cmd == nil || !a.users.mutation.running {
 		t.Fatal("Enter on the review must create the user")
 	}
 }
@@ -336,7 +336,7 @@ func TestNewUserBackKeepsEarlierAnswers(t *testing.T) {
 	}
 	// Forward again: the bucket list reloads with the same bucket chosen.
 	step(&a, key("enter"))
-	step(&a, usersResultMsg{id: a.users.pickerRequest, kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive"}, {name: "app-logs"}, {name: "app-review-drop"}}})
+	step(&a, usersResultMsg{id: uint64(a.users.pickerLoad), kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive"}, {name: "app-logs"}, {name: "app-review-drop"}}})
 	if a.users.picker.cursor != 1 {
 		t.Fatalf("the reloaded list lost the chosen bucket: cursor %d", a.users.picker.cursor)
 	}

@@ -340,6 +340,7 @@ func TestEmptyFolderProbesUploadOnlyWhenDownloadIsKnown(t *testing.T) {
 		a.app.buckets.loading = false
 		setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 		a.app.buckets.mode = bucketDetail
+		empty.request = a.app.buckets.browseLoad.next()
 		return a
 	}
 	// Nothing known: Download cannot be probed without a file, so neither is Upload.

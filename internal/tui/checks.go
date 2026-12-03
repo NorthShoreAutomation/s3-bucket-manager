@@ -286,11 +286,8 @@ func (m bucketsModel) checkBucketList() tea.Cmd {
 
 // scheduleFocusCheck starts the pause before checking the folder under the
 // cursor. Any move makes earlier pauses stale.
-func (m bucketsModel) scheduleFocusCheck() tea.Cmd {
-	if m.focusRequests == nil {
-		return nil
-	}
-	id := m.focusRequests.Add(1)
+func (m *bucketsModel) scheduleFocusCheck() tea.Cmd {
+	id := m.focusPause.next()
 	if !m.checksEnabled() || m.browse.cursor < 0 || m.browse.cursor >= len(m.browseItems) {
 		return nil
 	}
@@ -307,7 +304,7 @@ func (m bucketsModel) scheduleFocusCheck() tea.Cmd {
 // focusCheck runs the checks for the folder the cursor rested on, unless the
 // cursor moved since.
 func (m bucketsModel) focusCheck(msg folderFocusMsg) tea.Cmd {
-	if m.focusRequests == nil || msg.id != m.focusRequests.Load() || m.mode != bucketDetail || m.detailTab != 0 {
+	if !m.focusPause.current(msg.id) || m.mode != bucketDetail || m.detailTab != 0 {
 		return nil
 	}
 	if m.browse.cursor < 0 || m.browse.cursor >= len(m.browseItems) || m.currentBucketName() != msg.bucket {

@@ -83,7 +83,7 @@ func TestPermissionFailureKeepsConfirmedStateAndRetry(t *testing.T) {
 	m.confirmField.input.SetValue("yes")
 	m, cmd := m.update(key("enter"))
 	m, _ = m.update(cmd())
-	if len(service.putUsers()) != 1 || m.detailAccess[0].Permission != model.PermRead || !m.detailError || m.mutating {
+	if len(service.putUsers()) != 1 || m.detailAccess[0].Permission != model.PermRead || !m.detailError || m.mutation.running {
 		t.Fatal("failed apply must retain old access and allow retry")
 	}
 	if _, cmd = m.update(key("enter")); cmd == nil {
@@ -177,7 +177,7 @@ func TestUserResultIgnoresOlderRequestAndOtherUsername(t *testing.T) {
 	m := newUsersModel(nil)
 	m.mode = usersDetail
 	m.detailUser = "alice"
-	m.detailRequest = 2
+	m.accessLoad = 2
 	m.detailLoading = true
 	m.detailAccess = []model.BucketAccess{{Bucket: "confirmed", Permission: model.PermRead}}
 	for _, result := range []usersResultMsg{
@@ -207,7 +207,7 @@ func TestKeyDeletionRequiresInactiveKeyAndTypedID(t *testing.T) {
 		t.Fatal("inactive key requires a separate confirmation")
 	}
 	m, cmd = m.update(key("enter"))
-	if cmd != nil || m.mutating {
+	if cmd != nil || m.mutation.running {
 		t.Fatal("empty typed confirmation must not delete")
 	}
 	m.confirmField.input.SetValue("wrong")
@@ -231,7 +231,7 @@ func TestUnavailableUserPolicyCannotBeOverwritten(t *testing.T) {
 	m := newUsersModel(nil)
 	m.mode = usersDetail
 	m.detailUser = "alice"
-	m.detailRequest = 1
+	m.accessLoad = 1
 	m, _ = m.update(usersResultMsg{id: 1, kind: "access", username: "alice", err: errors.New("denied")})
 	m, cmd := m.update(key("a"))
 	if cmd != nil || m.mode != usersDetail {
@@ -254,7 +254,7 @@ func TestUserMutationCancellationWaitsForResult(t *testing.T) {
 	result := make(chan tea.Msg, 1)
 	go func() { result <- cmd() }()
 	m, _ = m.update(key("esc"))
-	if !m.mutating || m.mode != usersDetailReview || !strings.Contains(m.view(), "Cancelling") {
+	if !m.mutation.running || m.mode != usersDetailReview || !strings.Contains(m.view(), "Cancelling") {
 		t.Fatal("cancel must wait for the worker without leaving its review")
 	}
 	select {
@@ -263,7 +263,7 @@ func TestUserMutationCancellationWaitsForResult(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("worker context was not cancelled")
 	}
-	if m.mutating || m.detailAccess[0].Permission != model.PermRead {
+	if m.mutation.running || m.detailAccess[0].Permission != model.PermRead {
 		t.Fatal("cancelled apply must keep the confirmed permission")
 	}
 }
@@ -271,8 +271,8 @@ func TestUserMutationCancellationWaitsForResult(t *testing.T) {
 func TestUserCancellationRetainsSecretProducedBeforeCompletion(t *testing.T) {
 	m := newUsersModel(nil)
 	m.mode = usersKeyReview
-	m.mutating = true
-	m.mutationRequest = 1
+	m.mutation.running = true
+	m.mutation.id = 1
 	m, _ = m.update(key("ctrl+c"))
 	m, _ = m.update(usersResultMsg{id: 1, kind: "new-key", username: "alice", key: &model.AccessKey{AccessKeyID: "example", SecretAccessKey: "preserve-this-secret"}, err: context.Canceled})
 	if m.mode != usersShowCreds || m.creds.secretKey != "preserve-this-secret" {

@@ -162,7 +162,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 
 			share := newShare(nil, "example-bucket", "example.txt", "us-west-2")
 			share.stage = shareReview
-			share, _ = share.Update(sharePreparedMsg{request: share.request, err: denied("GetObject", "s3:GetObject")})
+			share, _ = share.Update(sharePreparedMsg{request: uint64(share.request), err: denied("GetObject", "s3:GetObject")})
 			share.stage = shareReview
 			a.buckets.share = &share
 			assertNoRawIdentifiers(t, a.View())
@@ -263,7 +263,7 @@ func TestErrorDetailsShowTheCallAndCloseToThePlainLine(t *testing.T) {
 
 func TestAccessErrorStaysOnAccessTabAndClearsOnLoad(t *testing.T) {
 	app := deniedApp(t)
-	request := nextRequest(app.buckets.prefixRequests)
+	request := app.buckets.prefixLoad.next()
 	step(app, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "bucket-a", request: request})
 	if plain := ansi.Strip(app.View()); strings.Contains(plain[strings.Index(plain, "\n"):], "not permitted") {
 		t.Fatalf("Access error shown on Files:\n%s", plain)
@@ -330,7 +330,7 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 	app.users.mode = usersConfirmDelete
 	app.users.loading = false
 	app.users.deleteUser = "sample-user"
-	app.users.mutationRequest = 7
+	app.users.mutation.id = 7
 	step(app, usersResultMsg{id: 7, kind: "delete", username: "sample-user", err: err})
 	// A partial deletion opens the partial-failure popup.
 	if app.popup == nil {

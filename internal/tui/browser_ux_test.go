@@ -79,7 +79,7 @@ func TestObsoleteBrowseAndPrefixResultsCannotReplaceCurrentResource(t *testing.T
 func TestInactiveBucketOwnerReceivesResult(t *testing.T) {
 	a := NewApp(nil)
 	a.screen = screenUsers
-	step(&a, bucketsLoadedMsg{buckets: []bucketItem{{name: "loaded"}}})
+	step(&a, bucketsLoadedMsg{buckets: []bucketItem{{name: "loaded"}}, request: uint64(a.buckets.listLoad)})
 	if len(a.buckets.items) != 1 || a.screen != screenUsers {
 		t.Fatal("inactive bucket result was lost or stole screen")
 	}
@@ -209,7 +209,7 @@ func TestAccessChangesAlwaysRequireReview(t *testing.T) {
 		t.Fatal("access change bypassed review")
 	}
 	m, _ = m.update(key("esc"))
-	if m.mode != bucketDetail || m.mutationPending {
+	if m.mode != bucketDetail || m.mutation.running {
 		t.Fatal("cancel made a mutation")
 	}
 }
@@ -219,7 +219,7 @@ func TestOldBrowseFailureDoesNotClearNewerRequest(t *testing.T) {
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.browsePrefix = "folder/"
 	m.loading = true
-	m.browseRequests.Store(2)
+	m.browseLoad = 2
 	m, _ = m.update(bucketErrorMsg{err: errors.New("old failure"), kind: "browse", bucket: "bucket", prefix: "folder/", request: 1})
 	if m.anyError() != nil || !m.loading {
 		t.Fatal("old failure replaced newer operation")
@@ -244,9 +244,9 @@ func TestFolderFailurePreservesInputAndMatchingError(t *testing.T) {
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.mode = bucketDetail
 	m.prefixInput.SetValue("draft")
-	m.mutationPending = true
+	m.mutation.running = true
 	m, _ = m.update(bucketErrorMsg{kind: "folder", err: errors.New("permission denied")})
-	if m.mode != bucketDetailAddFolder || m.prefixInput.Value() != "draft" || m.mutationPending {
+	if m.mode != bucketDetailAddFolder || m.prefixInput.Value() != "draft" || m.mutation.running {
 		t.Fatal("folder failure lost retry input")
 	}
 	m, _ = m.update(browseLoadedMsg{bucket: "bucket"})
@@ -259,7 +259,7 @@ func TestLeavingBucketInvalidatesDelayedBrowseResults(t *testing.T) {
 	m := newBucketsModel(nil)
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.mode = bucketDetail
-	m.browseRequests.Store(4)
+	m.browseLoad = 4
 	m, _ = m.leaveBucket()
 	m.loading = true
 	m, _ = m.update(browseLoadedMsg{bucket: "bucket", request: 4, items: []awsClient.BrowseItem{{Name: "old"}}})

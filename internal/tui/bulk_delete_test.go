@@ -19,8 +19,8 @@ func TestBulkDeletePreservesCompletedCountAfterStop(t *testing.T) {
 				app.buckets.width, app.buckets.height = 100, 25
 				setBuckets(&app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 				app.buckets.mode = bucketDetail
-				app.buckets.bulkDeleting = true
-				app.buckets.bulkDeleteCancel = func() {}
+				app.buckets.bulkDelete.running = true
+				app.buckets.bulkDelete.cancel = func() {}
 				app.buckets.loading = true
 				if kind == "folder" {
 					step(&app, folderDeleteProgressMsg{deleted: 1200})
@@ -38,7 +38,7 @@ func TestBulkDeletePreservesCompletedCountAfterStop(t *testing.T) {
 				if step(&app, bucketErrorMsg{err: failureErr, bucket: "bucket-a"}) == nil {
 					t.Fatal("failure must queue browser refresh")
 				}
-				if app.buckets.bulkDeleting || !app.buckets.loading || app.buckets.deleteProgress != "" {
+				if app.buckets.bulkDelete.running || !app.buckets.loading || app.buckets.deleteProgress != "" {
 					t.Fatal("expected stopped delete with cleared progress and pending refresh")
 				}
 				if !strings.Contains(app.View(), "1,200 objects removed") {
@@ -55,7 +55,7 @@ func TestBulkDeletePreservesCompletedCountAfterStop(t *testing.T) {
 					}
 					step(&app, key("enter"))
 				}
-				step(&app, browseLoadedMsg{bucket: "bucket-a", request: app.buckets.browseRequests.Load()})
+				step(&app, browseLoadedMsg{bucket: "bucket-a", request: uint64(app.buckets.browseLoad)})
 				if !strings.Contains(app.View(), "1,200 objects removed") {
 					t.Fatal("completed-deletion count must remain visible after refresh")
 				}

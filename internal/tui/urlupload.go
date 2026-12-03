@@ -55,8 +55,6 @@ type urlUploadResolveFailedMsg struct {
 	err error
 }
 
-var urlUploadIDs atomic.Uint64
-
 // urlUploadProgressTickMsg is emitted by the 4Hz ticker to pull the latest
 // progress snapshot into the Bubble Tea update loop.
 type urlUploadProgressTickMsg struct{}
@@ -146,7 +144,7 @@ func newURLUpload(client *awsClient.Client, bucket, region, currentPrefix string
 	bar.Width = 60
 
 	return urlUploadModel{
-		id:          urlUploadIDs.Add(1),
+		id:          newRequestID(),
 		aws:         client,
 		bucket:      bucket,
 		region:      region,

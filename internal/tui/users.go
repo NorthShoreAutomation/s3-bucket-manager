@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync/atomic"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -43,8 +42,6 @@ const (
 	usersKeyDelete
 	usersRefreshPolicies
 )
-
-var nextUsersRequest atomic.Uint64
 
 // usersResultMsg belongs to the users model even when another screen is visible.
 // The request and username stop old reads from replacing a newer resource.
@@ -110,47 +107,47 @@ func (f userFilter) view(count, total int) string {
 
 type usersModel struct {
 	// record is the session access record, shared with App.
-	record                                                                 *sessionAccess
-	client                                                                 *awsClient.Client
-	items                                                                  []userItem
-	list                                                                   listState
-	loading                                                                bool
-	width, height                                                          int
-	mode                                                                   usersMode
-	nameInput                                                              textinput.Model
-	confirmField                                                           confirmField // the typed text of the open confirmation
-	message                                                                string
-	messageError                                                           bool
-	creds                                                                  credentialsModel
-	detailUser                                                             string
-	detailAccess                                                           []model.BucketAccess
-	accessList                                                             listState
-	detailLoading                                                          bool
-	detailKnown                                                            bool
-	detailMessage                                                          string
-	detailError                                                            bool
-	availableBuckets                                                       []bucketItem
-	picker                                                                 listState
-	pendingBucket                                                          string
-	pendingPermission                                                      model.PermissionLevel
-	pendingAccess                                                          []model.BucketAccess
-	pendingAction                                                          string
-	pendingOld                                                             model.PermissionLevel
-	filter, pickerFilter, detailFilter                                     userFilter
-	listRequest, detailRequest, pickerRequest, mutationRequest, keyRequest uint64
-	mutating                                                               bool
-	mutationCancel                                                         context.CancelFunc
-	cancelRequested                                                        bool
-	partialCreate                                                          bool
-	deleteUser                                                             string
-	keys                                                                   []model.AccessKey
-	keyList                                                                listState
-	keyLoading                                                             bool
-	keyListKnown                                                           bool
-	keyTarget                                                              model.AccessKey
-	keyAction                                                              string
-	currentSessionKeyID                                                    string
-	dialogOffset                                                           int
+	record                             *sessionAccess
+	client                             *awsClient.Client
+	items                              []userItem
+	list                               listState
+	loading                            bool
+	width, height                      int
+	mode                               usersMode
+	nameInput                          textinput.Model
+	confirmField                       confirmField // the typed text of the open confirmation
+	message                            string
+	messageError                       bool
+	creds                              credentialsModel
+	detailUser                         string
+	detailAccess                       []model.BucketAccess
+	accessList                         listState
+	detailLoading                      bool
+	detailKnown                        bool
+	detailMessage                      string
+	detailError                        bool
+	availableBuckets                   []bucketItem
+	picker                             listState
+	pendingBucket                      string
+	pendingPermission                  model.PermissionLevel
+	pendingAccess                      []model.BucketAccess
+	pendingAction                      string
+	pendingOld                         model.PermissionLevel
+	filter, pickerFilter, detailFilter userFilter
+	// The latest read of each list; older results are dropped.
+	listLoad, accessLoad, pickerLoad, keyLoad latest
+	// mutation is the change on its way; Esc or Ctrl+C asks to cancel it.
+	mutation            task
+	partialCreate       bool
+	deleteUser          string
+	keys                []model.AccessKey
+	keyList             listState
+	keyLoading          bool
+	keyListKnown        bool
+	keyTarget           model.AccessKey
+	keyAction           string
+	currentSessionKeyID string
+	dialogOffset        int
 	// Raw failures behind message, detailMessage and the bucket picker, for
 	// the details view. Each is nil when its line is not an error.
 	messageErr, detailErr, pickerErr error
@@ -186,7 +183,7 @@ func (m *usersModel) resetDetailState() {
 	m.detailFilter = userFilter{}
 }
 func (m usersModel) ownsInput() bool {
-	return m.inspectText != "" || m.mutating || m.filter.active || m.pickerFilter.active || m.detailFilter.active || (m.mode != usersList && m.mode != usersDetail)
+	return m.inspectText != "" || m.mutation.running || m.filter.active || m.pickerFilter.active || m.detailFilter.active || (m.mode != usersList && m.mode != usersDetail)
 }
 
 // setMessageError shows err on the users message line, after prefix.
@@ -255,8 +252,7 @@ func (m usersModel) errorNotice(text string, isError bool, err error) string {
 
 func (m *usersModel) init() tea.Cmd {
 	m.loading = true
-	m.listRequest = nextUsersRequest.Add(1)
-	id, client := m.listRequest, m.client
+	id, client := m.listLoad.next(), m.client
 	return func() tea.Msg {
 		users, err := client.ListManagedUsers(context.Background())
 		items := make([]userItem, len(users))
@@ -269,8 +265,7 @@ func (m *usersModel) init() tea.Cmd {
 func (m usersModel) loadUsers() (usersModel, tea.Cmd) { cmd := m.init(); return m, cmd }
 func (m usersModel) loadAccess() (usersModel, tea.Cmd) {
 	m.detailLoading = true
-	m.detailRequest = nextUsersRequest.Add(1)
-	id, username, client := m.detailRequest, m.detailUser, m.client
+	id, username, client := m.accessLoad.next(), m.detailUser, m.client
 	return m, func() tea.Msg {
 		access, err := client.GetUserBucketAccess(context.Background(), username)
 		return usersResultMsg{id: id, kind: "access", username: username, access: access, err: err}
@@ -278,19 +273,17 @@ func (m usersModel) loadAccess() (usersModel, tea.Cmd) {
 }
 func (m usersModel) loadKeys() (usersModel, tea.Cmd) {
 	m.keyLoading = true
-	m.keyRequest = nextUsersRequest.Add(1)
-	id, username, client := m.keyRequest, m.detailUser, m.client
+	id, username, client := m.keyLoad.next(), m.detailUser, m.client
 	return m, func() tea.Msg {
 		keys, err := client.ListAccessKeys(context.Background(), username)
 		return usersResultMsg{id: id, kind: "keys", username: username, keys: keys, err: err}
 	}
 }
 func (m usersModel) loadBucketPicker() (usersModel, tea.Cmd) {
-	m.pickerRequest = nextUsersRequest.Add(1)
 	m.loading = true
 	m.picker = listState{}
 	m.pickerFilter = userFilter{}
-	id, username, client := m.pickerRequest, m.detailUser, m.client
+	id, username, client := m.pickerLoad.next(), m.detailUser, m.client
 	return m, func() tea.Msg {
 		buckets, err := client.ListBuckets(context.Background())
 		items := make([]bucketItem, len(buckets))
@@ -301,26 +294,14 @@ func (m usersModel) loadBucketPicker() (usersModel, tea.Cmd) {
 	}
 }
 
-func (m *usersModel) beginMutation() context.Context {
-	m.mutating = true
-	m.cancelRequested = false
-	m.mutationRequest = nextUsersRequest.Add(1)
-	ctx, cancel := context.WithCancel(context.Background())
-	m.mutationCancel = cancel
-	return ctx
-}
+// busy reports whether a change is on its way.
+func (m usersModel) busy() bool { return m.mutation.running }
 
-func (m *usersModel) finishMutation() {
-	if m.mutationCancel != nil {
-		m.mutationCancel()
-		m.mutationCancel = nil
-	}
-	m.mutating = false
-	m.cancelRequested = false
-}
+// cancel asks the change on its way to stop.
+func (m *usersModel) cancel() { m.mutation.requestCancel() }
 
 func (m usersModel) mutationStatus() string {
-	if m.cancelRequested {
+	if m.mutation.cancelling {
 		return "Cancelling. Waiting for the service result."
 	}
 	return "Applying. Esc / Ctrl+C: Cancel and wait."
@@ -361,12 +342,9 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if m.mutating {
+		if m.mutation.running {
 			if msg.String() == "esc" || msg.String() == "ctrl+c" {
-				m.cancelRequested = true
-				if m.mutationCancel != nil {
-					m.mutationCancel()
-				}
+				m.cancel()
 			}
 			return m, nil
 		}
@@ -417,7 +395,7 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 	return m, nil
 }
 func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
-	wasCancelled := m.cancelRequested
+	wasCancelled := m.mutation.cancelling
 	if wasCancelled && errors.Is(r.err, context.Canceled) {
 		var partial *awsClient.PartialUserCreationError
 		if !errors.As(r.err, &partial) {
@@ -426,7 +404,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 	}
 	switch r.kind {
 	case "list":
-		if r.id != m.listRequest {
+		if !m.listLoad.current(r.id) {
 			return m, nil
 		}
 		m.loading = false
@@ -444,7 +422,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			}
 		}
 	case "access":
-		if r.id != m.detailRequest || r.username != m.detailUser {
+		if !m.accessLoad.current(r.id) || r.username != m.detailUser {
 			return m, nil
 		}
 		m.detailLoading = false
@@ -472,7 +450,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			}
 		}
 	case "buckets":
-		if r.id != m.pickerRequest || (m.mode != usersCreateBuckets && m.mode != usersDetailPickBucket) || r.username != m.detailUser {
+		if !m.pickerLoad.current(r.id) || (m.mode != usersCreateBuckets && m.mode != usersDetailPickBucket) || r.username != m.detailUser {
 			return m, nil
 		}
 		m.loading = false
@@ -491,10 +469,10 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			}
 		}
 	case "permission":
-		if r.id != m.mutationRequest || r.username != m.detailUser {
+		if !m.mutation.current(r.id) || r.username != m.detailUser {
 			return m, nil
 		}
-		m.finishMutation()
+		m.mutation.finish()
 		m.detailLoading = false
 		if r.err != nil {
 			m.setDetailError(r.err)
@@ -510,10 +488,10 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		m.clampDetail()
 		return m.loadAccess()
 	case "create", "new-key":
-		if r.id != m.mutationRequest {
+		if !m.mutation.current(r.id) {
 			return m, nil
 		}
-		m.finishMutation()
+		m.mutation.finish()
 		m.loading = false
 		m.keyLoading = false
 		if r.err != nil && r.key == nil {
@@ -541,7 +519,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			}
 		}
 	case "keys":
-		if r.id != m.keyRequest || r.username != m.detailUser {
+		if !m.keyLoad.current(r.id) || r.username != m.detailUser {
 			return m, nil
 		}
 		m.keyLoading = false
@@ -558,10 +536,10 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.keyList.cursor = max(0, min(m.keyList.cursor, len(m.keys)-1))
 		}
 	case "key-change":
-		if r.id != m.mutationRequest || r.username != m.detailUser {
+		if !m.mutation.current(r.id) || r.username != m.detailUser {
 			return m, nil
 		}
-		m.finishMutation()
+		m.mutation.finish()
 		if r.err != nil {
 			m.setDetailError(r.err)
 			return m, nil
@@ -572,10 +550,10 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		m.detailError = false
 		return m.loadKeys()
 	case "refresh":
-		if r.id != m.mutationRequest {
+		if !m.mutation.current(r.id) {
 			return m, nil
 		}
-		m.finishMutation()
+		m.mutation.finish()
 		m.mode = usersList
 		if r.err != nil {
 			m.setMessageError(fmt.Sprintf("Refreshed %s, then stopped: ", plural(r.count, "user")), r.err)
@@ -586,10 +564,10 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		m.messageError = false
 		return m, nil
 	case "delete":
-		if r.id != m.mutationRequest {
+		if !m.mutation.current(r.id) {
 			return m, nil
 		}
-		m.finishMutation()
+		m.mutation.finish()
 		if r.err != nil {
 			m.setMessageError("", r.err)
 			return m, nil
@@ -803,8 +781,8 @@ func (m usersModel) updateCreateReview(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		if m.partialCreate {
 			return m, nil
 		}
-		ctx := m.beginMutation()
-		id, client, username, bucket, permission := m.mutationRequest, m.client, strings.TrimSpace(m.nameInput.Value()), m.pendingBucket, m.pendingPermission
+		ctx, id := m.mutation.start()
+		client, username, bucket, permission := m.client, strings.TrimSpace(m.nameInput.Value()), m.pendingBucket, m.pendingPermission
 		return m, func() tea.Msg {
 			key, err := client.CreateManagedUser(ctx, username, []model.BucketAccess{{Bucket: bucket, Permission: permission}})
 			return usersResultMsg{id: id, kind: "create", username: username, key: key, err: err}
@@ -824,8 +802,8 @@ func (m usersModel) updateRefreshPolicies(msg tea.KeyMsg) (usersModel, tea.Cmd) 
 	case confirmOpen:
 		return m, typed
 	}
-	ctx := m.beginMutation()
-	id, client := m.mutationRequest, m.client
+	ctx, id := m.mutation.start()
+	client := m.client
 	return m, func() tea.Msg {
 		res, err := client.RefreshManagedPolicies(ctx)
 		msg := fmt.Sprintf("Refreshed s3m policies for %s.", plural(res.Updated, "managed user"))
@@ -846,8 +824,8 @@ func (m usersModel) updateConfirmDelete(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	case confirmOpen:
 		return m, typed
 	}
-	ctx := m.beginMutation()
-	id, client, username := m.mutationRequest, m.client, m.deleteUser
+	ctx, id := m.mutation.start()
+	client, username := m.client, m.deleteUser
 	return m, func() tea.Msg {
 		err := client.DeleteManagedUser(ctx, username)
 		return usersResultMsg{id: id, kind: "delete", username: username, message: fmt.Sprintf("Deleted user %q", username), err: err}
@@ -962,8 +940,8 @@ func (m usersModel) updateDetailConfirmRemove(msg tea.KeyMsg) (usersModel, tea.C
 	case confirmOpen:
 		return m, typed
 	case confirmAccepted:
-		ctx := m.beginMutation()
-		id, client, username, access := m.mutationRequest, m.client, m.detailUser, append([]model.BucketAccess(nil), m.pendingAccess...)
+		ctx, id := m.mutation.start()
+		client, username, access := m.client, m.detailUser, append([]model.BucketAccess(nil), m.pendingAccess...)
 		return m, func() tea.Msg {
 			err := client.SetUserBucketAccess(ctx, username, access)
 			return usersResultMsg{id: id, kind: "permission", username: username, access: access, message: "Permissions updated.", err: err}
@@ -1038,8 +1016,8 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	case confirmOpen:
 		return m, typed
 	}
-	ctx := m.beginMutation()
-	id, client, username, action, keyID := m.mutationRequest, m.client, m.detailUser, m.keyAction, m.keyTarget.AccessKeyID
+	ctx, id := m.mutation.start()
+	client, username, action, keyID := m.client, m.detailUser, m.keyAction, m.keyTarget.AccessKeyID
 	return m, func() tea.Msg {
 		if action == "create" {
 			key, err := client.RotateAccessKey(ctx, username)
@@ -1204,7 +1182,7 @@ func (m usersModel) size() (int, int) {
 
 // messageStatus is the users list status line.
 func (m usersModel) messageStatus() string {
-	if m.mutating {
+	if m.mutation.running {
 		return warningStyle.Render(m.mutationStatus())
 	}
 	if m.messageError && isDenial(m.messageErr) {
@@ -1224,7 +1202,7 @@ func (m usersModel) userNotice(err error, isError bool, dw int) []string {
 
 // detailStatus is the status line of a user's access and keys screens.
 func (m usersModel) detailStatus() string {
-	if m.mutating {
+	if m.mutation.running {
 		return warningStyle.Render(m.mutationStatus())
 	}
 	if m.detailError && isDenial(m.detailErr) {
@@ -1276,7 +1254,7 @@ func (m usersModel) view() string {
 		base := m
 		base.mode = usersList
 		extra := ""
-		if m.mutating {
+		if m.mutation.running {
 			extra += "\n\n" + m.mutationStatus()
 		} else if status := m.messageStatus(); status != "" {
 			extra += "\n\n" + status
@@ -1300,7 +1278,7 @@ func (m usersModel) view() string {
 		base.mode = usersDetail
 		spec := m.confirmSpec()
 		p := panel{tabs: []string{spec.title}, footer: spec.footer()}
-		if m.mutating {
+		if m.mutation.running {
 			p.footer = "Esc / Ctrl+C: Cancel and wait"
 		}
 		return renderDialog(base.viewDetail(), p, spec.body(m.confirmField)+m.detailExtra(), width, height, 64, m.dialogOffset)
@@ -1485,7 +1463,7 @@ func (m usersModel) newUserFrame() popupFrame {
 			f.lines = append(f.lines, "", "Creation stopped after creating the user.", "Review the existing user in IAM.", "Do not repeat Create.")
 			f.hints = []keyHint{{"Esc", "back"}}
 		}
-		if m.mutating {
+		if m.mutation.running {
 			f.hints = []keyHint{{"Esc", "cancel and wait"}}
 		}
 		f.lines = append(f.lines, notice()...)

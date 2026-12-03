@@ -106,9 +106,9 @@ func TestBrowseKeysIgnoredDuringTransferExceptCancel(t *testing.T) {
 			{Name: "file.txt", Key: "file.txt"},
 		},
 		transferSnap: snap,
-		transferCancel: func() {
+		transfer: task{running: true, cancel: func() {
 			cancelled = true
-		},
+		}},
 	}
 
 	updated, cmd := m.updateBrowse(key("u"))
@@ -289,32 +289,31 @@ func TestBulkDeleteProgressUpdatesAndClears(t *testing.T) {
 func TestBulkDeleteCanBeCancelledAndRefreshesAfterFailure(t *testing.T) {
 	cancelled := false
 	m := bucketsModel{
-		client:           &awsClient.Client{},
-		items:            []bucketItem{{name: "bucket-a"}},
-		mode:             bucketDetail,
-		browseItems:      []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
-		browseSelected:   map[string]bool{"file.txt": true},
-		bulkDeleting:     true,
-		bulkDeleteCancel: func() { cancelled = true },
+		client:         &awsClient.Client{},
+		items:          []bucketItem{{name: "bucket-a"}},
+		mode:           bucketDetail,
+		browseItems:    []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
+		browseSelected: map[string]bool{"file.txt": true},
+		bulkDelete:     task{running: true, cancel: func() { cancelled = true }},
 	}
 
 	updated, cmd := m.updateBrowse(key("esc"))
-	if !cancelled || cmd != nil || !updated.bulkDeleting {
+	if !cancelled || cmd != nil || !updated.bulkDelete.running {
 		t.Fatalf("expected escape to request cancellation without changing state early, cancelled=%v", cancelled)
 	}
 
 	updated, cmd = updated.failRun(errors.New("delete failed"))
-	if cmd == nil || !updated.loading || updated.bulkDeleting || len(updated.browseSelected) != 0 {
+	if cmd == nil || !updated.loading || updated.bulkDelete.running || len(updated.browseSelected) != 0 {
 		t.Fatalf("expected failed bulk delete to clear selection and refresh, got %#v", updated)
 	}
 }
 
 func TestAppDoesNotRecordBulkDeleteCancellationAsGlobalError(t *testing.T) {
 	m := bucketsModel{
-		client:       &awsClient.Client{},
-		items:        []bucketItem{{name: "bucket-a"}},
-		browseItems:  []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
-		bulkDeleting: true,
+		client:      &awsClient.Client{},
+		items:       []bucketItem{{name: "bucket-a"}},
+		browseItems: []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
+		bulkDelete:  task{running: true},
 	}
 
 	if updated, _ := m.failRun(context.Canceled); updated.anyError() != nil {
@@ -325,8 +324,7 @@ func TestAppDoesNotRecordBulkDeleteCancellationAsGlobalError(t *testing.T) {
 func TestAppConfirmsBulkDeleteCancellationAndWaitsBeforeQuitting(t *testing.T) {
 	cancelled := false
 	app := App{screen: screenBuckets, buckets: bucketsModel{
-		bulkDeleting:     true,
-		bulkDeleteCancel: func() { cancelled = true },
+		bulkDelete: task{running: true, cancel: func() { cancelled = true }},
 	}}
 
 	next, cmd := app.Update(key("q"))
@@ -369,9 +367,9 @@ func TestRootTransferCancelRoutesThroughDetail(t *testing.T) {
 		items:        []bucketItem{{name: "bucket-a"}},
 		mode:         bucketDetail,
 		transferSnap: snap,
-		transferCancel: func() {
+		transfer: task{running: true, cancel: func() {
 			cancelled = true
-		},
+		}},
 	}
 
 	updated, _ := m.updateDetail(key("esc"))
@@ -395,7 +393,8 @@ func TestBucketsIgnoreStaleBucketUsersLoadedMsg(t *testing.T) {
 	m.bucketUsersLoading = true
 
 	updated, _ := m.update(bucketUsersLoadedMsg{
-		bucket: "bucket-a",
+		bucket:  "bucket-a",
+		request: m.usersLoad.next(),
 		users: []model.UserPermission{
 			{Username: "alice", Permission: model.PermRead},
 		},
@@ -438,8 +437,9 @@ func TestBucketsRendersFriendlyIAMAccessDeniedMessage(t *testing.T) {
 	m.bucketUsersLoading = true
 
 	updated, _ := m.update(bucketUsersLoadedMsg{
-		bucket: "bucket-a",
-		err:    awsClient.ErrIAMAccessDenied,
+		bucket:  "bucket-a",
+		request: m.usersLoad.next(),
+		err:     awsClient.ErrIAMAccessDenied,
 	})
 
 	if updated.bucketUsersLoading {
@@ -465,8 +465,9 @@ func TestBucketsRendersRawErrorForUnrelatedFailures(t *testing.T) {
 	m.bucketUsersLoading = true
 
 	updated, _ := m.update(bucketUsersLoadedMsg{
-		bucket: "bucket-a",
-		err:    errors.New("throttled: rate exceeded"),
+		bucket:  "bucket-a",
+		request: m.usersLoad.next(),
+		err:     errors.New("throttled: rate exceeded"),
 	})
 
 	if usersError := errorLine(updated.errorFor("users")); !strings.Contains(usersError, "throttled") {

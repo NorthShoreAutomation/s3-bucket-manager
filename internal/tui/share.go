@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/atotto/clipboard"
@@ -27,8 +26,6 @@ const (
 	shareResult
 	shareLink
 )
-
-var shareRequestSequence atomic.Uint64
 
 type sharePreparedMsg struct {
 	request uint64
@@ -66,7 +63,7 @@ type shareModel struct {
 	// downloadDenied is set when these credentials are known not to be
 	// permitted to download here: a link they sign would not work.
 	downloadDenied bool
-	request        uint64
+	request        latest
 	cancel         context.CancelFunc
 	// discard asks before Esc drops a typed custom duration.
 	discard discardPrompt
@@ -93,7 +90,7 @@ func (m shareModel) Update(msg tea.Msg) (shareModel, tea.Cmd) {
 	}
 	switch typed := msg.(type) {
 	case sharePreparedMsg:
-		if typed.request != m.request || m.stage != sharePreparing {
+		if !m.request.current(typed.request) || m.stage != sharePreparing {
 			return m, nil
 		}
 		if m.cancel != nil {
@@ -117,7 +114,7 @@ func (m shareModel) Update(msg tea.Msg) (shareModel, tea.Cmd) {
 		}
 		return m.beginGenerate(false)
 	case shareGeneratedMsg:
-		if typed.request != m.request || m.stage != shareGenerating {
+		if !m.request.current(typed.request) || m.stage != shareGenerating {
 			return m, nil
 		}
 		if m.cancel != nil {
@@ -274,12 +271,12 @@ func (m shareModel) beginPrepare() (shareModel, tea.Cmd) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
-	m.request = shareRequestSequence.Add(1)
+	request := m.request.next()
 	m.stage = sharePreparing
 	m.plan = nil
 	m.errText, m.err = "", nil
 	m.bodyOffset = 0
-	client, bucket, key, region, duration, request := m.client, m.bucket, m.key, m.region, m.duration, m.request
+	client, bucket, key, region, duration := m.client, m.bucket, m.key, m.region, m.duration
 	return m, func() tea.Msg {
 		plan, err := client.PreparePresignedDownload(ctx, bucket, key, region, duration)
 		return sharePreparedMsg{request: request, plan: plan, err: err}
@@ -289,10 +286,10 @@ func (m shareModel) beginPrepare() (shareModel, tea.Cmd) {
 func (m shareModel) beginGenerate(acceptShorter bool) (shareModel, tea.Cmd) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
-	m.request = shareRequestSequence.Add(1)
+	request := m.request.next()
 	m.stage = shareGenerating
 	m.bodyOffset = 0
-	client, plan, request := m.client, m.plan, m.request
+	client, plan := m.client, m.plan
 	return m, func() tea.Msg {
 		result, err := client.GeneratePresignedDownload(ctx, plan, acceptShorter)
 		return shareGeneratedMsg{request: request, result: result, err: err}
@@ -324,7 +321,7 @@ func (m shareModel) close() (shareModel, tea.Cmd) {
 		m.cancel()
 		m.cancel = nil
 	}
-	m.request = shareRequestSequence.Add(1)
+	m.request.next() // a result still on its way is dropped
 	m.active = false
 	m.plan = nil
 	m.result = awsClient.PresignedDownload{}

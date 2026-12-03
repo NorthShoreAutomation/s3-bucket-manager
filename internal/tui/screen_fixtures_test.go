@@ -295,7 +295,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 func TestUserLoadFinishesAfterSwitchingToBuckets(t *testing.T) {
 	a := NewApp(&awsClient.Client{IAM: &fakeIAM{users: []string{"sample-user"}}})
 	cmd := step(&a, key("U"))
-	if cmd == nil || a.users.listRequest == 0 {
+	if cmd == nil || a.users.listLoad == 0 {
 		t.Fatal("opening users must retain the new request identity")
 	}
 	step(&a, key("b"))

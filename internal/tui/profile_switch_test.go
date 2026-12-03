@@ -181,7 +181,7 @@ func TestProfileSwitchSwapsTheClientAndResetsTheSession(t *testing.T) {
 		return ownAccessMsg{access: awsClient.OwnAccess{Managed: true, Buckets: []model.BucketAccess{{Bucket: "stale", Permission: model.PermRead}}}}
 	})
 	staleList := stampCmd(a.app.session, func() tea.Msg {
-		return bucketsLoadedMsg{buckets: []bucketItem{{name: "stale-bucket"}}, request: a.app.buckets.listRequests.Load() + 1}
+		return bucketsLoadedMsg{buckets: []bucketItem{{name: "stale-bucket"}}, request: uint64(a.app.buckets.listLoad) + 1}
 	})
 
 	a.feed(a.step(key("p")))

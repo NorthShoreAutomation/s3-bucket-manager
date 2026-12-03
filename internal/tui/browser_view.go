@@ -41,7 +41,7 @@ func (m bucketsModel) statusText() string {
 		w, _ := m.size()
 		return errorStatus(err, m.detailsKey(), innerWidth(w))
 	}
-	if m.cancelling {
+	if m.cancelling() {
 		return warningStyle.Render("Cancelling. Waiting for completion...")
 	}
 	if m.mode == bucketsList {
@@ -455,7 +455,7 @@ func (m bucketsModel) viewDetail() string {
 // detailScreen is the open bucket's tab, the page under its popups.
 func (m bucketsModel) detailScreen() string {
 	width, height := m.size()
-	if m.bulkDeleting {
+	if m.bulkDelete.running {
 		tabsPanel := panel{tabs: detailTabs, active: m.detailTab}
 		tabsPanel.lines = []string{"  " + clean(m.deleteProgress)}
 		tabsPanel.status = m.statusText()
@@ -611,7 +611,7 @@ func (m bucketsModel) filesStatus() string {
 	if err := m.errorFor(m.errorScope()...); err != nil {
 		return m.statusText()
 	}
-	if m.cancelling {
+	if m.cancelling() {
 		return m.statusText()
 	}
 	if m.filterScope == "files" {

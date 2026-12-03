@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"sync/atomic"
-
 	"github.com/dcorbell/s3m/internal/confirm"
 )
 
@@ -201,30 +199,19 @@ func (m *bucketsModel) openErrorDetails(err error) {
 	m.dialogOffset = 0
 }
 
-func nextRequest(counter *atomic.Uint64) uint64 {
-	if counter == nil {
-		return 0
-	}
-	return counter.Add(1)
-}
-
-func currentRequest(counter *atomic.Uint64, request uint64) bool {
-	return request == 0 || counter != nil && counter.Load() == request
-}
-
 func (m bucketsModel) matchesError(msg bucketErrorMsg) bool {
 	if msg.bucket != "" && msg.bucket != m.currentBucketName() {
 		return false
 	}
 	switch msg.kind {
 	case "folder-count":
-		return m.mode == bucketDetail && msg.prefix == m.browsePrefix && currentRequest(m.browseRequests, msg.request)
+		return m.mode == bucketDetail && msg.prefix == m.browsePrefix && m.browseLoad.current(msg.request)
 	case "browse":
-		return msg.prefix == m.browsePrefix && currentRequest(m.browseRequests, msg.request)
+		return msg.prefix == m.browsePrefix && m.browseLoad.current(msg.request)
 	case "prefixes":
-		return currentRequest(m.prefixRequests, msg.request)
+		return m.prefixLoad.current(msg.request)
 	case "buckets":
-		return currentRequest(m.listRequests, msg.request)
+		return m.listLoad.current(msg.request)
 	}
 	return true
 }

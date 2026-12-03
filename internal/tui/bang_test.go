@@ -34,7 +34,7 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 		{"access", func(a *App) { a.buckets.detailTab = 1; a.buckets.setError("prefixes", denied) }, "", "DeleteObject"},
 		{"access listing denied", func(a *App) {
 			a.buckets.detailTab = 1
-			step(a, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "demo-media-archive", request: a.buckets.prefixRequests.Load()})
+			step(a, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "demo-media-archive", request: a.buckets.prefixLoad.next()})
 		}, "List files not permitted", "ListObjectsV2"},
 		{"users", func(a *App) {
 			layoutSceneNamed(t, "users-list").setup(a)
@@ -42,7 +42,7 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 		}, "", "DeleteUser"},
 		{"user access", func(a *App) {
 			layoutSceneNamed(t, "user-access").setup(a)
-			a.users.detailRequest = 3
+			a.users.accessLoad = 3
 			step(a, usersResultMsg{id: 3, kind: "access", username: "demo-uploader", err: awstest.Denied("IAM", "GetUserPolicy", "iam:GetUserPolicy")})
 		}, "Read user access not permitted", "GetUserPolicy"},
 		{"keys", func(a *App) {

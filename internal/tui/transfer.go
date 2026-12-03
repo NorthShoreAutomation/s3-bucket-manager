@@ -20,8 +20,6 @@ import (
 	"github.com/dcorbell/s3m/internal/progress"
 )
 
-var transferIDs atomic.Uint64
-
 type transferReview struct {
 	id                       uint64
 	upload                   bool
@@ -65,7 +63,7 @@ func (m bucketsModel) prepareLocalUpload(source string) (bucketsModel, tea.Cmd) 
 	if info, err := os.Stat(source); err == nil && info.Mode().IsRegular() {
 		size = info.Size()
 	}
-	m.transferReview = &transferReview{id: transferIDs.Add(1), upload: true, source: source, key: input.Value(), name: filepath.Base(source), path: input, overwrite: newConfirmField(), size: size, suggested: input.Value()}
+	m.transferReview = &transferReview{id: newRequestID(), upload: true, source: source, key: input.Value(), name: filepath.Base(source), path: input, overwrite: newConfirmField(), size: size, suggested: input.Value()}
 	return m, m.checkUploadDestination()
 }
 
@@ -93,7 +91,7 @@ func (m bucketsModel) prepareDownload(item awsClient.BrowseItem) (bucketsModel, 
 	if !item.IsFolder && (item.Size > 0 || !item.LastModified.IsZero()) {
 		size = item.Size
 	}
-	m.transferReview = &transferReview{id: transferIDs.Add(1), key: item.Key, name: item.Name, path: input, editing: true, overwrite: newConfirmField(), size: size, suggested: destination}
+	m.transferReview = &transferReview{id: newRequestID(), key: item.Key, name: item.Name, path: input, editing: true, overwrite: newConfirmField(), size: size, suggested: destination}
 	return m, textinput.Blink
 }
 
@@ -139,7 +137,7 @@ func (m bucketsModel) updateTransferReview(msg tea.KeyMsg) (bucketsModel, tea.Cm
 			if r.upload {
 				r.key = r.path.Value()
 				r.checked = false
-				r.id = transferIDs.Add(1)
+				r.id = newRequestID()
 				return m, m.checkUploadDestination()
 			}
 			info, err := os.Lstat(r.path.Value())
@@ -195,23 +193,20 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	bucket := m.items[m.list.cursor]
 	snap := &atomic.Pointer[progress.Snapshot]{}
 	snap.Store(&progress.Snapshot{Total: -1})
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, _ := m.transfer.start()
 	m.transferReview = nil
 	m.failedTransferReview = &r
 	m.transferSnap = snap
-	m.transferCancel = cancel
 	m.transferLastTime = time.Now()
 	m.cancelAsk = false
 	m.transferLastDone = 0
 	m.transferRate = 0
 	m.clearError("transfer", "other")
-	m.cancelling = false
 	m.transferLabel = "Downloading " + r.name
 	if r.upload {
 		m.transferLabel = "Uploading " + r.name
 	}
 	return m, tea.Batch(transferTick(), func() tea.Msg {
-		defer cancel()
 		if r.upload {
 			f, err := os.Open(r.source)
 			if err != nil {

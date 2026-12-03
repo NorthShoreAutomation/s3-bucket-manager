@@ -53,6 +53,9 @@ type App struct {
 	newClient    clientFactory
 	listProfiles profileLister
 	profileInfo  profileInfoLoader
+	// start is the first loads, sent by Init. The constructors build it so
+	// the sub-models know the requests it makes.
+	start tea.Cmd
 }
 
 // NewApp creates the root app model.
@@ -66,21 +69,12 @@ func NewApp(client *awsClient.Client) App {
 		access:  b.access,
 	}
 	a.users.record = a.access
+	a.start = tea.Batch(a.buckets.init(), loadOwnAccess(client), loadRecentBuckets(client))
 	return a
 }
 
 func (a App) Init() tea.Cmd {
-	if a.buckets.directBucket {
-		return stampCmd(a.session, tea.Batch(
-			a.buckets.spinner.Tick,
-			a.buckets.loadDirectBucketMetadata(),
-			a.buckets.loadBrowse(),
-			a.buckets.loadPrefixes(),
-			a.buckets.loadBucketUsers(),
-			loadOwnAccess(a.client),
-		))
-	}
-	return stampCmd(a.session, tea.Batch(a.buckets.init(), loadOwnAccess(a.client), loadRecentBuckets(a.client)))
+	return stampCmd(a.session, a.start)
 }
 
 // Update unwraps a result from a command of this session and drops one
@@ -262,31 +256,15 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (a App) operationActive() bool {
-	return a.users.mutating || a.buckets.mutationPending || a.buckets.transferSnap != nil || a.buckets.bulkDeleting || a.buckets.urlUpload != nil && a.buckets.urlUpload.Active()
+	return a.users.busy() || a.buckets.busy()
 }
 
 func (a *App) cancelOperation() tea.Cmd {
-	if a.users.mutating {
-		updated, cmd := a.users.update(tea.KeyMsg{Type: tea.KeyCtrlC})
-		a.users = updated
-		return cmd
+	if a.users.busy() {
+		a.users.cancel()
+		return nil
 	}
-	a.buckets.cancelling = true
-	if a.buckets.mutationCancel != nil {
-		a.buckets.mutationCancel()
-	}
-	if a.buckets.transferCancel != nil {
-		a.buckets.transferCancel()
-	}
-	if a.buckets.bulkDeleteCancel != nil {
-		a.buckets.bulkDeleteCancel()
-	}
-	if a.buckets.urlUpload != nil {
-		updated, cmd := a.buckets.urlUpload.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
-		a.buckets.urlUpload = &updated
-		return cmd
-	}
-	return nil
+	return a.buckets.cancel()
 }
 
 func (a App) usersScreen() bool {
@@ -529,7 +507,7 @@ func (a App) currentScreenID() screenID {
 	case bucketsList:
 		return screenIDBuckets
 	case bucketDetail:
-		if b.transferSnap != nil || b.bulkDeleting || b.showFilePicker || b.share != nil || b.urlUpload != nil || b.transferReview != nil {
+		if b.transferSnap != nil || b.bulkDelete.running || b.showFilePicker || b.share != nil || b.urlUpload != nil || b.transferReview != nil {
 			return screenNone
 		}
 		switch b.detailTab {
@@ -708,6 +686,14 @@ func NewAppForBucket(ctx context.Context, client *awsClient.Client, bucket strin
 		access:  b.access,
 	}
 	a.users.record = a.access
+	a.start = tea.Batch(
+		a.buckets.spinner.Tick,
+		a.buckets.loadDirectBucketMetadata(),
+		a.buckets.loadBrowse(),
+		a.buckets.loadPrefixes(),
+		a.buckets.loadBucketUsers(),
+		loadOwnAccess(client),
+	)
 	return a
 }
 

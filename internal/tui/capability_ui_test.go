@@ -136,7 +136,7 @@ func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
 	}
 	var cmd tea.Cmd
 	m, cmd = m.update(key("enter"))
-	if cmd != nil || m.mutating || len(fake.putUsers()) != 0 {
+	if cmd != nil || m.mutation.running || len(fake.putUsers()) != 0 {
 		t.Fatal("refresh ran without typing REFRESH")
 	}
 	m.confirmField.input.SetValue("REFRESH")

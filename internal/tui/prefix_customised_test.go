@@ -41,7 +41,7 @@ func TestAccessShowsCustomisedFolderGrantsAsPublic(t *testing.T) {
 func TestAccessShowsCustomisedRootGrant(t *testing.T) {
 	m := newBucketsModel(nil)
 	m.items = []bucketItem{{name: "example-bucket"}}
-	m, _ = m.update(prefixesLoadedMsg{bucket: "example-bucket", known: true, rootPublic: true, rootCustomised: true})
+	m, _ = m.update(prefixesLoadedMsg{bucket: "example-bucket", known: true, rootPublic: true, rootCustomised: true, request: m.prefixLoad.next()})
 	lines, _ := m.accessLines(100)
 	view := ansi.Strip(strings.Join(lines, "\n"))
 	if !strings.Contains(view, "Public (customised) · s3m grant edited outside s3m") || strings.Contains(view, "managed public read grant") {

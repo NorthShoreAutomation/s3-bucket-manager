@@ -50,7 +50,7 @@ func TestDeletingAFileNeedsItsExactName(t *testing.T) {
 		attempt := m
 		attempt.confirmField.input.SetValue(typed)
 		attempt, cmd := attempt.update(key("enter"))
-		if cmd != nil || attempt.mode != bucketDetailConfirm || attempt.mutationPending {
+		if cmd != nil || attempt.mode != bucketDetailConfirm || attempt.mutation.running {
 			t.Fatalf("%q deleted the file", typed)
 		}
 		if typed != "" && !strings.Contains(ansi.Strip(attempt.view()), "Type Report.pdf exactly") {
@@ -147,14 +147,14 @@ func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 	if m.mode != bucketDetailConfirmRemoveUser {
 		t.Fatalf("x did not open the confirmation: %v", m.mode)
 	}
-	if next, cmd := m.update(key("y")); cmd != nil && next.mutationPending || next.mode != bucketDetailConfirmRemoveUser {
+	if next, cmd := m.update(key("y")); cmd != nil && next.mutation.running || next.mode != bucketDetailConfirmRemoveUser {
 		t.Fatal("y removed access")
 	}
 	if view := ansi.Strip(m.view()); !strings.Contains(view, "Type yes to confirm:") || !strings.Contains(view, "Enter: Remove access") {
 		t.Fatalf("remove dialog:\n%s", view)
 	}
 	m.confirmField.input.SetValue("YES")
-	if next, cmd := m.update(key("enter")); cmd == nil || !next.mutationPending {
+	if next, cmd := m.update(key("enter")); cmd == nil || !next.mutation.running {
 		t.Fatal("YES did not remove access")
 	}
 
@@ -181,7 +181,7 @@ func TestUserConfirmationTiers(t *testing.T) {
 	m.loading = false
 	m.items = []userItem{{name: "alice"}}
 	m, _ = m.update(key("x"))
-	if next, _ := m.update(key("y")); next.mutating || next.mode != usersConfirmDelete {
+	if next, _ := m.update(key("y")); next.mutation.running || next.mode != usersConfirmDelete {
 		t.Fatal("y deleted the user")
 	}
 	m.confirmField.input.SetValue("Alice")

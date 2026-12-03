@@ -17,7 +17,7 @@ func TestCustomisedPolicyShowsGrantsWithNote(t *testing.T) {
 	m := newUsersModel(nil)
 	m.mode = usersDetail
 	m.detailUser = "s3m-a"
-	m.detailRequest = 7
+	m.accessLoad = 7
 	m.width, m.height = 100, 30
 	err := &awsClient.CustomisedPolicyError{Username: "s3m-a", Reasons: []string{`statement "Extra" was not written by s3m`}}
 	m, _ = m.update(usersResultMsg{id: 7, kind: "access", username: "s3m-a",

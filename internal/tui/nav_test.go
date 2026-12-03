@@ -137,7 +137,7 @@ func TestVimKeysMoveOpenAndGoBack(t *testing.T) {
 	if a.buckets.browsePrefix != "clients/acme/archive/" {
 		t.Fatalf("l did not open the folder: %q", a.buckets.browsePrefix)
 	}
-	step(&a, browseLoadedMsg{bucket: "demo-media-archive", prefix: "clients/acme/archive/", items: []awsClient.BrowseItem{{Name: "a.txt", Key: "clients/acme/archive/a.txt"}}, request: a.buckets.browseRequests.Load()})
+	step(&a, browseLoadedMsg{bucket: "demo-media-archive", prefix: "clients/acme/archive/", items: []awsClient.BrowseItem{{Name: "a.txt", Key: "clients/acme/archive/a.txt"}}, request: uint64(a.buckets.browseLoad)})
 	step(&a, key("h"))
 	if a.buckets.browsePrefix != "clients/acme/" {
 		t.Fatalf("h did not go back: %q", a.buckets.browsePrefix)

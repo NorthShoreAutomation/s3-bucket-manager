@@ -354,6 +354,7 @@ func (a App) switchTo(client *awsClient.Client) (App, tea.Cmd) {
 	u := newUsersModel(client)
 	u.width, u.height = a.users.width, a.users.height
 	u.record = b.access
+	start := tea.Batch(b.init(), loadOwnAccess(client), loadRecentBuckets(client))
 	a.client = client
 	a.buckets = b
 	a.users = u
@@ -363,7 +364,7 @@ func (a App) switchTo(client *awsClient.Client) (App, tea.Cmd) {
 	a.profiles = nil
 	a.quitPrompt = false
 	a.session++
-	return a, tea.Batch(b.init(), loadOwnAccess(client), loadRecentBuckets(client))
+	return a, start
 }
 
 // profileDialogWidth is the dialog's preferred width.

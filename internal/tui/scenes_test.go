@@ -244,14 +244,14 @@ var layoutScenes = []layoutScene{
 			}}
 	}},
 	{"popup-partial-delete", func(a *App) {
-		a.buckets.bulkDeleting = true
+		a.buckets.bulkDelete.running = true
 		step(a, folderDeleteProgressMsg{deleted: 1200})
 		step(a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
 	}},
 	{"popup-credentials-expired", func(a *App) {
 		a.started = true
 		a.buckets.loading = true
-		step(a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
+		step(a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
 	}},
 	{"users-list", usersListScene},
 	{"user-access", userAccessScene},
@@ -359,7 +359,7 @@ func progressScene(a *App, done int64) {
 	a.buckets.transferSnap = snap
 	a.buckets.transferLabel = "Uploading 2026-11-2_ACM_v1.zip"
 	a.buckets.transferRate = 4.2 * 1024 * 1024
-	a.buckets.transferCancel = func() {}
+	a.buckets.transfer = task{running: true, cancel: func() {}}
 }
 
 // urlScene opens upload from URL over Files and types a URL.
@@ -406,7 +406,7 @@ func addAccessScene(a *App) {
 	a.users.detailKnown = true
 	a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}}
 	step(a, key("a"))
-	step(a, usersResultMsg{id: a.users.pickerRequest, kind: "buckets", username: "demo-uploader", buckets: []bucketItem{{name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
+	step(a, usersResultMsg{id: uint64(a.users.pickerLoad), kind: "buckets", username: "demo-uploader", buckets: []bucketItem{{name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
 }
 
 // usersListScene is the users list with two managed users.
@@ -425,7 +425,7 @@ func newUserScene(a *App, n int) {
 		return
 	}
 	step(a, key("enter"))
-	step(a, usersResultMsg{id: a.users.pickerRequest, kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive", region: "us-west-2"}, {name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
+	step(a, usersResultMsg{id: uint64(a.users.pickerLoad), kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive", region: "us-west-2"}, {name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
 	if n == 2 {
 		return
 	}

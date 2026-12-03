@@ -20,7 +20,7 @@ func TestBucketListChecksListAccessOncePerBucket(t *testing.T) {
 	s.listErr["denied-bucket"] = awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket")
 	a := newAccessApp(t, s, nil)
 	a.app.buckets.loading = false
-	loaded := bucketsLoadedMsg{request: a.app.buckets.listRequests.Load(), buckets: []bucketItem{
+	loaded := bucketsLoadedMsg{request: uint64(a.app.buckets.listLoad), buckets: []bucketItem{
 		{name: "open-bucket", region: "us-west-2"}, {name: "denied-bucket", region: "us-east-1"}}}
 	cmd := a.step(loaded)
 	// While the checks run, the ACCESS column says so.
@@ -48,7 +48,7 @@ func TestBucketListChecksListAccessOncePerBucket(t *testing.T) {
 		t.Fatalf("finished checks still pending:\n%s", body)
 	}
 	// Loading the list again checks nothing twice.
-	loaded.request = nextRequest(a.app.buckets.listRequests)
+	loaded.request = a.app.buckets.listLoad.next()
 	a.feed(a.step(loaded))
 	if len(s.listInputs) != 2 {
 		t.Fatalf("list checks repeated: %d", len(s.listInputs))
@@ -63,7 +63,7 @@ func TestChecksRespectNoProbe(t *testing.T) {
 	a := newAccessApp(t, s, nil)
 	a.app.client.DisableProbes()
 	a.app.buckets.loading = false
-	a.feed(a.step(bucketsLoadedMsg{request: a.app.buckets.listRequests.Load(), buckets: []bucketItem{{name: "bucket-a", region: "us-west-2"}}}))
+	a.feed(a.step(bucketsLoadedMsg{request: uint64(a.app.buckets.listLoad), buckets: []bucketItem{{name: "bucket-a", region: "us-west-2"}}}))
 	if len(s.listInputs) != 0 {
 		t.Fatalf("--no-probe still checked the bucket list: %d", len(s.listInputs))
 	}
@@ -172,7 +172,7 @@ func TestImpossibleChecksSayWhy(t *testing.T) {
 	setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	a.app.buckets.mode = bucketDetail
 	a.app.screen = screenBucketDetail
-	a.feed(a.step(browseLoadedMsg{bucket: "bucket-a", items: nil}))
+	a.feed(a.step(browseLoadedMsg{bucket: "bucket-a", items: nil, request: a.app.buckets.browseLoad.next()}))
 	a.app.buckets.detailTab = 2
 	body := a.body()
 	for _, want := range []string{noteNoFile[:20], noteNeedsWriting[:20]} {
