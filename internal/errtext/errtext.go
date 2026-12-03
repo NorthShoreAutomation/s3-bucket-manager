@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/aws/smithy-go"
 
@@ -290,10 +291,10 @@ func dropRestated(prefix string) string {
 }
 
 var (
-	noisePattern   = regexp.MustCompile(`operation error [^:,]+: [^,]+, |https? response error StatusCode: \d+, |(RequestID|HostID): [^,]*,? ?|api error [^:]*: `)
-	arnPattern     = regexp.MustCompile(`"?arn:aws[a-zA-Z-]*:\S*`)
-	accountPattern = regexp.MustCompile(`\b\d{12}\b`)
-	spacePattern   = regexp.MustCompile(`\s+`)
+	noisePattern = regexp.MustCompile(`operation error [^:,]+: [^,]+, |https? response error StatusCode: \d+, |(RequestID|HostID): [^,]*,? ?|api error [^:]*: `)
+	arnPattern   = regexp.MustCompile(`"?arn:aws[a-zA-Z-]*:\S*`)
+	digitRun     = regexp.MustCompile(`\d+`)
+	spacePattern = regexp.MustCompile(`\s+`)
 )
 
 // scrub removes SDK noise, request and host IDs, ARNs and account IDs, and
@@ -302,8 +303,64 @@ var (
 func scrub(s string) string {
 	s = noisePattern.ReplaceAllString(s, "")
 	s = arnPattern.ReplaceAllString(s, "<resource>")
-	s = accountPattern.ReplaceAllString(s, "<account>")
+	s = scrubAccounts(s)
 	return oneLine(s)
+}
+
+// scrubAccounts replaces account IDs: runs of exactly 12 digits that stand
+// alone. A run inside a name, such as the timestamp in
+// "backup-202612031030.tar" or "report_202612031200.csv", is part of that
+// name and kept. Account IDs inside ARNs are removed with the ARN.
+func scrubAccounts(s string) string {
+	runs := digitRun.FindAllStringIndex(s, -1)
+	if len(runs) == 0 {
+		return s
+	}
+	var b strings.Builder
+	last := 0
+	for _, r := range runs {
+		if r[1]-r[0] != 12 || inName(s, r[0], r[1]) {
+			continue
+		}
+		b.WriteString(s[last:r[0]])
+		b.WriteString("<account>")
+		last = r[1]
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
+// inName reports whether s[start:end] is joined to a name: a letter, digit,
+// '_' or '-' right next to it, or a '.' that continues into one (a file
+// extension, or a dotted name before it). A '.' that ends a sentence does not
+// count.
+func inName(s string, start, end int) bool {
+	nameChar := func(r rune) bool {
+		return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-'
+	}
+	if start > 0 {
+		before, size := utf8.DecodeLastRuneInString(s[:start])
+		if nameChar(before) {
+			return true
+		}
+		if before == '.' && start-size > 0 {
+			if r, _ := utf8.DecodeLastRuneInString(s[:start-size]); nameChar(r) {
+				return true
+			}
+		}
+	}
+	if end < len(s) {
+		after, size := utf8.DecodeRuneInString(s[end:])
+		if nameChar(after) {
+			return true
+		}
+		if after == '.' && end+size < len(s) {
+			if r, _ := utf8.DecodeRuneInString(s[end+size:]); nameChar(r) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // oneLine collapses whitespace to single spaces and drops every other control

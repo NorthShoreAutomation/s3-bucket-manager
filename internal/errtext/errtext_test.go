@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -404,5 +405,42 @@ func TestDeniedMessageKeepsTheOperationWithALongAction(t *testing.T) {
 	}
 	if n := len([]rune(got)); n > maxMessageCols {
 		t.Fatalf("Message is %d columns, over %d: %q", n, maxMessageCols, got)
+	}
+}
+
+// A 12-digit timestamp inside a name is not an account ID.
+func TestTimestampsInNamesSurvive(t *testing.T) {
+	local := fmt.Errorf("open %q: %w", "backup-202612031030.tar", os.ErrNotExist)
+	if got := Line(local, "retry"); !strings.Contains(got, "backup-202612031030.tar") {
+		t.Fatalf("Line mangled a local file name: %q", got)
+	}
+	wrapped := fmt.Errorf("upload of %q stopped: %w", "report_202612031200.csv", denied("S3", "PutObject"))
+	if got := Line(wrapped, "retry"); !strings.Contains(got, "report_202612031200.csv") {
+		t.Fatalf("Line mangled s3m's wrapper text: %q", got)
+	}
+	aws := &smithy.OperationError{ServiceID: "S3", OperationName: "CopyObject",
+		Err: &smithy.GenericAPIError{Code: "InvalidRequest", Message: "Key logs/backup-202612031030.tar is too large"}}
+	if got := Message(aws, "retry"); !strings.Contains(got, "backup-202612031030.tar") {
+		t.Fatalf("Message mangled a key name: %q", got)
+	}
+}
+
+// Account IDs that stand alone are still removed, in AWS text and in
+// local text alike.
+func TestStandaloneAccountIDsAreStillRemoved(t *testing.T) {
+	for _, err := range []error{
+		errors.New("not allowed for account 123456789012."),
+		fmt.Errorf("bucket owned by 123456789012: %w", denied("S3", "PutObject")),
+		&smithy.OperationError{ServiceID: "S3", OperationName: "GetObject",
+			Err: &smithy.GenericAPIError{Code: "AccessDenied", Message: "account 123456789012 (owner) denied"}},
+		errors.New(`bucket "123456789012" denied`),
+		errors.New("accounts/123456789012/keys"),
+	} {
+		if got := Line(err, "retry"); strings.Contains(got, "123456789012") {
+			t.Errorf("Line showed an account ID: %q", got)
+		}
+		if got := Message(err, "retry"); strings.Contains(got, "123456789012") {
+			t.Errorf("Message showed an account ID: %q", got)
+		}
 	}
 }
