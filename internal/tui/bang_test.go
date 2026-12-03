@@ -56,34 +56,36 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 			a.profiles = &profileDialog{names: []string{"dev-profile"}, current: "dev-profile", err: denied, ident: map[string]profileOutcome{}}
 		}, "", "DeleteObject"},
 	} {
-		base := layoutApp(100, 30)
-		tc.setup(&base)
-		view := ansi.Strip(base.View())
-		if !strings.Contains(view, "! details") || strings.Contains(view, "E: Details") {
-			t.Fatalf("%s: the notice does not offer ! details:\n%s", tc.name, view)
-		}
-		if tc.shows != "" && !strings.Contains(view, tc.shows) {
-			t.Fatalf("%s: no %q:\n%s", tc.name, tc.shows, view)
-		}
-		for _, k := range []string{"E", "e"} {
-			e := layoutApp(100, 30)
-			tc.setup(&e)
-			if step(&e, key(k)); detailsOpen(e) {
-				t.Fatalf("%s: %s opened details", tc.name, k)
+		t.Run(tc.name, func(t *testing.T) {
+			base := layoutApp(100, 30)
+			tc.setup(&base)
+			view := ansi.Strip(base.View())
+			if !strings.Contains(view, "! details") || strings.Contains(view, "E: Details") {
+				t.Fatalf("the notice does not offer ! details:\n%s", view)
 			}
-		}
-		for _, k := range []tea.KeyMsg{key("!"), key("ctrl+o")} {
-			a := layoutApp(100, 30)
-			tc.setup(&a)
-			step(&a, k)
-			if !detailsOpen(a) || !strings.Contains(ansi.Strip(a.View()), tc.op) {
-				t.Fatalf("%s: %s did not open details for %s:\n%s", tc.name, k, tc.op, ansi.Strip(a.View()))
+			if tc.shows != "" && !strings.Contains(view, tc.shows) {
+				t.Fatalf("no %q:\n%s", tc.shows, view)
 			}
-			step(&a, key("esc"))
-			if detailsOpen(a) {
-				t.Fatalf("%s: Esc did not close details", tc.name)
+			for _, k := range []string{"E", "e"} {
+				e := layoutApp(100, 30)
+				tc.setup(&e)
+				if step(&e, key(k)); detailsOpen(e) {
+					t.Fatalf("%s opened details", k)
+				}
 			}
-		}
+			for _, k := range []tea.KeyMsg{key("!"), key("ctrl+o")} {
+				a := layoutApp(100, 30)
+				tc.setup(&a)
+				step(&a, k)
+				if !detailsOpen(a) || !strings.Contains(ansi.Strip(a.View()), tc.op) {
+					t.Fatalf("%s did not open details for %s:\n%s", k, tc.op, ansi.Strip(a.View()))
+				}
+				step(&a, key("esc"))
+				if detailsOpen(a) {
+					t.Fatal("Esc did not close details")
+				}
+			}
+		})
 	}
 }
 
