@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -123,6 +124,10 @@ func (a *App) learn(msg tea.Msg) {
 		// Signing is local: success proves nothing about s3:GetObject.
 		s.observeError(bucket, prefix, msg.err)
 	case usersResultMsg:
+		if msg.kind == resultRefresh && msg.err != nil {
+			s.learnRefreshError(msg.count, msg.err)
+			return
+		}
 		if msg.err != nil {
 			s.observeError("", "", msg.err)
 			return
@@ -137,6 +142,26 @@ func (a *App) learn(msg tea.Msg) {
 		case resultBuckets:
 			s.observeSuccess("", "", capListBuckets)
 		}
+	}
+}
+
+// learnRefreshError learns from a policy refresh that failed for some or
+// all users. A refresh goes on past a failed user, so its error can wrap
+// one user's failure after others were updated: then writing policies
+// demonstrably works. Otherwise only a denial of the write itself (or of
+// listing the users) marks user management denied; a user whose policy
+// could not be read, or a throttled call, says nothing about it.
+func (s *sessionAccess) learnRefreshError(updated int, err error) {
+	if updated > 0 {
+		s.observeSuccess("", "", capManageUsers)
+		return
+	}
+	if errors.Is(err, awsClient.ErrIAMAccessDenied) {
+		s.observeError("", "", err)
+		return
+	}
+	if f := awsClient.Explain(err); f != nil && f.Kind == awsClient.KindDenied && f.Action == "iam:PutUserPolicy" {
+		s.observeError("", "", err)
 	}
 }
 

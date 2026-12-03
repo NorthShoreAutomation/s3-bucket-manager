@@ -79,3 +79,12 @@ func TestErrorLinesIsTheOneFailureRendering(t *testing.T) {
 		t.Fatalf("plain status: %q", line)
 	}
 }
+
+// errorLine on a join keeps every part: the delete failure and the cleanup
+// failure annotated after it. Review: 4785342039.
+func TestErrorLineKeepsEveryJoinedError(t *testing.T) {
+	err := errors.Join(errors.New("delete failed: AccessDenied"), &annotatedError{prefix: "public-access cleanup also failed: ", err: errors.New("put policy denied")})
+	if got, want := errorLine(err), "delete failed: AccessDenied; public-access cleanup also failed: put policy denied"; got != want {
+		t.Fatalf("errorLine = %q, want %q", got, want)
+	}
+}

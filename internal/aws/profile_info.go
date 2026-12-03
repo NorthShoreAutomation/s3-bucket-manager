@@ -61,7 +61,14 @@ func LoadProfileInfo(ctx context.Context, profile string) (ProfileInfo, error) {
 	case cfg.Credentials.HasKeys():
 		info.Kind = ProfileIAMUser
 	}
-	info.CredentialProcess = cfg.CredentialProcess != ""
+	// A role's source_profile chain is loaded into cfg.Source, and the SDK
+	// clears the role profile's own credential options. Signing in runs
+	// every link, so a credential_process anywhere on the chain counts, and
+	// so does an mfa_serial on any role the chain assumes.
+	for link := &cfg; link != nil; link = link.Source {
+		info.CredentialProcess = info.CredentialProcess || link.CredentialProcess != ""
+		info.NeedsMFA = info.NeedsMFA || (link.MFASerial != "" && link.RoleARN != "")
+	}
 	return info, nil
 }
 

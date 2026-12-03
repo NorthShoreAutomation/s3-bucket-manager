@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	tea "github.com/charmbracelet/bubbletea"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
@@ -72,7 +73,8 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 		t.Fatal("p did not open the dialog")
 	}
 	// Every profile is checked at once, except the current one (its client is
-	// reused), the credential_process one (checked on focus) and the MFA one.
+	// reused), the credential_process one (checked only on switching) and
+	// the MFA one.
 	calls := append([]string(nil), fake.calls...)
 	sort.Strings(calls)
 	if strings.Join(calls, ",") != "broken,default,other" {
@@ -85,7 +87,7 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 		"AWSReservedSSO_Dev_abc · SSO · us-east-1 · ✗ can't list buckets",
 		"✗ can't sign in",
 		"role · ✗ needs MFA",
-		"process · ap-southeast-2 · checks when selected",
+		"process · ap-southeast-2 · checks when you switch",
 		"restricted · IAM user · us-east-1 · ✓ can list buckets  (curr",
 	} {
 		if !strings.Contains(view, want) {
@@ -99,12 +101,19 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 	}
 	assertNoRawIdentifiers(t, strings.ReplaceAll(a.body(), "111122223333", ""))
 
-	// Focusing the credential_process profile checks it.
+	// Focusing the credential_process profile does not run its command: it
+	// may prompt on the terminal Bubble Tea owns. Review: #98 comment
+	// 4785342773.
 	for a.app.profiles.names[a.app.profiles.cursor] != "proc" {
 		a.feed(a.step(key("up")))
 	}
-	if !strings.Contains(a.view(), "proc-user · process · ap-southeast-2 · ✓ can list buckets") {
-		t.Fatalf("focused credential_process profile not checked:\n%s", a.view())
+	for _, c := range fake.calls {
+		if c == "proc" {
+			t.Fatalf("focusing the credential_process profile signed in: %v", fake.calls)
+		}
+	}
+	if !strings.Contains(a.view(), "process · ap-southeast-2 · checks when you switch") {
+		t.Fatalf("focused credential_process profile lost its note:\n%s", a.view())
 	}
 	// Moving around and reopening does not sign in again: results are kept
 	// for the session.
@@ -116,10 +125,26 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 	if len(fake.calls) != n {
 		t.Fatalf("signed in again: %v", fake.calls[n:])
 	}
-	// r checks every profile again.
+	// r checks every profile again, still not the credential_process one.
 	a.feed(a.step(key("r")))
 	if len(fake.calls) <= n {
 		t.Fatal("r did not check again")
+	}
+	for _, c := range fake.calls {
+		if c == "proc" {
+			t.Fatalf("r signed in to the credential_process profile: %v", fake.calls)
+		}
+	}
+	// Enter on it is the only thing that runs it: the switch itself.
+	for a.app.profiles.names[a.app.profiles.cursor] != "proc" {
+		a.feed(a.step(key("up")))
+	}
+	cmd := a.step(key("enter"))
+	if cmd == nil {
+		t.Fatal("Enter did not start the switch")
+	}
+	if msg, ok := unstamp(cmd()).(profileSwitchedMsg); !ok || msg.profile != "proc" || fake.calls[len(fake.calls)-1] != "proc" {
+		t.Fatalf("Enter did not sign in to proc: calls %v", fake.calls)
 	}
 }
 
@@ -260,5 +285,120 @@ func TestProfileListErrorsStillShowTheCurrentProfile(t *testing.T) {
 	}
 	if !strings.Contains(a.view(), "Some profiles could not be read") {
 		t.Fatalf("no note:\n%s", a.view())
+	}
+}
+
+// The "default" row with no [default] section is the environment's
+// credentials, which the app started on with an empty profile. It stays
+// in the dialog after a switch, and checking or switching back to it
+// builds the client the way startup did: with an empty profile, never an
+// explicit "default" that the SDK would reject. Integration item D.
+func TestUnlistedDefaultResolvesWithAnEmptyProfile(t *testing.T) {
+	a, fake, _ := profileApp(t)
+	a.app.client.Profile = "default" // started with no profile, no [default] section
+	env := &awsClient.Client{S3: newAccessS3(), IAM: selfReadIAM{}, CloudWatch: deniedCloudWatch{}, Region: "us-east-1",
+		Account: "777788889999", Profile: "default", CallerARN: "arn:aws:iam::777788889999:user/env-user"}
+	fake.clients[""] = env
+	fake.errs["default"] = errors.New("failed to get shared config profile, default")
+	a.app.listProfiles = func() ([]string, error) { return []string{"other", "work"}, nil }
+
+	a.feed(a.step(key("p")))
+	for a.app.profiles.names[a.app.profiles.cursor] != "other" {
+		a.feed(a.step(key("down")))
+	}
+	a.feed(a.step(key("enter")))
+	if profileName(a.app.client) != "other" {
+		t.Fatalf("did not switch to other: %q", profileName(a.app.client))
+	}
+
+	a.feed(a.step(key("p")))
+	if a.app.profiles.names[0] != "default" {
+		t.Fatalf("the environment's default row is gone: %v", a.app.profiles.names)
+	}
+	// r checks it again, as startup built it.
+	a.feed(a.step(key("r")))
+	if !strings.Contains(a.view(), "env-user") {
+		t.Fatalf("the default row was not checked with an empty profile:\n%s", a.view())
+	}
+	for _, c := range fake.calls {
+		if c == "default" {
+			t.Fatalf("signed in with an explicit default profile: %v", fake.calls)
+		}
+	}
+	for a.app.profiles.names[a.app.profiles.cursor] != "default" {
+		a.feed(a.step(key("up")))
+	}
+	cmd := a.step(key("enter"))
+	if cmd == nil {
+		t.Fatal("Enter did not start the switch")
+	}
+	if msg, ok := unstamp(cmd()).(profileSwitchedMsg); !ok || msg.err != nil || msg.client != env {
+		t.Fatalf("switch back to default: %#v, calls %v", msg, fake.calls)
+	}
+}
+
+// expiredS3 stands for an active client whose cached credentials have
+// expired: any request would make the SDK run the profile's
+// credential_process again. It counts the requests the dialog sends.
+type expiredS3 struct {
+	*accessS3
+	mu    sync.Mutex
+	lists int
+}
+
+func (s *expiredS3) ListBuckets(ctx context.Context, in *s3.ListBucketsInput, opts ...func(*s3.Options)) (*s3.ListBucketsOutput, error) {
+	s.mu.Lock()
+	s.lists++
+	s.mu.Unlock()
+	return s.accessS3.ListBuckets(ctx, in, opts...)
+}
+
+// The active profile is a credential_process profile: the dialog never
+// sends a request with it (expired credentials would run the command while
+// the TUI owns the terminal). It shows what is known and "checks when you
+// switch". Review: #111-4.
+func TestActiveCredentialProcessProfileIsNotRechecked(t *testing.T) {
+	a, _, _ := profileApp(t)
+	s := &expiredS3{accessS3: newAccessS3()}
+	a.app.client.S3 = s
+	a.app.profileInfo = func(_ context.Context, name string) (awsClient.ProfileInfo, error) {
+		if name == "work" {
+			return awsClient.ProfileInfo{Kind: awsClient.ProfileProcess, Region: "us-east-1", CredentialProcess: true}, nil
+		}
+		return awsClient.ProfileInfo{}, errors.New("not in the shared config")
+	}
+	a.feed(a.step(key("p")))
+	a.feed(a.step(key("r")))
+	if s.lists != 0 {
+		t.Fatalf("the dialog sent %d ListBuckets with the active credential_process profile", s.lists)
+	}
+	// You can't switch to the active profile, so its row doesn't say
+	// "checks when you switch". Review: round 3, item 3.
+	view := a.view()
+	if !strings.Contains(view, "restricted · process · us-east-1 · active, not re-checked here") || strings.Contains(view, "checks when you switch") {
+		t.Fatalf("active profile row:\n%s", view)
+	}
+}
+
+// --no-probe holds for the whole session: the client a profile switch
+// builds has probes off too, and the new session sends no probe.
+func TestNoProbeSurvivesAProfileSwitch(t *testing.T) {
+	a, _, other := profileApp(t)
+	a.app.client.DisableProbes()
+	a.app = a.app.withNoProbe(true)
+	a.feed(a.step(key("p")))
+	for a.app.profiles.names[a.app.profiles.cursor] != "other" {
+		a.step(key("up"))
+	}
+	a.feed(a.step(key("enter")))
+	if a.app.client != other {
+		t.Fatal("did not switch")
+	}
+	if other.ProbesEnabled() {
+		t.Fatal("the switched-to client has probes on despite --no-probe")
+	}
+	a.feed(a.app.buckets.checkFolder(bucketItem{name: "listed", region: "eu-west-1"}, "x/", true, "x/report.pdf"))
+	if heads, puts, deletes := other.S3.(*accessS3).counts(); heads+puts+deletes != 0 {
+		t.Fatalf("probes sent after the switch: %d head, %d put, %d delete", heads, puts, deletes)
 	}
 }

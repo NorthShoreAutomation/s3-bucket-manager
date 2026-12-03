@@ -2,8 +2,10 @@ package tui
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/httpcopy"
+	"github.com/dcorbell/s3m/internal/httpresolve"
 	"github.com/dcorbell/s3m/internal/model"
 )
 
@@ -149,6 +152,113 @@ func TestDownloadReviewOpensOverFilesWithThePathField(t *testing.T) {
 		t.Fatal("d opens the download review with the path field")
 	}
 	assertPopupOver(t, a.View(), "Download file", "Files")
+}
+
+// While the download path is edited, the field scrolls inside the To row
+// instead of being middle-truncated, so the end being typed stays in
+// view. Review: #102 comment 4785344790.
+func TestDownloadPathFieldScrollsWhileEditing(t *testing.T) {
+	a := layoutApp(80, 24)
+	step(&a, key("d"))
+	r := a.buckets.transferReview
+	if r == nil || !r.editing {
+		t.Fatal("d opens the download review with the path field")
+	}
+	long := "/home/alice/projects/example/exports/clients/acme/quarterly/2026/final/report-ending-HERE.pdf"
+	r.path.SetValue(long)
+	r.path.CursorEnd()
+	for _, line := range strings.Split(ansi.Strip(a.View()), "\n") {
+		if !strings.Contains(line, " To ") {
+			continue
+		}
+		if strings.Contains(line, "…") {
+			t.Fatalf("path field middle-truncated while editing: %q", line)
+		}
+		if !strings.Contains(line, "report-ending-HERE.pdf") {
+			t.Fatalf("the end being edited is hidden: %q", line)
+		}
+		return
+	}
+	t.Fatalf("no To row:\n%s", ansi.Strip(a.View()))
+}
+
+// The path field scrolls with the cursor wherever it is, not only at the
+// end. Review: #102 comment 4785344790 (follow-up).
+func TestDownloadPathFieldFollowsTheCursor(t *testing.T) {
+	long := "/home/alice/projects/example/exports/clients/acme/quarterly/2026/final/report-ending-HERE.pdf"
+	for _, c := range []struct {
+		name, want string
+		place      func(a *App)
+	}{
+		{"home", "/home/alice/projects", func(a *App) { step(a, key("home")) }},
+		{"middle", "clients/acme", func(a *App) {
+			step(a, key("home"))
+			for range 45 {
+				step(a, key("right"))
+			}
+		}},
+		{"one left of the end", "report-ending-HERE.pd", func(a *App) { step(a, key("end")); step(a, key("left")) }},
+	} {
+		a := layoutApp(80, 24)
+		step(&a, key("d"))
+		a.buckets.transferReview.path.SetValue(long)
+		c.place(&a)
+		found := false
+		for _, line := range strings.Split(ansi.Strip(a.View()), "\n") {
+			if !strings.Contains(line, " To ") {
+				continue
+			}
+			found = true
+			if strings.Contains(line, "…") || !strings.Contains(line, c.want) {
+				t.Fatalf("%s: To row %q lacks %q", c.name, line, c.want)
+			}
+		}
+		if !found {
+			t.Fatalf("%s: no To row", c.name)
+		}
+	}
+}
+
+// Narrowing the terminal with the cursor inside the field's view refits
+// the field: the To row is never cut and the cursor's text stays in view.
+// Review: #111-7.
+// A local failure in the transfer review is shown whole, wrapped in the
+// panel: the cause at the end of a long path is never cut off.
+// Review: 4785341704.
+func TestTransferReviewShowsALongLocalErrorWhole(t *testing.T) {
+	a := layoutApp(80, 24)
+	step(&a, key("d"))
+	long := "/home/alice/exports/clients/example/quarterly/2026/final/reports/report.pdf"
+	a.buckets.transferReview.err = &os.PathError{Op: "write", Path: long, Err: syscall.ENOSPC}
+	view := ansi.Strip(a.View())
+	for _, want := range []string{"Error: write", "device"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("review is missing %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestDownloadPathFieldRefitsOnResize(t *testing.T) {
+	// Fits the field at 80 columns, not at 60.
+	long := "/home/alice/exports/clients/acme/report-HERE.pdf"
+	a := layoutApp(80, 24)
+	step(&a, key("d"))
+	a.buckets.transferReview.path.SetValue(long)
+	step(&a, key("home"))
+	for range 25 {
+		step(&a, key("right"))
+	}
+	step(&a, tea.WindowSizeMsg{Width: 60, Height: 20})
+	for _, line := range strings.Split(ansi.Strip(a.View()), "\n") {
+		if !strings.Contains(line, " To ") {
+			continue
+		}
+		if strings.Contains(line, "…") || !strings.Contains(line, "clients/acme") {
+			t.Fatalf("To row after narrowing: %q", line)
+		}
+		return
+	}
+	t.Fatalf("no To row:\n%s", ansi.Strip(a.View()))
 }
 
 func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
@@ -580,10 +690,12 @@ func TestTransferReviewKeepsPathsOnOneLine(t *testing.T) {
 }
 
 // A source URL too long for the review wraps under the value column, so
-// "From" keeps the URL's start on its line and the URL reads whole.
+// "From" keeps the URL's start on its line and the URL reads whole. What
+// reads whole is the redacted URL: the signed query is never shown.
 func TestURLReviewWrapsALongSourceUnderItsValue(t *testing.T) {
-	// A presigned-style link with fake values only.
-	url := "https://example-bucket.s3.us-east-1.amazonaws.com/exports/2026-11-2_ACM_v1.zip" +
+	// A presigned-style link with fake values only, under a long path so
+	// the redacted URL still wraps.
+	url := "https://example-bucket.s3.us-east-1.amazonaws.com/exports/clients/acme/quarterly/2026-11-2_ACM_v1.zip" +
 		"?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=EXAMPLEKEYID%2F20261202%2Fus-east-1%2Fs3%2Faws4_request" +
 		"&X-Amz-Date=20261202T000000Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=0000000000000000fake"
 	for _, width := range []int{80, 100, 160} {
@@ -620,8 +732,8 @@ func TestURLReviewWrapsALongSourceUnderItsValue(t *testing.T) {
 			}
 			got += value(cell)
 		}
-		if got != url {
-			t.Fatalf("URL does not read whole at %d:\ngot  %q\nwant %q", width, got, url)
+		if want := httpresolve.RedactURL(url); got != want {
+			t.Fatalf("URL does not read whole at %d:\ngot  %q\nwant %q", width, got, want)
 		}
 	}
 }

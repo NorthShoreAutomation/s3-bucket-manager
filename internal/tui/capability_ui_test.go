@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -8,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/model"
 )
 
@@ -203,6 +206,44 @@ func TestAccessEnterHintFollowsTheRowsAction(t *testing.T) {
 	}
 }
 
+// With public-access changes denied and user management allowed, a user
+// row's edit is still offered and runs, from the keyboard and from ?.
+// Review: #98 comment 4785342767.
+func TestAccessUserRowEditRunsWhenPublicChangesAreDenied(t *testing.T) {
+	for _, viaPanel := range []bool{false, true} {
+		a := layoutApp(100, 30)
+		accessReadableScene(&a)
+		for range 3 { // past the bucket and both folders to the first user
+			step(&a, key("j"))
+		}
+		a.access.record("demo-media-archive", "", capChangePublic, stateDenied, sourceProbe, "")
+		a.access.record("", "", capManageUsers, stateAllowed, sourceProbe, "")
+		if hints := lastLine(a.View()); !strings.Contains(hints, "Enter edit") {
+			t.Fatalf("Enter edit not hinted on a user row: %q", hints)
+		}
+		if viaPanel {
+			step(&a, key("?"))
+			if a.commands == nil {
+				t.Fatal("? did not open the commands")
+			}
+			found := false
+			for i, act := range a.commands.items {
+				if act.press == "e" {
+					found = act.label == "Edit user access" && a.commands.statusAt(i).state == stateAllowed
+					a.commands.cursor = i
+				}
+			}
+			if !found {
+				t.Fatal("? does not offer Edit user access as allowed")
+			}
+		}
+		step(&a, key("enter"))
+		if a.commands != nil || a.buckets.mode != bucketDetailPickPerm || a.buckets.pendingUser != "demo-uploader" {
+			t.Fatalf("via panel %v: mode %d, user %q, panel open %v", viaPanel, a.buckets.mode, a.buckets.pendingUser, a.commands != nil)
+		}
+	}
+}
+
 // The selection border hints delete like the plain Files border: hidden
 // where deleting is known denied.
 func TestSelectionHintsFollowDeletePermission(t *testing.T) {
@@ -217,5 +258,136 @@ func TestSelectionHintsFollowDeletePermission(t *testing.T) {
 	}
 	if !strings.Contains(last, "3 selected") || !strings.Contains(last, "Esc clear") {
 		t.Fatalf("selection hints lost the count or clear: %q", last)
+	}
+}
+
+// runRefresh types REFRESH on the users list and delivers the result.
+func runRefresh(t *testing.T, fake *fakeIAM) usersModel {
+	t.Helper()
+	return runRefreshAt(t, fake, 160, 30)
+}
+
+// runRefreshAt is runRefresh on a width x height screen.
+func runRefreshAt(t *testing.T, fake *fakeIAM, width, height int) usersModel {
+	t.Helper()
+	m := newUsersModel(&awsClient.Client{IAM: fake})
+	m.loading = false
+	m.items = []userItem{{name: "alice"}, {name: "bob"}}
+	m.width, m.height = width, height
+	m, _ = m.update(key("R"))
+	m.confirmField.input.SetValue("REFRESH")
+	m, cmd := m.update(key("enter"))
+	if cmd == nil {
+		t.Fatal("REFRESH did not start the refresh")
+	}
+	m, _ = m.update(cmd())
+	return m
+}
+
+// A refresh that skipped a user says what the refresh reported, once:
+// no "then stopped" and no second count. Integration item A.
+func TestRefreshReportsSkippedUsersOnce(t *testing.T) {
+	fake := &fakeIAM{users: []string{"alice", "bob"}, policy: rwPolicy, putUser: func(user string) error {
+		if user == "bob" {
+			return awstest.Denied("IAM", "PutUserPolicy", "iam:PutUserPolicy")
+		}
+		return nil
+	}}
+	m := runRefresh(t, fake)
+	line := shownLine(m.errs.get(errUserAction))
+	if !strings.Contains(line, `skipped 1 user ("bob") and updated 1`) || strings.Contains(line, "then stopped") || strings.Contains(line, "Refreshed 1 user") {
+		t.Fatalf("refresh line: %q", line)
+	}
+}
+
+// Users whose rewritten policy left out self-read are named with the note.
+// Integration item A.
+func TestRefreshNamesUsersWithoutSelfRead(t *testing.T) {
+	tries := map[string]int{}
+	fake := &fakeIAM{users: []string{"alice", "bob"}, policy: rwPolicy, putUser: func(user string) error {
+		tries[user]++
+		if user == "alice" && tries[user] == 1 {
+			return awstest.APIErr("IAM", "PutUserPolicy", "LimitExceeded", "Maximum policy size exceeded")
+		}
+		return nil
+	}}
+	m := runRefresh(t, fake)
+	// The status line and the note box both show: the note is boxed under
+	// the list, whole, since a status line would cut it.
+	view := m.view()
+	assertOnScreen(t, view, "Refreshed s3m policies for 2 managed users.")
+	assertNoteShown(t, view, `"alice"`)
+}
+
+// assertOnScreen checks that the rendered view holds want on one line.
+func assertOnScreen(t *testing.T, view, want string) {
+	t.Helper()
+	for _, line := range strings.Split(ansi.Strip(view), "\n") {
+		if strings.Contains(line, want) {
+			return
+		}
+	}
+	t.Fatalf("%q is not on screen:\n%s", want, ansi.Strip(view))
+}
+
+// assertNoteShown checks that view holds the self-read note in full,
+// naming want.
+func assertNoteShown(t *testing.T, view, want string) {
+	t.Helper()
+	flat := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(view), "│", " ")), " ")
+	for _, s := range []string{want, awsClient.SelfReadOmittedNote} {
+		if !strings.Contains(flat, s) {
+			t.Fatalf("missing %q:\n%s", s, ansi.Strip(view))
+		}
+	}
+}
+
+// A cancelled refresh says honestly how many were updated first.
+// Integration item A.
+func TestCancelledRefreshSaysHowManyWereUpdated(t *testing.T) {
+	m := newUsersModel(&awsClient.Client{IAM: &fakeIAM{}})
+	m.loading = false
+	m.width, m.height = 160, 30
+	_, id := m.mutation.start()
+	m.mutation.cancelling = true
+	m, _ = m.update(usersResultMsg{id: id, kind: resultRefresh, count: 3, err: fmt.Errorf("refresh cancelled after 3 updated: %w", context.Canceled)})
+	if line := shownLine(m.errs.get(errUserAction)); !strings.Contains(line, "Refresh cancelled after updating 3 users.") {
+		t.Fatalf("cancel line: %q", line)
+	}
+}
+
+// When the refresh error is a denial, its notice still carries the
+// self-read note. Integration item A.
+func TestRefreshDenialNoticeKeepsTheSelfReadNote(t *testing.T) {
+	tries := 0
+	fake := &fakeIAM{users: []string{"alice", "bob"}, policy: rwPolicy, putUser: func(user string) error {
+		if user == "bob" {
+			return awstest.Denied("IAM", "PutUserPolicy", "iam:PutUserPolicy")
+		}
+		tries++
+		if tries == 1 {
+			return awstest.APIErr("IAM", "PutUserPolicy", "LimitExceeded", "Maximum policy size exceeded")
+		}
+		return nil
+	}}
+	m := runRefresh(t, fake)
+	view := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(m.view()), "│", " ")), " ")
+	for _, want := range []string{`skipped 1 user ("bob") and updated 1`, `Self-read left out for "alice"`} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("missing %q:\n%s", want, view)
+		}
+	}
+}
+
+// A cancelled refresh also names the users it skipped before the cancel.
+func TestCancelledRefreshNamesSkippedUsers(t *testing.T) {
+	m := newUsersModel(&awsClient.Client{IAM: &fakeIAM{}})
+	m.loading = false
+	m.width, m.height = 160, 30
+	_, id := m.mutation.start()
+	m.mutation.cancelling = true
+	m, _ = m.update(usersResultMsg{id: id, kind: resultRefresh, count: 3, skipped: []string{"bob"}, err: fmt.Errorf("refresh cancelled after 3 updated, with 1 user skipped (\"bob\"): %w", context.Canceled)})
+	if line := shownLine(m.errs.get(errUserAction)); !strings.Contains(line, `Refresh cancelled after updating 3 users, with 1 skipped ("bob").`) {
+		t.Fatalf("cancel line: %q", line)
 	}
 }

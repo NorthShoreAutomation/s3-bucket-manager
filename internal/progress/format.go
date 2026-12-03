@@ -2,6 +2,7 @@ package progress
 
 import (
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -22,19 +23,20 @@ func FormatRate(bps float64) string {
 	if bps <= 0 {
 		return "—/s"
 	}
-	if bps < 1024 {
+	if math.Round(bps) < 1024 {
 		return fmt.Sprintf("%.0f B/s", bps)
 	}
 	return scaled(bps) + "/s"
 }
 
 // scaled is v (at least 1024) in the largest binary unit that keeps it
-// at 1 or more, to one decimal.
+// at 1 or more, to one decimal. The unit is chosen after rounding, so a
+// value just under a boundary reads "1.0 MiB", not "1024.0 KiB".
 func scaled(v float64) string {
 	units := []string{"KiB", "MiB", "GiB", "TiB"}
 	for i, unit := range units {
 		v /= 1024
-		if v < 1024 || i == len(units)-1 {
+		if math.Round(v*10)/10 < 1024 || i == len(units)-1 {
 			return fmt.Sprintf("%.1f %s", v, unit)
 		}
 	}

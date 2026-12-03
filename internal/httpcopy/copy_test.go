@@ -400,8 +400,8 @@ func TestRun_sanitizesContentDispositionFilename(t *testing.T) {
 }
 
 // TestRun_refusesUnsafeDerivedName asserts that a server-chosen name holding
-// control or text-direction characters is refused, not cleaned, because it
-// would become the object key.
+// control, invisible, text-direction or backslash characters is refused,
+// not cleaned, because it would become the object key.
 func TestRun_refusesUnsafeDerivedName(t *testing.T) {
 	cases := map[string]struct{ header, url string }{
 		"escape in filename*": {`attachment; filename*=UTF-8''%1b%5d0%3bPWNED%07report.pdf`, "https://cdn.example.com/d"},
@@ -409,6 +409,19 @@ func TestRun_refusesUnsafeDerivedName(t *testing.T) {
 		"RLO in filename*":    {`attachment; filename*=UTF-8''invoice%E2%80%AEfdp.exe`, "https://cdn.example.com/d"},
 		"C1 in filename*":     {`attachment; filename*=UTF-8''a%C2%9Bb`, "https://cdn.example.com/d"},
 		"escape in URL path":  {"", "https://cdn.example.com/x/%1b%5b2Jevil.bin"},
+		// U+2063 INVISIBLE SEPARATOR: shows as "invoice.pdf".
+		"invisible in filename*": {`attachment; filename*=UTF-8''invoice%E2%81%A3.pdf`, "https://cdn.example.com/d"},
+		"invisible in URL path":  {"", "https://cdn.example.com/x/invoice%E2%81%A3.pdf"},
+		"tag rune in filename*":  {`attachment; filename*=UTF-8''invoice%F3%A0%81%81.pdf`, "https://cdn.example.com/d"},
+		// A backslash is shown doubled, so the key would not read as given.
+		"backslash in filename*": {`attachment; filename*=UTF-8''a%5Cb.pdf`, "https://cdn.example.com/d"},
+		// Default-ignorable runes that are not format runes.
+		"CGJ in filename*":           {`attachment; filename*=UTF-8''invoice%CD%8F.pdf`, "https://cdn.example.com/d"},
+		"CGJ in URL path":            {"", "https://cdn.example.com/x/invoice%CD%8F.pdf"},
+		"Hangul filler in filename*": {`attachment; filename*=UTF-8''invoice%E3%85%A4.pdf`, "https://cdn.example.com/d"},
+		"VS16 after a letter":        {`attachment; filename*=UTF-8''invoice%EF%B8%8F.pdf`, "https://cdn.example.com/d"},
+		"VS17 in filename*":          {`attachment; filename*=UTF-8''invoice%F3%A0%84%80.pdf`, "https://cdn.example.com/d"},
+		"Mongolian FVS in filename*": {`attachment; filename*=UTF-8''invoice%E1%A0%8B.pdf`, "https://cdn.example.com/d"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -428,5 +441,137 @@ func TestRun_refusesUnsafeDerivedName(t *testing.T) {
 				t.Fatal("uploader called with an unsafe name")
 			}
 		})
+	}
+}
+
+// TestRun_pathlessURLNeedsAFilename asserts that a source URL with no path
+// segment never becomes the object key. Its query can be a signature, and
+// the key is printed and stored.
+func TestRun_pathlessURLNeedsAFilename(t *testing.T) {
+	for _, src := range []string{
+		"https://example.com/?X-Amz-Signature=SECRET",
+		"https://example.com?X-Amz-Signature=SECRET",
+		"https://example.com//?X-Amz-Signature=SECRET",
+		"https://example.com/a/..?X-Amz-Signature=SECRET",
+		"https://example.com/.?X-Amz-Signature=SECRET",
+	} {
+		for _, key := range []string{"", "in/"} {
+			t.Run(src+" key="+key, func(t *testing.T) {
+				up := &fakeUploader{}
+				rt := roundTripFunc(func(*http.Request) (*http.Response, error) {
+					return makeResponse(http.StatusOK, "x", nil), nil
+				})
+				_, err := Run(context.Background(), up, Options{URL: src, Bucket: "b", Key: key, HTTPClient: &http.Client{Transport: rt}})
+				if err == nil || !strings.Contains(err.Error(), "source has no filename") {
+					t.Fatalf("err = %v, want the no-filename error", err)
+				}
+				if strings.Contains(err.Error(), "SECRET") {
+					t.Fatalf("error shows the URL query: %v", err)
+				}
+				if up.called {
+					t.Fatalf("uploader called with key %q", up.key)
+				}
+			})
+		}
+	}
+}
+
+func TestLastPathSegment(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://example.com/dir/file.bin?sig=1": "file.bin",
+		"https://example.com/dir/":               "dir",
+		"https://example.com/?sig=SECRET":        "",
+		"https://example.com":                    "",
+		"https://example.com/a/..":               "",
+		"https://example.com/.":                  "",
+		"://bad url?sig=SECRET":                  "",
+	} {
+		if got := lastPathSegment(in); got != want {
+			t.Errorf("lastPathSegment(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestDeriveKeyRefusesDefaultIgnorableNames checks the exploit cases at the
+// function that builds the key.
+func TestDeriveKeyRefusesDefaultIgnorableNames(t *testing.T) {
+	for _, name := range []string{"invoice\u034f.pdf", "invoice\u3164.pdf", "invoice\ufe0f.pdf", "invoice\U000e0100.pdf", "invoice\u17b4.pdf"} {
+		if !unsafeName(name) {
+			t.Errorf("unsafeName(%q) = false", name)
+		}
+		if _, err := deriveKey("in/", `attachment; filename="`+name+`"`, "", "https://cdn.example.com/d"); !errors.Is(err, ErrUnsafeSourceName) {
+			t.Errorf("deriveKey(%q) err = %v, want ErrUnsafeSourceName", name, err)
+		}
+	}
+	if unsafeName("\u2764\ufe0f.png") {
+		t.Error("unsafeName refused a heart emoji with its variation selector")
+	}
+}
+
+// TestRun_keepsPersianNameWithZWNJ checks that an ordinary Persian name,
+// which needs ZWNJ, is still taken from the source.
+func TestRun_keepsPersianNameWithZWNJ(t *testing.T) {
+	up := &fakeUploader{}
+	rt := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		h := http.Header{}
+		h.Set("Content-Disposition", `attachment; filename*=UTF-8''%D9%85%DB%8C%E2%80%8C%D8%AE.pdf`)
+		return makeResponse(http.StatusOK, "x", h), nil
+	})
+	if _, err := Run(context.Background(), up, Options{URL: "https://cdn.example.com/d", Bucket: "b", Key: "in/", HTTPClient: &http.Client{Transport: rt}}); err != nil {
+		t.Fatal(err)
+	}
+	if want := "in/\u0645\u06cc\u200c\u062e.pdf"; up.key != want {
+		t.Fatalf("key = %q, want %q", up.key, want)
+	}
+	for _, name := range []string{"in\u200bvoice.pdf", "in\u200dvoice.pdf", "in\u200cvoice.pdf"} {
+		if !unsafeName(name) {
+			t.Errorf("unsafeName(%q) = false", name)
+		}
+	}
+}
+
+// TestRun_weTransferShortLinkTokenIsNotAKey checks that a we.tl short
+// link's token, which is the whole secret, never becomes the object key.
+// The name must come from the response or from the user.
+func TestRun_weTransferShortLinkTokenIsNotAKey(t *testing.T) {
+	for _, src := range []string{"https://we.tl/t-SecretToken", "https://WE.TL/t-SecretToken", "https://we.tl./t-SecretToken",
+		// Go dials fullwidth hosts as their ASCII form; any non-ASCII host
+		// is treated as one whose path may be secret.
+		"https://ｗｅ.ｔｌ/t-SecretToken", "https://ｗｅｔｒａｎｓｆｅｒ.com/downloads/ID/SecretToken"} {
+		for _, key := range []string{"", "in/"} {
+			t.Run(src+" key="+key, func(t *testing.T) {
+				up := &fakeUploader{}
+				rt := roundTripFunc(func(*http.Request) (*http.Response, error) {
+					return makeResponse(http.StatusOK, "x", nil), nil
+				})
+				_, err := Run(context.Background(), up, Options{URL: src, Bucket: "b", Key: key, HTTPClient: &http.Client{Transport: rt}})
+				if err == nil || !strings.Contains(err.Error(), "source has no filename") {
+					t.Fatalf("err = %v, want the no-filename error (key %q)", err, up.key)
+				}
+				if strings.Contains(err.Error(), "SecretToken") || up.called {
+					t.Fatalf("token leaked: err = %v, uploaded = %v", err, up.called)
+				}
+			})
+		}
+	}
+	// The response's file name, or an explicit key, still works.
+	up := &fakeUploader{}
+	rt := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		h := http.Header{}
+		h.Set("Content-Disposition", `attachment; filename="photos.zip"`)
+		return makeResponse(http.StatusOK, "x", h), nil
+	})
+	if _, err := Run(context.Background(), up, Options{URL: "https://we.tl/t-SecretToken", Bucket: "b", Key: "in/", HTTPClient: &http.Client{Transport: rt}}); err != nil || up.key != "in/photos.zip" {
+		t.Fatalf("err = %v, key = %q, want in/photos.zip", err, up.key)
+	}
+}
+
+// The refusal names every kind of character unsafeName refuses, so the
+// user can see why a name with, say, a backslash was not used.
+func TestErrUnsafeSourceNameNamesEveryRefusedKind(t *testing.T) {
+	for _, word := range []string{"control", "invisible", "text-direction", "backslash", "invalid UTF-8", "destination key"} {
+		if !strings.Contains(ErrUnsafeSourceName.Error(), word) {
+			t.Errorf("ErrUnsafeSourceName = %q, missing %q", ErrUnsafeSourceName, word)
+		}
 	}
 }

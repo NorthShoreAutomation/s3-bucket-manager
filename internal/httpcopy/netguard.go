@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"sync"
 	"syscall"
 	"time"
 )
@@ -39,6 +38,20 @@ var blockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("198.18.0.0/15"),     // benchmarking
 	netip.MustParsePrefix("240.0.0.0/4"),       // reserved, and broadcast
 	netip.MustParsePrefix("fd00:ec2::254/128"), // EC2 IMDS over IPv6 (also in fc00::/7)
+	netip.MustParsePrefix("fec0::/10"),         // deprecated site-local
+	// IPv6 forms that carry an IPv4 address. Where that address sits, or
+	// how a relay or translator on the path treats it, is not something
+	// s3m can rely on, so each range is refused whole rather than
+	// unwrapped. IPv4-mapped ::ffff:0:0/96 is not listed: it is IPv4
+	// itself and blockedAddr checks it as IPv4.
+	netip.MustParsePrefix("::/96"),           // IPv4-compatible (deprecated); also :: and ::1
+	netip.MustParsePrefix("::ffff:0:0:0/96"), // SIIT IPv4-translated
+	netip.MustParsePrefix("2002::/16"),       // 6to4
+	netip.MustParsePrefix("2001::/32"),       // Teredo
+	// NAT64 outside the well-known 64:ff9b::/96, which blockedAddr
+	// unwraps first. This takes in RFC 8215 local-use 64:ff9b:1::/48,
+	// whose prefix length the operator picks.
+	netip.MustParsePrefix("64:ff9b::/32"),
 }
 
 // nat64 is the well-known NAT64 prefix; the low 32 bits are an IPv4 address.
@@ -47,7 +60,9 @@ var nat64 = netip.MustParsePrefix("64:ff9b::/96")
 // blockedAddr reports whether a must not be connected to: loopback,
 // private (RFC 1918, ULA fc00::/7), link-local (169.254/16, fe80::/10),
 // CGNAT, unspecified, multicast and other special-use ranges, including
-// IPv4-mapped and NAT64 forms of those.
+// IPv4-mapped and well-known NAT64 forms of those, deprecated site-local
+// (fec0::/10), and every other IPv6 range that embeds an IPv4 address
+// (IPv4-compatible, SIIT, 6to4, Teredo, the rest of 64:ff9b::/32).
 func blockedAddr(a netip.Addr) bool {
 	a = a.Unmap()
 	if a.Is6() && nat64.Contains(a) {
@@ -126,26 +141,50 @@ func (p netPolicy) checkHost(ctx context.Context, u *url.URL) error {
 
 // guardTransport applies a netPolicy to every request and connection.
 type guardTransport struct {
-	base    *http.Transport
-	policy  netPolicy
-	proxies sync.Map // host:port of proxies in use; the dialer lets these through
+	base   *http.Transport
+	policy netPolicy
 }
 
+// proxyDialKey marks a request that goes through a proxy. Its value is
+// the proxy's host:port, the one address the dialer lets through, and
+// only for a dial made on behalf of that request (http.Transport passes
+// the request's context values to the dial). Every other dial is checked,
+// so a direct request to the proxy's host:port (a redirect to a loopback
+// proxy, or to a NO_PROXY host) is refused.
+//
+// Safety rests on each connection being guarded when it is created, not
+// on how connections are pooled: HTTP/2 pools by host:port, so a
+// connection made for one request can carry another request to the same
+// host:port. A direct connection was checked by the dialer against the
+// address it reached, and a proxied one carries only requests whose
+// destination checkHost approved.
+type proxyDialKey struct{}
+
 func (t *guardTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if proxyURL, err := t.base.Proxy(req); err != nil {
+	proxyURL, err := t.base.Proxy(req)
+	if err != nil {
 		return nil, err
-	} else if proxyURL != nil {
+	}
+	if proxyURL != nil {
 		if err := t.policy.checkHost(req.Context(), req.URL); err != nil {
 			return nil, err
 		}
-		t.proxies.Store(canonicalHostPort(proxyURL), true)
+		req = req.WithContext(context.WithValue(req.Context(), proxyDialKey{}, canonicalHostPort(proxyURL)))
 	}
 	return t.base.RoundTrip(req)
 }
 
 func (t *guardTransport) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
-	if _, isProxy := t.proxies.Load(addr); !isProxy {
+	if proxyAddr, _ := ctx.Value(proxyDialKey{}).(string); proxyAddr == "" || proxyAddr != addr {
+		// An address literal is checked before any socket is opened, so
+		// the refusal does not depend on the host supporting its address
+		// family. Control still checks every address a name resolves to.
+		if ap, err := netip.ParseAddrPort(addr); err == nil {
+			if err := t.policy.check(ap); err != nil {
+				return nil, err
+			}
+		}
 		d.Control = t.policy.control
 	}
 	return d.DialContext(ctx, network, addr)
@@ -169,7 +208,12 @@ func canonicalHostPort(u *url.URL) string {
 // checkRedirect allows at most maxRedirects redirects, only to HTTP or
 // HTTPS, and never from HTTPS back to HTTP. Each new connection is checked
 // by the dialer as well.
+//
+// It also removes Referer, which net/http sets to the previous URL, query
+// included, just before calling it: a signed download URL would otherwise
+// be sent to whatever host it redirects to.
 func checkRedirect(req *http.Request, via []*http.Request) error {
+	req.Header.Del("Referer")
 	if len(via) > maxRedirects {
 		return fmt.Errorf("source stopped after %d redirects", maxRedirects)
 	}

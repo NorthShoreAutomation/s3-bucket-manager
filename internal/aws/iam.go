@@ -2,9 +2,9 @@ package aws
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
@@ -222,15 +222,27 @@ func (e *PartialUserCreationError) Unwrap() error { return e.Err }
 // CreateManagedUser creates an IAM user, tags it, creates an access key, and attaches
 // a policy granting access to the specified buckets.
 func (c *Client) CreateManagedUser(ctx context.Context, username string, accesses []model.BucketAccess) (*model.AccessKey, error) {
+	key, _, err := c.CreateManagedUserReport(ctx, username, accesses)
+	return key, err
+}
+
+// CreateManagedUserReport is CreateManagedUser, and also reports whether the
+// self-read statement was left out of the policy to fit IAM's size limit.
+func (c *Client) CreateManagedUserReport(ctx context.Context, username string, accesses []model.BucketAccess) (*model.AccessKey, AccessWrite, error) {
+	key, omitted, err := c.createManagedUser(ctx, username, accesses)
+	return key, AccessWrite{SelfReadOmitted: omitted}, err
+}
+
+func (c *Client) createManagedUser(ctx context.Context, username string, accesses []model.BucketAccess) (*model.AccessKey, bool, error) {
 	if err := validateAccesses(accesses); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// Create the user
 	createOutput, err := c.IAM.CreateUser(ctx, &iam.CreateUserInput{
 		UserName: awssdk.String(username),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("could not create user %q: %w", username, err)
+		return nil, false, fmt.Errorf("could not create user %q: %w", username, err)
 	}
 
 	// Tag as managed
@@ -241,22 +253,16 @@ func (c *Client) CreateManagedUser(ctx context.Context, username string, accesse
 		},
 	})
 	if err != nil {
-		return nil, &PartialUserCreationError{Username: username, Step: "tagging", Err: err}
+		return nil, false, &PartialUserCreationError{Username: username, Step: "tagging", Err: err}
 	}
 
 	// Attach bucket access policy
-	policyDoc := buildBucketPolicyWithPermissions(accesses, c.partition())
-	policyJSON, err := json.Marshal(policyDoc)
-	if err != nil {
-		return nil, &PartialUserCreationError{Username: username, Step: "policy preparation", Err: err}
+	omitted, err := c.putBucketPolicy(ctx, username, accesses)
+	if errors.Is(err, errBuildPolicy) {
+		return nil, false, &PartialUserCreationError{Username: username, Step: "policy preparation", Err: err}
 	}
-	_, err = c.IAM.PutUserPolicy(ctx, &iam.PutUserPolicyInput{
-		UserName:       awssdk.String(username),
-		PolicyName:     awssdk.String(policyName),
-		PolicyDocument: awssdk.String(string(policyJSON)),
-	})
 	if err != nil {
-		return nil, &PartialUserCreationError{Username: username, Step: "access policy", Err: err}
+		return nil, false, &PartialUserCreationError{Username: username, Step: "access policy", Err: err}
 	}
 
 	// Create access key
@@ -264,10 +270,10 @@ func (c *Client) CreateManagedUser(ctx context.Context, username string, accesse
 		UserName: awssdk.String(username),
 	})
 	if err != nil {
-		return nil, &PartialUserCreationError{Username: username, Step: "access key creation", Err: err}
+		return nil, false, &PartialUserCreationError{Username: username, Step: "access key creation", Err: err}
 	}
 	if keyOutput == nil || keyOutput.AccessKey == nil {
-		return nil, &PartialUserCreationError{Username: username, Step: "access key creation", Err: errors.New("key response was empty")}
+		return nil, false, &PartialUserCreationError{Username: username, Step: "access key creation", Err: errors.New("key response was empty")}
 	}
 
 	_ = createOutput // used for the CreateUser call
@@ -277,7 +283,7 @@ func (c *Client) CreateManagedUser(ctx context.Context, username string, accesse
 		SecretAccessKey: awssdk.ToString(keyOutput.AccessKey.SecretAccessKey),
 		UserName:        username,
 		CreateDate:      awssdk.ToTime(keyOutput.AccessKey.CreateDate),
-	}, nil
+	}, omitted, nil
 }
 
 // ListBucketUsers returns all managed users that have access to the given bucket,
@@ -631,35 +637,104 @@ type RefreshResult struct {
 	// Customised names users whose policy was left alone because it holds
 	// statements s3m did not write.
 	Customised []string
+	// SelfReadOmitted names users whose rewritten policy left out the
+	// self-read statement to fit IAM's size limit (see SelfReadOmittedNote).
+	SelfReadOmitted []string
+	// Skipped names users whose policy could not be read or rewritten; the
+	// error returned with the result says why.
+	Skipped []string
 }
 
 // RefreshManagedPolicies rewrites every managed user's s3m policy with its
 // current access unchanged, which adds the current self-read statement. Users
 // without an s3m policy are skipped. Users with a customised policy are skipped
-// and listed in the result; the others are still refreshed. It stops at the
-// first other failure and reports how many users were updated before it.
+// and listed in the result; the others are still refreshed. A user whose
+// policy cannot be read or written is skipped too and the refresh goes on,
+// because each user is independent; the error then names every skipped user
+// and wraps the first failure, so it is still classified. When ctx is
+// cancelled it stops at once and returns an error wrapping ctx.Err() with
+// the count updated so far; the users not yet tried are not listed.
 func (c *Client) RefreshManagedPolicies(ctx context.Context) (RefreshResult, error) {
 	var res RefreshResult
 	users, err := c.listManagedUsers(ctx, false)
 	if err != nil {
 		return res, fmt.Errorf("could not list managed users: %w", err)
 	}
+	var first error
+	cancelled := func() (RefreshResult, error) {
+		if len(res.Skipped) > 0 {
+			return res, fmt.Errorf("refresh cancelled after %d updated, with %s skipped (%s): %w",
+				res.Updated, plural(len(res.Skipped), "user"), quotedNames(res.Skipped, 5), ctx.Err())
+		}
+		return res, fmt.Errorf("refresh cancelled after %d updated: %w", res.Updated, ctx.Err())
+	}
+	skip := func(name string, err error) {
+		res.Skipped = append(res.Skipped, name)
+		if first == nil {
+			first = err
+		}
+	}
 	for _, u := range users {
+		if ctx.Err() != nil {
+			return cancelled()
+		}
 		accesses, found, err := c.readBucketAccess(ctx, u.Name)
 		if errors.Is(err, ErrCustomisedPolicy) {
 			res.Customised = append(res.Customised, u.Name)
 			continue
 		}
+		if err != nil && ctx.Err() != nil {
+			return cancelled()
+		}
 		if err != nil {
-			return res, fmt.Errorf("refresh stopped at user %q after %d updated: %w", u.Name, res.Updated, err)
+			skip(u.Name, err)
+			continue
 		}
 		if !found || len(accesses) == 0 {
 			continue
 		}
-		if err := c.writeBucketAccess(ctx, u.Name, accesses); err != nil {
-			return res, fmt.Errorf("refresh stopped at user %q after %d updated: %w", u.Name, res.Updated, err)
+		written, err := c.writeBucketAccess(ctx, u.Name, accesses)
+		if err != nil && ctx.Err() != nil {
+			// The write may or may not have landed; either way the user's
+			// access is unchanged, so it is neither updated nor skipped.
+			return cancelled()
+		}
+		if err != nil {
+			skip(u.Name, err)
+			continue
+		}
+		if written.SelfReadOmitted {
+			res.SelfReadOmitted = append(res.SelfReadOmitted, u.Name)
 		}
 		res.Updated++
 	}
-	return res, nil
+	if first == nil {
+		return res, nil
+	}
+	return res, fmt.Errorf("refresh skipped %s (%s) and updated %d: %w",
+		plural(len(res.Skipped), "user"), quotedNames(res.Skipped, 5), res.Updated, first)
+}
+
+// quotedNames lists up to limit names, quoted, and counts the rest.
+func quotedNames(names []string, limit int) string {
+	shown := names
+	if len(shown) > limit {
+		shown = shown[:limit]
+	}
+	quoted := make([]string, len(shown))
+	for i, n := range shown {
+		quoted[i] = strconv.Quote(n)
+	}
+	text := strings.Join(quoted, ", ")
+	if more := len(names) - len(shown); more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+	return text
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }

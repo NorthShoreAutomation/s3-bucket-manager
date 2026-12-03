@@ -35,15 +35,24 @@ type (
 		// lists is 1 when the profile can list buckets, -1 when it can't,
 		// 0 when unknown.
 		lists int
-		// deferred marks a credential_process profile that is checked only
-		// when focused, because its command may prompt.
+		// deferred marks a credential_process profile, which is never
+		// checked in the background or on focus: its command may prompt on
+		// the terminal Bubble Tea owns. It runs only when the user switches
+		// to it with Enter.
 		deferred bool
+		// active marks a deferred profile that is the one in use: it is
+		// not re-checked from the dialog, and there is nothing to switch to.
+		active bool
 	}
 )
 
 // profileDialog is the p "Switch profile" dialog.
 type profileDialog struct {
-	names     []string
+	names []string
+	// listed marks the names that are sections in the shared files; home
+	// is the profile the session started on.
+	listed    map[string]bool
+	home      string
 	cursor    int
 	current   string
 	loading   bool
@@ -78,11 +87,30 @@ func profileName(client *awsClient.Client) string {
 	return client.Profile
 }
 
+// clientFactory builds the clients for a profile switch and the dialog's
+// checks. With --no-probe each one has probes off, like the first client.
 func (a App) clientFactory() clientFactory {
-	if a.newClient != nil {
-		return a.newClient
+	build := a.newClient
+	if build == nil {
+		build = awsClient.NewClient
 	}
-	return awsClient.NewClient
+	if !a.noProbe {
+		return build
+	}
+	return func(ctx context.Context, profile, region string) (*awsClient.Client, error) {
+		c, err := build(ctx, profile, region)
+		if c != nil {
+			c.DisableProbes()
+		}
+		return c, err
+	}
+}
+
+// withNoProbe sets --no-probe for every client the session builds after
+// the first (Run turns it off on that one).
+func (a App) withNoProbe(on bool) App {
+	a.noProbe = on
+	return a
 }
 
 // openProfiles opens the dialog and reads the profile names; every profile
@@ -95,7 +123,10 @@ func (a *App) openProfiles() tea.Cmd {
 	if _, known := a.profileCache[current]; !known && a.client != nil {
 		a.profileCache[current] = profileOutcome{identity: callerIdentityName(a.client.CallerARN)}
 	}
-	a.profiles = &profileDialog{loading: true, current: current, names: []string{current}, ident: a.profileCache}
+	if a.homeProfile == "" {
+		a.homeProfile = current
+	}
+	a.profiles = &profileDialog{loading: true, current: current, home: a.homeProfile, names: []string{current}, ident: a.profileCache}
 	list := a.listProfiles
 	if list == nil {
 		list = awsClient.ListProfiles
@@ -108,7 +139,7 @@ func (a *App) openProfiles() tea.Cmd {
 
 // resolveAll checks every profile not yet known this session (all of them
 // with force, for r), at most checkConcurrency at a time. credential_process
-// profiles are left for focus.
+// profiles are not signed in to; they run only when switched to.
 func (a *App) resolveAll(force bool) tea.Cmd {
 	d := a.profiles
 	if d == nil {
@@ -122,35 +153,22 @@ func (a *App) resolveAll(force bool) tea.Cmd {
 		if o, known := d.ident[name]; known && !force && (o.lists != 0 || o.err != nil || o.resolving || o.deferred) {
 			continue
 		}
-		cmds = append(cmds, a.resolveProfile(name, false))
+		cmds = append(cmds, a.resolveProfile(name))
 	}
 	return tea.Batch(cmds...)
 }
 
-// resolveFocused checks a credential_process profile when it is focused.
-func (a *App) resolveFocused() tea.Cmd {
-	d := a.profiles
-	if d == nil || d.cursor < 0 || d.cursor >= len(d.names) {
-		return nil
-	}
-	profile := d.names[d.cursor]
-	if o, known := d.ident[profile]; known && !o.deferred {
-		return nil
-	}
-	return a.resolveProfile(profile, true)
-}
-
 // resolveProfile reads the profile's kind and region from the shared config,
-// then, unless it is a credential_process profile that is not focused or
-// needs an MFA code, signs in (STS identity) with a short timeout and, only
+// then, unless it is a credential_process profile or needs an MFA code,
+// signs in (STS identity) with a short timeout and, only
 // when that succeeds, asks for one bucket with ListBuckets. Both are
 // read-only. The current profile reuses its client. The account ID is never
 // kept.
-func (a *App) resolveProfile(profile string, focused bool) tea.Cmd {
+func (a *App) resolveProfile(profile string) tea.Cmd {
 	d := a.profiles
 	prev := d.ident[profile]
 	d.ident[profile] = profileOutcome{resolving: true, identity: prev.identity, info: prev.info}
-	factory, loadInfo := a.clientFactory(), a.profileInfo
+	factory, loadInfo, sdkProfile := a.clientFactory(), a.profileInfo, d.sdkProfile(profile)
 	if loadInfo == nil {
 		loadInfo = awsClient.LoadProfileInfo
 	}
@@ -168,8 +186,21 @@ func (a *App) resolveProfile(profile string, focused bool) tea.Cmd {
 		if info, err := loadInfo(ctx, profile); err == nil {
 			out.info = info
 		}
-		if out.info.CredentialProcess && !focused && current == nil {
+		if out.info.CredentialProcess {
+			// Any request may run its command: never from the dialog, not
+			// even with the active client, whose cached credentials may
+			// have expired. The active row keeps what the client knows.
 			out.deferred = true
+			if current != nil {
+				out.active = true
+				out.identity = callerIdentityName(current.CallerARN)
+				if out.info.Kind == "" {
+					out.info.Kind = callerKind(current.CallerARN)
+				}
+				if out.info.Region == "" {
+					out.info.Region = current.Region
+				}
+			}
 			return profileIdentityMsg{profile: profile, outcome: out}
 		}
 		if out.info.NeedsMFA && current == nil {
@@ -179,7 +210,7 @@ func (a *App) resolveProfile(profile string, focused bool) tea.Cmd {
 		client := current
 		if client == nil {
 			signIn, cancel := context.WithTimeout(ctx, profileIdentityTimeout)
-			c, err := factory(signIn, profile, "")
+			c, err := factory(signIn, sdkProfile, "")
 			cancel()
 			if err != nil || c == nil {
 				if err == nil {
@@ -210,6 +241,17 @@ func (a *App) resolveProfile(profile string, focused bool) tea.Cmd {
 		}
 		return profileIdentityMsg{profile: profile, outcome: out}
 	})
+}
+
+// sdkProfile is the profile name to build a client for row name. A
+// "default" row with no [default] section is the environment's
+// credentials: the SDK rejects an explicit "default" then, so it is built
+// the way startup built it, with an empty profile.
+func (d profileDialog) sdkProfile(name string) string {
+	if name == "default" && d.listed != nil && !d.listed["default"] {
+		return ""
+	}
+	return name
 }
 
 // errNeedsMFA stands in for a sign-in s3m does not attempt in the background.
@@ -250,11 +292,16 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd) {
 		d.loading = false
 		d.loadErr = msg.err
 		names := msg.names
-		found := false
+		d.listed = map[string]bool{}
 		for _, n := range names {
-			found = found || n == d.current
+			d.listed[n] = true
 		}
-		if !found {
+		// The environment's credentials (no [default] section) stay
+		// reachable after switching away from them.
+		if d.home == "default" && !d.listed["default"] && d.current != "default" {
+			names = append([]string{"default"}, names...)
+		}
+		if !d.listed[d.current] {
 			names = append([]string{d.current}, names...)
 		}
 		d.names = names
@@ -293,8 +340,9 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd) {
 			return a, nil
 		}
 		if next, ok := listMove(msg.String(), d.cursor, len(d.names), 10, true); ok {
+			// Focus never signs in: see profileOutcome.deferred.
 			d.cursor = next
-			return a, a.resolveFocused()
+			return a, nil
 		}
 		switch msg.String() {
 		case "esc", "q", "p", "left", "h":
@@ -317,11 +365,11 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd) {
 			}
 			d.err = nil
 			d.switching = profile
-			factory := a.clientFactory()
+			factory, sdkProfile := a.clientFactory(), d.sdkProfile(profile)
 			return a, func() tea.Msg {
 				ctx, cancel := context.WithTimeout(context.Background(), profileSwitchTimeout)
 				defer cancel()
-				client, err := factory(ctx, profile, "")
+				client, err := factory(ctx, sdkProfile, "")
 				return profileSwitchedMsg{profile: profile, client: client, err: err}
 			}
 		}
@@ -388,8 +436,10 @@ func profileDetail(o profileOutcome, known bool) (plain, styled string) {
 	add(clean(o.info.Kind), dimStyle.Render)
 	add(clean(o.info.Region), dimStyle.Render)
 	switch {
+	case o.active:
+		add("active, not re-checked here", dimStyle.Render)
 	case o.deferred:
-		add("checks when selected", dimStyle.Render)
+		add("checks when you switch", dimStyle.Render)
 	case o.err != nil:
 		add("✗ "+profileReason(o.err), errorStyle.Render)
 	case o.lists > 0:

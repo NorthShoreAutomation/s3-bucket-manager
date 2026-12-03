@@ -11,6 +11,7 @@ import (
 	awsdk "github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
@@ -184,7 +185,7 @@ func TestShareLongLinkCanBeScrolledAtCompactSize(t *testing.T) {
 	m, _ := newTestShare(time.Time{})
 	m.stage = shareResult
 	m.result = awsClient.PresignedDownload{
-		URL:       "https://example.test/file?token=" + strings.Repeat("a", 600) + "END",
+		URL:       "https://example.test/file?token=" + strings.Repeat("a", 1200) + "END",
 		ExpiresAt: time.Now().Add(time.Hour),
 	}
 	m, _ = m.Update(key("s"))
@@ -232,5 +233,57 @@ func TestShareExpiredResultRequiresRegeneration(t *testing.T) {
 	m, cmd := m.Update(key("g"))
 	if cmd == nil || signer.calls != 0 || m.result.URL != "" {
 		t.Fatal("regeneration did not start a new signing request")
+	}
+}
+
+// The full-link stage is the fallback when c cannot reach a clipboard
+// (SSH, a headless host). It is unboxed: the link wraps at the full width,
+// each of its lines holds only link text, with no border, padding or
+// backdrop beside it, so a mouse selection copies it cleanly.
+// Review: #102 comment 4785344776.
+func TestShareLinkStageCopiesCleanly(t *testing.T) {
+	link := "https://example-bucket.s3.us-east-1.amazonaws.com/exports/report.pdf" +
+		"?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=EXAMPLEKEYID%2F20261202%2Fus-east-1%2Fs3%2Faws4_request" +
+		"&X-Amz-Date=20261202T000000Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=0000000000000000fake"
+	for _, size := range [][2]int{{80, 24}, {60, 20}, {160, 40}} {
+		a := screenFixture(size[0], size[1])
+		a.buckets.mode = bucketDetail
+		m := newShare(nil, "example-bucket", a.buckets.browsePrefix+"report.pdf", "us-west-2")
+		m.stage = shareLink
+		m.result = awsClient.PresignedDownload{URL: link, EffectiveDuration: time.Hour, ExpiresAt: time.Now().Add(time.Hour)}
+		a.buckets.share = &m
+		view := a.View()
+		assertFixtureBounds(t, view, size[0], size[1])
+		lines := strings.Split(ansi.Strip(view), "\n")
+		start := -1
+		for i, line := range lines {
+			if strings.HasPrefix(line, "https://") {
+				start = i
+				break
+			}
+		}
+		if start < 0 {
+			t.Fatalf("%v: no line starts with the link:\n%s", size, strings.Join(lines, "\n"))
+		}
+		joined := ""
+		for _, line := range lines[start:] {
+			if joined == link {
+				break
+			}
+			fragment := strings.TrimRight(line, " ")
+			if fragment == "" || !strings.HasPrefix(link, joined+fragment) {
+				t.Fatalf("%v: line %q is not only link text:\n%s", size, line, strings.Join(lines, "\n"))
+			}
+			if strings.ContainsAny(fragment, "│┃|╭╮╰╯─") {
+				t.Fatalf("%v: border beside the link: %q", size, line)
+			}
+			joined += fragment
+		}
+		if joined != link {
+			t.Fatalf("%v: link reads %q", size, joined)
+		}
+		if plain := ansi.Strip(view); !strings.Contains(plain, "Esc") || !strings.Contains(plain, "copy") {
+			t.Fatalf("%v: link stage lost its keys:\n%s", size, plain)
+		}
 	}
 }

@@ -34,7 +34,10 @@ type panel struct {
 	// notice is a permission notice (noticeLines at the inner width) pinned
 	// above the bottom border in place of status.
 	notice []string
-	hints  []keyHint
+	// note is a boxed note (noteBox) pinned above the status line; unlike
+	// a notice it does not replace the status. A notice, when set, wins.
+	note  []string
+	hints []keyHint
 	// keepLast keeps the last hint when hints are dropped to fit.
 	keepLast bool
 	// tone colours the border and title; popups use it, panels keep the
@@ -80,6 +83,7 @@ func (p panel) render(width, height int) string {
 	out := make([]string, 0, height)
 	out = append(out, p.topBorder(width))
 	notice := p.pinnedNotice(rows)
+	note := p.pinnedNote(rows)
 	bodyRows := p.bodyRows(height)
 	for i := 0; i < bodyRows; i++ {
 		line := ""
@@ -88,11 +92,14 @@ func (p panel) render(width, height int) string {
 		}
 		out = append(out, p.row(line, inner))
 	}
+	for _, line := range note {
+		out = append(out, p.row(line, inner))
+	}
 	if len(notice) > 0 {
 		for _, line := range notice {
 			out = append(out, p.row(line, inner))
 		}
-	} else if bodyRows < rows {
+	} else if bodyRows+len(note) < rows {
 		out = append(out, p.row(p.status, inner))
 	}
 	out = append(out, p.bottomBorder(width))
@@ -108,18 +115,35 @@ func (p panel) pinnedNotice(rows int) []string {
 	return p.notice
 }
 
+// pinnedNote is the note, above the notice or the status line, when it
+// fits in rows with a body line and those to spare; a panel too small
+// shows none.
+func (p panel) pinnedNote(rows int) []string {
+	spare := 1
+	if notice := p.pinnedNotice(rows); len(notice) > 0 {
+		spare += len(notice)
+	} else if p.status != "" {
+		spare++
+	}
+	if len(p.note) > rows-spare {
+		return nil
+	}
+	return p.note
+}
+
 // bodyRows is how many body lines the panel shows at height: the rows
-// between the borders, less the pinned notice or the status line. Lists
-// size their window with it, so the cursor row never sits under a notice.
+// between the borders, less the pinned note and the pinned notice or the
+// status line. Lists size their window with it, so the cursor row never
+// sits under a notice.
 func (p panel) bodyRows(height int) int {
 	rows := max(2, height) - 2
-	switch notice := p.pinnedNotice(rows); {
-	case len(notice) > 0:
-		return rows - len(notice)
-	case p.status != "" && rows > 0:
-		return rows - 1
+	used := len(p.pinnedNote(rows))
+	if notice := p.pinnedNotice(rows); len(notice) > 0 {
+		used += len(notice)
+	} else if p.status != "" && rows > 0 {
+		used++
 	}
-	return rows
+	return rows - used
 }
 
 // box draws the panel width columns wide and as tall as its body, for a
@@ -668,6 +692,15 @@ const (
 	kvWrap
 )
 
+// kvRoom is the room kvBlock leaves for a value of pairs at width.
+func kvRoom(pairs []kv, width int) int {
+	labelWidth := 0
+	for _, p := range pairs {
+		labelWidth = max(labelWidth, ansi.StringWidth(p.label))
+	}
+	return max(4, width-labelWidth-5)
+}
+
 // kvBlock renders label/value rows indented two columns, labels dim and
 // padded to a common width, values in the normal colour. With width > 0 a
 // value too wide for its row is fitted by fit (kvShorten by default).
@@ -680,7 +713,7 @@ func kvBlock(pairs []kv, width int, fit ...kvFit) []string {
 	for _, p := range pairs {
 		labelWidth = max(labelWidth, ansi.StringWidth(p.label))
 	}
-	room := max(4, width-labelWidth-5)
+	room := kvRoom(pairs, width)
 	hang := strings.Repeat(" ", labelWidth+5)
 	lines := make([]string, 0, len(pairs))
 	for _, p := range pairs {

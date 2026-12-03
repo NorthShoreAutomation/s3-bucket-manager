@@ -277,3 +277,59 @@ func TestProbeBookkeeping(t *testing.T) {
 		t.Fatal("level label")
 	}
 }
+
+// The s3m inline policy is not the key's only possible grant: a group or
+// managed policy may add PutObject to a Read key. An upload that works must
+// show as allowed everywhere, not as "not permitted (policy: Read)".
+// Review: #97 comment 4785342417.
+func TestExtraGrantBeyondTheS3mPolicyIsAllowed(t *testing.T) {
+	s := fixedAccess()
+	s.recordPolicy([]model.BucketAccess{{Bucket: "b", Permission: model.PermRead}})
+	assertState(t, s, "b", "", capUpload, stateUnknown, sourceNone)
+	s.observeSuccess("b", "", capUpload)
+	s.observeSuccess("b", "x/", capUpload)
+	assertState(t, s, "b", "", capUpload, stateAllowed, sourceObserved)
+	assertState(t, s, "b", "x/", capUpload, stateAllowed, sourceObserved)
+
+	// The top bar does not call the bucket read-only once an upload worked.
+	if got := s.summary("b", "x/"); got.label != "Read + Write" || got.tone != toneGood {
+		t.Fatalf("summary = %q tone %d, want Read + Write", got.label, got.tone)
+	}
+	// The border hint and the Commands panel offer the upload.
+	hints := fmt.Sprint(screenHints(screenIDFiles, s, "b", "x/", "u"))
+	if !strings.Contains(hints, "upload") {
+		t.Fatalf("upload hint hidden: %s", hints)
+	}
+	c := newCommandsPanel(screenIDFiles, anyRow, s, "b", "x/")
+	for i, a := range c.items {
+		if a.need == capUpload && c.statusAt(i).state != stateAllowed {
+			t.Fatalf("Commands lists %q as %v", a.label, c.statusAt(i).state)
+		}
+	}
+}
+
+// A prefix-scoped extra grant: the bucket-root Upload probe is denied, then
+// an upload into x/ works. The folder's observed success is shown there,
+// not hidden by the bucket-level denial. Review: #97 comment 4785342417
+// (follow-up).
+func TestObservedSuccessInAFolderBeatsABucketDenial(t *testing.T) {
+	s := fixedAccess()
+	s.recordPolicy([]model.BucketAccess{{Bucket: "b", Permission: model.PermRead}})
+	s.record("b", "", capUpload, stateDenied, sourceProbe, "")
+	s.observeSuccess("b", "x/", capUpload)
+	assertState(t, s, "b", "x/", capUpload, stateAllowed, sourceObserved)
+	assertState(t, s, "b", "", capUpload, stateDenied, sourceProbe)
+	assertState(t, s, "b", "y/", capUpload, stateDenied, sourceProbe)
+	if got := s.summary("b", "x/").label; got != "Read + Write" {
+		t.Fatalf("summary in x/ = %q", got)
+	}
+	if hints := fmt.Sprint(screenHints(screenIDFiles, s, "b", "x/", "u")); !strings.Contains(hints, "upload") {
+		t.Fatalf("upload hint hidden in x/: %s", hints)
+	}
+	c := newCommandsPanel(screenIDFiles, anyRow, s, "b", "x/")
+	for i, a := range c.items {
+		if a.need == capUpload && c.statusAt(i).state != stateAllowed {
+			t.Fatalf("Commands lists %q as %v in x/", a.label, c.statusAt(i).state)
+		}
+	}
+}

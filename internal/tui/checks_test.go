@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -261,4 +262,145 @@ func TestProfileSwitchCancelsWaitingChecks(t *testing.T) {
 	if st := a.app.access.lookup("b", "", capListFiles).state; st != stateUnknown {
 		t.Fatal("an old session's check reached the new record")
 	}
+}
+
+// The bucket-list check is bounded: only the rows on screen plus one page
+// are checked up front, and more as they scroll into view. Review: #101
+// comment 4785344374.
+func TestBucketListChecksOnlyVisibleRowsPlusAPage(t *testing.T) {
+	s := newAccessS3()
+	a := newAccessApp(t, s, nil)
+	a.app.buckets.loading = false
+	items := make([]bucketItem, 500)
+	for i := range items {
+		items[i] = bucketItem{name: fmt.Sprintf("example-bucket-%03d", i), region: "us-east-1"}
+	}
+	a.feed(a.step(bucketsLoadedMsg{request: uint64(a.app.buckets.listLoad), buckets: items}))
+	rows := a.app.buckets.visibleRows()
+	if got := len(s.listInputs); got == 0 || got > 2*rows {
+		t.Fatalf("sent %d list checks up front for %d visible rows, want at most %d", got, rows, 2*rows)
+	}
+	checked := func(name string) bool {
+		return a.app.access.isClaimed(name, "", capListFiles)
+	}
+	if !checked("example-bucket-000") || checked("example-bucket-499") {
+		t.Fatal("checked the wrong rows up front")
+	}
+	// The end of the list is checked once it scrolls into view.
+	before := len(s.listInputs)
+	a.feed(a.step(key("end")))
+	if !checked("example-bucket-499") || len(s.listInputs) > before+2*rows {
+		t.Fatalf("End: last row checked %v, %d more checks", checked("example-bucket-499"), len(s.listInputs)-before)
+	}
+	if body := a.body(); strings.Contains(body, "checking…") {
+		t.Fatalf("finished checks still pending:\n%s", body)
+	}
+	// A taller terminal checks the rows it brings on screen.
+	a.feed(a.step(key("home")))
+	before = len(s.listInputs)
+	a.feed(a.step(tea.WindowSizeMsg{Width: 100, Height: 100}))
+	if tall := a.app.buckets.visibleRows(); !checked(fmt.Sprintf("example-bucket-%03d", tall-1)) || len(s.listInputs) == before {
+		t.Fatalf("resize to %d rows checked %d more", tall, len(s.listInputs)-before)
+	}
+	// Rows never scrolled past stay unchecked.
+	if checked("example-bucket-300") {
+		t.Fatal("checked a row that never came into view")
+	}
+}
+
+func manyBuckets(t *testing.T, n int) (*accessApp, *accessS3) {
+	t.Helper()
+	s := newAccessS3()
+	a := newAccessApp(t, s, nil)
+	a.app.buckets.loading = false
+	items := make([]bucketItem, n)
+	for i := range items {
+		items[i] = bucketItem{name: fmt.Sprintf("example-bucket-%03d", i), region: "us-east-1"}
+	}
+	a.feed(a.step(bucketsLoadedMsg{request: uint64(a.app.buckets.listLoad), buckets: items}))
+	return a, s
+}
+
+func assertVisibleRowsClaimed(t *testing.T, a *accessApp, when string) {
+	t.Helper()
+	m := a.app.buckets
+	start, end := m.list.window(len(m.items), m.visibleRows())
+	for _, b := range m.items[start:end] {
+		if !a.app.access.isClaimed(b.name, "", capListFiles) {
+			t.Fatalf("%s: visible row %q was never checked", when, b.name)
+		}
+	}
+}
+
+// Every way back to the bucket list checks the rows it shows: leaving a
+// bucket opened from far down a filtered list, and Esc out of a filter.
+// Review: #101 comment 4785344374 (follow-up).
+func TestReturningToTheBucketListChecksVisibleRows(t *testing.T) {
+	old := focusCheckDelay
+	focusCheckDelay = time.Millisecond
+	defer func() { focusCheckDelay = old }()
+
+	a, _ := manyBuckets(t, 500)
+	a.feed(a.step(key("/")))
+	for _, r := range "499" {
+		a.feed(a.step(key(string(r))))
+	}
+	a.feed(a.step(key("enter")))
+	a.feed(a.step(key("enter")))
+	if a.app.buckets.mode != bucketDetail {
+		t.Fatalf("did not open the bucket: mode %d", a.app.buckets.mode)
+	}
+	a.feed(a.step(key("esc")))
+	assertVisibleRowsClaimed(t, a, "after leaving a bucket")
+
+	b, _ := manyBuckets(t, 500)
+	b.feed(b.step(key("/")))
+	b.feed(b.step(key("1")))
+	for range 80 {
+		b.feed(b.step(key("down")))
+	}
+	b.feed(b.step(key("esc")))
+	assertVisibleRowsClaimed(t, b, "after Esc out of the filter")
+}
+
+// Typing a bucket filter checks only where the typing pauses, not every
+// intermediate result. Review: #101 comment 4785344374 (follow-up).
+func TestQuickFilterChangesAreDebounced(t *testing.T) {
+	old := focusCheckDelay
+	focusCheckDelay = time.Millisecond
+	defer func() { focusCheckDelay = old }()
+	a, s := manyBuckets(t, 500)
+	before := len(s.listInputs)
+	a.feed(a.step(key("/")))
+	var cmds []tea.Cmd
+	for i, r := range "0123456789" {
+		cmds = append(cmds, a.step(key(string(r))))
+		if i < 9 {
+			cmds = append(cmds, a.step(key("backspace")))
+		}
+	}
+	for _, cmd := range cmds {
+		a.feed(cmd)
+	}
+	rows := a.app.buckets.visibleRows()
+	if sent := len(s.listInputs) - before; sent > 2*rows {
+		t.Fatalf("10 quick filter changes sent %d checks, want at most %d", sent, 2*rows)
+	}
+	assertVisibleRowsClaimed(t, a, "after the typing paused")
+}
+
+// A filter pause that ends while Users is showing still checks the rows the
+// filter shows: it is routed to the bucket list whatever screen is up.
+func TestFilterPauseEndingOnUsersStillChecks(t *testing.T) {
+	old := focusCheckDelay
+	focusCheckDelay = time.Millisecond
+	defer func() { focusCheckDelay = old }()
+	a, _ := manyBuckets(t, 500)
+	a.feed(a.step(key("/")))
+	pause := a.step(key("7"))
+	a.feed(a.step(key("enter")))
+	a.app.screen = screenUsers
+	a.feed(pause)
+	a.app.screen = screenBuckets
+	assertVisibleRowsClaimed(t, a, "after a pause that ended on Users")
 }

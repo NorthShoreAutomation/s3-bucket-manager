@@ -4,6 +4,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/dcorbell/s3m/internal/httpcopy"
 )
@@ -189,5 +192,103 @@ func TestTransferETAUsesTheMeasuredRate(t *testing.T) {
 	got := r.status(transferProgress{done: 0, total: 104 * mib})
 	if !strings.Contains(got, "1.0 MiB/s") || !strings.HasSuffix(got, "ETA 1m40s") {
 		t.Fatalf("status %q, want the rate shown rounded and ETA 1m40s", got)
+	}
+}
+
+// The review shows the source only through httpresolve.RedactURL: no
+// userinfo, no signed query. Review: #102 comment 4785344736.
+func TestURLUploadReviewRedactsTheSourceURL(t *testing.T) {
+	m := newURLUpload(nil, "example-bucket", "us-east-1", "folder/")
+	m.urlInput.SetValue("https://example.com/file")
+	m, _ = m.Update(key("enter"))
+	signed := "https://alice:hunter2@downloads.example.com/files/report.txt?X-Amz-Signature=deadbeefcafe&X-Amz-Credential=EXAMPLEKEYID"
+	m, _ = m.Update(urlUploadResolvedMsg{ID: m.id, resolved: httpcopy.Resolved{URL: signed, Key: "folder/report.txt", BytesTotal: 4}})
+	if m.phase != urlUploadPhaseReview {
+		t.Fatal("missing review")
+	}
+	view := ansi.Strip(m.View())
+	flat := strings.Join(strings.Fields(strings.ReplaceAll(view, "│", " ")), "")
+	for _, secret := range []string{"alice", "hunter2", "Signature", "deadbeefcafe", "EXAMPLEKEYID"} {
+		if strings.Contains(flat, secret) {
+			t.Fatalf("review shows %q:\n%s", secret, view)
+		}
+	}
+	if !strings.Contains(flat, "https://downloads.example.com/files/report.txt?…") {
+		t.Fatalf("review lacks the redacted source:\n%s", view)
+	}
+}
+
+// RedactURL returns raw text, so the review must escape the source itself:
+// an invisible character in the host shows as a visible escape.
+func TestURLUploadReviewEscapesTheRedactedSource(t *testing.T) {
+	m := newURLUpload(nil, "example-bucket", "us-east-1", "folder/")
+	m.urlInput.SetValue("https://example.com/file")
+	m, _ = m.Update(key("enter"))
+	hostile := "https://down\u200bloads.example.com/files/report.txt"
+	m, _ = m.Update(urlUploadResolvedMsg{ID: m.id, resolved: httpcopy.Resolved{URL: hostile, Key: "folder/report.txt", BytesTotal: 4}})
+	if m.phase != urlUploadPhaseReview {
+		t.Fatal("missing review")
+	}
+	view := m.View()
+	if strings.ContainsRune(view, '\u200b') {
+		t.Fatalf("review passes an invisible character through: %q", view)
+	}
+	if !strings.Contains(ansi.Strip(view), `\u200b`) {
+		t.Fatalf("review does not show the escape visibly: %q", ansi.Strip(view))
+	}
+}
+
+// A transfer that stops moving shows "stalled" instead of its last speed
+// and ETA, and the speed comes back when bytes move again.
+// Review: 4785346048.
+func TestRateMeterShowsAStall(t *testing.T) {
+	const mib = 1 << 20
+	t0 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	p := transferProgress{done: mib, total: 10 * mib}
+	r := newRateMeter(t0)
+	r.observe(mib, t0.Add(time.Second))
+	r.observe(mib, t0.Add(2*time.Second)) // one quiet tick: not yet
+	if got := r.pace(p); !strings.Contains(got, "ETA") {
+		t.Fatalf("pace after one quiet second = %q", got)
+	}
+	r.observe(mib, t0.Add(time.Second+stallAfter))
+	if got := r.pace(p); got != "stalled" {
+		t.Fatalf("pace after %v without bytes = %q, want stalled", stallAfter, got)
+	}
+	r.observe(2*mib, t0.Add(2*time.Second+stallAfter))
+	p.done = 2 * mib
+	if got := r.pace(p); got != "1.0 MiB/s - ETA 8s" {
+		t.Fatalf("pace after bytes moved again = %q", got)
+	}
+}
+
+// Upload progress counts bytes read, and the uploader reads a whole part
+// before sending it. A 40 MiB upload on a 5 MiB/s link reads 40/40 at the
+// first tick, then sends for about 8 s with no progress: never "stalled",
+// and no frozen speed or ETA, but "sending…". Bytes read again bring the
+// speed back. Review: round 3, item 1.
+func TestUploadMeterNeverShowsStalled(t *testing.T) {
+	const mib = 1 << 20
+	t0 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	p := transferProgress{done: 40 * mib, total: 40 * mib}
+	r := newUploadMeter(t0)
+	r.observe(40*mib, t0.Add(250*time.Millisecond))
+	for _, at := range []time.Duration{500 * time.Millisecond, 2 * time.Second, 9 * time.Second} {
+		r.observe(40*mib, t0.Add(at))
+		if got := r.pace(p); got != "sending…" {
+			t.Fatalf("pace %v into a 40 MiB upload = %q, want sending…", at, got)
+		}
+	}
+	big := transferProgress{done: 64 * mib, total: 128 * mib}
+	r = newUploadMeter(t0)
+	r.observe(64*mib, t0.Add(time.Second))
+	r.observe(64*mib, t0.Add(10*time.Second))
+	if got := r.pace(big); got != "sending…" {
+		t.Fatalf("pace while the first part sends = %q", got)
+	}
+	r.observe(65*mib, t0.Add(11*time.Second))
+	big.done = 65 * mib
+	if got := r.pace(big); !strings.Contains(got, "ETA") {
+		t.Fatalf("pace once reading resumes = %q", got)
 	}
 }

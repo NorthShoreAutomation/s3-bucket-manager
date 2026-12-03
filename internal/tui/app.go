@@ -48,6 +48,12 @@ type App struct {
 	// profileChecks runs its checks.
 	profileCache  map[string]profileOutcome
 	profileChecks *checker
+	// homeProfile is the profile the session started on, as the dialog
+	// first named it.
+	homeProfile string
+	// noProbe is --no-probe: every client the session builds has probes
+	// off, not only the first (see clientFactory).
+	noProbe bool
 	// newClient, listProfiles and profileInfo default to the AWS
 	// implementations.
 	newClient    clientFactory
@@ -115,6 +121,11 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.users.height = max(1, size.Height-1)
 		a.buckets.filePicker.width = size.Width
 		a.buckets.filePicker.height = max(1, size.Height-1)
+		a.buckets.fitPathField()
+		if a.screen == screenBuckets && a.buckets.mode == bucketsList {
+			// A taller list shows rows the first check did not reach.
+			return a, a.buckets.checkBucketList()
+		}
 		return a, nil
 	}
 	if k, ok := msg.(tea.KeyMsg); ok {
@@ -216,7 +227,7 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case probeResultMsg, listCheckMsg:
 		// Recorded by learn.
-	case recentLoadedMsg, bucketRegionMsg, bucketOpenResolvedMsg, folderFocusMsg:
+	case recentLoadedMsg, bucketRegionMsg, bucketOpenResolvedMsg, folderFocusMsg, filterPauseMsg:
 		a.buckets, cmd = a.buckets.update(msg)
 	case bucketDeleteCompleteMsg, bucketsLoadedMsg, bucketStatsMsg, deleteProgressMsg, prefixesLoadedMsg, browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg, downloadDoneMsg, uploadDoneMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg, directBucketMetadataLoadedMsg, bucketErrorMsg, operationDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, sharePreparedMsg, shareGeneratedMsg, shareClosedMsg, transferTickMsg, transferCheckedMsg:
 		a.buckets, cmd = a.buckets.update(msg)
@@ -413,8 +424,6 @@ func isDevVersion(version string) bool {
 
 var gitDescribe = regexp.MustCompile(`-g[0-9a-f]{7,}`)
 
-// scope is the bucket and folder whose capabilities the current screen
-// uses: the open bucket and folder, or the account.
 // commandsRow is the kind of row under the cursor on screen id, for the
 // keys that act on one kind of Access row.
 func (a App) commandsRow(id screenID) rowKind {
@@ -424,6 +433,8 @@ func (a App) commandsRow(id screenID) rowKind {
 	return a.buckets.cursorRowKind()
 }
 
+// scope is the bucket and folder whose capabilities the current screen
+// uses: the open bucket and folder, or the account.
 func (a App) scope() (bucket, prefix string) {
 	if a.usersScreen() {
 		return "", ""
@@ -441,7 +452,7 @@ func (a *App) setStatus(text string) {
 		a.buckets.message = text
 		return
 	}
-	a.buckets.detailMessage = text
+	a.buckets.setDetailMessage(text)
 }
 
 // accessSummary summarises access for the open bucket and folder, or for the
@@ -619,6 +630,7 @@ type userPickerLoadedMsg struct {
 type bucketAccessUpdatedMsg struct {
 	bucket  string
 	message string
+	note    string // the self-read note, when the new policy left it out
 	users   []model.UserPermission
 	task    uint64
 }
@@ -653,6 +665,7 @@ func Run(profile, region, bucket string, noProbe bool) error {
 	} else {
 		app = NewApp(client)
 	}
+	app = app.withNoProbe(noProbe)
 	p := tea.NewProgram(app, tea.WithAltScreen())
 	prog = p
 	_, err = p.Run()

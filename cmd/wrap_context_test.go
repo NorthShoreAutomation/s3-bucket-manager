@@ -66,11 +66,54 @@ func TestCLIUserDeleteSaysTheUserStillExists(t *testing.T) {
 func TestCLIMessageKeepsRefreshProgress(t *testing.T) {
 	denied := &smithy.OperationError{ServiceID: "IAM", OperationName: "PutUserPolicy",
 		Err: &smithy.GenericAPIError{Code: "AccessDenied", Message: "denied"}}
-	got := cliMessage(fmt.Errorf("refresh stopped at user %q after %d updated: %w", "bob", 2, denied))
-	if !strings.Contains(got, `refresh stopped at user "bob" after 2 updated`) || !strings.Contains(got, "iam:PutUserPolicy") {
+	cause := fmt.Errorf("could not set policy for user %q: %w", "bob", denied)
+	got := cliMessage(fmt.Errorf("refresh skipped %s (%s) and updated %d: %w", "1 user", `"bob"`, 2, cause))
+	if !strings.Contains(got, `refresh skipped 1 user ("bob") and updated 2`) || !strings.Contains(got, "iam:PutUserPolicy") {
 		t.Fatalf("refresh progress lost: %q", got)
 	}
 	if strings.Contains(got, "operation error") {
 		t.Fatalf("raw SDK text: %q", got)
+	}
+}
+
+// restoreS3 removes the public grant but cannot turn Block Public Access
+// back on.
+type restoreS3 struct{ *accessS3 }
+
+func (f *restoreS3) PutPublicAccessBlock(context.Context, *s3.PutPublicAccessBlockInput, ...func(*s3.Options)) (*s3.PutPublicAccessBlockOutput, error) {
+	return nil, apiFailure("PutPublicAccessBlock", "AccessDenied", "Access Denied")
+}
+
+func TestCLIAccessPrivateReportsUnrestoredBlock(t *testing.T) {
+	fake := &restoreS3{&accessS3{cliS3: &cliS3{location: "us-east-1"},
+		policy: `{"Version":"2012-10-17","Statement":[{"Sid":"s3m-public-docs","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::example-bucket/docs/*"}]}`}}
+	code, _, stderr := runCmd(t, cliRun{s3: fake}, "access", "set", "example-bucket", "--prefix", "docs/", "--private", "--yes")
+	if code == 0 {
+		t.Fatal("an unrestored block must fail")
+	}
+	if !strings.Contains(stderr, "grants were removed, but public access blocks could not be restored") ||
+		!strings.Contains(stderr, "s3:PutBucketPublicAccessBlock") {
+		t.Fatalf("the CLI dropped the restore failure:\n%s", stderr)
+	}
+}
+
+func TestCLIUserDeleteListsCompletedSteps(t *testing.T) {
+	err := &awsClient.PartialUserDeletionError{Username: "alice", Step: "deleting access keys",
+		Completed: []string{"removed policy s3m-bucket-access"},
+		Err: &smithy.OperationError{ServiceID: "IAM", OperationName: "DeleteAccessKey",
+			Err: &smithy.GenericAPIError{Code: "AccessDenied", Message: "denied"}}}
+	got := cliMessage(fmt.Errorf("could not delete user %q: %w", "alice", err))
+	for _, want := range []string{"removed policy s3m-bucket-access", `The user "alice" still exists`, "iam:DeleteAccessKey"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in %q", want, got)
+		}
+	}
+}
+
+func TestCLIErrorIsNotCutToStatusBarWidth(t *testing.T) {
+	long := "The bucket you tried to delete is not empty. You must delete all versions in the bucket before you delete the bucket itself."
+	got := cliMessage(apiFailure("DeleteBucket", "BucketNotEmpty", long))
+	if !strings.Contains(got, "before you delete the bucket itself.") || strings.HasSuffix(got, "...") {
+		t.Fatalf("CLI error was truncated: %q", got)
 	}
 }

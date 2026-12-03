@@ -148,6 +148,10 @@ func TestIsWeTransferHost(t *testing.T) {
 		"foo.wetransfer.com":                  true,
 		"northshoreautomation.wetransfer.com": true,
 		"wetransfer.com:443":                  true,
+		"WeTransfer.COM":                      true,
+		"wetransfer.com.":                     true,
+		"x.wetransfer.com.:443":               true,
+		"we.tl":                               false, // short links are not resolved; see IsWeTransferLink
 		"evilwetransfer.com":                  false,
 		"wetransfer.com.evil.io":              false,
 		"notwetransfer.com":                   false,

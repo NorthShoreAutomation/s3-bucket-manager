@@ -33,7 +33,7 @@ func assertTerminalSafe(t *testing.T, label, out string) {
 
 func TestListingsEscapeHostileNames(t *testing.T) {
 	var out, warn bytes.Buffer
-	if err := writePrefixAccess(&out, &warn, []model.PrefixAccess{{Prefix: hostile + "/", Known: true}}, nil, false); err != nil {
+	if err := writePrefixAccess(&out, []model.PrefixAccess{{Prefix: hostile + "/", Known: true}}, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeBucketList(&out, []bucketListEntry{{Bucket: model.Bucket{Name: hostile, Region: "us-east-1"}}}, false); err != nil {
@@ -133,4 +133,18 @@ func TestHTTPCopyErrorOmitsServerBody(t *testing.T) {
 // test server, which needs --allow-private-network.
 func httpCopyLocal(args ...string) []string {
 	return append([]string{"http-copy", "--allow-private-network"}, args...)
+}
+
+// A URL quoted in an error is escaped once, where the error is printed:
+// a zero width space in the host shows as \u200b, not \\u200b.
+func TestHTTPCopyErrorEscapesURLOnce(t *testing.T) {
+	src := "https://a" + string(rune(0x200b)) + ".wetransfer.com/not-a-share"
+	code, stdout, stderr := runCmd(t, cliRun{s3: &cliS3{location: "eu-west-2"}}, "http-copy", src, "s3://example-bucket/f")
+	if code == 0 {
+		t.Fatal("a malformed WeTransfer link must fail")
+	}
+	if strings.Count(stderr, `\u200b`) != 1 || strings.Contains(stderr, `\\u200b`) {
+		t.Fatalf("want the ZWSP escaped exactly once:\n%s", stderr)
+	}
+	assertTerminalSafe(t, "output", stdout+stderr)
 }

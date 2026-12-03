@@ -101,7 +101,9 @@ func defaultClient(opt Options) *http.Client {
 // Key derivation (in precedence order when opt.Key is empty or ends with "/"):
 //  1. Content-Disposition filename parameter from the direct HTTP response.
 //  2. Fallback filename returned by the WeTransfer resolver (<transfer_id>.zip).
-//  3. Last path segment of the direct URL.
+//  3. Last path segment of the direct URL, unless its path may be a secret:
+//     a WeTransfer link (we.tl or an unresolved wetransfer.com URL) or a
+//     non-ASCII host (httpresolve.PathIsSecret).
 //
 // The resolved key is always sanitized by stripping any leading "/".
 // If the upload itself fails, the resolved key is returned with the error.
@@ -177,12 +179,47 @@ func Run(ctx context.Context, up Uploader, opt Options) (key string, err error) 
 	return key, nil
 }
 
+// withRedirectCheck is a shallow copy of client whose transport refuses a
+// redirect with a Location that does not parse. net/http's own error for
+// that quotes the raw Location, which can hold a signed token; this one
+// gives only the status.
+func withRedirectCheck(client *http.Client) *http.Client {
+	c := *client
+	c.Transport = redirectCheck{base: client.Transport}
+	return &c
+}
+
+type redirectCheck struct{ base http.RoundTripper }
+
+func (t redirectCheck) RoundTrip(req *http.Request) (*http.Response, error) {
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	resp, err := base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	switch resp.StatusCode {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		if loc := resp.Header.Get("Location"); loc != "" {
+			if _, err := req.URL.Parse(loc); err != nil {
+				resp.Body.Close()
+				return nil, fmt.Errorf("source returned HTTP %d with an invalid redirect location", resp.StatusCode)
+			}
+		}
+	}
+	return resp, nil
+}
+
 // prepare opens the source only long enough to obtain its authoritative name.
 func prepare(ctx context.Context, opt Options) (*http.Response, string, string, error) {
 	client := opt.HTTPClient
 	if client == nil {
 		client = defaultClient(opt)
 	}
+	client = withRedirectCheck(client)
 	directURL := opt.URL
 	fallback := ""
 	parsed, err := url.Parse(opt.URL)
@@ -264,9 +301,11 @@ func statusError(resp *http.Response) error {
 }
 
 // ErrUnsafeSourceName is returned when the file name the source supplies
-// contains control or text-direction characters. Such a name would become
-// the object key, so it is refused rather than altered.
-var ErrUnsafeSourceName = errors.New("the source's file name contains control or text-direction characters; give an explicit destination key")
+// holds anything safetext.Clean would escape: control, invisible or
+// text-direction characters, a backslash, or invalid UTF-8. Such a name
+// would become the object key and could not be shown as it is, so it is
+// refused rather than altered.
+var ErrUnsafeSourceName = errors.New("the source's file name contains control, invisible, text-direction or backslash characters, or invalid UTF-8; give an explicit destination key")
 
 // unsafeName reports whether name holds a rune that could drive a
 // terminal or disguise the name, or invalid UTF-8.
@@ -281,11 +320,13 @@ func unsafeName(name string) bool {
 // Precedence when opt.Key is empty or ends with "/":
 //  1. Content-Disposition filename (authoritative source on the actual file).
 //  2. WeTransfer resolver fallback (<transfer_id>.zip).
-//  3. Last path segment of the direct URL.
+//  3. Last path segment of the direct URL, unless its path may be a secret:
+//     a WeTransfer link (we.tl or an unresolved wetransfer.com URL) or a
+//     non-ASCII host (httpresolve.PathIsSecret).
 //
 // The base is then appended to the opt.Key prefix and the result is sanitized
-// by stripping any leading "/". A derived name holding a control or
-// text-direction character is refused with ErrUnsafeSourceName.
+// by stripping any leading "/". A derived name that safetext.Clean would
+// change is refused with ErrUnsafeSourceName.
 func deriveKey(optKey, contentDisposition, resolverFilename, directURL string) (string, error) {
 	// Verbatim key: non-empty and does not end with "/".
 	if optKey != "" && !strings.HasSuffix(optKey, "/") {
@@ -296,7 +337,7 @@ func deriveKey(optKey, contentDisposition, resolverFilename, directURL string) (
 	if base == "" {
 		base = resolverFilename
 	}
-	if base == "" {
+	if base == "" && !secretPath(directURL) {
 		base = lastPathSegment(directURL)
 	}
 
@@ -332,18 +373,32 @@ func filenameFromContentDisposition(header string) string {
 	return base
 }
 
-// lastPathSegment returns the final non-empty path segment of rawURL, or the
-// raw URL string itself when no path segment exists.
+// secretPath reports whether rawURL's path may be a secret
+// (httpresolve.PathIsSecret): a WeTransfer link or a non-ASCII host.
+func secretPath(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	return err != nil || httpresolve.PathIsSecret(u.Host)
+}
+
+// lastPathSegment returns the final non-empty path segment of rawURL, or
+// "" when there is none or it is "." or "..". It never falls back to the
+// URL itself: its query can hold a signature, and the result becomes the
+// object key, which is stored and printed.
 func lastPathSegment(rawURL string) string {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
-		return rawURL
+		return ""
 	}
-	segments := strings.Split(strings.TrimRight(parsed.Path, "/"), "/")
+	segments := strings.Split(parsed.Path, "/")
 	for i := len(segments) - 1; i >= 0; i-- {
-		if segments[i] != "" {
+		switch segments[i] {
+		case "":
+			continue
+		case ".", "..":
+			return ""
+		default:
 			return segments[i]
 		}
 	}
-	return rawURL
+	return ""
 }

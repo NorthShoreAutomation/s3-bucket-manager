@@ -439,6 +439,8 @@ func (m bucketsModel) viewDetail() string {
 	switch {
 	case m.transferReview != nil:
 		return m.transferReviewFrame().render(m.detailScreen(), width, height)
+	case m.share != nil && m.share.stage == shareLink:
+		return m.share.linkPage(width, height)
 	case m.share != nil:
 		return m.share.frame(width, height).render(m.detailScreen(), width, height)
 	case m.urlUpload != nil:
@@ -567,7 +569,7 @@ func (m bucketsModel) confirmSpec() confirmSpec {
 		if n == 0 {
 			n = len(m.browseSelected)
 		}
-		return confirmSpec{tier: confirm.TypeName, title: "Delete selection", action: "Delete", want: fmt.Sprintf("delete %d items", n), lines: []string{
+		return confirmSpec{tier: confirm.TypeName, title: "Delete selection", action: "Delete", want: "delete " + plural(n, "item"), lines: []string{
 			clean(m.confirmAction),
 			"In:",
 			"  " + clean("s3://"+bucket+"/"+m.browsePrefix),
@@ -1120,7 +1122,14 @@ func policyAction(note string) string {
 
 func (m bucketsModel) accessPanel(width int) panel {
 	inner := innerWidth(width)
-	p := panel{tabs: detailTabs, active: 1, hints: m.accessHints(), keepLast: true, status: m.statusText(), notice: denialNotice(m.noticeErr(), "", innerWidth(width), m.detailsKey())}
+	// The self-read note goes inside the notice of the reload that followed
+	// its save, and in its own box otherwise.
+	means, note := "", noteBox(m.accessNote, inner)
+	if err := m.noticeErr(); err != nil && err == m.accessNoteErr && isDenial(err) {
+		means, note = clean(m.accessNote), nil
+	}
+	p := panel{tabs: detailTabs, active: 1, hints: m.accessHints(), keepLast: true, status: m.statusText(),
+		notice: denialNotice(m.noticeErr(), means, inner, m.detailsKey()), note: note}
 	lines, cursorLine := m.accessLines(inner)
 	head := m.locationHead(m.currentBucketName(), "", inner)
 	_, height := m.size()

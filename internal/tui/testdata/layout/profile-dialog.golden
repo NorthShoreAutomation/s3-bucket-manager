@@ -15,7 +15,7 @@ s3m dev                                                          demo-uploader �
 │         │ ▸ review-ro    reviewer · IAM user · us-west-2 · ✓ can list buckets          │         │
 │         │   expired      IAM user · us-west-2 · ✗ can't sign in — Check identity not … │         │
 │         │   sso-dev      SSO · us-west-2 · ✗ SSO session expired                       │         │
-│         │   vault        process · us-east-1 · checks when selected                    │         │
+│         │   vault        process · us-east-1 · checks when you switch                  │         │
 │         ╰─ Enter switch ─ r check again ─ Esc cancel ──────────────────────────────────╯         │
 │                                                                                                  │
 │                                                                                                  │

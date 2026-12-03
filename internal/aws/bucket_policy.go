@@ -176,6 +176,12 @@ func isManagedPublicGrant(fields map[string]json.RawMessage, partition, bucket s
 	if name == "" {
 		return resources[0] == publicPrefixResource(partition, bucket, "")
 	}
+	// An older s3m wrote grants for prefixes it now refuses, such as "*" or
+	// "${aws:username}". Those cover more than one folder, so they count
+	// as foreign: s3m must not switch them back on by loosening the block.
+	if ValidatePublicPrefix(name+"/") != nil {
+		return false
+	}
 	return resources[0] == publicPrefixResource(partition, bucket, name+"/") ||
 		resources[0] == publicPrefixResource(partition, bucket, name)
 }

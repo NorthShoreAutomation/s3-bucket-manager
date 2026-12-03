@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -237,8 +236,8 @@ var commandsHint = gatedHint{keyHint{"?", "commands"}, capNone}
 
 // hintFor is the border hint of the action bound to press on screen s:
 // the first key it shows and its hint label, gated by the capability it
-// needs. It panics on a press the screen does not hint, a programming
-// error the screen tests catch.
+// needs. A press the screen does not hint is a programming error: it
+// shows as the plain, ungated key and calls missingHint.
 func hintFor(s screenID, press string) gatedHint { return rowHint(s, anyRow, press) }
 
 // rowHint is hintFor on a row of kind row. An action bound to one kind of
@@ -251,8 +250,14 @@ func rowHint(s screenID, row rowKind, press string) gatedHint {
 		key, _, _ := strings.Cut(a.key, " | ")
 		return gatedHint{keyHint{key, a.hint}, a.need}
 	}
-	panic(fmt.Sprintf("no hint for %q on screen %d", press, s))
+	missingHint(s, row, press)
+	return gatedHint{keyHint{press, ""}, capNone}
 }
+
+// missingHint is called for a press with no hinted action. It runs while
+// rendering, so it does nothing in the app; tests make it panic (see
+// TestMain) so the screen tests catch a missed actionTable row.
+var missingHint = func(s screenID, row rowKind, press string) {}
 
 // screenHints are the bottom-border hints of screen s: the actions bound
 // to presses, in that order, then "? commands". An action whose

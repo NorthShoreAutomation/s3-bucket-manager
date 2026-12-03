@@ -11,6 +11,7 @@ type credentialsModel struct {
 	accessKeyID string
 	secretKey   string
 	username    string
+	note        string // the self-read note, when the new policy left it out
 	saved       bool
 	savePath    string
 	saveErr     error // the failed save or copy, shown under the secret

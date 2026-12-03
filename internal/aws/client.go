@@ -74,7 +74,7 @@ type Client struct {
 	STS                STSAPI
 	CloudWatch         CloudWatchAPI
 	Region             string
-	Profile            string
+	Profile            string // the shared-config profile in use, as the SDK resolved it
 	Account            string
 	PresignS3          PresignGetObjectAPI
 	Credentials        aws.CredentialsProvider
@@ -86,8 +86,10 @@ type Client struct {
 	probesOff atomic.Bool
 }
 
-// NewClient creates an AWS client with the given profile and region.
-func NewClient(ctx context.Context, profile, region string) (*Client, error) {
+// configuredClient loads the AWS config for profile and region and builds the
+// service clients, without sending any request. Probes are off when S3
+// requests go to a custom endpoint.
+func configuredClient(ctx context.Context, profile, region string) (*Client, aws.Config, error) {
 	var opts []func(*config.LoadOptions) error
 
 	if profile != "" {
@@ -99,7 +101,7 @@ func NewClient(ctx context.Context, profile, region string) (*Client, error) {
 
 	cfg, err := config.LoadDefaultConfig(ctx, opts...)
 	if err != nil {
-		return nil, fmt.Errorf("unable to load AWS config: %w", err)
+		return nil, aws.Config{}, fmt.Errorf("unable to load AWS config: %w", err)
 	}
 
 	if cfg.Region == "" {
@@ -107,22 +109,50 @@ func NewClient(ctx context.Context, profile, region string) (*Client, error) {
 	}
 
 	s3Client := s3.NewFromConfig(cfg)
-	iamClient := iam.NewFromConfig(cfg)
-	stsClient := sts.NewFromConfig(cfg)
-	cwClient := cloudwatch.NewFromConfig(cfg)
-
 	c := &Client{
 		S3:          s3Client,
-		IAM:         iamClient,
-		STS:         stsClient,
-		CloudWatch:  cwClient,
+		IAM:         iam.NewFromConfig(cfg),
+		STS:         sts.NewFromConfig(cfg),
+		CloudWatch:  cloudwatch.NewFromConfig(cfg),
 		Region:      cfg.Region,
-		Profile:     profile,
+		Profile:     loadedProfile(cfg),
 		PresignS3:   s3.NewPresignClient(s3Client),
 		Credentials: cfg.Credentials,
 	}
+	// An S3-compatible server may not honour If-Match, so probes could
+	// write. The S3 client's own BaseEndpoint also covers an endpoint_url
+	// from a services section of the shared config, which never reaches
+	// cfg.BaseEndpoint.
+	if customEndpointConfigured(cfg, os.Getenv) || s3Client.Options().BaseEndpoint != nil {
+		c.DisableProbes()
+	}
+	return c, cfg, nil
+}
 
-	identity, err := stsClient.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+// loadedProfile is the shared-config profile the SDK loaded into cfg, or
+// "default" when it loaded none. The SDK takes --profile, then AWS_PROFILE,
+// then AWS_DEFAULT_PROFILE, then default; a missing section is an error for
+// the first two and is silently skipped for the others, so the name is read
+// from what the SDK loaded rather than from the environment.
+func loadedProfile(cfg aws.Config) string {
+	for _, src := range cfg.ConfigSources {
+		if shared, ok := src.(config.SharedConfig); ok && shared.Profile != "" {
+			return shared.Profile
+		}
+	}
+	return "default"
+}
+
+// NewClient creates an AWS client with the given profile and region. The
+// client's Profile is the profile the SDK resolved, so it names the profile
+// in use even when the flag was empty and AWS_PROFILE chose it.
+func NewClient(ctx context.Context, profile, region string) (*Client, error) {
+	c, cfg, err := configuredClient(ctx, profile, region)
+	if err != nil {
+		return nil, err
+	}
+
+	identity, err := c.STS.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
 	if err != nil {
 		return nil, fmt.Errorf("unable to get AWS account info: %w", err)
 	}
@@ -130,11 +160,6 @@ func NewClient(ctx context.Context, profile, region string) (*Client, error) {
 	c.CallerARN = aws.ToString(identity.Arn)
 	if credentials, retrieveErr := cfg.Credentials.Retrieve(ctx); retrieveErr == nil {
 		c.CurrentAccessKeyID = credentials.AccessKeyID
-	}
-
-	// An S3-compatible server may not honour If-Match, so probes could write.
-	if customEndpointConfigured(cfg, os.Getenv) {
-		c.DisableProbes()
 	}
 
 	return c, nil

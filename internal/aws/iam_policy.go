@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -116,10 +117,61 @@ func validateAccesses(accesses []model.BucketAccess) error {
 	return nil
 }
 
+// maxInlinePolicySize is IAM's limit on the aggregate size of a user's inline
+// policies, in characters, not counting whitespace.
+const maxInlinePolicySize = 2048
+
+// SelfReadOmittedNote explains an AccessWrite with SelfReadOmitted set.
+const SelfReadOmittedNote = "The self-read grant was left out to keep the policy under IAM's 2,048-character limit, so this user's key cannot read its own access; s3m will check or show it as unknown."
+
+// AccessWrite reports what a policy write did beyond the requested access.
+type AccessWrite struct {
+	// SelfReadOmitted is true when the self-read statement was left out
+	// because the policy with it would exceed IAM's inline policy size limit.
+	// The access itself was written; only the key's view of it is lost.
+	SelfReadOmitted bool
+}
+
+// encodeBucketPolicy encodes the s3m policy for accesses. When the document
+// with the self-read statement is over IAM's size limit it is encoded again
+// without it and omitted is true; IAM decides whether that one still fits.
+func encodeBucketPolicy(accesses []model.BucketAccess, partition string) (doc string, omitted bool, err error) {
+	full, err := json.Marshal(buildBucketPolicy(accesses, partition, true))
+	if err != nil {
+		return "", false, err
+	}
+	if policySize(full) <= maxInlinePolicySize {
+		return string(full), false, nil
+	}
+	bare, err := json.Marshal(buildBucketPolicy(accesses, partition, false))
+	if err != nil {
+		return "", false, err
+	}
+	return string(bare), true, nil
+}
+
+// policySize counts characters as IAM does for its quota: whitespace is not
+// counted.
+func policySize(doc []byte) int {
+	n := 0
+	for _, r := range string(doc) {
+		if !unicode.IsSpace(r) {
+			n++
+		}
+	}
+	return n
+}
+
 // buildBucketPolicyWithPermissions builds an IAM policy document with one statement per bucket,
 // each scoped to the permission level specified in the access list, plus the
 // self-read statement. ARNs use partition (aws, aws-us-gov, aws-cn, ...).
 func buildBucketPolicyWithPermissions(accesses []model.BucketAccess, partition string) map[string]interface{} {
+	return buildBucketPolicy(accesses, partition, true)
+}
+
+// buildBucketPolicy builds the s3m policy, with the self-read statement when
+// selfRead is true.
+func buildBucketPolicy(accesses []model.BucketAccess, partition string, selfRead bool) map[string]interface{} {
 	statements := make([]map[string]interface{}, 0, len(accesses)+1)
 	for i, a := range accesses {
 		statements = append(statements, map[string]interface{}{
@@ -132,7 +184,9 @@ func buildBucketPolicyWithPermissions(accesses []model.BucketAccess, partition s
 			},
 		})
 	}
-	statements = append(statements, selfReadStatement(partition))
+	if selfRead {
+		statements = append(statements, selfReadStatement(partition))
+	}
 	return map[string]interface{}{
 		// ${aws:username} in the self-read statement requires this version.
 		"Version":   "2012-10-17",
@@ -141,7 +195,8 @@ func buildBucketPolicyWithPermissions(accesses []model.BucketAccess, partition s
 }
 
 // selfReadSid identifies the statement that lets a managed user read its own
-// s3m policy, so s3m can show that user what its key may do.
+// inline policies (s3m's among them), so s3m can show that user what its key
+// may do.
 const selfReadSid = "s3mSelfRead"
 
 // selfReadStatement allows the calling user to read its own inline policies,
@@ -162,8 +217,9 @@ func selfReadResource(partition string) string {
 }
 
 // legacySelfReadActions is the wider self-read statement written before it
-// was narrowed to iam:GetUserPolicy. It is still recognised as s3m's, so a
-// refresh replaces it with the narrow one.
+// was narrowed to iam:GetUserPolicy. It also let the key list its own inline
+// policies and read its own user record (tags, permissions boundary). It is
+// still recognised as s3m's, so a refresh replaces it with the narrow one.
 var legacySelfReadActions = []string{"iam:GetUser", "iam:GetUserPolicy", "iam:ListUserPolicies"}
 
 // GetUserBucketAccess retrieves the bucket access list for a user by parsing their
@@ -331,27 +387,36 @@ func isS3mSelfRead(fields map[string]json.RawMessage, partition string) bool {
 // SetUserBucketAccess replaces a user's bucket access policy. If accesses is empty,
 // the policy is deleted entirely. It refuses, with no change, a user that is
 // not managed by s3m (ErrNotManagedUser), a policy that is customised
-// (ErrCustomisedPolicy) or a policy that cannot be read.
+// (ErrCustomisedPolicy) or a policy that cannot be read. Use
+// SetUserBucketAccessReport to learn whether the self-read statement was left
+// out to fit IAM's size limit.
 func (c *Client) SetUserBucketAccess(ctx context.Context, username string, accesses []model.BucketAccess) error {
+	_, err := c.SetUserBucketAccessReport(ctx, username, accesses)
+	return err
+}
+
+// SetUserBucketAccessReport is SetUserBucketAccess, and also reports whether
+// the self-read statement was left out of the written policy.
+func (c *Client) SetUserBucketAccessReport(ctx context.Context, username string, accesses []model.BucketAccess) (AccessWrite, error) {
 	if err := validateAccesses(accesses); err != nil {
-		return err
+		return AccessWrite{}, err
 	}
 	if err := c.requireManaged(ctx, username); err != nil {
-		return err
+		return AccessWrite{}, err
 	}
 	_, found, err := c.readBucketAccess(ctx, username)
 	if err != nil {
-		return err
+		return AccessWrite{}, err
 	}
 	if len(accesses) == 0 && !found {
-		return nil
+		return AccessWrite{}, nil
 	}
 	return c.writeBucketAccess(ctx, username, accesses)
 }
 
 // writeBucketAccess writes accesses without any check. Callers must have
 // confirmed the user is managed and its current policy is not customised.
-func (c *Client) writeBucketAccess(ctx context.Context, username string, accesses []model.BucketAccess) error {
+func (c *Client) writeBucketAccess(ctx context.Context, username string, accesses []model.BucketAccess) (AccessWrite, error) {
 	if len(accesses) == 0 {
 		_, err := c.IAM.DeleteUserPolicy(ctx, &iam.DeleteUserPolicyInput{
 			UserName:   awssdk.String(username),
@@ -359,24 +424,56 @@ func (c *Client) writeBucketAccess(ctx context.Context, username string, accesse
 		})
 		if err != nil {
 			if Explain(err).Code == "NoSuchEntity" {
-				return nil
+				return AccessWrite{}, nil
 			}
-			return fmt.Errorf("could not delete policy for user %q: %w", username, err)
+			return AccessWrite{}, fmt.Errorf("could not delete policy for user %q: %w", username, err)
 		}
-		return nil
+		return AccessWrite{}, nil
 	}
 
-	policyJSON, err := json.Marshal(buildBucketPolicyWithPermissions(accesses, c.partition()))
-	if err != nil {
-		return fmt.Errorf("could not build policy: %w", err)
+	omitted, err := c.putBucketPolicy(ctx, username, accesses)
+	if errors.Is(err, errBuildPolicy) {
+		return AccessWrite{}, err
 	}
-	_, err = c.IAM.PutUserPolicy(ctx, &iam.PutUserPolicyInput{
+	if err != nil {
+		return AccessWrite{}, fmt.Errorf("could not set policy for user %q: %w", username, err)
+	}
+	return AccessWrite{SelfReadOmitted: omitted}, nil
+}
+
+var errBuildPolicy = errors.New("could not build policy")
+
+// putBucketPolicy writes the s3m policy for accesses. It leaves the
+// self-read statement out when the document would be over IAM's size limit.
+// IAM's limit counts all of the user's inline policies together, so a
+// document that fits on its own can still be refused with LimitExceeded;
+// then, if it carried the self-read statement, it is sent once more without
+// it. The error of that retry, if any, is returned. omitted reports whether
+// the written policy lacks the self-read statement.
+func (c *Client) putBucketPolicy(ctx context.Context, username string, accesses []model.BucketAccess) (omitted bool, err error) {
+	doc, omitted, err := encodeBucketPolicy(accesses, c.partition())
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errBuildPolicy, err)
+	}
+	err = c.putPolicyDocument(ctx, username, doc)
+	if err == nil || omitted || Explain(err).Code != "LimitExceeded" {
+		return omitted, err
+	}
+	bare, err := json.Marshal(buildBucketPolicy(accesses, c.partition(), false))
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errBuildPolicy, err)
+	}
+	if err := c.putPolicyDocument(ctx, username, string(bare)); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (c *Client) putPolicyDocument(ctx context.Context, username, doc string) error {
+	_, err := c.IAM.PutUserPolicy(ctx, &iam.PutUserPolicyInput{
 		UserName:       awssdk.String(username),
 		PolicyName:     awssdk.String(policyName),
-		PolicyDocument: awssdk.String(string(policyJSON)),
+		PolicyDocument: awssdk.String(doc),
 	})
-	if err != nil {
-		return fmt.Errorf("could not set policy for user %q: %w", username, err)
-	}
-	return nil
+	return err
 }

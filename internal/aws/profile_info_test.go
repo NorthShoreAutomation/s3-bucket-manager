@@ -36,10 +36,27 @@ sso_region = us-east-1
 [profile process]
 credential_process = /bin/false
 region = ap-southeast-2
+[profile chained]
+role_arn = arn:aws:iam::111122223333:role/Admin
+source_profile = process
+[profile chained-twice]
+role_arn = arn:aws:iam::111122223333:role/Reader
+source_profile = chained
+[profile mfa-middle]
+role_arn = arn:aws:iam::111122223333:role/Reader
+source_profile = mfa
+[profile keys-with-mfa-line]
+mfa_serial = arn:aws:iam::111122223333:mfa/me
+[profile role-on-keys]
+role_arn = arn:aws:iam::111122223333:role/Reader
+source_profile = keys-with-mfa-line
 `))
 	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", writeFile(t, dir, "credentials", `
 [default]
 aws_access_key_id = AKIAEXAMPLEEXAMPLE00
+aws_secret_access_key = `+secretValue+`
+[keys-with-mfa-line]
+aws_access_key_id = AKIAEXAMPLEEXAMPLE01
 aws_secret_access_key = `+secretValue+`
 `))
 	for name, want := range map[string]ProfileInfo{
@@ -48,6 +65,13 @@ aws_secret_access_key = `+secretValue+`
 		"mfa":     {Kind: ProfileRole, NeedsMFA: true},
 		"sso":     {Kind: ProfileSSO, Region: "us-west-2"},
 		"process": {Kind: ProfileProcess, Region: "ap-southeast-2", CredentialProcess: true},
+		// A role whose source_profile chain ends in credential_process runs
+		// that command too, and an mfa_serial anywhere on the chain prompts.
+		"chained":       {Kind: ProfileRole, CredentialProcess: true},
+		"chained-twice": {Kind: ProfileRole, CredentialProcess: true},
+		"mfa-middle":    {Kind: ProfileRole, NeedsMFA: true},
+		// mfa_serial on a source that assumes no role is not used.
+		"role-on-keys": {Kind: ProfileRole},
 	} {
 		got, err := LoadProfileInfo(context.Background(), name)
 		if err != nil {

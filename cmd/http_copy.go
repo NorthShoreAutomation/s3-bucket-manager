@@ -185,7 +185,7 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 
 		if p.Phase == "resolving" {
 			if p.ResolvedURL != "" {
-				fmt.Fprintf(stderr, "\r\033[K[resolving] %s\n", httpresolve.RedactURL(p.ResolvedURL))
+				fmt.Fprintf(stderr, "\r\033[K[resolving] %s\n", safetext.Clean(httpresolve.RedactURL(p.ResolvedURL)))
 			}
 			return
 		}

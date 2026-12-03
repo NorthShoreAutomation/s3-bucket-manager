@@ -36,14 +36,15 @@ func TestLayoutGolden(t *testing.T) {
 	if *update {
 		return
 	}
-	// A golden file without a scene is stale.
+	// A golden file without a scene is stale. -update only writes, so it
+	// returns above and leaves stale files for a person to delete.
 	files, err := filepath.Glob(filepath.Join("testdata", "layout", "*.golden"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range files {
 		if name := strings.TrimSuffix(filepath.Base(f), ".golden"); !seen[name] {
-			t.Errorf("%s has no scene; delete it or rerun with -update after removing it", f)
+			t.Errorf("%s has no scene; delete it (-update never deletes goldens)", f)
 		}
 	}
 }

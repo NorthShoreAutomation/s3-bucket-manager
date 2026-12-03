@@ -164,23 +164,28 @@ func (m bucketsModel) probeFolder(bucket bucketItem, prefix string, items []awsC
 // first file in it, if any; otherwise the check lists the folder first to
 // find one, and sends no probe when the listing fails.
 //
-// Capabilities settled by the s3m policy are not probed. Download needs a
+// Capabilities the s3m policy grants are not probed. Download needs a
 // listed file. Upload is probed only when Download is known allowed, from the
 // record or from the Download probe just sent: its If-Match request needs
 // read permission, so a write-only key would be denied falsely. Otherwise
 // Upload stays unknown and is learned on first use. Only a Download result
-// for this exact folder counts.
+// for this exact folder counts, or a Download the s3m policy grants.
 func (m bucketsModel) checkFolder(bucket bucketItem, prefix string, listed bool, file string) tea.Cmd {
 	if !m.checksEnabled() || m.access == nil {
 		return nil
 	}
+	// Only a grant skips the probe: the s3m policy is authoritative for what
+	// it allows, never for what it leaves out.
 	byPolicy := func(c capability) bool {
-		source := m.access.lookup(bucket.name, prefix, c).source
-		return source == sourcePolicy
+		e := m.access.lookup(bucket.name, prefix, c)
+		return e.source == sourcePolicy && e.state == stateAllowed
 	}
 	// Only a Download result for this exact folder counts: a bucket-level
 	// result could hide a prefix-scoped denial and cause a false Upload denial.
 	downloadKnown := m.access.exact(bucket.name, prefix, capDownload).state
+	// A Download the s3m policy grants counts too: the policy grants it
+	// bucket-wide, and its probe is skipped, so no folder result follows.
+	downloadOK := downloadKnown == stateAllowed || byPolicy(capDownload)
 	runList := !listed && m.access.claim(bucket.name, prefix, capListFiles)
 	if !listed && !runList {
 		// Listed before: a later listing of the folder runs its probes.
@@ -189,7 +194,7 @@ func (m bucketsModel) checkFolder(bucket bucketItem, prefix string, listed bool,
 	wantDownload := !byPolicy(capDownload) && !m.access.isClaimed(bucket.name, prefix, capDownload)
 	runDownload := wantDownload && (file != "" || !listed)
 	wantUpload := !byPolicy(capUpload) && !m.access.isClaimed(bucket.name, prefix, capUpload)
-	runUpload := wantUpload && (runDownload || downloadKnown == stateAllowed)
+	runUpload := wantUpload && (runDownload || downloadOK)
 	runDelete := !byPolicy(capDelete) && !m.access.isClaimed(bucket.name, prefix, capDelete)
 	// Say now why a check that can't run is impossible.
 	if listed && wantDownload && file == "" && downloadKnown == stateUnknown {
@@ -233,7 +238,7 @@ func (m bucketsModel) checkFolder(bucket bucketItem, prefix string, listed bool,
 			}
 			file = found
 		}
-		downloadAllowed := downloadKnown == stateAllowed
+		downloadAllowed := downloadOK
 		if runDownload && file == "" {
 			result.noFile = true
 		}
@@ -256,15 +261,21 @@ func (m bucketsModel) checkFolder(bucket bucketItem, prefix string, listed bool,
 	})
 }
 
-// checkBucketList checks list access for each listed bucket whose region is
-// known, once per session: one ListObjectsV2 with MaxKeys=1. A bucket the
-// s3m policy already covers needs no check.
+// checkBucketList checks list access for the buckets on screen plus one
+// page below, once per session each: one ListObjectsV2 with MaxKeys=1 per
+// bucket whose region is known. A bucket the s3m policy already covers
+// needs no check. Rows further down are checked as they scroll into view,
+// so an account with hundreds of buckets does not send hundreds of
+// requests; a row not checked yet shows nothing in ACCESS.
 func (m bucketsModel) checkBucketList() tea.Cmd {
 	if !m.checksEnabled() || m.access == nil {
 		return nil
 	}
+	rows := m.visibleRows()
+	start, _ := m.list.window(len(m.items), rows)
+	end := min(len(m.items), start+2*rows)
 	var cmds []tea.Cmd
-	for _, b := range m.fullBucketsOrItems() {
+	for _, b := range m.items[start:end] {
 		if b.region == "" || b.name == "" {
 			continue
 		}
@@ -282,6 +293,20 @@ func (m bucketsModel) checkBucketList() tea.Cmd {
 		}))
 	}
 	return tea.Batch(cmds...)
+}
+
+// filterPauseMsg fires focusCheckDelay after the bucket filter changed.
+type filterPauseMsg struct{ id uint64 }
+
+// scheduleFilterCheck starts the pause before checking the rows a bucket
+// filter shows. Each change makes earlier pauses stale, so typing a filter
+// checks only the rows shown where it stops, not every result on the way.
+func (m *bucketsModel) scheduleFilterCheck() tea.Cmd {
+	id := m.filterPause.next()
+	if !m.checksEnabled() {
+		return nil
+	}
+	return tea.Tick(focusCheckDelay, func(time.Time) tea.Msg { return filterPauseMsg{id: id} })
 }
 
 // scheduleFocusCheck starts the pause before checking the folder under the

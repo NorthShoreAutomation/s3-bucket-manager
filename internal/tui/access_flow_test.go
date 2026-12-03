@@ -367,6 +367,27 @@ func TestEmptyFolderProbesUploadOnlyWhenDownloadIsKnown(t *testing.T) {
 
 const rwPolicy = `{"Version":"2012-10-17","Statement":[{"Sid":"s3m0","Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:ListBucket","s3:AbortMultipartUpload","s3:ListMultipartUploadParts","s3:ListBucketMultipartUploads"],"Resource":["arn:aws:s3:::managed-bucket","arn:aws:s3:::managed-bucket/*"]},{"Sid":"s3m1","Effect":"Allow","Action":["s3:GetObject","s3:ListBucket"],"Resource":["arn:aws:s3:::read-bucket","arn:aws:s3:::read-bucket/*"]},{"Sid":"s3mSelfRead","Effect":"Allow","Action":["iam:GetUserPolicy","iam:ListUserPolicies","iam:GetUser"],"Resource":"arn:aws:iam::*:user/${aws:username}"}]}`
 
+// Only what the s3m policy grants skips a probe. A denial recorded with the
+// policy as its source (RecordPolicy no longer writes one, but record
+// accepts it) is still checked: another policy may grant the action.
+// Review: #97 comment 4785342437.
+func TestPolicyDenialDoesNotSkipTheProbe(t *testing.T) {
+	isolateConfig(t)
+	s := newAccessS3()
+	s.listBucketsErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
+	a := newAccessApp(t, s, selfReadIAM{policy: rwPolicy})
+	a.feed(a.app.Init())
+	a.app.access.record("managed-bucket", "", capDelete, stateDenied, sourcePolicy, "Read + Write")
+	a.app.buckets.list.cursor = 0
+	a.feed(a.step(key("enter")))
+	if a.app.buckets.currentBucketName() != "managed-bucket" {
+		t.Fatalf("did not open managed-bucket: %q", a.app.buckets.currentBucketName())
+	}
+	if h, p, d := s.counts(); h+p != 0 || d != 1 {
+		t.Fatalf("probes: %d head, %d put, %d delete; want only the Delete probe", h, p, d)
+	}
+}
+
 func TestOwnPolicyFeedsHeaderAndDetails(t *testing.T) {
 	isolateConfig(t)
 	s := newAccessS3()
@@ -761,4 +782,49 @@ func TestAccessUpdateKeepsTheCursorOnItsFolderRow(t *testing.T) {
 	if row := selectedAccessRow(t, a); !strings.Contains(row, "public/") {
 		t.Fatalf("cursor left the public/ row after the update: %q", row)
 	}
+}
+
+// A refresh error marks user management denied only when nothing was
+// updated and the error is a denial of the policy write itself.
+// Integration item C.
+func TestRefreshErrorRecordsADenialOnlyForTheWrite(t *testing.T) {
+	skipped := func(updated int, action string) error {
+		cause := fmt.Errorf("could not set policy for user %q: %w", "bob", awstest.Denied("IAM", strings.TrimPrefix(action, "iam:"), action))
+		return fmt.Errorf("refresh skipped 1 user (%q) and updated %d: %w", "bob", updated, cause)
+	}
+	for _, c := range []struct {
+		name    string
+		count   int
+		err     error
+		want    accessState
+		wantSrc accessSource
+	}{
+		{"others updated", 1, skipped(1, "iam:PutUserPolicy"), stateAllowed, sourceObserved},
+		{"write denied, none updated", 0, skipped(0, "iam:PutUserPolicy"), stateDenied, sourceObserved},
+		{"read denied, none updated", 0, skipped(0, "iam:GetUserPolicy"), stateUnknown, sourceNone},
+		{"throttled", 0, awstest.APIErr("IAM", "PutUserPolicy", "Throttling", "Rate exceeded"), stateUnknown, sourceNone},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := layoutApp(100, 30)
+			a.learn(usersResultMsg{kind: resultRefresh, count: c.count, err: c.err})
+			assertState(t, a.access, "", "", capManageUsers, c.want, c.wantSrc)
+		})
+	}
+}
+
+// With a Read s3m policy, Download is granted, so the folder's Download
+// probe is skipped. That grant now counts as the Upload probe's read
+// prerequisite, so a folder whose upload is allowed is still probed even
+// when the bucket root's Upload probe was denied. Review: #111-5.
+func TestPolicyReadGrantLetsTheFolderUploadProbeRun(t *testing.T) {
+	s := newAccessS3()
+	a := newAccessApp(t, s, nil)
+	a.app.access.recordPolicy([]model.BucketAccess{{Bucket: "bucket-a", Permission: model.PermRead}})
+	a.app.access.record("bucket-a", "", capUpload, stateDenied, sourceProbe, "")
+	a.feed(a.app.buckets.checkFolder(bucketItem{name: "bucket-a", region: "us-west-2"}, "x/", true, "x/report.pdf"))
+	heads, puts, _ := s.counts()
+	if heads != 0 || puts != 1 {
+		t.Fatalf("probes in x/: %d head, %d put; want only the Upload probe", heads, puts)
+	}
+	assertState(t, a.app.access, "bucket-a", "x/", capUpload, stateAllowed, sourceProbe)
 }

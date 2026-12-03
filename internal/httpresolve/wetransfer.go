@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -105,18 +106,52 @@ func parseWeTransferURL(rawURL string) (transferID, secHash, recipientID string,
 }
 
 // IsWeTransferHost reports whether host is wetransfer.com or a direct
-// subdomain thereof (e.g., foo.wetransfer.com). It strips any port suffix
-// before comparing. It is exported so callers can gate the resolver without
-// re-implementing the check.
+// subdomain thereof (e.g., foo.wetransfer.com), whose share links the
+// resolver understands. Case, a port and a trailing dot are ignored. It is
+// exported so callers can gate the resolver without re-implementing the
+// check.
 func IsWeTransferHost(host string) bool {
 	return isWeTransferHost(host)
 }
 
-func isWeTransferHost(host string) bool {
-	if i := strings.IndexByte(host, ':'); i != -1 {
-		host = host[:i]
+// IsWeTransferLink reports whether host serves WeTransfer links whose path
+// is secret: the share host (IsWeTransferHost) and the we.tl shortener.
+func IsWeTransferLink(host string) bool {
+	return isWeTransferHost(host) || isWeTransferShortHost(host)
+}
+
+// PathIsSecret reports whether a URL on host may carry a secret in its
+// path: a WeTransfer link, or any host with a non-ASCII character. Go's
+// HTTP client maps such a host to ASCII before dialling (fullwidth
+// "ｗｅ.ｔｌ" reaches we.tl), and s3m has no IDNA mapping of its own, so it
+// cannot tell which host that is. RedactURL hides the path of exactly
+// these hosts, and a key is never derived from their path.
+func PathIsSecret(host string) bool {
+	for i := 0; i < len(host); i++ {
+		if host[i] >= 0x80 {
+			return true
+		}
 	}
+	return IsWeTransferLink(host)
+}
+
+func isWeTransferHost(host string) bool {
+	host = normalizeHost(host)
 	return host == "wetransfer.com" || strings.HasSuffix(host, ".wetransfer.com")
+}
+
+// isWeTransferShortHost reports whether host is WeTransfer's link
+// shortener, whose whole path is the secret.
+func isWeTransferShortHost(host string) bool {
+	return normalizeHost(host) == "we.tl"
+}
+
+// normalizeHost is host without a port or a trailing dot, in lower case.
+func normalizeHost(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.ToLower(strings.TrimSuffix(host, "."))
 }
 
 // downloadRequest is the POST body sent to the WeTransfer download API.

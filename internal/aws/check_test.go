@@ -41,7 +41,7 @@ func (m *checkS3) ListBuckets(_ context.Context, p *s3.ListBucketsInput, _ ...fu
 }
 
 func TestCheckListSendsOneURLEncodedListWithMaxKeys(t *testing.T) {
-	s3m := &checkS3{out: &s3.ListObjectsV2Output{Contents: []s3types.Object{{Key: sdkaws.String("a%2Fb%1B.txt")}}}}
+	s3m := &checkS3{out: &s3.ListObjectsV2Output{EncodingType: s3types.EncodingTypeUrl, Contents: []s3types.Object{{Key: sdkaws.String("a%2Fb%1B.txt")}}}}
 	c := &Client{S3: s3m}
 	allowed, known, file, err := c.CheckList(context.Background(), "bucket", "a/", "eu-west-1", 1)
 	if err != nil || !allowed || !known {

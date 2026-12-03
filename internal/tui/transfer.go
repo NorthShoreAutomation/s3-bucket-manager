@@ -13,6 +13,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/confirm"
@@ -64,6 +65,7 @@ func (m bucketsModel) prepareLocalUpload(source string) (bucketsModel, tea.Cmd) 
 		size = info.Size()
 	}
 	m.transferReview = &transferReview{id: newRequestID(), upload: true, source: source, key: input.Value(), name: filepath.Base(source), path: input, overwrite: newConfirmField(), size: size, suggested: input.Value()}
+	m.fitPathField()
 	return m, m.checkUploadDestination()
 }
 
@@ -92,6 +94,7 @@ func (m bucketsModel) prepareDownload(item awsClient.BrowseItem) (bucketsModel, 
 		size = item.Size
 	}
 	m.transferReview = &transferReview{id: newRequestID(), key: item.Key, name: item.Name, path: input, editing: true, overwrite: newConfirmField(), size: size, suggested: destination}
+	m.fitPathField()
 	return m, textinput.Blink
 }
 
@@ -118,6 +121,7 @@ func (m bucketsModel) updateTransferChecked(msg transferCheckedMsg) (bucketsMode
 
 func (m bucketsModel) updateTransferReview(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	r := m.transferReview
+	m.fitPathField()
 	// Esc closes the review; a destination the user changed asks first.
 	if handled, discard := r.discard.key(msg.String(), r.editing && r.path.Value() != r.suggested); handled {
 		if discard {
@@ -197,13 +201,16 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	m.failedTransferReview = &r
 	m.transferSnap = snap
 	m.transferMeter = newRateMeter(time.Now())
+	if r.upload {
+		m.transferMeter = newUploadMeter(time.Now())
+	}
 	m.cancelAsk = false
 	m.errs.clear(errTransfer, errOther)
 	m.transferLabel = "Downloading " + r.name
 	if r.upload {
 		m.transferLabel = "Uploading " + r.name
 	}
-	return m, tea.Batch(transferTick(id), withTask(id, func() tea.Msg {
+	return m, tea.Batch(transferTick(id), withTask(id, func() taskResult {
 		if r.upload {
 			f, err := os.Open(r.source)
 			if err != nil {
@@ -247,24 +254,17 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 	if r.upload {
 		f.title = "Upload file"
 	}
-	to := r.path.View()
-	if !r.editing {
-		to = clean(r.path.Value())
-		if r.upload {
-			to = clean("s3://" + m.currentBucketName() + "/" + r.key)
-		}
-	}
 	// A long path is shortened in the middle so it stays on one line and
-	// keeps its file name; the full path is in the field when editing.
-	rows := []kv{{"From", clean("s3://" + m.currentBucketName() + "/" + r.key)}, {"To", to}}
-	if r.upload {
-		rows[0].value = clean(r.source)
-		if r.editing {
-			rows = append(rows, kv{"In", clean("s3://" + m.currentBucketName() + "/")})
-		}
-	}
-	if r.size >= 0 {
-		rows = append(rows, kv{"Size", progress.FormatBytes(r.size)})
+	// keeps its file name. While editing, the field instead scrolls within
+	// the row (see fitPathField), so the part being edited is never hidden.
+	rows := m.transferRows()
+	switch {
+	case r.editing:
+		rows[1].value = r.path.View()
+	case r.upload:
+		rows[1].value = clean("s3://" + m.currentBucketName() + "/" + r.key)
+	default:
+		rows[1].value = clean(r.path.Value())
 	}
 	body := strings.Join(kvBlock(rows, inner), "\n") + "\n"
 	if r.err != nil {
@@ -288,6 +288,44 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 	}
 	f.body = body
 	return f
+}
+
+// transferRows are the review's rows, with the To value left empty.
+func (m bucketsModel) transferRows() []kv {
+	r := m.transferReview
+	rows := []kv{{"From", clean("s3://" + m.currentBucketName() + "/" + r.key)}, {"To", ""}}
+	if r.upload {
+		rows[0].value = clean(r.source)
+		if r.editing {
+			rows = append(rows, kv{"In", clean("s3://" + m.currentBucketName() + "/")})
+		}
+	}
+	if r.size >= 0 {
+		rows = append(rows, kv{"Size", progress.FormatBytes(r.size)})
+	}
+	return rows
+}
+
+// fitPathField sizes the stored path field to the To row's room, prompt
+// and end cursor included, so the textinput scrolls with its cursor
+// instead of overflowing the row. It runs from Update: when the review
+// opens, before each key and on resize.
+func (m bucketsModel) fitPathField() {
+	r := m.transferReview
+	if r == nil {
+		return
+	}
+	room := kvRoom(m.transferRows(), popupInner(popupMedium, m.width))
+	if width := max(1, room-ansi.StringWidth(r.path.Prompt)-1); r.path.Width != width {
+		r.path.Width = width
+		// The textinput only scrolls when the cursor leaves its window, so
+		// a window kept from a wider field would stay too wide. Rebuild it
+		// from the end (moving there always scrolls), then bring the
+		// cursor back, which scrolls left only if it is now out of view.
+		pos := r.path.Position()
+		r.path.CursorEnd()
+		r.path.SetCursor(pos)
+	}
 }
 
 // unverifiableNotice explains an upload whose destination could not be checked.
@@ -344,22 +382,47 @@ func transferTick(id uint64) tea.Cmd {
 	})
 }
 
+// stallAfter is how long a measured transfer may move no bytes before its
+// pace shows "stalled" instead of its last speed and ETA.
+const stallAfter = 3 * time.Second
+
 // rateMeter measures a transfer's speed between ticks.
 type rateMeter struct {
 	lastDone int64
 	lastTime time.Time
-	rate     float64 // bytes per second; 0 until measured
+	lastMove time.Time // when bytes last moved
+	rate     float64   // bytes per second; 0 until measured
+	stalled  bool
+	// upload counts bytes read, not sent: the uploader reads a whole part
+	// before sending it, so a pause in progress is a part being sent, never
+	// a stall. sending is true while progress pauses.
+	upload, sending bool
 }
 
-func newRateMeter(now time.Time) rateMeter { return rateMeter{lastTime: now} }
+// newRateMeter is the meter for a download, whose progress is bytes
+// received: one that stops moving is stalled.
+func newRateMeter(now time.Time) rateMeter { return rateMeter{lastTime: now, lastMove: now} }
 
-// observe records done bytes at now. The rate keeps its last value while
-// nothing moves.
+// newUploadMeter is the meter for an upload; see rateMeter.upload.
+func newUploadMeter(now time.Time) rateMeter {
+	r := newRateMeter(now)
+	r.upload = true
+	return r
+}
+
+// observe records done bytes at now. The rate keeps its last value through
+// a short pause; after stallAfter with no bytes the transfer is stalled.
 func (r *rateMeter) observe(done int64, now time.Time) {
 	elapsed := now.Sub(r.lastTime).Seconds()
-	if delta := done - r.lastDone; elapsed > 0.01 && delta > 0 {
-		r.rate = float64(delta) / elapsed
+	if delta := done - r.lastDone; delta > 0 {
+		if elapsed > 0.01 {
+			r.rate = float64(delta) / elapsed
+		}
+		r.lastMove = now
 	}
+	quiet := r.rate > 0 && now.After(r.lastMove)
+	r.sending = r.upload && quiet
+	r.stalled = !r.upload && quiet && now.Sub(r.lastMove) >= stallAfter
 	r.lastDone, r.lastTime = done, now
 }
 
@@ -384,8 +447,15 @@ func (r rateMeter) amounts(p transferProgress, withPct bool) string {
 }
 
 // pace is "<rate> - ETA <eta>"; the ETA appears once a rate is measured
-// and the total is known.
+// and the total is known. A stalled download's pace is "stalled"; an
+// upload sending a part it has read is "sending…", not a frozen speed.
 func (r rateMeter) pace(p transferProgress) string {
+	switch {
+	case r.stalled:
+		return "stalled"
+	case r.sending:
+		return "sending…"
+	}
 	rate := progress.FormatRate(r.rate)
 	if p.total <= 0 || r.rate <= 0 {
 		return rate
