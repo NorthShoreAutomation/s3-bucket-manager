@@ -318,10 +318,12 @@ func joiningScript(r rune) *unicode.RangeTable {
 // Clean returns s with every unsafe rune replaced by a visible escape:
 // \t, \n, \r, \xHH for other C0 controls and DEL, \uHHHH for C1, format
 // and default-ignorable runes, and \UHHHHHHHH for those past U+FFFF. A
-// backslash becomes \\, so the text itself cannot fake an escape.
-// Invalid UTF-8 becomes U+FFFD. Other text, including accents, CJK and
-// emoji sequences, and joiners in Persian or Indic words, is unchanged.
-// Clean does not allocate when s is already safe.
+// backslash becomes \\, so the text itself cannot fake an escape. Each
+// byte of invalid UTF-8 becomes \xHH, so it is not confused with a
+// literal U+FFFD, and the output always decodes unambiguously. Other
+// text, including accents, CJK, emoji sequences and joiners in Persian or
+// Indic words, is unchanged. Clean does not allocate when s is already
+// safe.
 func Clean(s string) string {
 	i := firstUnsafe(s)
 	if i < 0 {
@@ -373,7 +375,7 @@ func writeClean(b *strings.Builder, s string, from int) {
 func writeRune(b *strings.Builder, s string, i int, r rune, size int) {
 	switch {
 	case r == utf8.RuneError && size == 1:
-		b.WriteRune(utf8.RuneError)
+		fmt.Fprintf(b, `\x%02x`, s[i])
 	case !unsafeAt(s, i, r):
 		b.WriteRune(r)
 	default:

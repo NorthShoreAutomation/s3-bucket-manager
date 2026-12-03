@@ -25,8 +25,11 @@ func TestCleanEscapesControlAndBidiRunes(t *testing.T) {
 		{"csi" + r(0x9b) + "2J", "csi" + e(0x9b) + "2J"},
 		{"c1" + r(0x85), "c1" + e(0x85)},
 		{"txt." + r(0x202e) + "exe", "txt." + e(0x202e) + "exe"},
-		{"bad\xffutf8", "bad" + r(utf8.RuneError) + "utf8"},
-		{"cut\xe2\x80", "cut" + r(utf8.RuneError) + r(utf8.RuneError)},
+		// Invalid UTF-8 is shown byte by byte, so it cannot be confused
+		// with a literal U+FFFD, which is left alone.
+		{"bad\xffutf8", "bad" + bs + "xffutf8"},
+		{"cut\xe2\x80", "cut" + bs + "xe2" + bs + "x80"},
+		{"lit" + r(utf8.RuneError) + "\xff", "lit" + r(utf8.RuneError) + bs + "xff"},
 	}
 	for _, n := range []rune{0x202a, 0x202b, 0x202c, 0x202d, 0x2066, 0x2067, 0x2068, 0x2069, 0x200e, 0x200f, 0x061c, 0xfeff, 0x2028, 0x2029} {
 		cases = append(cases, [2]string{"a" + r(n) + "b", "a" + e(n) + "b"})
@@ -212,8 +215,8 @@ func TestCleanDoesNotAllocateForCleanText(t *testing.T) {
 }
 
 func TestTerminalKeepsLayoutAndColourOnly(t *testing.T) {
-	in := "\x1b[1;38;5;12mtitle\x1b[0m\nrow \x1b]52;c;ZXZpbA==\x07 \x1b[2J\rx" + r(0x9b) + r(0x202e)
-	want := "\x1b[1;38;5;12mtitle\x1b[0m\nrow " + bs + "x1b]52;c;ZXZpbA==" + bs + "x07 " + bs + "x1b[2J" + bs + "rx" + e(0x9b) + e(0x202e)
+	in := "\x1b[1;38;5;12mtitle\x1b[0m\nrow \x1b]52;c;ZXZpbA==\x07 \x1b[2J\rx" + r(0x9b) + r(0x202e) + "\xff"
+	want := "\x1b[1;38;5;12mtitle\x1b[0m\nrow " + bs + "x1b]52;c;ZXZpbA==" + bs + "x07 " + bs + "x1b[2J" + bs + "rx" + e(0x9b) + e(0x202e) + bs + "xff"
 	if got := Terminal(in); got != want {
 		t.Fatalf("Terminal() = %q\nwant %q", got, want)
 	}
