@@ -229,7 +229,7 @@ func parseBucketAccess(encoded, partition string) ([]model.BucketAccess, error) 
 			reasons = append(reasons, fmt.Sprintf("document has %s", key))
 		}
 	}
-	if version, _ := jsonString(doc["Version"]); version != "2012-10-17" {
+	if jsonText(doc["Version"]) != "2012-10-17" {
 		reasons = append(reasons, "policy version is not 2012-10-17")
 	}
 	var statements []json.RawMessage
@@ -245,7 +245,7 @@ func parseBucketAccess(encoded, partition string) ([]model.BucketAccess, error) 
 			reasons = append(reasons, fmt.Sprintf("statement #%d is not an object", i+1))
 			continue
 		}
-		sid, _ := jsonString(fields["Sid"])
+		sid := jsonText(fields["Sid"])
 		label := fmt.Sprintf("statement %q", sid)
 		if sid == "" {
 			label = fmt.Sprintf("statement #%d", i+1)
@@ -282,10 +282,10 @@ func s3mBucketStatement(fields map[string]json.RawMessage, partition string) (mo
 	if extra := extraKeys(fields, iamStatementKeys...); extra != "" {
 		return model.BucketAccess{}, "uses " + extra
 	}
-	if sid, _ := jsonString(fields["Sid"]); !s3mSidPattern.MatchString(sid) {
+	if !s3mSidPattern.MatchString(jsonText(fields["Sid"])) {
 		return model.BucketAccess{}, "was not written by s3m"
 	}
-	if effect, _ := jsonString(fields["Effect"]); effect != "Allow" {
+	if jsonText(fields["Effect"]) != "Allow" {
 		return model.BucketAccess{}, "is not an Allow"
 	}
 	actions, ok := jsonStrings(fields["Action"])
@@ -316,7 +316,7 @@ func isS3mSelfRead(fields map[string]json.RawMessage, partition string) bool {
 	if extraKeys(fields, iamStatementKeys...) != "" {
 		return false
 	}
-	if effect, _ := jsonString(fields["Effect"]); effect != "Allow" {
+	if jsonText(fields["Effect"]) != "Allow" {
 		return false
 	}
 	actions, ok := jsonStrings(fields["Action"])
