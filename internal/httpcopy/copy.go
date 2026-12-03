@@ -20,8 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/httpresolve"
+	"github.com/dcorbell/s3m/internal/partsize"
 	"github.com/dcorbell/s3m/internal/progress"
 	"github.com/dcorbell/s3m/internal/safetext"
 )
@@ -129,7 +129,7 @@ func Run(ctx context.Context, up Uploader, opt Options) (key string, err error) 
 	// Compute part size.
 	partSize := opt.PartSize
 	if partSize <= 0 {
-		partSize = aws.AutoPartSize(resp.ContentLength)
+		partSize = partsize.Auto(resp.ContentLength)
 	}
 
 	// Determine BytesTotal for progress; -1 when unknown.

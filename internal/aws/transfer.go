@@ -12,26 +12,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-// AutoPartSize returns an appropriate S3 multipart part size for the given
-// content length, keeping the part count comfortably under the 10,000-part
-// S3 cap. Disk uploads and URL copies (httpcopy) both use it. Pass 0 or
-// negative for unknown size.
-func AutoPartSize(contentLength int64) int64 {
-	const (
-		minPart      = 64 << 20  // 64 MiB, S3 minimum for non-final parts
-		fallbackPart = 256 << 20 // 256 MiB when size is unknown
-		safetyDiv    = 9500      // stay well under the 10,000-part S3 cap
-	)
-	if contentLength <= 0 {
-		return fallbackPart
-	}
-	computed := (contentLength + safetyDiv - 1) / safetyDiv
-	if computed < minPart {
-		return minPart
-	}
-	return computed
-}
-
 // DownloadFile downloads an S3 object to dest using concurrent ranged GETs
 // via manager.Downloader. partSize and concurrency are optional; pass 0 to
 // use manager defaults. Returns bytes written. It parallelizes large
