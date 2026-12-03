@@ -26,10 +26,9 @@ func (e *stoppedDeleteError) Unwrap() error { return e.err }
 // credentials that stopped working mid-session. While it is open only
 // Enter (dismiss) and ! (details; ctrl+o too) do anything.
 type failurePopup struct {
-	title   string
-	lines   []string // what was completed, what wasn't, what to do next
-	err     error
-	details *errorDetailsView // the open details
+	title string
+	lines []string // what was completed, what wasn't, what to do next
+	err   error
 }
 
 // popupFor returns the modal for err, or nil when err is reported in the
@@ -76,26 +75,14 @@ func popupFor(err error, started bool) *failurePopup {
 
 // update handles a key while the popup is open: Enter dismisses it.
 func (p *failurePopup) update(a *App, k tea.KeyMsg) tea.Cmd {
-	if p.details != nil {
-		if p.details.update(k) {
-			p.details = nil
-		}
-		return nil
-	}
-	switch k.String() {
-	case "enter":
+	if k.String() == "enter" {
 		a.close(p)
-	case "!", "ctrl+o":
-		p.details = newErrorDetails(p.err)
 	}
 	return nil
 }
 
 // render draws the popup over base, with a red border.
 func (p *failurePopup) render(base string, width, height int) string {
-	if p.details != nil {
-		return p.details.render(base, width, height)
-	}
 	inner := popupInner(popupMedium, width)
 	var lines []string
 	for i, line := range p.lines {

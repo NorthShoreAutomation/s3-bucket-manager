@@ -27,16 +27,16 @@ func openQuitPrompt(a *App) { a.open(quitPrompt{}) }
 // showErrorDetails opens the details of err over what is drawn: the failure
 // popup, the profile dialog, or the visible screen.
 func showErrorDetails(a *App, err error) {
-	p, failure := overlayOf[*failurePopup](*a)
-	d, profiles := overlayOf[*profileDialog](*a)
-	switch {
-	case failure:
-		p.details = newErrorDetails(err)
-	case profiles:
-		d.details = newErrorDetails(err)
-	case a.usersScreen():
-		a.users.errView = newErrorDetails(err)
-	default:
-		a.buckets.openErrorDetails(err)
+	a.openDetails(err, len(a.overlays) == 0)
+}
+
+// shownDetails is the error in the open error details, or nil.
+func shownDetails(a App) error {
+	if v, ok := a.topOverlay().(*errorDetailsView); ok {
+		return v.err
 	}
+	if a.details != nil && a.topOverlay() == nil {
+		return a.details.err
+	}
+	return nil
 }

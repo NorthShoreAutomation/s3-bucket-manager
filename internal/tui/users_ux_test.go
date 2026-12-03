@@ -375,11 +375,9 @@ func TestCredentialSaveAndCopyFailuresHaveDetails(t *testing.T) {
 	if m.visibleError() == nil {
 		t.Fatal("copy failure has no details")
 	}
-	m, _ = m.update(key("!"))
-	if m.errView == nil {
-		t.Fatal("! did not open the copy failure's details")
+	if m.detailsFor(key("!")) == nil {
+		t.Fatal("! does not open the copy failure's details")
 	}
-	m, _ = m.update(key("esc"))
 
 	existing := t.TempDir() + "/taken.json"
 	if err := os.WriteFile(existing, []byte("{}"), 0o600); err != nil {
@@ -391,9 +389,8 @@ func TestCredentialSaveAndCopyFailuresHaveDetails(t *testing.T) {
 	if m.creds.saved || m.visibleError() == nil {
 		t.Fatalf("save failure has no details (saved %v)", m.creds.saved)
 	}
-	m, _ = m.update(key("ctrl+o"))
-	if m.errView == nil {
-		t.Fatal("ctrl+o did not open the save failure's details")
+	if m.detailsFor(key("ctrl+o")) == nil {
+		t.Fatal("ctrl+o does not open the save failure's details")
 	}
 }
 

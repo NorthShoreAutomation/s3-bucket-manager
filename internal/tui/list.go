@@ -22,7 +22,7 @@ type browsePosition struct {
 }
 
 func (m bucketsModel) ownsInput() bool {
-	return m.inspecting() || m.popup != nil || m.filterActive || m.mode != bucketsList && m.mode != bucketDetail || m.mutation.running || m.transfer.active() || m.bulkDelete.running
+	return m.popup != nil || m.filterActive || m.mode != bucketsList && m.mode != bucketDetail || m.mutation.running || m.transfer.active() || m.bulkDelete.running
 }
 
 func (m *bucketsModel) beginFilter() tea.Cmd {

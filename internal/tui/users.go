@@ -137,8 +137,7 @@ type usersModel struct {
 	credsOffset int
 	// errs holds the failures on the list line (errUserList, errUserAction),
 	// the detail line (errUserDetail) and the bucket picker (errUserPicker).
-	errs    errorSet
-	errView *errorDetailsView // the open error details
+	errs errorSet
 }
 
 func newUsersModel(client *awsClient.Client) usersModel {
@@ -197,7 +196,7 @@ func (m usersModel) screenID() screenID {
 }
 
 func (m usersModel) ownsInput() bool {
-	return m.popup != nil || m.errView != nil || m.mutation.running || m.list.filter.active || m.detail.filter.active || (m.mode != usersList && m.mode != usersDetail)
+	return m.popup != nil || m.mutation.running || m.list.filter.active || m.detail.filter.active || (m.mode != usersList && m.mode != usersDetail)
 }
 
 // messageErr is the failure on the users list line, or nil.
@@ -272,6 +271,18 @@ func (m usersModel) detailsKey() string {
 	return "!"
 }
 
+// detailsFor is the error key k opens the details of, or nil: the visible
+// error, when k is the details key and no change is running.
+func (m usersModel) detailsFor(k tea.KeyMsg) error {
+	if m.mutation.running {
+		return nil
+	}
+	if err := m.visibleError(); err != nil && isDetailsKey(k.String(), m.detailsKey()) {
+		return err
+	}
+	return nil
+}
+
 // busy reports whether a change is on its way.
 func (m usersModel) busy() bool { return m.mutation.running }
 
@@ -286,7 +297,7 @@ func (m usersModel) mutationStatus() string {
 }
 func (m usersModel) update(msg tea.Msg) (usersModel, tea.Cmd) {
 	previousMode := m.mode
-	if key, ok := msg.(tea.KeyMsg); ok && m.errView == nil && !isDetailsKey(key.String(), m.detailsKey()) {
+	if key, ok := msg.(tea.KeyMsg); ok && !isDetailsKey(key.String(), m.detailsKey()) {
 		// An action's denial notice clears on the next key; a denied list
 		// stays explained in place of the list.
 		if m.popup == nil && m.mode == usersList && isDenial(m.messageErr()) && len(m.list.items) > 0 {
@@ -308,20 +319,10 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 	case usersResultMsg:
 		return m.applyResult(msg)
 	case tea.KeyMsg:
-		if m.errView != nil {
-			if m.errView.update(msg) {
-				m.errView = nil
-			}
-			return m, nil
-		}
 		if m.mutation.running {
 			if msg.String() == "esc" || msg.String() == "ctrl+c" {
 				m.cancel()
 			}
-			return m, nil
-		}
-		if err := m.visibleError(); err != nil && isDetailsKey(msg.String(), m.detailsKey()) {
-			m.errView = newErrorDetails(err)
 			return m, nil
 		}
 		if m.popup != nil {
@@ -529,12 +530,6 @@ func filterLine(f userFilter, count, total int) string {
 }
 
 func (m usersModel) view() string {
-	width, height := m.size()
-	if m.errView != nil {
-		base := m
-		base.errView = nil
-		return m.errView.render(base.view(), width, height)
-	}
 	if m.popup != nil {
 		return m.popup.view(m)
 	}

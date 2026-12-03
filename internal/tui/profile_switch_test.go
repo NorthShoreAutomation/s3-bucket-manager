@@ -266,7 +266,7 @@ func TestProfileSwitchFailureStaysOnTheCurrentProfile(t *testing.T) {
 	}
 	assertNoRawIdentifiers(t, strings.ReplaceAll(a.body(), "111122223333", ""))
 	a.step(key("!"))
-	if profilesOf(a.app).details == nil || !strings.Contains(a.view(), "GetCallerIdentity") {
+	if shownDetails(a.app) == nil || !strings.Contains(a.view(), "GetCallerIdentity") {
 		t.Fatalf("! did not show details:\n%s", a.view())
 	}
 	a.step(key("esc"))

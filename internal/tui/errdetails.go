@@ -252,8 +252,8 @@ type errorDetailsView struct {
 
 func newErrorDetails(err error) *errorDetailsView { return &errorDetailsView{err: err, rows: 8} }
 
-// update handles a key; it reports true when the view closes.
-func (v *errorDetailsView) update(k tea.KeyMsg) bool {
+// handleKey scrolls or copies; it reports true when the view closes.
+func (v *errorDetailsView) handleKey(k tea.KeyMsg) bool {
 	page := max(1, v.rows-1)
 	switch k.String() {
 	case "esc", "q", "enter":

@@ -7,14 +7,18 @@ import (
 )
 
 // overlay is a dialog App draws over the screen: the quit prompt, the
-// Commands panel, the profile dialog or the failure popup.
+// Commands panel, the profile dialog, the failure popup, or the details of
+// the error one of them shows.
 //
-// Overlays stack. Only the failure popup opens over another overlay (it
-// comes with a result, not a key); dismissing it shows the one under it
-// again. Only the top overlay is drawn.
+// Overlays stack. Only the failure popup opens over another dialog (it
+// comes with a result, not a key), and error details over the dialog
+// whose error they explain; closing one shows the one under it again.
+// Only the top overlay is drawn.
 type overlay interface {
 	// passes reports whether k goes on to what is under the overlay.
 	passes(a App, k tea.KeyMsg) bool
+	// shownError is the error the details key opens on the overlay, or nil.
+	shownError() error
 	// update handles k. An overlay closes itself with a.close.
 	update(a *App, k tea.KeyMsg) tea.Cmd
 	// render draws the overlay over base, the screen width by height.
@@ -37,6 +41,16 @@ func (a App) topOverlay() overlay {
 		return nil
 	}
 	return a.overlays[len(a.overlays)-1]
+}
+
+// openDetails shows the details of err: over the dialog that shows it, or
+// over the screen.
+func (a *App) openDetails(err error, onScreen bool) {
+	if onScreen {
+		a.details = newErrorDetails(err)
+		return
+	}
+	a.open(newErrorDetails(err))
 }
 
 // overlayFor is the overlay that takes k: the top one that does not pass
@@ -67,6 +81,7 @@ func overlayOf[T overlay](a App) (T, bool) {
 type quitPrompt struct{}
 
 func (quitPrompt) passes(App, tea.KeyMsg) bool { return false }
+func (quitPrompt) shownError() error           { return nil }
 
 // update cancels and quits on y; any other key stays.
 func (q quitPrompt) update(a *App, k tea.KeyMsg) tea.Cmd {
@@ -86,6 +101,7 @@ func (quitPrompt) render(base string, width, height int) string {
 // --- Commands ---
 
 func (c *commandsPanel) passes(_ App, k tea.KeyMsg) bool { return k.String() == "ctrl+c" }
+func (c *commandsPanel) shownError() error               { return nil }
 
 // update moves the cursor, or closes the panel and runs the chosen
 // command on the screen as if its key were pressed.
@@ -110,6 +126,15 @@ func (c *commandsPanel) update(a *App, k tea.KeyMsg) tea.Cmd {
 
 func (d *profileDialog) passes(_ App, k tea.KeyMsg) bool { return k.String() == "ctrl+c" }
 
+// shownError is the last switch failure, except while signing in, when
+// keys other than Esc wait.
+func (d *profileDialog) shownError() error {
+	if d.switching != "" {
+		return nil
+	}
+	return d.err
+}
+
 func (d *profileDialog) update(a *App, k tea.KeyMsg) tea.Cmd {
 	next, cmd := a.updateProfiles(d, k)
 	*a = next
@@ -120,3 +145,18 @@ func (d *profileDialog) update(a *App, k tea.KeyMsg) tea.Cmd {
 
 // passes lets Ctrl+C through: the popup blocks every other key.
 func (p *failurePopup) passes(_ App, k tea.KeyMsg) bool { return k.String() == "ctrl+c" }
+func (p *failurePopup) shownError() error               { return p.err }
+
+// --- Error details ---
+
+// Details opened from a dialog let Ctrl+C through, as the dialog does.
+// The screen's details are not an overlay: see App.details.
+func (v *errorDetailsView) passes(_ App, k tea.KeyMsg) bool { return k.String() == "ctrl+c" }
+func (v *errorDetailsView) shownError() error               { return nil }
+
+func (v *errorDetailsView) update(a *App, k tea.KeyMsg) tea.Cmd {
+	if v.handleKey(k) {
+		a.close(v)
+	}
+	return nil
+}

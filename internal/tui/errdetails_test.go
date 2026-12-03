@@ -86,18 +86,18 @@ func TestErrorDetailsViewFitsAndScrolls(t *testing.T) {
 	v := newErrorDetails(err)
 	first := ansi.Strip(v.render("", 60, 12))
 	for _, k := range []tea.KeyMsg{key("down"), key("j"), key("pgdown")} {
-		v.update(k)
+		v.handleKey(k)
 	}
 	if after := ansi.Strip(v.render("", 60, 12)); after == first || !strings.Contains(first, "WHAT HAPPENED") || strings.Contains(after, "WHAT HAPPENED") {
 		t.Fatalf("did not scroll:\n%s\n---\n%s", first, after)
 	}
-	v.update(key("pgup"))
-	v.update(key("k"))
-	v.update(key("up"))
+	v.handleKey(key("pgup"))
+	v.handleKey(key("k"))
+	v.handleKey(key("up"))
 	if ansi.Strip(v.render("", 60, 12)) != first {
 		t.Fatal("did not scroll back")
 	}
-	if closed := v.update(key("esc")); !closed {
+	if closed := v.handleKey(key("esc")); !closed {
 		t.Fatal("Esc did not close")
 	}
 }
@@ -109,7 +109,7 @@ func TestErrorDetailsCopiesPlainText(t *testing.T) {
 	defer func() { copyDetails = old }()
 	withColorProfile(t, termenv.TrueColor)
 	v := newErrorDetails(awstest.Denied("S3", "PutObject", "s3:PutObject"))
-	v.update(key("c"))
+	v.handleKey(key("c"))
 	if copied == "" || strings.Contains(copied, "\x1b") || !strings.Contains(copied, "WHAT YOU CAN DO") || !strings.Contains(copied, awstest.RequestID) {
 		t.Fatalf("copied %q", copied)
 	}

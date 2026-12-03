@@ -90,10 +90,7 @@ func (m bucketsModel) noticeScope() []errKind {
 
 // visibleError is the error the current screen or dialog shows, if any.
 func (m bucketsModel) visibleError() error {
-	switch {
-	case m.inspecting():
-		return nil
-	case m.popup != nil:
+	if m.popup != nil {
 		if err, owns := m.popup.details(); owns {
 			return err
 		}
@@ -151,10 +148,30 @@ func (m bucketsModel) textFocused() bool {
 // the screen's details key; ctrl+o is an alias everywhere.
 func isDetailsKey(key, detailsKey string) bool { return key == detailsKey || key == "ctrl+o" }
 
-// openErrorDetails shows the raw error behind the visible error line.
-func (m *bucketsModel) openErrorDetails(err error) {
-	m.errView = newErrorDetails(err)
+// detailsFor is the error key k opens the details of, or nil: the error
+// of a popup that owns its error, or else the screen's visible error, when
+// k is the details key and no change is running. A text field without a
+// details key (a filter, open by name) types k instead. The dialog under
+// the details scrolls back to its top.
+func (m *bucketsModel) detailsFor(k tea.KeyMsg) error {
+	var err error
+	switch {
+	case m.mutation.running:
+		return nil
+	case m.popup != nil:
+		if e, owns := m.popup.details(); owns {
+			err = e
+		}
+	case m.mode == bucketsOpenByName, m.filterActive, m.assign.filter.active:
+		return nil
+	default:
+		err = m.visibleError()
+	}
+	if err == nil || !isDetailsKey(k.String(), m.detailsKey()) {
+		return nil
+	}
 	m.dialogOffset = 0
+	return err
 }
 
 func (m bucketsModel) matchesError(msg bucketErrorMsg) bool {

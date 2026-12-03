@@ -54,12 +54,6 @@ type (
 // updatePopup gives msg to the open popup. handled is false when the
 // popup passed msg on, for the screen to handle as usual.
 func (m bucketsModel) updatePopup(msg tea.Msg) (_ bucketsModel, _ tea.Cmd, handled bool) {
-	if key, ok := msg.(tea.KeyMsg); ok && !m.mutation.running {
-		if err, owns := m.popup.details(); owns && err != nil && isDetailsKey(key.String(), m.detailsKey()) {
-			m.openErrorDetails(err)
-			return m, nil, true
-		}
-	}
 	next, cmd, result := m.popup.update(msg, popupEnv{width: m.width, height: m.height, copy: m.copy})
 	m.popup = next
 	var more tea.Cmd

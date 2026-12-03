@@ -230,7 +230,7 @@ func (m *bucketsModel) reloadBucketUsers() tea.Cmd {
 // screenID is the screen whose Commands panel opens, or screenNone while a
 // popup, a dialog or a long task is in front.
 func (m bucketsModel) screenID() screenID {
-	if m.inspecting() || m.popup != nil {
+	if m.popup != nil {
 		return screenNone
 	}
 	switch m.mode {

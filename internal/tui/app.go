@@ -33,6 +33,10 @@ type App struct {
 	users   usersModel
 	// overlays are the dialogs over the screen, top last; see overlay.
 	overlays []overlay
+	// details are the open details of the visible screen's error. They
+	// belong to the screen: drawn over it, under any overlay, and given
+	// the keys the screen would get.
+	details *errorDetailsView
 	// access is the session access record, shared with the sub-models by
 	// pointer and written only in Update.
 	access *sessionAccess
@@ -126,6 +130,10 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if k, ok := msg.(tea.KeyMsg); ok {
 		// Keys go to the overlays first, top down.
 		if o := a.overlayFor(k); o != nil {
+			if err := o.shownError(); err != nil && isDetailsKey(k.String(), "!") {
+				a.openDetails(err, false)
+				return a, nil
+			}
 			cmd := o.update(&a, k)
 			return a, cmd
 		}
@@ -206,6 +214,9 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = tea.Batch(cmd, a.buckets.reloadBucketUsers())
 		}
 	default:
+		if k, ok := msg.(tea.KeyMsg); ok && a.updateDetails(k) {
+			break
+		}
 		if a.usersScreen() {
 			if k, ok := msg.(tea.KeyMsg); ok && (k.String() == "esc" || k.String() == "left" || k.String() == "h") && a.users.mode == usersList && !a.users.ownsInput() && a.users.list.filter.query == "" {
 				a.screen = screenBuckets
@@ -255,6 +266,28 @@ func (a App) route(msg tea.Msg) target {
 	return toScreen
 }
 
+// updateDetails gives k to the screen's open error details, or opens them
+// when k is the screen's details key. It reports whether k was theirs.
+func (a *App) updateDetails(k tea.KeyMsg) bool {
+	if a.details != nil {
+		if a.details.handleKey(k) {
+			a.details = nil
+		}
+		return true
+	}
+	var err error
+	if a.usersScreen() {
+		err = a.users.detailsFor(k)
+	} else {
+		err = a.buckets.detailsFor(k)
+	}
+	if err == nil {
+		return false
+	}
+	a.openDetails(err, true)
+	return true
+}
+
 func (a App) operationActive() bool {
 	return a.users.busy() || a.buckets.busy()
 }
@@ -296,6 +329,9 @@ func (a App) render() string {
 		content = a.buckets.view()
 	}
 	content = fitTerminal(content, width, bodyHeight)
+	if a.details != nil {
+		content = a.details.render(content, width, bodyHeight)
+	}
 	if o := a.topOverlay(); o != nil {
 		content = o.render(content, width, bodyHeight)
 	}
@@ -482,6 +518,9 @@ func (a App) currentScreenID() screenID {
 }
 
 func (a App) isTextInputActive() bool {
+	if a.details != nil {
+		return true
+	}
 	if a.usersScreen() {
 		return a.users.ownsInput()
 	}

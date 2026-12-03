@@ -188,7 +188,7 @@ func TestActionDenialClearsOnTheNextKey(t *testing.T) {
 	a := layoutApp(100, 30)
 	a.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&a, key("!"))
-	if a.buckets.errView == nil || !strings.Contains(errorDetails(a.buckets.errView.err), "s3:DeleteObject") {
+	if err := shownDetails(a); err == nil || !strings.Contains(errorDetails(err), "s3:DeleteObject") {
 		t.Fatal("! did not open the details of the denial")
 	}
 	step(&a, key("esc"))

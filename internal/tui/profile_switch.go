@@ -61,7 +61,6 @@ type profileDialog struct {
 	ident     map[string]profileOutcome // the App's session cache
 	switching string                    // profile being signed in to
 	err       error                     // the last switch failure
-	details   *errorDetailsView         // ! shows the failure in full
 }
 
 type profilesLoadedMsg struct {
@@ -332,12 +331,6 @@ func (a App) updateProfiles(d *profileDialog, msg tea.Msg) (App, tea.Cmd) {
 			}
 			return a, nil
 		}
-		if d.details != nil {
-			if d.details.update(msg) {
-				d.details = nil
-			}
-			return a, nil
-		}
 		if next, ok := listMove(msg.String(), d.cursor, len(d.names), 10, true); ok {
 			// Focus never signs in: see profileOutcome.deferred.
 			d.cursor = next
@@ -349,10 +342,6 @@ func (a App) updateProfiles(d *profileDialog, msg tea.Msg) (App, tea.Cmd) {
 		case "r":
 			// Check every profile again.
 			return a, a.resolveAll(true)
-		case "!", "ctrl+o":
-			if d.err != nil {
-				d.details = newErrorDetails(d.err)
-			}
 		case "enter", "right", "l":
 			if d.loading || d.cursor < 0 || d.cursor >= len(d.names) {
 				return a, nil
@@ -405,11 +394,18 @@ func (a App) switchTo(client *awsClient.Client) (App, tea.Cmd) {
 	a.users = u
 	a.access = b.access
 	a.screen = screenBuckets
-	// Dialogs close; a failure popup stays to be read.
-	a.overlays = slices.DeleteFunc(slices.Clone(a.overlays), func(o overlay) bool {
+	a.details = nil
+	// Dialogs close; a failure popup, and details opened from it, stay to
+	// be read. Nothing opens over a dialog but the popup.
+	keep := slices.IndexFunc(a.overlays, func(o overlay) bool {
 		_, failure := o.(*failurePopup)
-		return !failure
+		return failure
 	})
+	if keep < 0 {
+		a.overlays = nil
+	} else {
+		a.overlays = slices.Clone(a.overlays[keep:])
+	}
 	a.session++
 	return a, start
 }
@@ -454,9 +450,6 @@ func profileDetail(o profileOutcome, known bool) (plain, styled string) {
 func (d profileDialog) render(base string, width, height int) string {
 	inner := popupInner(popupLarge, width)
 	f := popupFrame{title: "Switch profile", size: popupLarge, hints: []keyHint{{"Enter", "switch"}, {"r", "check again"}, {"Esc", "cancel"}}, keepLast: true, cursor: -1, fit: true}
-	if d.details != nil {
-		return d.details.render(base, width, height)
-	}
 	nameWidth := 8
 	for _, n := range d.names {
 		nameWidth = max(nameWidth, ansi.StringWidth(clean(n)))

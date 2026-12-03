@@ -58,7 +58,6 @@ type bucketsModel struct {
 	filterScope          filterScope
 	errs                 errorSet // see errorScope
 	partialBucketCreated bool
-	errView              *errorDetailsView // the open error details
 	// popup is the popup over the bucket screen, or nil. It gets keys and
 	// messages first.
 	popup bucketPopup
@@ -215,12 +214,6 @@ func (m bucketsModel) update(msg tea.Msg) (bucketsModel, tea.Cmd) {
 }
 
 func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
-	if key, ok := msg.(tea.KeyMsg); ok && m.errView != nil {
-		if m.errView.update(key) {
-			m.errView = nil
-		}
-		return m, nil
-	}
 	if m.popup != nil {
 		updated, cmd, handled := m.updatePopup(msg)
 		if handled {
@@ -230,12 +223,6 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 	}
 	if key, ok := msg.(tea.KeyMsg); ok && m.mode == bucketsOpenByName {
 		return m.updateOpenByName(key)
-	}
-	if key, ok := msg.(tea.KeyMsg); ok && !m.filterActive && !m.assign.filter.active && !m.mutation.running {
-		if err := m.visibleError(); err != nil && isDetailsKey(key.String(), m.detailsKey()) {
-			m.openErrorDetails(err)
-			return m, nil
-		}
 	}
 	if key, ok := msg.(tea.KeyMsg); ok && (m.mode != bucketsList && m.mode != bucketDetail && m.mode != bucketDetailPickUser || m.mode == bucketDetail && m.open.tab == tabDetails) {
 		if key.String() == "pgdown" {
@@ -720,7 +707,7 @@ func (m bucketsModel) updateDetailConfirm(msg tea.KeyMsg) (bucketsModel, tea.Cmd
 // denial when the next key (other than the details key) is pressed on the
 // list or Files, Access or Details.
 func (m *bucketsModel) clearActionDenial(key string) {
-	if (m.mode != bucketsList && m.mode != bucketDetail) || m.inspecting() || m.overlayOpen() || isDetailsKey(key, m.detailsKey()) {
+	if (m.mode != bucketsList && m.mode != bucketDetail) || m.popup != nil || isDetailsKey(key, m.detailsKey()) {
 		return
 	}
 	for _, kind := range mutationErrorKinds {
@@ -729,9 +716,3 @@ func (m *bucketsModel) clearActionDenial(key string) {
 		}
 	}
 }
-
-// inspecting reports whether the error details are open.
-func (m bucketsModel) inspecting() bool { return m.errView != nil }
-
-// overlayOpen reports whether a popup sits over the screen.
-func (m bucketsModel) overlayOpen() bool { return m.popup != nil }

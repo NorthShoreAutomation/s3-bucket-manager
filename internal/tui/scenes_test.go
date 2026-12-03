@@ -79,13 +79,13 @@ var layoutScenes = []layoutScene{
 	}},
 	{"access-tab-location", func(a *App) { goToTab(&a.buckets, 1) }},
 	{"error-details-denied", func(a *App) {
-		a.buckets.openErrorDetails(awstest.Denied("S3", "PutObject", "s3:PutObject"))
+		showErrorDetails(a, awstest.Denied("S3", "PutObject", "s3:PutObject"))
 	}},
 	{"error-details-throttled", func(a *App) {
-		a.buckets.openErrorDetails(awstest.Err("S3", "PutObject", 503, "SlowDown", "Please reduce your request rate.", awstest.WithRequestID(awstest.RequestID)))
+		showErrorDetails(a, awstest.Err("S3", "PutObject", 503, "SlowDown", "Please reduce your request rate.", awstest.WithRequestID(awstest.RequestID)))
 	}},
 	{"error-details-other", func(a *App) {
-		a.buckets.openErrorDetails(errors.New("upload clients/acme/notes.txt: dial tcp: lookup s3.us-west-2.amazonaws.com: no such host"))
+		showErrorDetails(a, errors.New("upload clients/acme/notes.txt: dial tcp: lookup s3.us-west-2.amazonaws.com: no such host"))
 	}},
 	{"notice-details-hint", func(a *App) {
 		a.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))

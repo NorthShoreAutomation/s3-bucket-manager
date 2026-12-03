@@ -254,7 +254,7 @@ func TestErrorDetailsShowTheCallAndCloseToThePlainLine(t *testing.T) {
 		}
 	}
 	step(app, key("esc"))
-	if app.buckets.errView != nil || app.buckets.mode != bucketDetail {
+	if shownDetails(*app) != nil || app.buckets.mode != bucketDetail {
 		t.Fatal("Esc did not close the details")
 	}
 	if plain := ansi.Strip(app.View()); strings.Contains(plain, "RequestID") || !strings.Contains(plain, "List files not permitted") {
@@ -314,7 +314,7 @@ func TestUsersBucketPickerShowsDeniedListBuckets(t *testing.T) {
 	}
 	assertNoRawIdentifiers(t, plain)
 	step(app, key("!"))
-	if !strings.Contains(usersDetails(app.users), "ListBuckets") {
+	if err := shownDetails(*app); err == nil || !strings.Contains(errorDetails(err), "ListBuckets") {
 		t.Fatal("! did not open picker error details")
 	}
 }
@@ -385,14 +385,6 @@ func TestErrorLineKeepsS3mContext(t *testing.T) {
 		}
 		assertNoRawIdentifiers(t, line)
 	}
-}
-
-// usersDetails is the text of the users screens' open error details.
-func usersDetails(m usersModel) string {
-	if m.errView == nil {
-		return ""
-	}
-	return errorDetails(m.errView.err)
 }
 
 // An invalid bucket name is a validation message with nothing behind it,

@@ -79,12 +79,6 @@ func (m bucketsModel) sectionKey(err error) string {
 // --- Dispatch ---
 
 func (m bucketsModel) view() string {
-	width, height := m.size()
-	if m.errView != nil {
-		base := m
-		base.errView = nil
-		return m.errView.render(base.view(), width, height)
-	}
 	switch m.mode {
 	case bucketsList:
 		return m.viewList()
