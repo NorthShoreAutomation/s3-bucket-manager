@@ -202,6 +202,26 @@ func permittedHints(hints []keyHint, s screenID, access *sessionAccess, bucket, 
 	return out
 }
 
+// gatedHint is a key hint and the capability of the action it runs, or
+// capNone. The hint hides where that capability is known denied.
+type gatedHint struct {
+	keyHint
+	need capability
+}
+
+// permitted drops the hints whose capability is known denied in
+// bucket/prefix. Allowed and unknown actions stay, in their order.
+func permitted(hints []gatedHint, access *sessionAccess, bucket, prefix string) []keyHint {
+	out := make([]keyHint, 0, len(hints))
+	for _, h := range hints {
+		if h.need != capNone && access.view(bucket, prefix, h.need).entry.state == stateDenied {
+			continue
+		}
+		out = append(out, h.keyHint)
+	}
+	return out
+}
+
 // actionForKey finds the capability-gated action bound to key on screen s.
 func actionForKey(s screenID, key string) (action, bool) {
 	for _, a := range actionTable {

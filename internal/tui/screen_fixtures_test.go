@@ -126,7 +126,7 @@ func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
 	cases := []modeCase{
 		{bucketsList, 0, "Enter open"}, {bucketsCreate, 0, "Enter: Continue"},
 		{bucketsConfirmDeleteNonEmpty, 0, "Enter: Delete bucket"},
-		{bucketDetail, 0, "d download"}, {bucketDetail, 1, "Tab details"}, {bucketDetail, 2, "Tab files"},
+		{bucketDetail, 0, "d download"}, {bucketDetail, 1, "Enter edit"}, {bucketDetail, 2, "Tab files"},
 		{bucketDetailAddFolder, 0, "Enter: Create folder"},
 		{bucketDetailConfirm, 0, "Enter: Apply"}, {bucketDetailDeleteFolder, 0, "Enter: Delete folder"},
 		{bucketDetailDeleteSelection, 0, "Enter: Delete"}, {bucketDetailPickUser, 0, "Enter select"},

@@ -149,3 +149,37 @@ func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
 		t.Fatalf("put %v, mode %v, message %q", fake.putUsers(), m.mode, m.message)
 	}
 }
+
+// On Access, Enter edits what the cursor is on: a user's permission on a
+// user row (manage users), public access on the bucket or a folder
+// (change public access). The hint is gated by that action, not by the
+// first table row whose key reads "Enter".
+func TestAccessEnterHintFollowsTheRowsAction(t *testing.T) {
+	cases := []struct {
+		name      string
+		onUser    bool
+		denied    capability
+		wantEnter bool
+	}{
+		{"user row, public denied", true, capChangePublic, true},
+		{"user row, users denied", true, capManageUsers, false},
+		{"bucket row, users denied", false, capManageUsers, true},
+		{"bucket row, public denied", false, capChangePublic, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a := layoutApp(100, 30)
+			accessReadableScene(&a)
+			if c.onUser {
+				for range 3 { // past the bucket and both folders to the first user
+					step(&a, key("j"))
+				}
+			}
+			a.access.record("demo-media-archive", "", c.denied, stateDenied, sourceProbe, "")
+			hints := lastLine(a.View())
+			if got := strings.Contains(hints, "Enter edit"); got != c.wantEnter {
+				t.Fatalf("Enter edit hinted = %v, want %v: %q", got, c.wantEnter, hints)
+			}
+		})
+	}
+}

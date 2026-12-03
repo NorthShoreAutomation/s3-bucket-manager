@@ -1024,18 +1024,23 @@ func deniedIAM(err error) bool {
 
 func (m bucketsModel) accessHints() []keyHint {
 	b := m.items[m.list.cursor]
-	var hints []keyHint
-	if b.policyKnown {
-		hints = append(hints, keyHint{"Enter", "edit"})
+	var hints []gatedHint
+	// Enter edits the row under the cursor: a user's permission, or the
+	// bucket's or a folder's public access once the policy is known.
+	switch {
+	case m.cursorSection() == sectionUsers:
+		hints = append(hints, gatedHint{keyHint{"Enter", "edit"}, capManageUsers})
+	case b.policyKnown:
+		hints = append(hints, gatedHint{keyHint{"Enter", "edit"}, capChangePublic})
 	}
 	if !m.usersUnavailable() && !m.bucketUsersLoading {
-		hints = append(hints, keyHint{"a", "add user"})
+		hints = append(hints, gatedHint{keyHint{"a", "add user"}, capManageUsers})
 		if len(m.bucketUsers) > 0 {
-			hints = append(hints, keyHint{"x", "remove"})
+			hints = append(hints, gatedHint{keyHint{"x", "remove"}, capManageUsers})
 		}
 	}
-	hints = append(hints, keyHint{"Tab", "details"}, keyHint{"r", "refresh"}, keyHint{"?", "commands"})
-	return permittedHints(hints, screenIDAccess, m.access, b.name, "")
+	hints = append(hints, gatedHint{keyHint{"Tab", "details"}, capNone}, gatedHint{keyHint{"r", "refresh"}, capNone}, gatedHint{keyHint{"?", "commands"}, capNone})
+	return permitted(hints, m.access, b.name, "")
 }
 
 // accessLines builds the Access body and the line the cursor is on.
