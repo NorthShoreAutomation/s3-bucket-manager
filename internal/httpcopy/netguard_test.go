@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -201,5 +202,24 @@ func TestRedirectToProxyAddressIsRefused(t *testing.T) {
 	// The proxy itself still works for a public destination afterwards.
 	if _, err := Resolve(context.Background(), Options{URL: "http://93.184.216.34/ok", Key: "k", HTTPClient: client}); err != nil {
 		t.Fatalf("public destination via proxy: %v", err)
+	}
+}
+
+// An address literal is refused before a socket is opened, so the result
+// does not depend on the host's address families: on a host without IPv6,
+// socket() fails before the Control hook can run.
+func TestDialRefusesLiteralBeforeDialling(t *testing.T) {
+	client := guardedClient(netPolicy{})
+	gt := client.Transport.(*guardTransport)
+	for _, addr := range []string{"127.0.0.1:1", "169.254.169.254:80", "[::1]:1", "[fd00:ec2::254]:80", "[64:ff9b::a9fe:a9fe]:80"} {
+		_, err := gt.dial(context.Background(), "tcp", addr)
+		var private *privateAddrError
+		if !errors.As(err, &private) {
+			t.Fatalf("%s: err = %v, want a private address error", addr, err)
+		}
+		var opErr *net.OpError
+		if errors.As(err, &opErr) {
+			t.Fatalf("%s: refused by the dialer (%v), want before dialling", addr, err)
+		}
 	}
 }

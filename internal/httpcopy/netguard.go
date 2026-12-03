@@ -160,6 +160,14 @@ func (t *guardTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func (t *guardTransport) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 	if proxyAddr, _ := ctx.Value(proxyDialKey{}).(string); proxyAddr == "" || proxyAddr != addr {
+		// An address literal is checked before any socket is opened, so
+		// the refusal does not depend on the host supporting its address
+		// family. Control still checks every address a name resolves to.
+		if ap, err := netip.ParseAddrPort(addr); err == nil {
+			if err := t.policy.check(ap); err != nil {
+				return nil, err
+			}
+		}
 		d.Control = t.policy.control
 	}
 	return d.DialContext(ctx, network, addr)
