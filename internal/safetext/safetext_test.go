@@ -178,6 +178,52 @@ func TestCleanEscapesBackslash(t *testing.T) {
 	}
 }
 
+// tags spells s in Unicode tag characters.
+func tags(s string) string {
+	var b strings.Builder
+	for _, c := range s {
+		b.WriteRune(0xe0000 + c)
+	}
+	return b.String()
+}
+
+// Keycaps and subdivision flags are RGI emoji built from runes that are
+// escaped elsewhere: VS16 before U+20E3, and tag characters after U+1F3F4
+// up to the cancel tag U+E007F.
+func TestCleanKeepsKeycapsAndSubdivisionFlags(t *testing.T) {
+	flag := func(code string) string { return r(0x1f3f4) + tags(code) + r(0xe007f) }
+	keep := []string{
+		"9" + r(0xfe0f) + r(0x20e3), "#" + r(0xfe0f) + r(0x20e3) + ".txt", "*" + r(0xfe0f) + r(0x20e3),
+		flag("gbeng") + " england.png", flag("gbsct"), "wales " + flag("gbwls") + ".png",
+	}
+	for _, s := range keep {
+		if got := Clean(s); got != s {
+			t.Errorf("Clean(%q) = %q, want unchanged", s, got)
+		}
+		if got := Terminal(s); got != s {
+			t.Errorf("Terminal(%q) = %q, want unchanged", s, got)
+		}
+	}
+	escape := []string{
+		"a" + r(0xfe0f) + r(0x20e3),                              // not a keycap base
+		"invoice" + tags("x") + ".pdf",                           // stray tag
+		r(0x1f3f4) + tags("gbeng") + ".png",                      // no cancel tag
+		"a" + tags("gbeng") + r(0xe007f),                         // no black flag
+		r(0x1f3f4) + r(0xe007f),                                  // cancel tag alone
+		"x" + r(0xe007f),                                         // stray cancel tag
+		r(0x1f3f4) + tags("gb") + "x" + tags("eng") + r(0xe007f), // broken run
+	}
+	for _, s := range escape {
+		got := Clean(s)
+		if !strings.Contains(got, bs+"u") && !strings.Contains(got, bs+"U") {
+			t.Errorf("Clean(%q) = %q, want an escape", s, got)
+		}
+		if Terminal(s) != got {
+			t.Errorf("Terminal(%q) = %q, want %q", s, Terminal(s), got)
+		}
+	}
+}
+
 func TestCleanLeavesNormalTextUntouched(t *testing.T) {
 	for _, s := range []string{"", "plain.txt", "résumé.pdf", "資料/報告.xlsx", "emoji 🎉" + r(0x1f469) + r(0x200d) + r(0x1f4bb) + ".png", "日本語 テキスト"} {
 		if got := Clean(s); got != s {

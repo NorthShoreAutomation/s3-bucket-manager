@@ -252,7 +252,10 @@ func isEmojiModifier(r rune) bool { return r >= 0x1f3fb && r <= 0x1f3ff }
 // escaped there. It is Unsafe(r) with exceptions that depend on the
 // neighbours:
 //   - a variation selector U+FE0E/U+FE0F straight after an
-//     Extended_Pictographic rune;
+//     Extended_Pictographic rune, and VS16 in a keycap (# * or a digit,
+//     VS16, U+20E3);
+//   - tag characters in a well-formed subdivision flag
+//     (inSubdivisionFlag);
 //   - ZWNJ or ZWJ between two letters or marks of the same script, when
 //     that script's spelling uses joiners (joiningScripts), as Persian
 //     and Indic names do;
@@ -266,10 +269,20 @@ func unsafeAt(s string, i int, r rune) bool {
 	if !Unsafe(r) {
 		return false
 	}
+	if isTagSpec(r) {
+		return !inSubdivisionFlag(s, i)
+	}
 	prev, _ := utf8.DecodeLastRuneInString(s[:i])
 	switch r {
 	case 0xfe0e, 0xfe0f:
+		if r == 0xfe0f && strings.ContainsRune("#*0123456789", prev) {
+			// A keycap: # * or a digit, VS16, U+20E3.
+			next, _ := utf8.DecodeRuneInString(s[i+utf8.RuneLen(r):])
+			return next != 0x20e3
+		}
 		return !isEmoji(prev)
+	case 0xe007f:
+		return !inSubdivisionFlag(s, i)
 	case 0x200c, 0x200d:
 		next, _ := utf8.DecodeRuneInString(s[i+utf8.RuneLen(r):])
 		if sc := joiningScript(prev); sc != nil && sc == joiningScript(next) {
@@ -285,6 +298,40 @@ func unsafeAt(s string, i int, r rune) bool {
 		}
 	}
 	return true
+}
+
+// isTagSpec reports whether r is a tag character that can spell a
+// subdivision code: U+E0020-U+E007E. U+E007F CANCEL TAG ends the code.
+func isTagSpec(r rune) bool { return r >= 0xe0020 && r <= 0xe007e }
+
+// inSubdivisionFlag reports whether the tag character at byte i of s is
+// part of a well-formed subdivision flag: U+1F3F4 WAVING BLACK FLAG, one
+// or more tag characters U+E0020-U+E007E, and U+E007F CANCEL TAG, as in
+// the England, Scotland and Wales flags.
+func inSubdivisionFlag(s string, i int) bool {
+	// Back over the tag characters before i to the rune before them.
+	start := i
+	for start > 0 {
+		r, size := utf8.DecodeLastRuneInString(s[:start])
+		if !isTagSpec(r) {
+			break
+		}
+		start -= size
+	}
+	if flag, _ := utf8.DecodeLastRuneInString(s[:start]); flag != 0x1f3f4 {
+		return false
+	}
+	// Forward from i over tag characters to the cancel tag.
+	end := i
+	r, size := utf8.DecodeRuneInString(s[end:])
+	if r == 0xe007f {
+		return end > start // at least one tag character before it
+	}
+	for isTagSpec(r) {
+		end += size
+		r, size = utf8.DecodeRuneInString(s[end:])
+	}
+	return r == 0xe007f
 }
 
 // joiningScripts are the scripts whose ordinary spelling uses ZWNJ or ZWJ
