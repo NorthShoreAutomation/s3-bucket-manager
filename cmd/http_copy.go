@@ -65,7 +65,9 @@ func parseS3Dest(dest string) (bucket, key string, err error) {
 	if m == nil {
 		return "", "", fmt.Errorf("destination must be in the form s3://<bucket>/<key>, got %q", dest)
 	}
-	if err := awsClient.ValidateBucketName(m[1]); err != nil {
+	// The destination bucket already exists, so only its shape is checked;
+	// creation rules would reject older valid names.
+	if err := awsClient.ValidateExistingBucketName(m[1]); err != nil {
 		return "", "", fmt.Errorf("invalid bucket name %q: %w", m[1], err)
 	}
 	return m[1], m[2], nil

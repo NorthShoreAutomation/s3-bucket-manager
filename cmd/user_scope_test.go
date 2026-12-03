@@ -84,12 +84,27 @@ func TestCreateBucketHintHasNoAccountID(t *testing.T) {
 	}
 }
 
+// http-copy writes to a bucket that already exists, so it must accept names
+// that today's creation rules reject, and only refuse what cannot be a
+// bucket at all.
+func TestHTTPCopyDestinationAcceptsExistingBucketNames(t *testing.T) {
+	for _, name := range []string{"Legacy_Bucket", "xn--example-bucket", "example-bucket"} {
+		bucket, key, err := parseS3Dest("s3://" + name + "/key")
+		if err != nil || bucket != name || key != "key" {
+			t.Errorf("%s: %q %q %v", name, bucket, key, err)
+		}
+	}
+	for _, name := range []string{"bad*name", "bad?name", "bad name", "bad\tname", "bad\x1bname"} {
+		if _, _, err := parseS3Dest("s3://" + name + "/key"); err == nil {
+			t.Errorf("%q accepted", name)
+		}
+	}
+}
+
 func TestCLIBucketNamesAreValidatedBeforeConnecting(t *testing.T) {
 	for _, args := range [][]string{
 		{"bucket", "create", "Bad_Name"},
 		{"bucket", "create", "xn--reserved"},
-		{"http-copy", "--allow-private-network", "https://example.com/f", "s3://Bad_Name/key"},
-		{"http-copy", "--allow-private-network", "https://example.com/f", "s3://ab/key"},
 	} {
 		code, _, stderr := runCmd(t, cliRun{}, args...)
 		if code == 0 || !(strings.Contains(stderr, "lowercase") || strings.Contains(stderr, "reserved")) {

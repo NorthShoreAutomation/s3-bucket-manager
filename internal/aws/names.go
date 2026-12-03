@@ -5,6 +5,7 @@ import (
 	"net"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 var (
@@ -29,6 +30,23 @@ func ValidateBucketName(name string) error {
 	for _, suffix := range []string{"-s3alias", "--ol-s3", ".mrap", "--x-s3", "--table-s3"} {
 		if strings.HasSuffix(name, suffix) {
 			return errors.New("bucket name uses a reserved suffix")
+		}
+	}
+	return nil
+}
+
+// ValidateExistingBucketName checks only that name can refer to an existing
+// bucket: it is not empty and has no slash, wildcard, whitespace or control
+// character. Use it for buckets s3m does not create, which may predate the
+// current naming rules (uppercase, underscores, reserved prefixes).
+// ValidateBucketName is for names s3m creates.
+func ValidateExistingBucketName(name string) error {
+	if name == "" {
+		return errors.New("bucket name is empty")
+	}
+	for _, r := range name {
+		if r == '/' || r == '*' || r == '?' || unicode.IsSpace(r) || unicode.IsControl(r) {
+			return errors.New("bucket name has a slash, wildcard, space or control character")
 		}
 	}
 	return nil

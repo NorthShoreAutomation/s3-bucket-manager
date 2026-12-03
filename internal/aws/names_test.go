@@ -54,3 +54,16 @@ func TestValidRegion(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateExistingBucketName(t *testing.T) {
+	for _, name := range []string{"example-bucket", "Legacy_Bucket", "xn--example-bucket"} {
+		if err := ValidateExistingBucketName(name); err != nil {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+	for _, name := range []string{"", "a/b", "a*", "a?", "a b", "a\tb", "a\x1bb", "a b"} {
+		if ValidateExistingBucketName(name) == nil {
+			t.Errorf("%q accepted", name)
+		}
+	}
+}
