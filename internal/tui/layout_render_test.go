@@ -250,6 +250,9 @@ var layoutScenes = []layoutScene{
 	{"popup-path", func(a *App) { step(a, key("i")) }},
 	{"popup-transfer-review", func(a *App) { transferScene(a, true) }},
 	{"popup-transfer-progress", func(a *App) { progressScene(a, 34*1024*1024) }},
+	{"popup-url-upload", func(a *App) { urlScene(a, "https://media.example.com/exports/2026-11-2_ACM_v1.zip") }},
+	{"popup-url-upload-review", urlReviewScene},
+	{"popup-file-picker", pickerScene},
 }
 
 func setupBucketsList(a *App) {

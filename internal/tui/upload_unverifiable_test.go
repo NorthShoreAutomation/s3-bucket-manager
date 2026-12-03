@@ -233,8 +233,8 @@ func TestURLUploadUnverifiableDestinationUploadsWithoutOverwrite(t *testing.T) {
 	if m.phase != urlUploadPhaseReview || m.condition != nil {
 		t.Fatalf("denied check did not reach review: phase=%d error=%q", m.phase, m.inputError)
 	}
-	view := m.View()
-	for _, want := range []string{"Can't check whether the destination exists", "s3:GetObject", "fail rather than overwrite", "[enter] Upload anyway"} {
+	view := strings.Join(strings.Fields(strings.ReplaceAll(m.View(), "│", "")), " ")
+	for _, want := range []string{"Can't check whether the destination exists", "s3:GetObject", "fail rather than overwrite", "Enter upload anyway"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("review missing %q:\n%s", want, view)
 		}

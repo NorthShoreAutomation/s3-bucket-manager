@@ -75,12 +75,15 @@ func (fp filePickerModel) applyFilter() filePickerModel {
 	fp.offset = 0
 	return fp
 }
+
+// visibleRows is how many entries fit in the picker's popup: its body less
+// the path, the filter, the column header and its rule.
 func (fp filePickerModel) visibleRows() int {
-	rows := fp.height - 10 // chrome, column header and its rule
-	if rows < 1 {
-		rows = 1
+	height := fp.height
+	if height <= 0 {
+		height = 23
 	}
-	return rows
+	return max(1, bodyRows(popupLarge, fp.width, height, false)-4)
 }
 func (fp filePickerModel) update(msg tea.KeyMsg) (filePickerModel, tea.Cmd, string) {
 	if fp.pathActive {
@@ -181,28 +184,32 @@ func (fp filePickerModel) update(msg tea.KeyMsg) (filePickerModel, tea.Cmd, stri
 	}
 	return fp, nil, ""
 }
-func (fp filePickerModel) view(detailWidth int) string {
-	width := max(12, detailWidth)
-	s := breadcrumbStyle.Render(truncate(clean("local > "+fp.path), width)) + "\n" + screenTitleStyle.Render("Select file to upload") + "\n" + separator(width) + "\n"
+
+// lines is the picker's body at inner columns: where it is, the filter or
+// path field, then the entries around the cursor.
+func (fp filePickerModel) lines(inner int) []string {
+	width := max(12, inner)
+	lines := []string{dimStyle.Render(middleTruncate(clean("From "+fp.path), width))}
 	if fp.pathActive {
-		s += "Path: " + fp.pathInput.View() + "\n"
+		lines = append(lines, "Path: "+fp.pathInput.View())
 	} else {
-		s += fmt.Sprintf("Filter: %s  (%d of %d)\n", clean(fp.filter), len(fp.items), len(fp.allItems))
+		lines = append(lines, fmt.Sprintf("Filter: %s  (%d of %d)", clean(fp.filter), len(fp.items), len(fp.allItems)))
 	}
 	if fp.err != nil {
-		return s + errorStyle.Render(truncate("Cannot read folder: "+clean(fp.err.Error()), width)) + "\n" + helpStyle.Render("[p] Enter path  [left] Parent  [esc] Cancel")
+		return append(lines, "", errorStyle.Render(truncate("Cannot read folder: "+clean(fp.err.Error()), width)))
 	}
 	if len(fp.items) == 0 {
 		if fp.filter != "" {
-			s += dimStyle.Render("No matching files. Escape clears the filter.") + "\n"
+			lines = append(lines, dimStyle.Render("No matching files. Escape clears the filter."))
 		} else {
-			s += dimStyle.Render("This folder has no visible files.") + "\n"
+			lines = append(lines, dimStyle.Render("This folder has no visible files."))
 		}
 	}
-	nameWidth := max(4, width-18)
-	s += strings.Join(tableHeader(pad("NAME", nameWidth)+"  "+padRight("SIZE", 10), width), "\n") + "\n"
-	end := min(len(fp.items), fp.offset+fp.visibleRows())
-	for i := fp.offset; i < end; i++ {
+	nameWidth := max(4, width-14)
+	lines = append(lines, tableHeader("  "+pad("NAME", nameWidth)+"  "+padRight("SIZE", 10), width)...)
+	cursor, offset := viewportBounds(fp.cursor, fp.offset, len(fp.items), fp.visibleRows())
+	end := min(len(fp.items), offset+fp.visibleRows())
+	for i := offset; i < end; i++ {
 		item := fp.items[i]
 		name := clean(item.name)
 		size := formatSize(item.size)
@@ -210,13 +217,25 @@ func (fp filePickerModel) view(detailWidth int) string {
 			name += "/"
 			size = "Folder"
 		}
-		row := pad(truncate(name, nameWidth), nameWidth) + "  " + padRight(size, 10)
-		if i == fp.cursor {
-			s += rowSelectedStyle.Render(row) + "\n"
+		row := pad(middleTruncate(name, nameWidth), nameWidth) + "  " + padRight(size, 10)
+		if i == cursor {
+			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+row, width)))
 		} else {
-			s += rowStyle.Render(row) + "\n"
+			lines = append(lines, "  "+rowStyle.Render(row))
 		}
 	}
-	s += helpStyle.Render(truncate("[enter] Select/open  [/] Filter  [p] Path  [.] Hidden  [esc] Cancel", width))
-	return s
+	return lines
+}
+
+// hints are the picker's keys.
+func (fp filePickerModel) hints() []keyHint {
+	switch {
+	case fp.pathActive:
+		return []keyHint{{"Enter", "go"}, {"Esc", "cancel path"}}
+	case fp.filterActive:
+		return []keyHint{{"Enter", "keep results"}, {"Esc", "clear filter"}}
+	case fp.err != nil:
+		return []keyHint{{"p", "enter path"}, {"←", "parent"}, {"Esc", "cancel"}}
+	}
+	return []keyHint{{"Enter", "select/open"}, {"←", "parent"}, {"/", "filter"}, {"p", "path"}, {".", "hidden"}, {"Esc", "cancel"}}
 }

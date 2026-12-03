@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/dcorbell/s3m/internal/httpcopy"
 	"github.com/dcorbell/s3m/internal/progress"
 )
 
@@ -234,5 +235,105 @@ func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 	step(&a, key("y"))
 	if !cancelled {
 		t.Fatal("y cancels the transfer")
+	}
+}
+
+// urlScene opens upload from URL over Files and types a URL.
+func urlScene(a *App, url string) {
+	step(a, key("u"))
+	step(a, tea.KeyMsg{Type: tea.KeyTab})
+	step(a, enter())
+	for _, r := range url {
+		step(a, key(string(r)))
+	}
+}
+
+// urlReviewScene moves the URL upload on to its review, as a resolved
+// source would.
+func urlReviewScene(a *App) {
+	urlScene(a, "https://media.example.com/exports/2026-11-2_ACM_v1.zip")
+	tag := "\"etag\""
+	step(a, urlUploadResolvedMsg{ID: a.buckets.urlUpload.id, resolved: httpcopy.Resolved{URL: "https://media.example.com/exports/2026-11-2_ACM_v1.zip", Key: "clients/acme/2026-11-2_ACM_v1.zip", BytesTotal: 56728371}, condition: &tag})
+}
+
+// pickerScene opens the local file picker with sample files.
+func pickerScene(a *App) {
+	a.buckets.showFilePicker = true
+	fp := filePickerModel{path: "/home/editor/renders/acme", width: a.width, height: a.height - 1}
+	for _, f := range []localFileItem{{name: "drafts", isDir: true}, {name: "2026-11-2_ACM_v1.zip", size: 56728371}, {name: "ACME-spot-final-30s.mov", size: 912 * 1024 * 1024}, {name: "notes.txt", size: 912}} {
+		fp.items = append(fp.items, f)
+	}
+	fp.allItems = append([]localFileItem(nil), fp.items...)
+	fp.cursor = 1
+	a.buckets.filePicker = fp
+}
+
+func TestURLUploadIsOnePopupFromURLToReview(t *testing.T) {
+	a := layoutApp(100, 30)
+	urlScene(&a, "https://media.example.com/a.zip")
+	if a.buckets.urlUpload == nil {
+		t.Fatal("upload from URL did not open")
+	}
+	assertPopupOver(t, a.View(), "Upload from URL · 1/2", "Files")
+	// The review arrives later and shows in the same popup.
+	tag := "\"etag\""
+	step(&a, urlUploadResolvedMsg{ID: a.buckets.urlUpload.id, resolved: httpcopy.Resolved{URL: "https://media.example.com/a.zip", Key: "clients/acme/a.zip", BytesTotal: 10}, condition: &tag})
+	view := a.View()
+	assertPopupOver(t, view, "Upload from URL · 2/2", "Files")
+	if text := strings.Join(popupLines(t, view, "Upload from URL"), " "); !strings.Contains(text, "Destination exists") || !strings.Contains(text, "s3://demo-media-archive/clients/acme/a.zip") {
+		t.Fatalf("review:\n%s", ansi.Strip(view))
+	}
+	// Esc steps back to the URL as typed.
+	step(&a, esc())
+	if a.buckets.urlUpload == nil || a.buckets.urlUpload.phase != urlUploadPhaseInput || a.buckets.urlUpload.urlInput.Value() != "https://media.example.com/a.zip" {
+		t.Fatal("Esc on the review steps back to the URL")
+	}
+}
+
+func TestURLUploadAsksBeforeDiscardingATypedURL(t *testing.T) {
+	a := layoutApp(100, 30)
+	urlScene(&a, "https://x")
+	step(&a, esc())
+	if a.buckets.urlUpload == nil || !strings.Contains(ansi.Strip(a.View()), discardQuestion) {
+		t.Fatalf("Esc with a typed URL must ask:\n%s", ansi.Strip(a.View()))
+	}
+	step(&a, key("n"))
+	if a.buckets.urlUpload == nil || a.buckets.urlUpload.urlInput.Value() != "https://x" {
+		t.Fatal("n keeps the URL")
+	}
+	step(&a, esc())
+	next, cmd := a.Update(key("y"))
+	a = next.(App)
+	if cmd == nil {
+		t.Fatal("y must cancel the upload")
+	}
+	step(&a, cmd())
+	if a.buckets.urlUpload != nil {
+		t.Fatal("the popup closes after y")
+	}
+	// An empty field closes at once.
+	urlScene(&a, "")
+	next, cmd = a.Update(esc())
+	a = next.(App)
+	if cmd == nil {
+		t.Fatal("Esc on an empty URL closes at once")
+	}
+}
+
+func TestFilePickerIsALargePopupOverTheDestination(t *testing.T) {
+	a := layoutApp(100, 30)
+	pickerScene(&a)
+	view := a.View()
+	assertPopupOver(t, view, "Upload to s3://demo-media-archive/clients/acme/", "Files")
+	plain := ansi.Strip(view)
+	if !strings.Contains(strings.Split(plain, "\n")[3], "s3://demo-media-archive/clients/acme") {
+		t.Fatalf("the destination folder is hidden:\n%s", plain)
+	}
+	if text := strings.Join(popupLines(t, view, "Upload to"), "\n"); !strings.Contains(text, "▸ 2026-11-2_ACM_v1.zip") {
+		t.Fatalf("picker list:\n%s", plain)
+	}
+	_, _, w := boxBounds(t, plain)
+	if w != 80 {
+		t.Fatalf("picker is %d wide, want 80", w)
 	}
 }

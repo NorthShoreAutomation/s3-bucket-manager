@@ -237,7 +237,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 			view := a.View()
 			assertFixtureBounds(t, view, size[0], size[1])
 			plain := ansi.Strip(view)
-			if !strings.Contains(plain, "local-49-資料.txt") || !strings.Contains(plain, "Select/open") {
+			if !strings.Contains(plain, "local-49-資料.txt") || !strings.Contains(plain, "select/open") {
 				t.Fatalf("picker lost focus or action:\n%s", plain)
 			}
 		})
@@ -252,7 +252,8 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 				a.buckets.urlUpload = &m
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
-				if !strings.Contains(strings.ToLower(ansi.Strip(view)), "cancel") {
+				// The review steps back with Esc; the other phases cancel.
+				if !strings.Contains(strings.ToLower(ansi.Strip(view)), "esc cancel") && !strings.Contains(ansi.Strip(view), "Esc back") {
 					t.Fatalf("URL screen has no cancel action:\n%s", ansi.Strip(view))
 				}
 			})

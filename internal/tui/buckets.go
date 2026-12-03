@@ -1581,7 +1581,7 @@ func (m bucketsModel) renderTransferProgress() string {
 	if snap.Total > 0 {
 		fraction = float64(snap.Done) / float64(snap.Total)
 	}
-	bar := meterBar(fraction, min(48, innerWidth(m.width)-2))
+	bar := meterBar(fraction, min(48, popupInner(popupSmall, m.width)-2))
 
 	done := formatSize(snap.Done)
 	rate := progress.FormatRate(m.transferRate)

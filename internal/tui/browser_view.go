@@ -427,9 +427,9 @@ func (m bucketsModel) viewDetail() string {
 	case m.share != nil:
 		return m.share.frame(width, height).render(m.detailScreen(), width, height)
 	case m.urlUpload != nil:
-		return renderPanel("Upload from URL", m.urlUpload.View(), "", width, height)
+		return m.urlUpload.frame(width, height).render(m.detailScreen(), width, height)
 	case m.showFilePicker:
-		return renderPanel(clean("Upload to s3://"+m.items[m.cursor].name+"/"+m.browsePrefix), m.filePicker.view(innerWidth(width)), "", width, height)
+		return m.filePickerFrame().render(m.detailScreen(), width, height)
 	}
 	if m.mode != bucketDetail {
 		return m.viewDetailDialog()
@@ -467,6 +467,16 @@ func (m bucketsModel) detailScreen() string {
 		return joinColumns(m.filesPanel(width-info).render(width-info, height), m.fileInfoPanel(info).render(info, height))
 	}
 	return m.filesPanel(width).render(width, height)
+}
+
+// filePickerFrame is the large popup that picks a local file to upload,
+// over the destination folder.
+func (m bucketsModel) filePickerFrame() popupFrame {
+	width, height := m.size()
+	fp := m.filePicker
+	fp.width, fp.height = width, height
+	return popupFrame{title: clean("Upload to s3://" + m.currentBucketName() + "/" + m.browsePrefix), size: popupLarge,
+		lines: fp.lines(popupInner(popupLarge, width)), hints: fp.hints(), keepLast: true, cursor: -1}
 }
 
 // inspectFrame is the i popup: the full s3:// path, with c to copy it.
