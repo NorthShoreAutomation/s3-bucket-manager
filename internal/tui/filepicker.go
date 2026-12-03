@@ -21,6 +21,9 @@ type localFileItem struct {
 	// broken is a symbolic link whose target is missing or unreadable. It is
 	// listed but can't be opened or selected.
 	broken bool
+	// special is a FIFO, device or socket, or a link to one. Opening it for
+	// upload can block, so it is listed but can't be selected.
+	special bool
 }
 
 type filePickerModel struct {
@@ -63,6 +66,7 @@ func (fp filePickerModel) loadDir() filePickerModel {
 				item.isDir, item.size = target.IsDir(), target.Size()
 			}
 		}
+		item.special = !item.broken && !info.IsDir() && !info.Mode().IsRegular()
 		if !info.ModTime().IsZero() {
 			item.modTime = info.ModTime().Format("2006-01-02 15:04")
 		}
@@ -170,7 +174,7 @@ func (fp filePickerModel) update(msg tea.KeyMsg) (filePickerModel, tea.Cmd, stri
 	case "right", "l", "enter":
 		if fp.cursor >= 0 && fp.cursor < len(fp.items) {
 			item := fp.items[fp.cursor]
-			if item.broken {
+			if item.broken || item.special {
 				break
 			}
 			if item.isDir {
@@ -225,6 +229,9 @@ func (fp filePickerModel) lines(inner int) []string {
 		}
 		if item.broken {
 			size = "Broken"
+		}
+		if item.special {
+			size = "Special"
 		}
 		row := pad(middleTruncate(name, nameWidth), nameWidth) + "  " + padRight(size, 10)
 		if i == cursor {

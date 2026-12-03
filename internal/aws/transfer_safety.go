@@ -46,7 +46,8 @@ func (c *Client) ObjectWriteCondition(ctx context.Context, bucket, key, region s
 
 // WriteDownloadSafely publishes only completed output. The callback writes into
 // a private temporary file. New files use exclusive publication: a hard link,
-// or an exclusive create and copy where hard links are unsupported.
+// or an exclusive create and copy where hard links are unsupported (not atomic;
+// see publishNew).
 func WriteDownloadSafely(ctx context.Context, destination string, overwrite bool, download func(io.WriterAt) (int64, error)) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
@@ -110,6 +111,10 @@ var (
 // exist. A hard link is atomic and fails if the destination appeared. File
 // systems without hard links (FAT32, exFAT, some SMB/NFS/FUSE mounts) fall back
 // to an exclusive create and copy, which also refuses an existing destination.
+//
+// The fallback is not atomic: the destination appears as soon as it is
+// created and grows while the copy runs, so another program can see a partly
+// written file. A failed copy removes it. The no-replace guarantee still holds.
 func publishNew(tempName, destination string) error {
 	err := linkFile(tempName, destination)
 	if err == nil || !linkUnsupported(err) {

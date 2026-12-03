@@ -221,15 +221,12 @@ func (m bucketsModel) startReviewedTransfer(review *transferReview) (bucketsMode
 	}
 	return m, tea.Batch(transferTick(id), withTask(id, func() taskResult {
 		if r.upload {
-			f, err := os.Open(r.source)
+			// Only a regular file is read; a FIFO or device would block.
+			f, info, err := openRegularFile(r.source)
 			if err != nil {
 				return bucketErrorMsg{err: err, kind: errTransfer, bucket: bucket.name}
 			}
 			defer f.Close()
-			info, err := f.Stat()
-			if err != nil {
-				return bucketErrorMsg{err: err, kind: errTransfer, bucket: bucket.name}
-			}
 			snap.store(transferProgress{total: info.Size()})
 			reader := progress.NewReader(f, func(done int64) { snap.store(transferProgress{done: done, total: info.Size()}) })
 			if err := m.client.UploadStreamConditional(ctx, bucket.name, r.key, bucket.region, reader, partsize.Auto(info.Size()), 0, r.condition); err != nil {
