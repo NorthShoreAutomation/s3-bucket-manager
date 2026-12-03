@@ -130,7 +130,7 @@ func TestAccessPolicyMutationFailuresAreReported(t *testing.T) {
 func TestPrefixAccessStatusUnreadableIsUnknown(t *testing.T) {
 	c := &Client{S3: &policySafeS3{mockS3: mockS3{getBucketPolicyErr: &smithy.GenericAPIError{Code: "AccessDenied"}}}}
 	access, err := c.GetPrefixAccessStatus(context.Background(), "bucket", "", []string{"folder/"})
-	if err == nil || len(access) != 0 {
+	if err == nil || len(access) != 1 || access[0].Known || access[0].IsPublic {
 		t.Fatal("denial became private")
 	}
 }

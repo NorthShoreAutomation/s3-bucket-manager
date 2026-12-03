@@ -3,13 +3,16 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/model"
 )
 
 var accessCmd = &cobra.Command{
@@ -45,27 +48,38 @@ var accessShowCmd = &cobra.Command{
 		}
 
 		accesses, err := client.GetPrefixAccessStatus(ctx, bucket, bucketRegion, prefixes)
-		if err != nil {
-			return err
-		}
+		return writePrefixAccess(cmd.OutOrStdout(), cmd.ErrOrStderr(), accesses, err, jsonOut)
+	},
+}
 
-		if jsonOut {
-			enc := json.NewEncoder(os.Stdout)
-			enc.SetIndent("", "  ")
-			return enc.Encode(accesses)
-		}
+// writePrefixAccess prints prefix access. A policy read that was denied is not
+// fatal: each prefix is shown as unknown and one note goes to warnings.
+func writePrefixAccess(out, warnings io.Writer, accesses []model.PrefixAccess, err error, asJSON bool) error {
+	if err != nil && !errors.Is(err, awsClient.ErrPolicyUnreadable) {
+		return err
+	}
+	if err != nil {
+		fmt.Fprintln(warnings, "Note: the bucket policy is not readable with these credentials (s3:GetBucketPolicy); public grants are unknown.")
+	}
+	if asJSON {
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		return enc.Encode(accesses)
+	}
 
-		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintf(w, "PREFIX\tACCESS\n")
-		for _, a := range accesses {
-			access := "private"
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(w, "PREFIX\tACCESS\n")
+	for _, a := range accesses {
+		access := "unknown"
+		if a.Known {
+			access = "private"
 			if a.IsPublic {
 				access = "PUBLIC"
 			}
-			fmt.Fprintf(w, "%s\t%s\n", a.Prefix, access)
 		}
-		return w.Flush()
-	},
+		fmt.Fprintf(w, "%s\t%s\n", a.Prefix, access)
+	}
+	return w.Flush()
 }
 
 var (

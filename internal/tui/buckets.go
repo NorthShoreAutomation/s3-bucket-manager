@@ -112,6 +112,7 @@ type bucketsModel struct {
 	// Detail view fields
 	detailCursor  int             // cursor position in detail view (0 = bucket row, 1+ = users, then prefixes)
 	prefixes      []prefixItem    // prefixes for currently selected bucket
+	policyNote    string          // why the bucket policy state is unknown; empty when known or not loaded
 	prefixInput   textinput.Model // for adding new prefixes
 	confirmInput2 textinput.Model // for typing 'yes' to confirm access change
 	confirmAction string          // description of what will happen
@@ -136,6 +137,7 @@ type bucketsModel struct {
 	folderDeleteBucket bucketItem             // bucket captured when the folder count began
 	folderDeleteCnt    int64                  // object count for folder delete confirm
 	folderDeletePublic bool                   // whether the folder being deleted also has public access
+	folderDeleteKnown  bool                   // whether folderDeletePublic was read from the bucket policy
 
 	// File picker fields
 	filePicker     filePickerModel
@@ -357,6 +359,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.errKind = msg.kind
 		if msg.kind == "prefixes" && m.cursor >= 0 && m.cursor < len(m.items) {
 			m.items[m.cursor].policyKnown = false
+			m.policyNote = ""
 		}
 		if msg.kind == "folder" {
 			m.mode = bucketDetailAddFolder
@@ -519,6 +522,10 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.prefixes = msg.prefixes
 		m.items[m.cursor].managedPublic = msg.rootPublic
 		m.items[m.cursor].policyKnown = msg.known
+		m.policyNote = ""
+		if msg.policyErr != nil {
+			m.policyNote = policyUnreadableNote(msg.policyErr)
+		}
 		m.clearError("prefixes")
 		return m, nil
 
@@ -577,6 +584,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.folderDeleteKey = msg.key
 		m.folderDeleteCnt = msg.count
 		m.folderDeletePublic = msg.isPublic
+		m.folderDeleteKnown = msg.publicKnown
 		m.mode = bucketDetailDeleteFolder
 		m.deleteInput.SetValue("")
 		m.deleteInput.Focus()
@@ -864,6 +872,8 @@ func (m bucketsModel) updateList(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			m.browseOffset = 0
 			m.detailCursor = 0
 			m.detailMessage = ""
+			m.resetPrefixState()
+			m.items[m.cursor].policyKnown = false
 			m.loading = true
 			m.bucketUsers = nil
 			m.bucketUsersLoading = true
@@ -1114,6 +1124,7 @@ func (m bucketsModel) leaveBucket() (bucketsModel, tea.Cmd) {
 	m.fullBrowse = nil
 	m.browseSelected = nil
 	m.detailMessage = ""
+	m.resetPrefixState()
 	if m.directBucket {
 		return m, tea.Quit
 	}
@@ -1425,6 +1436,26 @@ func (m bucketsModel) updateDetailConfirm(msg tea.KeyMsg) (bucketsModel, tea.Cmd
 	}
 }
 
+// publicGrantCheckWarning is appended to a successful delete when the
+// post-delete grant cleanup could not read the bucket policy.
+const publicGrantCheckWarning = "could not check public grants (bucket policy not readable)"
+
+// resetPrefixState forgets the previous bucket's prefixes so a failed load
+// never shows them for another bucket.
+func (m *bucketsModel) resetPrefixState() {
+	m.prefixes = nil
+	m.policyNote = ""
+}
+
+// policyUnreadableNote explains a denied bucket policy read without the raw error.
+func policyUnreadableNote(err error) string {
+	action := "s3:GetBucketPolicy"
+	if f := awsClient.Explain(err); f != nil && f.Action != "" {
+		action = f.Action
+	}
+	return "Bucket policy not readable with these credentials (" + action + ")"
+}
+
 // loadPrefixes fetches prefix list and access status for the currently selected bucket.
 func (m bucketsModel) loadPrefixes() tea.Cmd {
 	bucket := m.items[m.cursor]
@@ -1436,6 +1467,11 @@ func (m bucketsModel) loadPrefixes() tea.Cmd {
 			return bucketErrorMsg{err: err, kind: "prefixes", bucket: bucket.name, request: request}
 		}
 		accesses, err := m.client.GetPrefixAccessStatus(ctx, bucket.name, bucket.region, append([]string{""}, prefixNames...))
+		var policyErr error
+		if errors.Is(err, awsClient.ErrPolicyUnreadable) {
+			// Keep the listing; public state is shown as unknown.
+			policyErr, err = err, nil
+		}
 		if err != nil {
 			return bucketErrorMsg{err: err, kind: "prefixes", bucket: bucket.name, request: request}
 		}
@@ -1448,7 +1484,7 @@ func (m bucketsModel) loadPrefixes() tea.Cmd {
 			}
 			items = append(items, prefixItem{prefix: a.Prefix, isPublic: a.IsPublic})
 		}
-		return prefixesLoadedMsg{bucket: bucket.name, prefixes: items, request: request, rootPublic: rootPublic, known: true}
+		return prefixesLoadedMsg{bucket: bucket.name, prefixes: items, request: request, rootPublic: rootPublic, known: policyErr == nil, policyErr: policyErr}
 	}
 }
 
@@ -1799,11 +1835,13 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 						return bucketErrorMsg{err: err, kind: "folder-count", bucket: bucket.name, prefix: prefix, request: request}
 					}
 					accesses, err := m.client.GetPrefixAccessStatus(ctx, bucket.name, bucket.region, []string{item.Key})
-					if err != nil {
+					if err != nil && !errors.Is(err, awsClient.ErrPolicyUnreadable) {
 						return bucketErrorMsg{err: err, kind: "folder-count", bucket: bucket.name, prefix: prefix, request: request}
 					}
-					isPublic := len(accesses) > 0 && accesses[0].IsPublic
-					return folderCountedMsg{bucket: bucket, prefix: prefix, request: request, name: item.Name, key: item.Key, count: count, isPublic: isPublic}
+					// An unreadable policy leaves the public state unknown; deletion may still proceed.
+					known := err == nil && len(accesses) > 0 && accesses[0].Known
+					isPublic := known && accesses[0].IsPublic
+					return folderCountedMsg{bucket: bucket, prefix: prefix, request: request, name: item.Name, key: item.Key, count: count, isPublic: isPublic, publicKnown: known}
 				})
 			}
 			// File delete
@@ -1959,6 +1997,9 @@ func (m bucketsModel) updateDeleteSelection(msg tea.KeyMsg) (bucketsModel, tea.C
 					if len(deletedFolders) > 0 {
 						cleanupCtx := context.WithoutCancel(ctx)
 						if cleanupErr := m.client.SetPrefixesPrivate(cleanupCtx, bucket.name, deletedFolders, bucket.region); cleanupErr != nil {
+							if errors.Is(cleanupErr, awsClient.ErrPolicyUnreadable) {
+								return bucketErrorMsg{err: fmt.Errorf("%w; %s", err, publicGrantCheckWarning)}
+							}
 							return bucketErrorMsg{err: fmt.Errorf("%v; public-access cleanup also failed: %w", err, cleanupErr)}
 						}
 					}
@@ -1966,15 +2007,19 @@ func (m bucketsModel) updateDeleteSelection(msg tea.KeyMsg) (bucketsModel, tea.C
 				}
 				deletedFolders = append(deletedFolders, folderKey)
 			}
-			if len(deletedFolders) > 0 {
-				if err := m.client.SetPrefixesPrivate(ctx, bucket.name, deletedFolders, bucket.region); err != nil {
-					return bucketErrorMsg{err: err}
-				}
-			}
-			return operationDoneMsg{message: fmt.Sprintf(
+			message := fmt.Sprintf(
 				"Deleted %s objects across %s selected items",
 				formatWithCommas(deleted), formatWithCommas(int64(len(selected))),
-			)}
+			)
+			if len(deletedFolders) > 0 {
+				if err := m.client.SetPrefixesPrivate(ctx, bucket.name, deletedFolders, bucket.region); err != nil {
+					if !errors.Is(err, awsClient.ErrPolicyUnreadable) {
+						return bucketErrorMsg{err: err}
+					}
+					message += "; " + publicGrantCheckWarning
+				}
+			}
+			return operationDoneMsg{message: message}
 		}
 	case "esc":
 		m.mode = bucketDetail
@@ -2019,17 +2064,23 @@ func (m bucketsModel) updateDeleteFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd)
 			if err != nil {
 				return bucketErrorMsg{err: err}
 			}
-			if m.folderDeletePublic {
+			message := fmt.Sprintf("Deleted folder %s and all its contents", folderKey)
+			// When the grant state is unknown, still try the cleanup in case the policy became readable.
+			if m.folderDeletePublic || !m.folderDeleteKnown {
 				err = m.client.SetPrefixPrivate(ctx, bucket.name, folderKey, bucket.region)
 				if err != nil {
-					return bucketErrorMsg{err: err}
+					if !errors.Is(err, awsClient.ErrPolicyUnreadable) {
+						return bucketErrorMsg{err: err}
+					}
+					message += "; " + publicGrantCheckWarning
 				}
 			}
-			return operationDoneMsg{message: fmt.Sprintf("Deleted folder %s and all its contents", folderKey)}
+			return operationDoneMsg{message: message}
 		}
 	case "esc":
 		m.deleteProgress = ""
 		m.folderDeletePublic = false
+		m.folderDeleteKnown = false
 		m.mode = bucketDetail
 		return m, nil
 	default:

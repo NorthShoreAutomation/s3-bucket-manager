@@ -296,6 +296,7 @@ type prefixesLoadedMsg struct {
 	request    uint64
 	rootPublic bool
 	known      bool
+	policyErr  error // set when known is false because the policy read was denied
 }
 
 type credentialsMsg struct {
@@ -321,13 +322,14 @@ type browseFolderCreatedMsg struct {
 }
 
 type folderCountedMsg struct {
-	bucket   bucketItem
-	prefix   string
-	request  uint64
-	name     string
-	key      string
-	count    int64
-	isPublic bool
+	bucket      bucketItem
+	prefix      string
+	request     uint64
+	name        string
+	key         string
+	count       int64
+	isPublic    bool
+	publicKnown bool
 }
 
 type folderDeleteProgressMsg struct {

@@ -783,12 +783,19 @@ type rawBucketPolicy struct {
 	statements []json.RawMessage
 }
 
+// ErrPolicyUnreadable marks a bucket policy read that was denied. Callers may
+// show prefixes with unknown public state, but must not change the policy.
+var ErrPolicyUnreadable = errors.New("bucket policy not readable with these credentials")
+
 func (c *Client) readBucketPolicy(ctx context.Context, bucket, region string) (rawBucketPolicy, bool, error) {
 	out, err := c.S3.GetBucketPolicy(ctx, &s3.GetBucketPolicyInput{Bucket: aws.String(bucket)}, withBucketRegion(region))
 	if err != nil {
 		var api smithy.APIError
 		if errors.As(err, &api) && api.ErrorCode() == "NoSuchBucketPolicy" {
 			return rawBucketPolicy{document: map[string]json.RawMessage{"Version": json.RawMessage(`"2012-10-17"`)}}, false, nil
+		}
+		if Explain(err).Kind == KindDenied {
+			return rawBucketPolicy{}, false, fmt.Errorf("could not read bucket policy for %q: %w: %w", bucket, ErrPolicyUnreadable, err)
 		}
 		return rawBucketPolicy{}, false, fmt.Errorf("could not read bucket policy for %q: %w", bucket, err)
 	}
@@ -879,14 +886,27 @@ func policyPublicPrincipal(raw json.RawMessage) bool {
 func publicPrefixSID(prefix string) string { return "s3m-public-" + strings.TrimSuffix(prefix, "/") }
 
 // GetPrefixAccessStatus reports explicit s3m-managed read grants, not reachability.
+//
+// When the policy read is denied it returns one entry per prefix with
+// Known=false together with an error wrapping ErrPolicyUnreadable. Callers
+// that only check err therefore still fail closed; callers that can show an
+// unknown state test errors.Is(err, ErrPolicyUnreadable) and keep the entries.
+// Any other failure returns no entries.
 func (c *Client) GetPrefixAccessStatus(ctx context.Context, bucket, region string, prefixes []string) ([]model.PrefixAccess, error) {
 	policy, _, err := c.readBucketPolicy(ctx, bucket, region)
+	if errors.Is(err, ErrPolicyUnreadable) {
+		unknown := make([]model.PrefixAccess, 0, len(prefixes))
+		for _, prefix := range prefixes {
+			unknown = append(unknown, model.PrefixAccess{Prefix: prefix})
+		}
+		return unknown, err
+	}
 	if err != nil {
 		return nil, err
 	}
 	accesses := make([]model.PrefixAccess, 0, len(prefixes))
 	for _, prefix := range prefixes {
-		access := model.PrefixAccess{Prefix: prefix}
+		access := model.PrefixAccess{Prefix: prefix, Known: true}
 		for _, raw := range policy.statements {
 			statement := policyStatementFields(raw)
 			if policyString(statement["Sid"]) == publicPrefixSID(prefix) && policyString(statement["Effect"]) == "Allow" && policyPublicPrincipal(statement["Principal"]) && policyContains(statement["Action"], "s3:GetObject") && policyContains(statement["Resource"], fmt.Sprintf("arn:aws:s3:::%s/%s*", bucket, prefix)) {
@@ -921,15 +941,55 @@ func (c *Client) SetPrefixPublic(ctx context.Context, bucket, prefix, region str
 	if err != nil {
 		return fmt.Errorf("could not build bucket policy: %w", err)
 	}
+	previous, previousKnown := c.readPublicAccessBlock(ctx, bucket, region)
 	_, err = c.S3.PutPublicAccessBlock(ctx, &s3.PutPublicAccessBlockInput{Bucket: aws.String(bucket), PublicAccessBlockConfiguration: &s3types.PublicAccessBlockConfiguration{BlockPublicAcls: aws.Bool(true), BlockPublicPolicy: aws.Bool(false), IgnorePublicAcls: aws.Bool(true), RestrictPublicBuckets: aws.Bool(false)}}, withBucketRegion(region))
 	if err != nil {
 		return fmt.Errorf("could not update public access settings: %w", err)
 	}
 	_, err = c.S3.PutBucketPolicy(ctx, &s3.PutBucketPolicyInput{Bucket: aws.String(bucket), Policy: aws.String(encoded)}, withBucketRegion(region))
-	if err != nil {
-		return fmt.Errorf("public access block settings changed, but the requested grant for %q was not applied: %w", prefix, err)
+	if err == nil {
+		return nil
 	}
-	return nil
+	if !previousKnown {
+		return fmt.Errorf("public access block settings changed, but the requested grant for %q was not applied; previous settings were unreadable, so they were not restored: %w", prefix, err)
+	}
+	if restoreErr := c.restorePublicAccessBlock(ctx, bucket, region, previous); restoreErr != nil {
+		return fmt.Errorf("the requested grant for %q was not applied, and public access block settings could not be restored; they remain loosened: %w", prefix, errors.Join(err, restoreErr))
+	}
+	return fmt.Errorf("the requested grant for %q was not applied; public access block settings were restored: %w", prefix, err)
+}
+
+const restoreTimeout = 30 * time.Second
+
+// readPublicAccessBlock returns the bucket's current block configuration for a
+// later restore. A nil configuration with known=true means none was set.
+// known=false means the settings could not be read.
+func (c *Client) readPublicAccessBlock(ctx context.Context, bucket, region string) (*s3types.PublicAccessBlockConfiguration, bool) {
+	out, err := c.S3.GetPublicAccessBlock(ctx, &s3.GetPublicAccessBlockInput{Bucket: aws.String(bucket)}, withBucketRegion(region))
+	if err != nil {
+		var api smithy.APIError
+		if errors.As(err, &api) && api.ErrorCode() == "NoSuchPublicAccessBlockConfiguration" {
+			return nil, true
+		}
+		return nil, false
+	}
+	if out == nil || out.PublicAccessBlockConfiguration == nil {
+		return nil, false
+	}
+	return out.PublicAccessBlockConfiguration, true
+}
+
+// restorePublicAccessBlock puts back previous, or removes the configuration
+// when there was none. It runs even if ctx was cancelled.
+func (c *Client) restorePublicAccessBlock(ctx context.Context, bucket, region string, previous *s3types.PublicAccessBlockConfiguration) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreTimeout)
+	defer cancel()
+	if previous == nil {
+		_, err := c.S3.DeletePublicAccessBlock(ctx, &s3.DeletePublicAccessBlockInput{Bucket: aws.String(bucket)}, withBucketRegion(region))
+		return err
+	}
+	_, err := c.S3.PutPublicAccessBlock(ctx, &s3.PutPublicAccessBlockInput{Bucket: aws.String(bucket), PublicAccessBlockConfiguration: previous}, withBucketRegion(region))
+	return err
 }
 
 // SetPrefixPrivate removes only the named s3m-managed public grant.

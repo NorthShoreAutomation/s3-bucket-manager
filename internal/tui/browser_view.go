@@ -147,6 +147,9 @@ func (m bucketsModel) viewDetail() string {
 			body = "Type yes to apply: " + m.confirmInput2.View() + "\n" + m.confirmAction
 		case bucketDetailDeleteFolder:
 			body = "Type delete: " + m.deleteInput.View() + fmt.Sprintf("\nDelete %d current objects under s3://%s/%s?", m.folderDeleteCnt, b.name, m.folderDeleteKey) + "\nPrevious versions may remain. Deletion cannot be undone here."
+			if !m.folderDeleteKnown {
+				body += "\nPublic grant status unknown (bucket policy not readable)."
+			}
 		case bucketDetailDeleteSelection:
 			body = "Type delete: " + m.deleteInput.View() + "\n" + m.confirmAction + "\nDestination: s3://" + b.name + "/" + m.browsePrefix + "\nDeletes current objects recursively. Previous versions may remain."
 		}
@@ -262,14 +265,20 @@ func (m bucketsModel) viewAccess(title string, width int) string {
 		entries = append(entries, u.username+"  "+string(u.permission))
 	}
 	for _, p := range m.prefixes {
-		label := "No managed public grant"
-		if p.isPublic {
-			label = "Managed public grant"
+		label := "Unknown"
+		if b.policyKnown {
+			label = "No managed public grant"
+			if p.isPublic {
+				label = "Managed public grant"
+			}
 		}
 		entries = append(entries, p.prefix+"  "+label)
 	}
 	_, offset := viewportBounds(m.detailCursor, m.accessOffset, len(entries), max(1, m.height-9))
 	body := "Settings and managed grants do not prove public reachability.\n" + m.statusText() + "\n"
+	if !b.policyKnown && m.policyNote != "" {
+		body += m.policyNote + "\n"
+	}
 	if m.bucketUsersLoading {
 		body += "Loading assigned users...\n"
 	}
