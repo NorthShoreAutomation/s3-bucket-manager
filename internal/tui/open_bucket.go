@@ -71,7 +71,7 @@ func (m bucketsModel) updateOpenByName(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			return m, nil
 		}
 		if err := awsClient.ValidateBucketName(name); err != nil {
-			m.errs.set(errOpen, err)
+			m.errs.set(errOpen, plainError(err.Error())) // a message, no details
 			return m, nil
 		}
 		m.errs.clear(errOpen)

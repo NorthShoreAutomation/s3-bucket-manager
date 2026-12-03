@@ -71,6 +71,3 @@ func saveCredentialsToFile(username, keyID, secret string) (string, error) {
 	}
 	return path, nil
 }
-
-// saveLine is the failed save or copy as shown, or "".
-func (c credentialsModel) saveLine() string { return shownLine(c.saveErr) }

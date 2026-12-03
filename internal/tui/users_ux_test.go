@@ -122,11 +122,11 @@ func TestCredentialCopyFailureKeepsSecretForRetry(t *testing.T) {
 		return nil
 	}
 	m, _ = m.update(key("c"))
-	if m.creds.secretKey != "secret" || m.creds.saveLine() == "" {
+	if m.creds.secretKey != "secret" || shownLine(m.creds.saveErr) == "" {
 		t.Fatal("failed copy lost access to secret")
 	}
 	m, _ = m.update(key("c"))
-	if calls != 2 || m.creds.saveLine() != "" || m.creds.secretKey != "secret" {
+	if calls != 2 || shownLine(m.creds.saveErr) != "" || m.creds.secretKey != "secret" {
 		t.Fatal("retry must reuse the same secret")
 	}
 }
@@ -164,7 +164,7 @@ func TestUserKeyReviewKeepsActionsVisibleAndScrolls(t *testing.T) {
 	m.width = 60
 	m.height = 12
 	view := m.view()
-	if !strings.Contains(view, "Enter: Create key") || len(strings.Split(view, "\n")) > 12 {
+	if !strings.Contains(view, "Enter create key") || len(strings.Split(view, "\n")) > 12 {
 		t.Fatal("compact key review must retain its action footer")
 	}
 	m, _ = m.update(key("pgdown"))

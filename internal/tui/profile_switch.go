@@ -366,9 +366,6 @@ func (a App) switchTo(client *awsClient.Client) (App, tea.Cmd) {
 	return a, start
 }
 
-// profileDialogWidth is the dialog's preferred width.
-const profileDialogWidth = 96
-
 // profileDetail is a profile row's detail text, plain and styled: identity,
 // kind, region and whether it can list buckets, or why it can't sign in.
 func profileDetail(o profileOutcome, known bool) (plain, styled string) {
@@ -405,9 +402,8 @@ func profileDetail(o profileOutcome, known bool) (plain, styled string) {
 
 // render draws the dialog centred over base.
 func (d profileDialog) render(base string, width, height int) string {
-	dw := dialogWidth(width, profileDialogWidth)
-	inner := innerWidth(dw)
-	p := panel{tabs: []string{"Switch profile"}, hints: []keyHint{{"Enter", "switch"}, {"r", "check again"}, {"Esc", "cancel"}}, keepLast: true}
+	inner := popupInner(popupLarge, width)
+	f := popupFrame{title: "Switch profile", size: popupLarge, hints: []keyHint{{"Enter", "switch"}, {"r", "check again"}, {"Esc", "cancel"}}, keepLast: true, cursor: -1, fit: true}
 	if d.details != nil {
 		return d.details.render(base, width, height)
 	}
@@ -430,7 +426,8 @@ func (d profileDialog) render(base string, width, height int) string {
 		room := max(4, inner-nameWidth-4)
 		label := pad(middleTruncate(clean(name), nameWidth), nameWidth)
 		if i == d.cursor {
-			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+label+"  "+truncate(plainNote, room), inner)))
+			f.cursor = len(lines)
+			lines = append(lines, cursorRow(label+"  "+truncate(plainNote, room), inner))
 			continue
 		}
 		if ansi.StringWidth(plainNote) > room {
@@ -440,14 +437,15 @@ func (d profileDialog) render(base string, width, height int) string {
 	}
 	switch {
 	case d.switching != "":
-		p.status = "Signing in to " + clean(d.switching) + "…"
+		f.status = "Signing in to " + clean(d.switching) + "…"
 	case d.err != nil && isDenial(d.err):
 		lines = append(lines, "")
-		lines = append(lines, noticeLinesHint(noticeTitle, denialLines(d.err, "You're still on the current profile."), inner, "!")...)
+		lines = append(lines, denialNotice(d.err, "You're still on the current profile.", inner, "!")...)
 	case d.err != nil:
-		p.status = errorStatus(d.err, "!", inner)
+		f.status = errorStatus(d.err, "!", inner)
 	case d.loadErr != nil:
-		p.status = dimStyle.Render(truncate("Some profiles could not be read: "+errorLine(d.loadErr), inner))
+		f.status = dimStyle.Render(truncate("Some profiles could not be read: "+errorLine(d.loadErr), inner))
 	}
-	return renderDialog(base, p, strings.Join(lines, "\n"), width, height, profileDialogWidth, max(0, d.cursor-(height-6)))
+	f.lines = lines
+	return f.render(base, width, height)
 }

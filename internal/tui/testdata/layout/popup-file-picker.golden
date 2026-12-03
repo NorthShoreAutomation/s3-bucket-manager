@@ -8,8 +8,8 @@ s3m dev                                                          demo-uploader �
 │     arch│   NAME                                                                  SIZE │         │
 │ ▸   2026│   ────────────────────────────────────────────────────────────────────────   │02 13:28 │
 │     ACME│   drafts/                                                             Folder │31 13:28 │
-│     note│ ▸ 2026-11-2_ACM_v1.zip                                               54.1 MB │30 13:28 │
-│         │   ACME-spot-final-30s.mov                                           912.0 MB │         │
+│     note│ ▸ 2026-11-2_ACM_v1.zip                                              54.1 MiB │30 13:28 │
+│         │   ACME-spot-final-30s.mov                                          912.0 MiB │         │
 │         │   notes.txt                                                            912 B │         │
 │         │                                                                              │         │
 │         │                                                                              │         │

@@ -136,9 +136,9 @@ func (f userFilter) matches(name string) bool {
 }
 func (f userFilter) view(count, total int) string {
 	if f.query != "" || f.active {
-		return fmt.Sprintf("Filter: %s  (%d of %d)  esc: clear\n", clean(f.query), count, total)
+		return fmt.Sprintf("Filter: %s  (%d of %d)  esc: clear", clean(f.query), count, total)
 	}
-	return fmt.Sprintf("%d entries  /: filter\n", total)
+	return fmt.Sprintf("%d entries  /: filter", total)
 }
 
 type usersModel struct {
@@ -245,14 +245,6 @@ func (m *usersModel) setListLineError(kind errKind, prefix string, err error) {
 	m.errs.set(kind, err)
 }
 
-// messageText is the users list line: the error's line, or the message.
-func (m usersModel) messageText() string {
-	if err := m.errs.get(errUserList, errUserAction); err != nil {
-		return shownLine(err)
-	}
-	return m.message
-}
-
 // setDetailMessage shows text on the access and keys line, replacing any
 // error.
 func (m *usersModel) setDetailMessage(text string) {
@@ -264,14 +256,6 @@ func (m *usersModel) setDetailMessage(text string) {
 func (m *usersModel) setDetailError(err error) {
 	m.detailMessage = ""
 	m.errs.set(errUserDetail, err)
-}
-
-// detailText is the access and keys line: the error, or the message.
-func (m usersModel) detailText() string {
-	if err := m.detailErr(); err != nil {
-		return shownLine(err)
-	}
-	return m.detailMessage
 }
 
 // visibleError is the failure behind the error line the current screen shows.
@@ -309,18 +293,6 @@ func (m usersModel) detailsKey() string {
 		}
 	}
 	return "!"
-}
-
-// errorNotice renders a message line, with the details key when err is set.
-// errorNotice is a status line: text in the error style with the details
-// hint when err has details, in the error style alone for a plainError, and
-// in the success style when err is nil.
-func (m usersModel) errorNotice(text string, err error) string {
-	text = clean(text)
-	if text == "" || !hasDetails(err) {
-		return m.notice(text, err != nil)
-	}
-	return errorStyle.Render(text) + detailsHint(m.detailsKey()) + "\n"
 }
 
 func (m *usersModel) init() tea.Cmd {
@@ -699,7 +671,7 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		return m, nil
 	}
 	indices := m.userIndices()
-	m.list.move(msg.String(), len(indices), m.rows())
+	m.list.move(msg.String(), len(indices), m.listRows())
 	switch msg.String() {
 	case "esc":
 		if m.filter.query != "" {
@@ -886,7 +858,7 @@ func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		return m, nil
 	}
 	indices := m.accessIndices()
-	m.accessList.move(msg.String(), len(indices), m.rows())
+	m.accessList.move(msg.String(), len(indices), m.accessRows())
 	if m.customisedPolicy() {
 		switch msg.String() {
 		case "enter", "e", "a", "x":
@@ -1001,7 +973,7 @@ func (m usersModel) updateDetailConfirmRemove(msg tea.KeyMsg) (usersModel, tea.C
 
 func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.mode == usersKeys {
-		m.keyList.move(msg.String(), len(m.keys), m.rows())
+		m.keyList.move(msg.String(), len(m.keys), m.keyRows())
 		switch msg.String() {
 		case "esc", "left", "h":
 			m.mode = usersDetail
@@ -1197,64 +1169,92 @@ func permissionLabel(p model.PermissionLevel) string {
 		return "Read"
 	}
 }
-func permissionChoices() string {
-	return "[1] Read: list and download files\n[2] Read and upload: also create or replace files\n[3] Read, upload, and delete: also remove files\n"
+
+// permissionLevels are the levels a permission picker offers, in key
+// order: 1, 2 and 3.
+var permissionLevels = []model.PermissionLevel{model.PermRead, model.PermReadWrite, model.PermReadWriteDelete}
+
+// permissionHelp says what each level lets the user do.
+var permissionHelp = map[model.PermissionLevel]string{
+	model.PermRead:            "list and download files",
+	model.PermReadWrite:       "also create or replace files",
+	model.PermReadWriteDelete: "also remove files",
 }
-func (m usersModel) notice(text string, isError bool) string {
-	text = clean(text)
-	if text == "" {
-		return ""
+
+// permissionHints are a permission picker's keys.
+var permissionHints = []keyHint{{"1/2/3", "choose"}, {"Esc", "back"}}
+
+// permissionPicker is every permission choice: who and which bucket, the
+// current level when one is being changed, then the three levels, the
+// selected one highlighted. user and bucket are raw; current and selected
+// may be "".
+func permissionPicker(user, bucket string, current, selected model.PermissionLevel, inner int) []string {
+	head := []kv{{"User", clean(user)}, {"Bucket", clean(bucket)}}
+	if current != "" {
+		head = append(head, kv{"Current", permissionLabel(current)})
 	}
-	if isError {
-		return errorStyle.Render(text) + "\n"
+	lines := kvBlock(head, inner)
+	choices, cursor := make([]string, len(permissionLevels)), -1
+	for i, level := range permissionLevels {
+		choices[i] = fmt.Sprintf("[%d] %s: %s", i+1, permissionLabel(level), permissionHelp[level])
+		if level == selected {
+			cursor = i
+		}
 	}
-	return successStyle.Render(text) + "\n"
+	return append(append(lines, "", "Choose the access:"), choiceLines(choices, cursor, inner)...)
 }
 
 // size is the area the users screens draw in, below the top bar.
 func (m usersModel) size() (int, int) {
-	width, height := m.width, m.height
-	if width <= 0 {
-		width = 80
-	}
-	if height <= 0 {
-		height = 23
-	}
-	return width, height
+	return bodySize(m.width, m.height)
 }
+
+// listErr is the failure on the users list line, as shown (a rewording
+// keeps its words), or nil.
+func (m usersModel) listErr() error { return m.errs.get(errUserList, errUserAction) }
 
 // messageStatus is the users list status line.
 func (m usersModel) messageStatus() string {
-	if m.mutation.running {
-		return warningStyle.Render(m.mutationStatus())
-	}
-	if isDenial(m.messageErr()) {
-		return "" // shown as a permission notice (userNotice)
-	}
-	return strings.TrimSuffix(m.errorNotice(m.messageText(), m.messageErr()), "\n")
-}
-
-// userNotice is the permission notice for a denied users-screen action,
-// pinned above the bottom border, or inside a dialog of width dw.
-func (m usersModel) userNotice(err error, dw int) []string {
-	if !isDenial(err) {
-		return nil
-	}
-	return noticeLinesHint(noticeTitle, denialLines(err, ""), innerWidth(dw), m.detailsKey())
+	return m.statusLine(m.listErr(), m.message)
 }
 
 // detailStatus is the status line of a user's access and keys screens.
 func (m usersModel) detailStatus() string {
-	if m.mutation.running {
-		return warningStyle.Render(m.mutationStatus())
-	}
-	if isDenial(m.detailErr()) {
-		return "" // shown as a permission notice (userNotice)
-	}
 	if m.customisedPolicy() {
 		return "" // shown as the customised-policy notice above the list
 	}
-	return strings.TrimSuffix(m.errorNotice(m.detailText(), m.detailErr()), "\n")
+	return m.statusLine(m.detailErr(), m.detailMessage)
+}
+
+// statusLine is a users screen's status line: the running change, err
+// (a denial is pinned as a notice instead), or message.
+func (m usersModel) statusLine(err error, message string) string {
+	width, _ := m.size()
+	switch {
+	case m.mutation.running:
+		return warningStyle.Render(m.mutationStatus())
+	case isDenial(err):
+		return ""
+	case err != nil:
+		return errorStatus(err, m.detailsKey(), innerWidth(width))
+	case message != "":
+		return successStyle.Render(clean(message))
+	}
+	return ""
+}
+
+// dialogStatus is the lines under a users dialog's body, inner columns
+// wide: the running change, err (errorLines), or message.
+func (m usersModel) dialogStatus(err error, message string, inner int) []string {
+	switch {
+	case m.mutation.running:
+		return []string{warningStyle.Render(m.mutationStatus())}
+	case err != nil:
+		return errorLines(err, "", inner, m.detailsKey())
+	case message != "":
+		return []string{successStyle.Render(clean(message))}
+	}
+	return nil
 }
 
 // customisedPolicy reports whether the user's s3m policy holds statements s3m
@@ -1268,14 +1268,7 @@ func filterLine(f userFilter, count, total int) string {
 	if f.query == "" && !f.active {
 		return ""
 	}
-	return strings.TrimSuffix(f.view(count, total), "\n")
-}
-
-func filterHints(f userFilter) []keyHint {
-	if f.active {
-		return []keyHint{{"Enter", "keep results"}, {"Esc", "clear filter"}}
-	}
-	return nil
+	return f.view(count, total)
 }
 
 func (m usersModel) view() string {
@@ -1297,13 +1290,10 @@ func (m usersModel) view() string {
 		base := m
 		base.mode = usersList
 		extra := ""
-		if m.mutation.running {
-			extra += "\n\n" + m.mutationStatus()
-		} else if status := m.messageStatus(); status != "" {
-			extra += "\n\n" + status
+		if lines := m.dialogStatus(m.listErr(), m.message, popupInner(popupMedium, width)); lines != nil {
+			extra = "\n\n" + strings.Join(lines, "\n")
 		}
-		extra += m.userDialogNotice(m.messageErr())
-		return m.confirmSpec().render(m.confirmField, base.viewList(), width, height, 64, m.dialogOffset, extra)
+		return m.confirmSpec().render(m.confirmField, base.viewList(), width, height, popupMedium, m.dialogOffset, extra)
 	case usersDetail:
 		return m.viewDetail()
 	case usersDetailPickBucket:
@@ -1314,44 +1304,57 @@ func (m usersModel) view() string {
 		if m.pendingAction == accessAdd {
 			return m.addAccessFrame().render(base.viewDetail(), width, height)
 		}
-		title, body, footer := m.detailDialog()
-		return renderDialog(base.viewDetail(), panel{tabs: []string{title}, footer: footer}, body, width, height, 64, m.dialogOffset)
+		return m.editPermissionFrame().render(base.viewDetail(), width, height)
 	case usersDetailReview, usersDetailConfirmRemove:
 		base := m
 		base.mode = usersDetail
-		spec := m.confirmSpec()
-		p := panel{tabs: []string{spec.title}, footer: spec.footer()}
+		f := m.confirmSpec().frame(m.confirmField, popupMedium, m.dialogOffset, m.detailExtra())
 		if m.mutation.running {
-			p.footer = "Esc / Ctrl+C: Cancel and wait"
+			f.hints = cancelWaitHints
 		}
-		return renderDialog(base.viewDetail(), p, spec.body(m.confirmField)+m.detailExtra(), width, height, 64, m.dialogOffset)
+		return f.render(base.viewDetail(), width, height)
 	case usersKeys:
 		return m.viewKeys()
 	case usersKeyReview, usersKeyDelete:
 		base := m
 		base.mode = usersKeys
-		return m.confirmSpec().render(m.confirmField, base.viewKeys(), width, height, 68, m.dialogOffset, m.detailExtra())
+		return m.confirmSpec().render(m.confirmField, base.viewKeys(), width, height, popupMedium, m.dialogOffset, m.detailExtra())
 	}
 	return m.viewList()
 }
 
-// rows is how many list rows fit: borders, filter, column header and status.
-func (m usersModel) rows() int {
-	_, height := m.size()
-	return max(1, height-6) // borders, title rows, header and its rule
+// listRows is how many users show: the panel's body less the filter line,
+// the column header and its rule.
+func (m usersModel) listRows() int {
+	width, height := m.size()
+	return max(1, m.listChrome(width).bodyRows(height)-len(m.listHead())-2)
+}
+
+// listChrome is the users list panel without its body: its title, status
+// and pinned notice.
+func (m usersModel) listChrome(width int) panel {
+	p := panel{tabs: []string{"Managed users"}, keepLast: true, status: m.messageStatus()}
+	if len(m.items) > 0 || m.messageErr() == nil {
+		p.notice = denialNotice(m.listErr(), "", innerWidth(width), m.detailsKey())
+	}
+	return p
+}
+
+// listHead is the lines above the users table: the filter, when set.
+func (m usersModel) listHead() []string {
+	if line := filterLine(m.filter, len(m.userIndices()), len(m.items)); line != "" {
+		return []string{line}
+	}
+	return nil
 }
 
 func (m usersModel) viewList() string {
 	width, height := m.size()
 	inner := innerWidth(width)
-	p := panel{tabs: []string{"Managed users"}, keepLast: true, status: m.messageStatus()}
-	if len(m.items) > 0 || m.messageErr() == nil {
-		p.notice = m.userNotice(m.messageErr(), width)
-	}
-	p.hints = filterHints(m.filter)
+	p := m.listChrome(width)
+	p.hints = filterHints(m.filter.active)
 	if p.hints == nil {
-		p.hints = []keyHint{{"Enter", "open"}, {"c", "create"}, {"e", "permission"}, {"a", "assign"}, {"K", "keys"}, {"x", "delete"}, {"/", "filter"}, {"R", "refresh policies"}, {"?", "commands"}}
-		p.hints = permittedHints(p.hints, screenIDUsers, m.record, "", "")
+		p.hints = screenHints(screenIDUsers, m.record, "", "", "enter", "c", "e", "a", "K", "x", "/", "R")
 	}
 	if m.loading {
 		p.lines = []string{"Loading users..."}
@@ -1359,14 +1362,12 @@ func (m usersModel) viewList() string {
 	}
 	indices := m.userIndices()
 	p.right = plural(len(m.items), "user")
-	if line := filterLine(m.filter, len(indices), len(m.items)); line != "" {
-		p.lines = append(p.lines, line)
-	}
+	p.lines = m.listHead()
 	if len(indices) == 0 {
 		switch {
 		case len(m.items) == 0 && isDenial(m.messageErr()):
 			p.lines = append(p.lines, "")
-			p.lines = append(p.lines, noticeLinesHint(noticeTitle, denialLines(m.messageErr(), "Managed users can't be shown."), inner, m.detailsKey())...)
+			p.lines = append(p.lines, denialNotice(m.listErr(), "Managed users can't be shown.", inner, m.detailsKey())...)
 			p.lines = append(p.lines, "", "  Press r to retry.")
 		case len(m.items) == 0 && m.messageErr() != nil:
 			p.lines = append(p.lines, "", "  User list is unavailable. Press r to retry.")
@@ -1383,7 +1384,7 @@ func (m usersModel) viewList() string {
 	}
 	nameWidth = max(10, min(nameWidth, inner-2-2-7-2-10))
 	p.lines = append(p.lines, tableHeader("  "+pad("USERNAME", nameWidth)+"  "+pad("KEYS", 7)+"  CREATED", inner)...)
-	start, end := m.list.window(len(indices), m.rows())
+	start, end := m.list.window(len(indices), m.listRows())
 	for row := start; row < end; row++ {
 		u := m.items[indices[row]]
 		count := "Unknown"
@@ -1392,7 +1393,7 @@ func (m usersModel) viewList() string {
 		}
 		cells := pad(middleTruncate(u.label(), nameWidth), nameWidth) + "  " + pad(count, 7) + "  "
 		if row == m.list.cursor {
-			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+cells+u.created, inner)))
+			p.lines = append(p.lines, cursorRow(cells+u.created, inner))
 			continue
 		}
 		p.lines = append(p.lines, "  "+cells+dimStyle.Render(u.created))
@@ -1400,14 +1401,50 @@ func (m usersModel) viewList() string {
 	return p.render(width, height)
 }
 
+// accessRows is how many grants show on a user's bucket access: the
+// panel's body less the lines above the table, the header and its rule.
+func (m usersModel) accessRows() int {
+	width, height := m.size()
+	return max(1, m.detailChrome("Bucket access", width).bodyRows(height)-len(m.accessHead(innerWidth(width)))-2)
+}
+
+// keyRows is how many keys show: the panel's body less the column header
+// and its rule.
+func (m usersModel) keyRows() int {
+	width, height := m.size()
+	return max(1, m.detailChrome("Access keys", width).bodyRows(height)-2)
+}
+
+// detailChrome is a user's bucket access or keys panel without its body:
+// its title, status and pinned notice.
+func (m usersModel) detailChrome(title string, width int) panel {
+	return panel{tabs: []string{title + " · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: denialNotice(m.detailErr(), "", innerWidth(width), m.detailsKey())}
+}
+
+// accessHead is the lines above a user's bucket access table: the
+// customised-policy notice and the filter, when they show.
+func (m usersModel) accessHead(inner int) []string {
+	var head []string
+	if m.customisedPolicy() {
+		head = append(head, noticeLines("Customised policy", []string{
+			"This user's s3m policy was changed outside s3m, so s3m won't edit it.",
+			"Edit it in IAM. The grants s3m wrote are listed below.",
+		}, inner-2, "")...)
+		head = append(head, "")
+	}
+	if line := filterLine(m.detailFilter, len(m.accessIndices()), len(m.detailAccess)); line != "" {
+		head = append(head, line)
+	}
+	return head
+}
+
 func (m usersModel) viewDetail() string {
 	width, height := m.size()
 	inner := innerWidth(width)
-	p := panel{tabs: []string{"Bucket access · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr(), width)}
-	p.hints = filterHints(m.detailFilter)
+	p := m.detailChrome("Bucket access", width)
+	p.hints = filterHints(m.detailFilter.active)
 	if p.hints == nil {
-		p.hints = []keyHint{{"e", "edit"}, {"a", "add"}, {"x", "remove"}, {"K", "keys"}, {"/", "filter"}, {"Esc", "back"}, {"?", "commands"}}
-		p.hints = permittedHints(p.hints, screenIDUserAccess, m.record, "", "")
+		p.hints = screenHints(screenIDUserAccess, m.record, "", "", "e", "a", "x", "K", "/", "esc")
 	}
 	if m.detailLoading {
 		p.lines = []string{"Loading access..."}
@@ -1415,22 +1452,15 @@ func (m usersModel) viewDetail() string {
 	}
 	if !m.detailKnown && m.detailAccess == nil {
 		p.lines = []string{"", "  Current bucket access is unavailable. Press r to retry."}
-		p.hints = permittedHints([]keyHint{{"r", "retry"}, {"K", "keys"}, {"Esc", "back"}, {"?", "commands"}}, screenIDUserAccess, m.record, "", "")
+		p.hints = permitted([]gatedHint{{keyHint{"r", "retry"}, capNone}, hintFor(screenIDUserAccess, "K"), hintFor(screenIDUserAccess, "esc"), commandsHint}, m.record, "", "")
 		return p.render(width, height)
 	}
 	if m.customisedPolicy() {
-		p.hints = []keyHint{{"K", "keys"}, {"/", "filter"}, {"Esc", "back"}, {"?", "commands"}}
-		p.lines = append(p.lines, noticeLines("Customised policy", []string{
-			"This user's s3m policy was changed outside s3m, so s3m won't edit it.",
-			"Edit it in IAM. The grants s3m wrote are listed below.",
-		}, inner-2)...)
-		p.lines = append(p.lines, "")
+		p.hints = screenHints(screenIDUserAccess, m.record, "", "", "K", "/", "esc")
 	}
 	indices := m.accessIndices()
 	p.right = plural(len(m.detailAccess), "bucket")
-	if line := filterLine(m.detailFilter, len(indices), len(m.detailAccess)); line != "" {
-		p.lines = append(p.lines, line)
-	}
+	p.lines = m.accessHead(inner)
 	if len(indices) == 0 {
 		p.lines = append(p.lines, "", "  No matching bucket access. Press a to add access.")
 		return p.render(width, height)
@@ -1441,12 +1471,12 @@ func (m usersModel) viewDetail() string {
 	}
 	nameWidth = max(10, min(nameWidth, inner-2-2-26))
 	p.lines = append(p.lines, tableHeader("  "+pad("BUCKET", nameWidth)+"  PERMISSION", inner)...)
-	start, end := m.accessList.window(len(indices), m.rows())
+	start, end := m.accessList.window(len(indices), m.accessRows())
 	for row := start; row < end; row++ {
 		a := m.detailAccess[indices[row]]
 		cells := pad(middleTruncate(clean(a.Bucket), nameWidth), nameWidth) + "  " + permissionLabel(a.Permission)
 		if row == m.accessList.cursor {
-			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+cells, inner)))
+			p.lines = append(p.lines, cursorRow(cells, inner))
 			continue
 		}
 		p.lines = append(p.lines, "  "+cells)
@@ -1462,11 +1492,8 @@ func (m usersModel) newUserFrame() popupFrame {
 	inner := popupInner(popupMedium, width)
 	f := popupFrame{title: "New user", steps: 4, size: popupMedium, keepLast: true, cursor: -1, offset: m.dialogOffset}
 	notice := func() []string {
-		if lines := m.userNotice(m.messageErr(), dialogWidth(width, 72)); lines != nil {
+		if lines := m.dialogStatus(m.listErr(), m.message, inner); lines != nil {
 			return append([]string{""}, lines...)
-		}
-		if status := m.messageStatus(); status != "" {
-			return []string{"", status}
 		}
 		return nil
 	}
@@ -1487,27 +1514,20 @@ func (m usersModel) newUserFrame() popupFrame {
 		f.hints = m.pickerHints()
 	case usersCreatePerm:
 		f.step = 3
-		f.lines = []string{"User: " + clean(strings.TrimSpace(m.nameInput.Value())), "Bucket: " + clean(m.pendingBucket), "", "Choose the access:"}
-		for _, line := range strings.Split(strings.TrimSuffix(permissionChoices(), "\n"), "\n") {
-			if p, ok := permissionKey(line[1:2]); ok && p == m.pendingPermission {
-				f.lines = append(f.lines, rowSelectedStyle.Render(pad("▸ "+line, inner)))
-				continue
-			}
-			f.lines = append(f.lines, "  "+line)
-		}
-		f.hints = []keyHint{{"1/2/3", "choose"}, {"Esc", "back"}}
+		f.lines = permissionPicker(strings.TrimSpace(m.nameInput.Value()), m.pendingBucket, "", m.pendingPermission, inner)
+		f.hints = permissionHints
 	case usersCreateReview:
 		f.step = 4
 		f.lines = append(f.lines, "Review the new user:", "")
-		f.lines = append(f.lines, kvBlock([]kv{{"Username", clean(m.nameInput.Value())}, {"Bucket", clean(m.pendingBucket)}, {"Access", permissionLabel(m.pendingPermission)}})...)
+		f.lines = append(f.lines, kvBlock([]kv{{"Username", clean(m.nameInput.Value())}, {"Bucket", clean(m.pendingBucket)}, {"Access", permissionLabel(m.pendingPermission)}}, inner)...)
 		f.lines = append(f.lines, "", dimStyle.Render("Creates the IAM user, its s3m policy and one access key."))
-		f.hints = []keyHint{{"Enter", "Create user"}, {"Esc", "back"}}
+		f.hints = []keyHint{{"Enter", "create user"}, {"Esc", "back"}}
 		if m.partialCreate {
 			f.lines = append(f.lines, "", "Creation stopped after creating the user.", "Review the existing user in IAM.", "Do not repeat Create.")
 			f.hints = []keyHint{{"Esc", "back"}}
 		}
 		if m.mutation.running {
-			f.hints = []keyHint{{"Esc", "cancel and wait"}}
+			f.hints = cancelWaitHints
 		}
 		f.lines = append(f.lines, notice()...)
 	}
@@ -1530,21 +1550,11 @@ func (m usersModel) pickerHead(create bool, inner int) []string {
 		who = "Choose a bucket for " + clean(strings.TrimSpace(m.nameInput.Value()))
 	}
 	head := []string{dimStyle.Render(middleTruncate(who, inner))}
-	if err := m.messageErr(); create && err != nil {
-		if isDenial(err) {
-			head = append(head, noticeLinesHint(noticeTitle, denialLines(err, ""), inner, m.detailsKey())...)
-		} else if line := strings.TrimSuffix(m.errorNotice(m.messageText(), err), "\n"); line != "" {
-			head = append(head, truncate(line, inner))
-		}
+	if create {
+		head = append(head, errorLines(m.listErr(), "", inner, m.detailsKey())...)
 	}
-	if err := m.errs.get(errUserPicker); err != nil {
-		if isDenial(err) {
-			head = append(head, noticeLinesHint(noticeTitle, denialLines(err, ""), inner, m.detailsKey())...)
-		} else {
-			head = append(head, truncate(strings.TrimSuffix(m.errorNotice("Error: "+errorLine(err), err), "\n"), inner))
-		}
-	}
-	return append(head, strings.TrimSuffix(m.pickerFilter.view(len(m.bucketIndices()), len(m.availableBuckets)), "\n"))
+	head = append(head, errorLines(m.errs.get(errUserPicker), "", inner, m.detailsKey())...)
+	return append(head, m.pickerFilter.view(len(m.bucketIndices()), len(m.availableBuckets)))
 }
 
 // pickerRows is how many buckets show in a bucket picker popup.
@@ -1576,7 +1586,7 @@ func (m usersModel) bucketPickerLines(create bool) []string {
 		b := m.availableBuckets[indices[row]]
 		line := pad(middleTruncate(b.label(), nameWidth), nameWidth) + "  " + clean(b.region)
 		if row == m.picker.cursor {
-			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+line, inner)))
+			lines = append(lines, cursorRow(line, inner))
 			continue
 		}
 		lines = append(lines, "  "+line)
@@ -1586,7 +1596,7 @@ func (m usersModel) bucketPickerLines(create bool) []string {
 
 // pickerHints are a bucket picker's keys.
 func (m usersModel) pickerHints() []keyHint {
-	if hints := filterHints(m.pickerFilter); hints != nil {
+	if hints := filterHints(m.pickerFilter.active); hints != nil {
 		return hints
 	}
 	if m.loading || m.detailLoading {
@@ -1601,8 +1611,9 @@ func (m usersModel) addAccessFrame() popupFrame {
 	f := popupFrame{title: "Add bucket access", step: 1, steps: 2, size: popupMedium, keepLast: true, cursor: -1}
 	if m.mode == usersDetailPickPerm {
 		f.step = 2
-		f.lines = append([]string{"User: " + clean(m.detailUser), "Bucket: " + clean(m.pendingBucket), ""}, strings.Split(strings.TrimSuffix(permissionChoices(), "\n"), "\n")...)
-		f.hints = []keyHint{{"1/2/3", "choose"}, {"Esc", "back"}}
+		width, _ := m.size()
+		f.lines = permissionPicker(m.detailUser, m.pendingBucket, "", "", popupInner(popupMedium, width))
+		f.hints = permissionHints
 		return f
 	}
 	f.lines = m.bucketPickerLines(false)
@@ -1610,18 +1621,26 @@ func (m usersModel) addAccessFrame() popupFrame {
 	return f
 }
 
-// detailDialog is the permission choice over the access list.
-func (m usersModel) detailDialog() (title, body, footer string) {
-	return "Choose permission", "Bucket: " + clean(m.pendingBucket) + "\nCurrent: " + permissionLabel(m.pendingOld) + "\n\n" + strings.TrimSuffix(permissionChoices(), "\n"), "1/2/3: choose  esc: back"
+// editPermissionFrame changes a grant: the permission choice over the
+// access list.
+func (m usersModel) editPermissionFrame() popupFrame {
+	width, _ := m.size()
+	return popupFrame{title: "Change access", size: popupMedium, keepLast: true, cursor: -1, offset: m.dialogOffset,
+		lines: permissionPicker(m.detailUser, m.pendingBucket, m.pendingOld, "", popupInner(popupMedium, width)), hints: permissionHints}
 }
 
-// detailExtra is the status and notice under a users dialog.
+// detailExtra is the status or failure under a user's access or keys
+// dialog.
 func (m usersModel) detailExtra() string {
-	extra := ""
-	if status := m.detailStatus(); status != "" {
-		extra += "\n\n" + status
+	width, _ := m.size()
+	err := m.detailErr()
+	if m.customisedPolicy() {
+		err = nil // shown as the customised-policy notice on the screen
 	}
-	return extra + m.userDialogNotice(m.detailErr())
+	if lines := m.dialogStatus(err, m.detailMessage, popupInner(popupMedium, width)); lines != nil {
+		return "\n\n" + strings.Join(lines, "\n")
+	}
+	return ""
 }
 
 // confirmSpec is the confirmation the current mode asks for.
@@ -1636,12 +1655,13 @@ func (m usersModel) confirmSpec() confirmSpec {
 			fmt.Sprintf("Re-apply current access for %s", plural(len(m.items), "managed user")),
 			"(adds self-read). Each user's access stays the same."}}
 	case usersDetailReview, usersDetailConfirmRemove:
-		lines := []string{"User: " + clean(m.detailUser), "Bucket: " + clean(m.pendingBucket), "Current: " + permissionLabel(m.pendingOld)}
+		width, _ := m.size()
+		rows := []kv{{"User", clean(m.detailUser)}, {"Bucket", clean(m.pendingBucket)}, {"Current", permissionLabel(m.pendingOld)}}
 		if m.mode == usersDetailConfirmRemove || m.pendingAction == accessRemove {
-			lines = append(lines, "Requested: Remove bucket access")
-			return confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: lines}
+			rows = append(rows, kv{"Requested", "Remove bucket access"})
+			return confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: kvBlock(rows, popupInner(popupMedium, width))}
 		}
-		lines = append(lines, "Requested: "+permissionLabel(m.pendingPermission))
+		lines := kvBlock(append(rows, kv{"Requested", permissionLabel(m.pendingPermission)}), popupInner(popupMedium, width))
 		if m.pendingAction == accessAdd {
 			// A new grant is safe: a review is enough.
 			return confirmSpec{tier: confirm.Review, title: "Grant access", action: "Grant access", lines: lines}
@@ -1682,21 +1702,11 @@ func (m usersModel) keyDialogBody() string {
 	return s
 }
 
-// userDialogNotice is a permission notice inside a 64-column dialog, or "".
-func (m usersModel) userDialogNotice(err error) string {
-	width, _ := m.size()
-	lines := m.userNotice(err, dialogWidth(width, 64))
-	if lines == nil {
-		return ""
-	}
-	return "\n\n" + strings.Join(lines, "\n")
-}
-
 func (m usersModel) viewKeys() string {
 	width, height := m.size()
 	inner := innerWidth(width)
-	p := panel{tabs: []string{"Access keys · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr(), width),
-		hints: permittedHints([]keyHint{{"c", "create key"}, {"t", "toggle active"}, {"x", "delete"}, {"r", "refresh"}, {"Esc", "back"}, {"?", "commands"}}, screenIDUserKeys, m.record, "", "")}
+	p := m.detailChrome("Access keys", width)
+	p.hints = screenHints(screenIDUserKeys, m.record, "", "", "c", "t", "x", "r", "esc")
 	if m.keyLoading {
 		p.lines = []string{"Loading keys..."}
 		return p.render(width, height)
@@ -1708,7 +1718,7 @@ func (m usersModel) viewKeys() string {
 	p.right = plural(len(m.keys), "key")
 	idWidth := max(12, min(24, inner-2-2-10-2-10))
 	p.lines = tableHeader("  "+pad("KEY ID", idWidth)+"  "+pad("STATUS", 10)+"  CREATED", inner)
-	start, end := m.keyList.window(len(m.keys), m.rows())
+	start, end := m.keyList.window(len(m.keys), m.keyRows())
 	for row := start; row < end; row++ {
 		key := m.keys[row]
 		id, status := clean(key.AccessKeyID), clean(key.Status)
@@ -1724,7 +1734,7 @@ func (m usersModel) viewKeys() string {
 		}
 		created := key.CreateDate.Format("2006-01-02")
 		if row == m.keyList.cursor {
-			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+pad(id, idWidth)+"  "+pad(ansi.Strip(stateDot(state))+" "+status, 10)+"  "+created, inner)))
+			p.lines = append(p.lines, cursorRow(pad(id, idWidth)+"  "+pad(ansi.Strip(stateDot(state))+" "+status, 10)+"  "+created, inner))
 			continue
 		}
 		p.lines = append(p.lines, "  "+pad(id, idWidth)+"  "+stateDot(state)+" "+pad(status, 8)+"  "+dimStyle.Render(created))
@@ -1753,18 +1763,17 @@ func (m usersModel) credentialsFrame() popupFrame {
 	if m.creds.revealed {
 		secret = m.creds.secretKey
 	}
-	lines := kvBlock([]kv{{"User", clean(m.creds.username)}, {"Access key ID", clean(m.creds.accessKeyID)}, {"Secret", secret}})
+	lines := kvBlock([]kv{{"User", clean(m.creds.username)}, {"Access key ID", clean(m.creds.accessKeyID)}, {"Secret", secret}}, 0)
 	lines = append(lines, "", warningStyle.Render("Save this secret now. It cannot be retrieved later."))
 	if m.creds.returnKeys {
 		lines = append(lines, "Existing keys remain active. Update applications first.")
 	}
-	for _, line := range []string{strings.TrimSuffix(m.errorNotice(m.creds.saveLine(), m.creds.saveErr), "\n"), strings.TrimSuffix(m.notice(m.creds.message, false), "\n")} {
-		if line != "" {
-			lines = append(lines, strings.Split(wrapPopupText(line, inner), "\n")...)
-		}
+	lines = append(lines, errorLines(m.creds.saveErr, "", inner, m.detailsKey())...)
+	if m.creds.message != "" {
+		lines = append(lines, wrap(successStyle.Render(clean(m.creds.message)), inner)...)
 	}
 	if m.creds.saved {
-		lines = append(lines, strings.Split(wrapPopupText("Saved: "+clean(m.creds.savePath), inner), "\n")...)
+		lines = append(lines, wrap("Saved: "+clean(m.creds.savePath), inner)...)
 	}
 	f := popupFrame{title: "New credentials", size: popupMedium, tone: popupWarn, keepLast: true, cursor: -1, offset: m.dialogOffset,
 		hints: []keyHint{{"v", "reveal"}, {"c", "copy"}, {"s", "save"}, {"a", "captured"}, {"Enter", "done"}}}
@@ -1774,7 +1783,7 @@ func (m usersModel) credentialsFrame() popupFrame {
 	switch {
 	case m.creds.confirmExit:
 		lines = append(lines, "", warningStyle.Render(secretGoneWarning+" Leave without saving?"), "Confirm you captured the secret before leaving.")
-		f.hints = []keyHint{{"a", "I captured it, close"}, {"Esc", "stay"}}
+		f.hints = []keyHint{{"a", "close, I saved it"}, {"Esc", "stay"}}
 	case m.creds.editingPath:
 		m.creds.pathInput.Width = max(8, inner-4)
 		lines = append(lines, "", "Save to a new file (existing files stay unchanged):", m.creds.pathInput.View())
@@ -1784,7 +1793,7 @@ func (m usersModel) credentialsFrame() popupFrame {
 			f.hints = discardHints
 		}
 	case !m.creds.saved:
-		lines = append(lines, strings.Split(wrapPopupText("Save destination: "+clean(m.creds.savePath), inner), "\n")...)
+		lines = append(lines, wrap("Save destination: "+clean(m.creds.savePath), inner)...)
 	}
 	if m.creds.warned && !m.creds.confirmExit && !m.creds.editingPath {
 		f.status = warningStyle.Render(secretGoneWarning + " Press Enter to close.")

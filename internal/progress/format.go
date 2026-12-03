@@ -2,55 +2,43 @@ package progress
 
 import (
 	"fmt"
-	"strings"
 	"time"
 )
 
-// FormatRate formats bytes/s into a human-readable string like "12.3 MB/s".
-// Zero and negative values render as "—/s".
+// FormatBytes is a byte count in binary units, "512 B" or "54.1 MiB" up
+// to TiB. It divides by 1024, so the units are KiB, MiB, GiB and TiB: a
+// "MB" would read as the 4.9% smaller decimal megabyte. It is the one
+// size format of the TUI and the CLI.
+func FormatBytes(n int64) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+	return scaled(float64(n))
+}
+
+// FormatRate is bytes/s in the units of FormatBytes, such as
+// "12.3 MiB/s". Zero and negative values render as "—/s".
 func FormatRate(bps float64) string {
 	if bps <= 0 {
 		return "—/s"
 	}
-	const (
-		kb = 1 << 10
-		mb = 1 << 20
-		gb = 1 << 30
-	)
-	switch {
-	case bps >= gb:
-		return fmt.Sprintf("%.1f GB/s", bps/gb)
-	case bps >= mb:
-		return fmt.Sprintf("%.1f MB/s", bps/mb)
-	case bps >= kb:
-		return fmt.Sprintf("%.1f KB/s", bps/kb)
-	default:
+	if bps < 1024 {
 		return fmt.Sprintf("%.0f B/s", bps)
 	}
+	return scaled(bps) + "/s"
 }
 
-// ParseRateBytesPerSec is the inverse of FormatRate, used so the ETA
-// calculation can be driven by the displayed rate rather than a raw float.
-// Returns 0 on unparseable input or the em-dash placeholder.
-func ParseRateBytesPerSec(r string) float64 {
-	if r == "—/s" || r == "" {
-		return 0
+// scaled is v (at least 1024) in the largest binary unit that keeps it
+// at 1 or more, to one decimal.
+func scaled(v float64) string {
+	units := []string{"KiB", "MiB", "GiB", "TiB"}
+	for i, unit := range units {
+		v /= 1024
+		if v < 1024 || i == len(units)-1 {
+			return fmt.Sprintf("%.1f %s", v, unit)
+		}
 	}
-	var val float64
-	var unit string
-	if _, err := fmt.Sscanf(r, "%f %s", &val, &unit); err != nil {
-		return 0
-	}
-	switch {
-	case strings.HasPrefix(unit, "GB"):
-		return val * (1 << 30)
-	case strings.HasPrefix(unit, "MB"):
-		return val * (1 << 20)
-	case strings.HasPrefix(unit, "KB"):
-		return val * (1 << 10)
-	default:
-		return val
-	}
+	return ""
 }
 
 // FormatDuration renders a duration as "1h23m", "4m12s", or "45s".

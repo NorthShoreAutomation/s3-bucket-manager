@@ -10,10 +10,9 @@ s3m dev                                                          demo-uploader �
 │                                                                                                  │
 │ STORAGE                                                                                          │
 │   ╭─┤ Not permitted ├──────────────────────────────────────────────────────────────────────────╮ │
-│   │ Storage statistics aren't available with this key.                                         │ │
-│   │ Needs cloudwatch:GetMetricStatistics                                                       │ │
+│   │ Read bucket statistics not permitted: needs cloudwatch:GetMetricStatistics.                │ │
 │   │ Object count and size are unknown.                                                         │ │
-│   ╰────────────────────────────────────────────────────────────────────────────────────────────╯ │
+│   ╰─ ! details ────────────────────────────────────────────────────────────────────────────────╯ │
 │                                                                                                  │
 │ YOUR KEY                                                                                         │
 │   Profile   dev-profile                                                                          │
@@ -27,4 +26,5 @@ s3m dev                                                          demo-uploader �
 │     New folder             unknown                                                               │
 │     Delete                 unknown                                                               │
 │     Read public settings   unknown                                                               │
+│     Change public access   unknown                                                               │
 ╰─ Tab files ─ r refresh ─ Esc back ─ ? commands ──────────────────────────────────────────────────╯

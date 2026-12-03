@@ -14,9 +14,10 @@ func TestFormatRate(t *testing.T) {
 		{"zero", 0, "—/s"},
 		{"negative", -1, "—/s"},
 		{"bytes", 512, "512 B/s"},
-		{"kilobytes", 2048, "2.0 KB/s"},
-		{"megabytes", 5 * (1 << 20), "5.0 MB/s"},
-		{"gigabytes", 3 * (1 << 30), "3.0 GB/s"},
+		{"kibibytes", 2048, "2.0 KiB/s"},
+		{"mebibytes", 5 * (1 << 20), "5.0 MiB/s"},
+		{"gibibytes", 3 * (1 << 30), "3.0 GiB/s"},
+		{"tebibytes", 2 * (1 << 40), "2.0 TiB/s"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -48,26 +49,23 @@ func TestFormatDuration(t *testing.T) {
 	}
 }
 
-func TestParseRateBytesPerSecRoundTrip(t *testing.T) {
-	tests := []float64{512, 2048, 5 * (1 << 20), 3 * (1 << 30)}
-	for _, bps := range tests {
-		got := ParseRateBytesPerSec(FormatRate(bps))
-		// Allow 5% slack since FormatRate truncates to 1 decimal.
-		diff := got - bps
-		if diff < 0 {
-			diff = -diff
+// Sizes divide by 1024, so they carry the binary (IEC) unit names, up to
+// TiB.
+func TestFormatBytes(t *testing.T) {
+	for _, c := range []struct {
+		bytes int64
+		want  string
+	}{
+		{0, "0 B"},
+		{1023, "1023 B"},
+		{1024, "1.0 KiB"},
+		{54 * 1024 * 1024, "54.0 MiB"},
+		{3 << 30, "3.0 GiB"},
+		{2 << 40, "2.0 TiB"},
+		{3 << 50, "3072.0 TiB"},
+	} {
+		if got := FormatBytes(c.bytes); got != c.want {
+			t.Errorf("FormatBytes(%d) = %q, want %q", c.bytes, got, c.want)
 		}
-		if diff/bps > 0.05 {
-			t.Errorf("round-trip %v -> %q -> %v drift exceeds 5%%", bps, FormatRate(bps), got)
-		}
-	}
-}
-
-func TestParseRateBytesPerSecEmpty(t *testing.T) {
-	if ParseRateBytesPerSec("") != 0 {
-		t.Errorf("expected 0 for empty input")
-	}
-	if ParseRateBytesPerSec("—/s") != 0 {
-		t.Errorf("expected 0 for em-dash placeholder")
 	}
 }

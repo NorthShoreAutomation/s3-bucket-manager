@@ -16,7 +16,7 @@ s3m dev                                               demo-uploader · 1 bucket 
 │             │                                                                      │             │
 │             │ Type demo-uploader to confirm:                                       │             │
 │             │ >                                                                    │             │
-│             ╰─ Enter: Delete user  Esc: Cancel ────────────────────────────────────╯             │
+│             ╰─ Enter delete user ─ Esc cancel ─────────────────────────────────────╯             │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

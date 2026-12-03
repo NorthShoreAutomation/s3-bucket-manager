@@ -9,6 +9,8 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/dcorbell/s3m/internal/progress"
 )
 
 type localFileItem struct {
@@ -79,11 +81,8 @@ func (fp filePickerModel) applyFilter() filePickerModel {
 // visibleRows is how many entries fit in the picker's popup: its body less
 // the path, the filter, the column header and its rule.
 func (fp filePickerModel) visibleRows() int {
-	height := fp.height
-	if height <= 0 {
-		height = 23
-	}
-	return max(1, bodyRows(popupLarge, fp.width, height, false)-4)
+	width, height := bodySize(fp.width, fp.height)
+	return max(1, bodyRows(popupLarge, width, height, false)-4)
 }
 func (fp filePickerModel) update(msg tea.KeyMsg) (filePickerModel, tea.Cmd, string) {
 	if fp.pathActive {
@@ -196,7 +195,7 @@ func (fp filePickerModel) lines(inner int) []string {
 		lines = append(lines, fmt.Sprintf("Filter: %s  (%d of %d)", clean(fp.filter), len(fp.items), len(fp.allItems)))
 	}
 	if fp.err != nil {
-		return append(lines, "", errorStyle.Render(truncate("Cannot read folder: "+clean(fp.err.Error()), width)))
+		return append(lines, "", errorStyle.Render(truncate("Cannot read folder: "+errorLine(fp.err), width)))
 	}
 	if len(fp.items) == 0 {
 		if fp.filter != "" {
@@ -212,14 +211,14 @@ func (fp filePickerModel) lines(inner int) []string {
 	for i := offset; i < end; i++ {
 		item := fp.items[i]
 		name := clean(item.name)
-		size := formatSize(item.size)
+		size := progress.FormatBytes(item.size)
 		if item.isDir {
 			name += "/"
 			size = "Folder"
 		}
 		row := pad(middleTruncate(name, nameWidth), nameWidth) + "  " + padRight(size, 10)
 		if i == cursor {
-			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+row, width)))
+			lines = append(lines, cursorRow(row, width))
 		} else {
 			lines = append(lines, "  "+rowStyle.Render(row))
 		}
@@ -233,7 +232,7 @@ func (fp filePickerModel) hints() []keyHint {
 	case fp.pathActive:
 		return []keyHint{{"Enter", "go"}, {"Esc", "cancel path"}}
 	case fp.filterActive:
-		return []keyHint{{"Enter", "keep results"}, {"Esc", "clear filter"}}
+		return filterHints(true)
 	case fp.err != nil:
 		return []keyHint{{"p", "enter path"}, {"←", "parent"}, {"Esc", "cancel"}}
 	}

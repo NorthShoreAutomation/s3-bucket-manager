@@ -84,10 +84,10 @@ func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
 	}
 	cases := []modeCase{
 		{usersList, "Enter open"}, {usersCreate, "New username:"}, {usersCreateBuckets, "Enter select"},
-		{usersCreatePerm, "1/2/3 choose"}, {usersCreateReview, "Create user"}, {usersConfirmDelete, "Delete user"},
+		{usersCreatePerm, "1/2/3 choose"}, {usersCreateReview, "Enter create user"}, {usersConfirmDelete, "Delete user"},
 		{usersShowCreds, "Enter done"}, {usersDetail, "e edit"}, {usersDetailPickBucket, "Enter select"},
-		{usersDetailPickPerm, "1/2/3: choose"}, {usersDetailConfirmRemove, "Enter: Remove access"}, {usersDetailReview, "Enter: Change access"},
-		{usersKeys, "c create key"}, {usersKeyReview, "Enter: Deactivate key"}, {usersKeyDelete, "Enter: Delete key"}, {usersRefreshPolicies, "Enter: Refresh"},
+		{usersDetailPickPerm, "1/2/3 choose"}, {usersDetailConfirmRemove, "Enter remove access"}, {usersDetailReview, "Enter change access"},
+		{usersKeys, "c create key"}, {usersKeyReview, "Enter deactivate key"}, {usersKeyDelete, "Enter delete key"}, {usersRefreshPolicies, "Enter refresh"},
 	}
 	for _, mode := range allUsersModes() {
 		if !slices.ContainsFunc(cases, func(c modeCase) bool { return c.mode == mode }) {
@@ -124,13 +124,13 @@ func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
 		action string
 	}
 	cases := []modeCase{
-		{bucketsList, 0, "Enter open"}, {bucketsCreate, 0, "Enter: Continue"},
-		{bucketsConfirmDeleteNonEmpty, 0, "Enter: Delete bucket"},
-		{bucketDetail, 0, "d download"}, {bucketDetail, 1, "Tab details"}, {bucketDetail, 2, "Tab files"},
-		{bucketDetailAddFolder, 0, "Enter: Create folder"},
-		{bucketDetailConfirm, 0, "Enter: Apply"}, {bucketDetailDeleteFolder, 0, "Enter: Delete folder"},
-		{bucketDetailDeleteSelection, 0, "Enter: Delete"}, {bucketDetailPickUser, 0, "Enter select"},
-		{bucketDetailPickPerm, 0, "Press 1, 2, or 3"}, {bucketDetailConfirmRemoveUser, 1, "Enter: Remove access"},
+		{bucketsList, 0, "Enter open"}, {bucketsCreate, 0, "Enter continue"},
+		{bucketsConfirmDeleteNonEmpty, 0, "Enter delete bucket"},
+		{bucketDetail, 0, "d download"}, {bucketDetail, 1, "Enter edit"}, {bucketDetail, 2, "Tab files"},
+		{bucketDetailAddFolder, 0, "Enter create folder"},
+		{bucketDetailConfirm, 0, "Enter apply"}, {bucketDetailDeleteFolder, 0, "Enter delete folder"},
+		{bucketDetailDeleteSelection, 0, "Enter delete"}, {bucketDetailPickUser, 0, "Enter select"},
+		{bucketDetailPickPerm, 0, "1/2/3 choose"}, {bucketDetailConfirmRemoveUser, 1, "Enter remove access"},
 		{bucketsOpenByName, 0, "Enter open"},
 	}
 	for _, mode := range allBucketModes() {
@@ -168,7 +168,7 @@ func TestCredentialDialogStatesKeepTheirActionsVisible(t *testing.T) {
 					action = "Enter save"
 				case "unsaved-exit":
 					a.users.creds.confirmExit = true
-					action = "a I captured it"
+					action = "a close, I saved it"
 				case "copy-failed":
 					a.users.creds.saveErr = plainError("Copy failed. No clipboard is available.")
 					a.users.creds.message = "The secret remains available. Press c to retry."
@@ -284,7 +284,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 				if !strings.Contains(plain, "Esc ") {
 					t.Fatalf("share screen has no exit action:\n%s", plain)
 				}
-				if stage == shareChoose && !strings.Contains(plain, "> Custom") {
+				if stage == shareChoose && !strings.Contains(plain, "▸ Custom") {
 					t.Fatalf("selected duration is hidden:\n%s", plain)
 				}
 			})

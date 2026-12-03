@@ -101,7 +101,7 @@ func TestPathPopupShowsAndCopiesThePath(t *testing.T) {
 		t.Fatalf("copied %q:\n%s", copied, ansi.Strip(a.View()))
 	}
 	step(&a, key("esc"))
-	if a.buckets.inspectText != "" || strings.Contains(ansi.Strip(a.View()), "Full path") {
+	if a.buckets.inspectPath != "" || strings.Contains(ansi.Strip(a.View()), "Full path") {
 		t.Fatal("Esc closes the path popup")
 	}
 }
@@ -239,7 +239,7 @@ func TestAssignUserIsAListThenPermissionInOnePopup(t *testing.T) {
 	}
 	view := a.View()
 	assertPopupOver(t, view, "Assign user · 2/2", "Access")
-	if text := strings.Join(popupLines(t, view, "Assign user"), " "); !strings.Contains(text, "User: reviewer") || !strings.Contains(text, "[1] Read") {
+	if text := strings.Join(popupLines(t, view, "Assign user"), " "); !hasRow(text, "User", "reviewer") || !strings.Contains(text, "[1] Read") {
 		t.Fatalf("step 2:\n%s", ansi.Strip(view))
 	}
 	// Esc steps back to the list, cursor kept.
@@ -411,7 +411,7 @@ func TestCredentialsPopupRevealCopyAndSave(t *testing.T) {
 	step(&a, key("n"))
 	step(&a, key("enter"))
 	if !a.users.creds.saved || a.users.creds.savePath != path {
-		t.Fatalf("save failed: %q", a.users.creds.saveLine())
+		t.Fatalf("save failed: %q", shownLine(a.users.creds.saveErr))
 	}
 	step(&a, key("enter"))
 	if a.users.mode != usersList || a.users.creds.secretKey != "" {
@@ -560,7 +560,7 @@ func TestShareChoiceStaysInViewOnASmallTerminal(t *testing.T) {
 	for range 3 {
 		step(&a, key("j"))
 	}
-	if !strings.Contains(ansi.Strip(a.View()), "> Custom") {
+	if !strings.Contains(ansi.Strip(a.View()), "▸ Custom") {
 		t.Fatalf("the chosen duration scrolled out of view:\n%s", ansi.Strip(a.View()))
 	}
 }
@@ -575,6 +575,75 @@ func TestTransferReviewKeepsPathsOnOneLine(t *testing.T) {
 	for _, line := range strings.Split(text, "\n") {
 		if strings.TrimSpace(strings.Trim(line, "│ ")) == "zip" {
 			t.Fatalf("path wrapped mid-name:\n%s", text)
+		}
+	}
+}
+
+// A source URL too long for the review wraps under the value column, so
+// "From" keeps the URL's start on its line and the URL reads whole.
+func TestURLReviewWrapsALongSourceUnderItsValue(t *testing.T) {
+	// A presigned-style link with fake values only.
+	url := "https://example-bucket.s3.us-east-1.amazonaws.com/exports/2026-11-2_ACM_v1.zip" +
+		"?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=EXAMPLEKEYID%2F20261202%2Fus-east-1%2Fs3%2Faws4_request" +
+		"&X-Amz-Date=20261202T000000Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=0000000000000000fake"
+	for _, width := range []int{80, 100, 160} {
+		a := layoutApp(width, 30)
+		urlScene(&a, url)
+		tag := "\"etag\""
+		step(&a, urlUploadResolvedMsg{ID: a.buckets.urlUpload.id, resolved: httpcopy.Resolved{URL: url, Key: "clients/acme/2026-11-2_ACM_v1.zip", BytesTotal: 56728371}, condition: &tag})
+		lines := strings.Split(ansi.Strip(a.View()), "\n")
+		from := -1
+		for i, line := range lines {
+			if strings.Contains(line, " From ") {
+				from = i
+				break
+			}
+		}
+		if from < 0 {
+			t.Fatalf("no From row at %d:\n%s", width, strings.Join(lines, "\n"))
+		}
+		at := strings.Index(lines[from], "https://")
+		if at < 0 {
+			t.Fatalf("From is alone on its line at %d: %q", width, lines[from])
+		}
+		column := ansi.StringWidth(lines[from][:at])
+		// A row's value ends at the popup's right border.
+		value := func(s string) string { s, _, _ = strings.Cut(s, "│"); return strings.TrimRight(s, " ") }
+		got := value(lines[from][at:])
+		for _, line := range lines[from+1:] {
+			if strings.Contains(line, " To ") {
+				break
+			}
+			cell := ansi.Cut(line, column, ansi.StringWidth(line))
+			if lead := ansi.Cut(line, 0, column); !strings.HasSuffix(lead, strings.Repeat(" ", 6)) {
+				t.Fatalf("continuation not under the value column at %d: %q", width, line)
+			}
+			got += value(cell)
+		}
+		if got != url {
+			t.Fatalf("URL does not read whole at %d:\ngot  %q\nwant %q", width, got, url)
+		}
+	}
+}
+
+// The transfer popup's status fits at realistic sizes and rates: the
+// amounts, the rate and the ETA all show, none cut short.
+func TestTransferProgressFitsTheSmallPopup(t *testing.T) {
+	const gib = 1 << 30
+	for _, size := range [][2]int{{80, 24}, {100, 30}, {160, 40}} {
+		a := layoutApp(size[0], size[1])
+		a.buckets.transferSnap = newProgressFeed(transferProgress{done: gib * 1505 / 10, total: gib * 10239 / 10})
+		a.buckets.transferLabel = "Uploading 2026-11-2_ACM_v1.zip"
+		a.buckets.transferMeter.rate = 105.3 * (1 << 20)
+		a.buckets.transfer = task{running: true, cancel: func() {}}
+		text := strings.Join(popupLines(t, a.View(), "Uploading"), "\n")
+		for _, want := range []string{"150.5 GiB / 1023.9 GiB", "105.3 MiB/s", "ETA 2h21m"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%dx%d: progress lacks %q:\n%s", size[0], size[1], want, text)
+			}
+		}
+		if strings.Contains(text, "…") {
+			t.Errorf("%dx%d: progress cut short:\n%s", size[0], size[1], text)
 		}
 	}
 }

@@ -11,8 +11,8 @@ import (
 
 // confirmSpec is the one confirmation every destructive or access-changing
 // action uses. Its tier says what Enter needs (see internal/confirm): a
-// review, "yes" in any case, or the exact name. The button names the action
-// ("Enter: Delete"), and Esc cancels.
+// review, "yes" in any case, or the exact name. Enter's hint names the
+// action ("Enter delete"), and Esc cancels.
 type confirmSpec struct {
 	tier   confirm.Tier
 	title  string   // the dialog title, e.g. "Delete file"
@@ -91,15 +91,20 @@ func (c confirmSpec) body(f confirmField) string {
 	return strings.Join(lines, "\n")
 }
 
-// footer names the action on the button.
-func (c confirmSpec) footer() string { return "Enter: " + c.action + "  Esc: Cancel" }
+// hints name the action on Enter; Esc cancels.
+func (c confirmSpec) hints() []keyHint {
+	return []keyHint{{"Enter", strings.ToLower(c.action)}, {"Esc", "cancel"}}
+}
 
-// render draws the confirmation over base, with extra (status and notices)
-// under the body.
-func (c confirmSpec) render(f confirmField, base string, width, height, preferred, offset int, extra string) string {
-	// Wrap at word boundaries so names and paths break cleanly.
-	body := wrapWords(c.body(f)+extra, innerWidth(dialogWidth(width, preferred)))
-	return renderDialog(base, panel{tabs: []string{c.title}, footer: c.footer()}, body, width, height, preferred, offset)
+// frame is the confirmation popup, with extra (status and notices) under
+// the body.
+func (c confirmSpec) frame(f confirmField, size popupSize, offset int, extra string) popupFrame {
+	return popupFrame{title: c.title, size: size, body: c.body(f) + extra, hints: c.hints(), offset: offset, cursor: -1, fit: true}
+}
+
+// render draws the confirmation over base.
+func (c confirmSpec) render(f confirmField, base string, width, height int, size popupSize, offset int, extra string) string {
+	return c.frame(f, size, offset, extra).render(base, width, height)
 }
 
 // lastFour is the end of an access key ID that deleting it asks for.

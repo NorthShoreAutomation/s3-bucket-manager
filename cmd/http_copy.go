@@ -15,6 +15,7 @@ import (
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/httpcopy"
 	"github.com/dcorbell/s3m/internal/httpresolve"
+	"github.com/dcorbell/s3m/internal/progress"
 	"github.com/dcorbell/s3m/internal/safetext"
 )
 
@@ -112,25 +113,6 @@ func parseByteSize(s string) (int64, error) {
 	}
 }
 
-// formatBytes renders a byte count as a compact human-readable string.
-func formatBytes(b int64) string {
-	const (
-		gib = 1 << 30
-		mib = 1 << 20
-		kib = 1 << 10
-	)
-	switch {
-	case b >= gib:
-		return fmt.Sprintf("%.1f GiB", float64(b)/gib)
-	case b >= mib:
-		return fmt.Sprintf("%.1f MiB", float64(b)/mib)
-	case b >= kib:
-		return fmt.Sprintf("%.1f KiB", float64(b)/kib)
-	default:
-		return fmt.Sprintf("%d B", b)
-	}
-}
-
 // formatDuration renders a duration in h/m/s form, dropping leading zero components.
 func formatDuration(d time.Duration) string {
 	d = d.Round(time.Second)
@@ -194,7 +176,7 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 			elapsed := now.Sub(startTime)
 			fmt.Fprintf(stderr, "\r\033[K[done] %s  %s  elapsed %s\n",
 				safetext.Clean(p.Filename),
-				formatBytes(p.BytesDone),
+				progress.FormatBytes(p.BytesDone),
 				formatDuration(elapsed),
 			)
 			midLine = false
@@ -240,8 +222,8 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 			// Content-Length unknown — no percent or ETA.
 			fmt.Fprintf(stderr, "\r\033[K[uploading] %s  %s  %s/s",
 				filename,
-				formatBytes(p.BytesDone),
-				formatBytes(speed),
+				progress.FormatBytes(p.BytesDone),
+				progress.FormatBytes(speed),
 			)
 			return
 		}
@@ -259,10 +241,10 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 
 		fmt.Fprintf(stderr, "\r\033[K[uploading] %s  %s / %s (%.1f%%)  %s/s%s",
 			filename,
-			formatBytes(p.BytesDone),
-			formatBytes(p.BytesTotal),
+			progress.FormatBytes(p.BytesDone),
+			progress.FormatBytes(p.BytesTotal),
 			pct,
-			formatBytes(speed),
+			progress.FormatBytes(speed),
 			etaStr,
 		)
 	}

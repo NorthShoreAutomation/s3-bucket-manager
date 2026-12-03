@@ -17,7 +17,7 @@ s3m dev                                               demo-uploader · 1 bucket 
 │             │                                                                      │             │
 │             │ Type yes to confirm:                                                 │             │
 │             │ >                                                                    │             │
-│             ╰─ Enter: Deactivate key  Esc: Cancel ─────────────────────────────────╯             │
+│             ╰─ Enter deactivate key ─ Esc cancel ──────────────────────────────────╯             │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

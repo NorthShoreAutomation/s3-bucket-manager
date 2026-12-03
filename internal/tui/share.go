@@ -2,7 +2,6 @@ package tui
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -313,9 +312,6 @@ func (m shareModel) close() (shareModel, tea.Cmd) {
 	return m, func() tea.Msg { return shareClosedMsg{} }
 }
 
-// View is the share popup on its own, for a body width x height.
-func (m shareModel) View(width, height int) string { return m.frame(width, height).box(width, height) }
-
 // frame is the share popup: the expiry choice, the review, then the link
 // with c to copy.
 func (m shareModel) frame(width, height int) popupFrame {
@@ -324,18 +320,11 @@ func (m shareModel) frame(width, height int) popupFrame {
 	copyStatus := clean(m.copyStatus)
 	f := popupFrame{title: "Share link", size: popupMedium, keepLast: true, cursor: -1}
 	var body string
+	var choices []string // the durations to pick from, under the body
 	switch m.stage {
 	case shareChoose:
-		choices := []string{"1 hour", "24 hours", "7 days", "Custom"}
-		var lines []string
-		for i, choice := range choices {
-			if i == m.choice {
-				lines = append(lines, rowSelectedStyle.Render(pad("> "+choice, inner)))
-				continue
-			}
-			lines = append(lines, "  "+choice)
-		}
-		body = "File:\n" + path + "\n\nChoose how long the link should work:\n" + strings.Join(lines, "\n")
+		choices = choiceLines([]string{"1 hour", "24 hours", "7 days", "Custom"}, m.choice, inner)
+		body = "File:\n" + path + "\n\nChoose how long the link should work:"
 		f.hints = []keyHint{{"↑/↓", "choose"}, {"Enter", "review"}, {"Esc", "cancel"}}
 	case shareCustom:
 		body = "File:\n" + path + "\n\nDuration: " + m.customInput.View() + "\nUse a whole number of minutes, hours, or days. Range: 1m to 7d."
@@ -374,49 +363,33 @@ func (m shareModel) frame(width, height int) popupFrame {
 	if m.downloadDenied && m.stage != shareLink {
 		body = warningStyle.Render(shareDeniedWarning) + "\n\n" + body
 	}
-	if isDenial(m.err) {
-		body = noticeBoxHint(noticeTitle, denialLines(m.err, ""), inner, m.detailsKey()) + "\n\n" + body
-	} else if text := shownLine(m.err); text != "" {
-		line := errorStyle.Render(truncate("Error: "+clean(text), max(1, inner-10)))
-		if hasDetails(m.err) {
-			line += detailsHint(m.detailsKey())
-		}
-		body = line + "\n\n" + body
+	if m.err != nil {
+		body = strings.Join(errorLines(m.err, "", inner, m.detailsKey()), "\n") + "\n\n" + body
 	}
 	if m.discard.asking {
 		f.status = m.discard.status()
 		f.hints = discardHints
 	}
-	f.lines = strings.Split(wrapPopupText(body, inner), "\n")
-	if m.stage == shareChoose {
+	f.lines = wrap(body, inner)
+	if choices != nil {
 		// Keep the chosen duration in view on a short terminal.
-		for i, line := range f.lines {
-			if strings.Contains(line, "> ") {
-				f.cursor = i
-			}
-		}
+		f.cursor = len(f.lines) + m.choice
+		f.lines = append(f.lines, choices...)
 	}
 	return f
 }
 
 func describeShareDuration(duration time.Duration) string {
 	if duration%(24*time.Hour) == 0 {
-		return shareUnit(duration/(24*time.Hour), "day")
+		return plural(duration/(24*time.Hour), "day")
 	}
 	if duration%time.Hour == 0 {
-		return shareUnit(duration/time.Hour, "hour")
+		return plural(duration/time.Hour, "hour")
 	}
 	if duration%time.Minute == 0 {
-		return shareUnit(duration/time.Minute, "minute")
+		return plural(duration/time.Minute, "minute")
 	}
 	return duration.String()
-}
-
-func shareUnit(count time.Duration, unit string) string {
-	if count == 1 {
-		return fmt.Sprintf("1 %s", unit)
-	}
-	return fmt.Sprintf("%d %ss", count, unit)
 }
 
 func formatShareTime(value time.Time) string {

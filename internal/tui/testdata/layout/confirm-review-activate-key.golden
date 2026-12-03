@@ -15,7 +15,7 @@ s3m dev                                               demo-uploader · 1 bucket 
 │             │ Selected key: EXAMPLEKEYID0002                                       │             │
 │             │ Current status: Inactive                                             │             │
 │             │ Action: activate                                                     │             │
-│             ╰─ Enter: Activate key  Esc: Cancel ───────────────────────────────────╯             │
+│             ╰─ Enter activate key ─ Esc cancel ────────────────────────────────────╯             │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

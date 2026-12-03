@@ -3,23 +3,23 @@ s3m dev                                                          demo-uploader �
 │                                                                                                  │
 │     s3://demo-media-archive                                                                      │
 │         ╭─┤ Commands — Access ├────────────────────────────────────────────────────────╮         │
-│ PUBLIC A│ ACCESS                                                                       │         │
-│   ╭─┤ No│ ▸ Enter | e    Review edit   unknown                                         │───────╮ │
-│   │ The │   a            Add user      unknown                                         │       │ │
-│   │ Need│   x            Remove user   unknown                                         │       │ │
-│   │ Publ│                                                                              │       │ │
-│   ╰─────│ NAVIGATION                                                                   │───────╯ │
-│ ▸   Buck│   ↑ | k        Up (wraps)                                                    │         │
-│     clie│   ↓ | j        Down (wraps)                                                  │         │
-│     publ│   Home / End   First / last                                                  │         │
-│         │   Esc | ← | h  Back                                                          │         │
-│ MANAGED │   Tab          Next view                                                     │         │
-│   ╭─┤ No│   r            Refresh                                                       │───────╮ │
-│   │ Mana│   p            Switch profile                                                │       │ │
-│   │ Need│   U            Managed users                                                 │       │ │
-│   ╰─────│   q            Quit                                                          │───────╯ │
-│         │                                                                              │         │
-│         │                                                                              │         │
+│ PUBLIC A│ ERROR                                                                        │         │
+│   ╭─┤ No│ ▸ !            Error details                                                 │───────╮ │
+│   │ The │                                                                              │       │ │
+│   │ Need│ ACCESS                                                                       │       │ │
+│   │ Publ│   Enter | e    Edit public access   unknown                                  │       │ │
+│   ╰─────│   a            Add user             unknown                                  │───────╯ │
+│ ▸   Buck│                                                                              │         │
+│     clie│ NAVIGATION                                                                   │         │
+│     publ│   ↑ | k        Up (wraps)                                                    │         │
+│         │   ↓ | j        Down (wraps)                                                  │         │
+│ MANAGED │   Home / End   First / last                                                  │         │
+│   ╭─┤ No│   Esc | ← | h  Back                                                          │───────╮ │
+│   │ List│   Tab          Next view                                                     │       │ │
+│   │ Mana│   r            Refresh                                                       │       │ │
+│   ╰─ ! d│   p            Switch profile                                                │───────╯ │
+│         │   U            Managed users                                                 │         │
+│         │   q            Quit                                                          │         │
 │         │                                                                              │         │
 │         │                                                                              │         │
 │         │                                                                              │         │

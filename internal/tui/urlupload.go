@@ -11,10 +11,10 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/httpcopy"
+	"github.com/dcorbell/s3m/internal/progress"
 )
 
 // urlUploadPhase tracks which visual phase the URL upload modal is in.
@@ -116,7 +116,7 @@ func newURLUpload(client *awsClient.Client, bucket, region, currentPrefix string
 
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
-	sp.Style = lipgloss.NewStyle().Foreground(colorPrimary)
+	sp.Style = spinnerStyle
 
 	bar := bubprogress.New(
 		bubprogress.WithDefaultGradient(),
@@ -416,15 +416,6 @@ func (m urlUploadModel) updateProgress(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 	return m, nil
 }
 
-// View is the URL upload popup on its own, for a body width x height.
-func (m urlUploadModel) View() string {
-	width := m.width
-	if width <= 0 {
-		width = 80
-	}
-	return m.frame(width, 24).box(width, 24)
-}
-
 // frame is the upload-from-URL popup: the URL, then the review of the
 // destination, then the progress, all in one medium popup.
 func (m urlUploadModel) frame(width, _ int) popupFrame {
@@ -437,15 +428,8 @@ func (m urlUploadModel) frame(width, _ int) popupFrame {
 		m.keyInput.Width = max(8, inner-4)
 		lines = append(lines, dimStyle.Render(middleTruncate(clean("To s3://"+m.bucket+"/"+m.prefix), inner)), "",
 			"URL:", m.urlInput.View(), "", "File name or path (optional):", m.keyInput.View())
-		if inputError := clean(shownLine(m.inputErr)); inputError != "" {
-			lines = append(lines, "")
-			if isDenial(m.inputErr) {
-				lines = append(lines, noticeLinesHint(noticeTitle, denialLines(unreword(m.inputErr), ""), inner, "ctrl+o")...)
-			} else if hasDetails(m.inputErr) {
-				lines = append(lines, errorStyle.Render(truncate(inputError, max(10, inner-15)))+detailsHint("ctrl+o"))
-			} else {
-				lines = append(lines, errorStyle.Render(truncate(inputError, inner)))
-			}
+		if m.inputErr != nil {
+			lines = append(append(lines, ""), errorLines(m.inputErr, "", inner, "ctrl+o")...)
 		}
 		f.hints = []keyHint{{"Enter", "review"}, {"Tab", "next field"}, {"Esc", "cancel"}}
 	case urlUploadPhaseResolve:
@@ -457,10 +441,14 @@ func (m urlUploadModel) frame(width, _ int) popupFrame {
 		f.hints = []keyHint{{"Esc", "cancel"}}
 	case urlUploadPhaseReview:
 		f.step = 2
-		body := "From: " + clean(m.resolved.URL) + "\n  →  " + clean("s3://"+m.bucket+"/"+m.resolved.Key) + "\n"
+		rows := []kv{{"From", clean(m.resolved.URL)}, {"To", clean("s3://" + m.bucket + "/" + m.resolved.Key)}}
 		if m.resolved.BytesTotal >= 0 {
-			body += "Size: " + formatSize(m.resolved.BytesTotal) + "\n"
+			rows = append(rows, kv{"Size", progress.FormatBytes(m.resolved.BytesTotal)})
 		}
+		// The source and destination stay whole, wrapped under their
+		// values, so the review shows exactly what will be fetched and
+		// where it will go.
+		body := strings.Join(kvBlock(rows, inner, kvWrap), "\n") + "\n"
 		switch {
 		case m.condition != nil:
 			body += "\n" + overwriteSpec().body(m.overwrite)
@@ -471,7 +459,7 @@ func (m urlUploadModel) frame(width, _ int) popupFrame {
 		default:
 			f.hints = []keyHint{{"Enter", "upload"}, {"r", "rename"}, {"Esc", "back"}}
 		}
-		lines = strings.Split(wrapPopupText(body, inner), "\n")
+		lines = wrap(body, inner)
 	case urlUploadPhaseProgress:
 		f.steps, f.title = 0, "Uploading from URL"
 		if m.cancelling {

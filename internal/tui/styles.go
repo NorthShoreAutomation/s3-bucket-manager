@@ -22,48 +22,58 @@ var (
 	colorWarningTxt = lipgloss.AdaptiveColor{Light: "#8a5900", Dark: "#e0af68"} // warning text / public indicator
 )
 
-// --- Shared Styles ---
+// --- Styles ---
+//
+// Each look is defined once; a role that shares a look is an alias of it,
+// so the role names stay at the call sites and the look changes in one
+// place.
 var (
-	helpStyle = lipgloss.NewStyle().
-			Foreground(colorMuted)
+	// The base looks.
+	helpStyle      = lipgloss.NewStyle().Foreground(colorMuted)
+	dimStyle       = lipgloss.NewStyle().Foreground(colorDim)
+	rowStyle       = lipgloss.NewStyle().Foreground(colorText)
+	strongStyle    = lipgloss.NewStyle().Foreground(colorText).Bold(true) // the single bold element of a row
+	borderStyle    = lipgloss.NewStyle().Foreground(colorBorder)          // panel borders
+	accentStyle    = lipgloss.NewStyle().Foreground(colorPrimary)         // keys, the cursor gutter, a call to action's border
+	activeTabStyle = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true)
+	successStyle   = lipgloss.NewStyle().Foreground(colorSuccess)
+	dangerStyle    = lipgloss.NewStyle().Foreground(colorDanger)
+	errorStyle     = lipgloss.NewStyle().Foreground(colorDanger).Bold(true)
+	cautionStyle   = lipgloss.NewStyle().Foreground(colorWarningTxt)
+	warningStyle   = lipgloss.NewStyle().Foreground(colorWarningTxt).Bold(true)
 
-	errorStyle = lipgloss.NewStyle().
-			Foreground(colorDanger).
-			Bold(true)
-
-	successStyle = lipgloss.NewStyle().
-			Foreground(colorSuccess)
-
-	warningStyle = lipgloss.NewStyle().
-			Foreground(colorWarningTxt).
-			Bold(true)
-
-	rowStyle = lipgloss.NewStyle().
-			Foreground(colorText)
-
-	rowSelectedStyle = lipgloss.NewStyle().
-				Background(colorSelectBg).
-				Foreground(colorSelectFg).
-				Bold(true)
-
-	dimStyle = lipgloss.NewStyle().
-			Foreground(colorDim)
-
-	// topBarBrandStyle is "s3m" in the top bar.
-	topBarBrandStyle = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true)
-
+	rowSelectedStyle = lipgloss.NewStyle().Background(colorSelectBg).Foreground(colorSelectFg).Bold(true)
 	// tableHeaderTextStyle is a table's column header: bold, no background,
 	// over a dim rule (tableHeader).
 	tableHeaderTextStyle = lipgloss.NewStyle().Bold(true)
-
 	// markedRowStyle tints a row marked with Space, distinct from the cursor
 	// row; without colour the ✓ and the bold name carry it.
 	markedRowStyle = lipgloss.NewStyle().Background(lipgloss.AdaptiveColor{Light: "#dde7f7", Dark: "#2a3350"})
-	// markedNameStyle is a marked row's name.
-	markedNameStyle = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true)
+	// keyCapStyle marks a key to press inside a call to action. Reverse
+	// video keeps it visible without colour.
+	keyCapStyle = activeTabStyle.Reverse(true)
+	// backdropStyle is a dimmed backdrop line: faint, no colour.
+	backdropStyle = lipgloss.NewStyle().Faint(true)
 
-	// locationLastStyle is the current folder in the Files location line.
-	locationLastStyle = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true)
+	// Roles that share a look.
+	topBarBrandStyle  = activeTabStyle // "s3m" in the top bar
+	markedNameStyle   = activeTabStyle // a marked row's name
+	locationLastStyle = activeTabStyle // the current folder in the Files location line
+	folderStyle       = accentStyle    // folder names in file listings
+	spinnerStyle      = accentStyle    // the loading spinners
+	sectionStyle      = dimStyle       // a small uppercase heading inside a panel
+	// Permission notices are the one exception to "no boxes inside boxes":
+	// a missing permission gets its own red box so it is never mistaken for
+	// missing content.
+	noticeBorderStyle = dangerStyle
+	noticeTextStyle   = dangerStyle
+	detailsKeyStyle   = errorStyle   // the details key in a notice or popup border
+	warnBorderStyle   = cautionStyle // an amber popup's border
+	// State dots: green for allowed or safe, red for not permitted, amber
+	// for public (never the denial red).
+	dotGoodStyle   = successStyle
+	dotBadStyle    = dangerStyle
+	dotPublicStyle = cautionStyle
 )
 
 // --- Helpers ---
@@ -115,60 +125,15 @@ func formatWithCommas(n int64) string {
 	return string(result)
 }
 
-func formatSize(bytes int64) string {
-	if bytes == 0 {
-		return "0 B"
-	}
-	const (
-		kb = 1024
-		mb = 1024 * kb
-		gb = 1024 * mb
-		tb = 1024 * gb
-	)
-	switch {
-	case bytes >= tb:
-		return fmt.Sprintf("%.1f TB", float64(bytes)/float64(tb))
-	case bytes >= gb:
-		return fmt.Sprintf("%.1f GB", float64(bytes)/float64(gb))
-	case bytes >= mb:
-		return fmt.Sprintf("%.1f MB", float64(bytes)/float64(mb))
-	case bytes >= kb:
-		return fmt.Sprintf("%.1f KB", float64(bytes)/float64(kb))
-	default:
-		return fmt.Sprintf("%d B", bytes)
-	}
-}
-
-// --- Frame styles (btop-like panels) ---
-var (
-	// borderStyle draws panel borders.
-	borderStyle = lipgloss.NewStyle().Foreground(colorBorder)
-	// accentStyle marks keys, the active tab and the cursor gutter.
-	accentStyle = lipgloss.NewStyle().Foreground(colorPrimary)
-	// activeTabStyle is the highlighted panel title.
-	activeTabStyle = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true)
-	// sectionStyle is a small dim uppercase heading inside a panel.
-	sectionStyle = lipgloss.NewStyle().Foreground(colorDim)
-	// folderStyle colours folder names in file listings.
-	folderStyle = lipgloss.NewStyle().Foreground(colorPrimary)
-	// strongStyle is the single bold element of a row (current folder, item name).
-	strongStyle = lipgloss.NewStyle().Foreground(colorText).Bold(true)
-	// State dots: green for allowed or safe, red for denied or public.
-	dotGoodStyle = lipgloss.NewStyle().Foreground(colorSuccess)
-	dotBadStyle  = lipgloss.NewStyle().Foreground(colorDanger)
-	// dotPublicStyle marks public: amber, never the denial red.
-	dotPublicStyle = lipgloss.NewStyle().Foreground(colorWarningTxt)
-)
-
 // summaryStyle colours the top bar's access summary by tone.
 func summaryStyle(t summaryTone) lipgloss.Style {
 	switch t {
 	case toneGood:
-		return lipgloss.NewStyle().Foreground(colorSuccess)
+		return successStyle
 	case toneReadOnly:
-		return lipgloss.NewStyle().Foreground(colorPrimary)
+		return accentStyle
 	case toneWarn:
-		return lipgloss.NewStyle().Foreground(colorWarningTxt)
+		return cautionStyle
 	}
 	return dimStyle
 }

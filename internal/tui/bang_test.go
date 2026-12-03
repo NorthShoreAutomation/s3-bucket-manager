@@ -30,7 +30,9 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 	}{
 		{"files", func(a *App) { a.buckets.errs.set(errDelete, denied) }, "Delete not permitted", "DeleteObject"},
 		{"files listing denied", func(a *App) { layoutSceneNamed(t, "files-list-denied").setup(a) }, "List files not permitted", "ListObjectsV2"},
-		{"bucket list denied", func(a *App) { layoutSceneNamed(t, "buckets-denied").setup(a) }, "This key can't list buckets.", "ListBuckets"},
+		{"bucket list denied", func(a *App) { layoutSceneNamed(t, "buckets-denied").setup(a) }, "List buckets not permitted", "ListBuckets"},
+		{"access users denied", func(a *App) { a.buckets.detailTab = 1 }, "List users not permitted", "ListUsers"},
+		{"details stats denied", func(a *App) { a.buckets.detailTab = 2 }, "Read bucket statistics not permitted", "GetMetricStatistics"},
 		{"access", func(a *App) { a.buckets.detailTab = 1; a.buckets.errs.set(errPrefixes, denied) }, "", "DeleteObject"},
 		{"access listing denied", func(a *App) {
 			a.buckets.detailTab = 1
@@ -145,7 +147,7 @@ func TestEStillEditsOnAccessAndUsers(t *testing.T) {
 func TestNoticeBorderCarriesTheDetailsKey(t *testing.T) {
 	lines := []string{"Delete not permitted: these credentials lack s3:DeleteObject."}
 	for _, width := range []int{56, 96} {
-		box := strings.Split(ansi.Strip(noticeBoxHint(noticeTitle, lines, width, "!")), "\n")
+		box := strings.Split(ansi.Strip(strings.Join(noticeLines(noticeTitle, lines, width, "!"), "\n")), "\n")
 		bottom := box[len(box)-1]
 		if !strings.HasPrefix(bottom, "╰─ ! details ─") || ansi.StringWidth(bottom) != width {
 			t.Fatalf("bottom border at %d = %q", width, bottom)
@@ -155,12 +157,12 @@ func TestNoticeBorderCarriesTheDetailsKey(t *testing.T) {
 				t.Fatalf("row %q is %d wide, want %d", l, ansi.StringWidth(l), width)
 			}
 		}
-		if plain := ansi.Strip(noticeBox(noticeTitle, lines, width)); strings.Contains(plain, "details") {
+		if plain := ansi.Strip(strings.Join(noticeLines(noticeTitle, lines, width, ""), "\n")); strings.Contains(plain, "details") {
 			t.Fatalf("a notice without details has a hint: %q", plain)
 		}
 	}
 	withColorProfile(t, termenv.TrueColor)
-	if !strings.Contains(noticeBoxHint(noticeTitle, lines, 60, "!"), detailsKeyStyle.Render("!")) {
+	if !strings.Contains(strings.Join(noticeLines(noticeTitle, lines, 60, "!"), "\n"), detailsKeyStyle.Render("!")) {
 		t.Fatal("the key is not bold red")
 	}
 	// At 60 columns the notice in Files still fits with its hint.

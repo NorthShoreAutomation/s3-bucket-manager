@@ -3,7 +3,6 @@ package tui
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -104,7 +103,7 @@ func (p *failurePopup) render(base string, width, height int) string {
 		if i > 0 {
 			lines = append(lines, "")
 		}
-		lines = append(lines, strings.Split(wrapWords(line, inner), "\n")...)
+		lines = append(lines, wrap(line, inner)...)
 	}
 	return popupFrame{title: p.title, size: popupMedium, tone: popupError, lines: lines, hints: []keyHint{{"Enter", "ok"}, {"!", "details"}}, cursor: -1}.render(base, width, height)
 }

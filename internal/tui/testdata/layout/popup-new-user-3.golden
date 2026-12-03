@@ -10,8 +10,8 @@ s3m dev                                               demo-uploader · 1 bucket 
 │                                                                                                  │
 │                                                                                                  │
 │             ╭─┤ New user · 3/4 ├───────────────────────────────────────────────────╮             │
-│             │ User: editor-jo                                                      │             │
-│             │ Bucket: app-logs                                                     │             │
+│             │   User     editor-jo                                                 │             │
+│             │   Bucket   app-logs                                                  │             │
 │             │                                                                      │             │
 │             │ Choose the access:                                                   │             │
 │             │   [1] Read: list and download files                                  │             │

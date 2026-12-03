@@ -7,12 +7,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/confirm"
@@ -237,12 +237,6 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	}))
 }
 
-// viewTransferReview is the review popup on its own.
-func (m bucketsModel) viewTransferReview() string {
-	width, height := m.size()
-	return m.transferReviewFrame().box(width, height)
-}
-
 // transferReviewFrame is the medium popup that reviews an upload or a
 // download: source to destination, size, and an overwrite that needs yes.
 func (m bucketsModel) transferReviewFrame() popupFrame {
@@ -260,22 +254,21 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 			to = clean("s3://" + m.currentBucketName() + "/" + r.key)
 		}
 	}
-	var body string
+	// A long path is shortened in the middle so it stays on one line and
+	// keeps its file name; the full path is in the field when editing.
+	rows := []kv{{"From", clean("s3://" + m.currentBucketName() + "/" + r.key)}, {"To", to}}
 	if r.upload {
-		body = reviewRow("From", clean(r.source), inner) + reviewRow("To", to, inner)
+		rows[0].value = clean(r.source)
 		if r.editing {
-			body += reviewRow("In", clean("s3://"+m.currentBucketName()+"/"), inner)
+			rows = append(rows, kv{"In", clean("s3://" + m.currentBucketName() + "/")})
 		}
-	} else {
-		body = reviewRow("From", clean("s3://"+m.currentBucketName()+"/"+r.key), inner) + reviewRow("To", to, inner)
 	}
 	if r.size >= 0 {
-		body += reviewRow("Size", formatSize(r.size), inner)
+		rows = append(rows, kv{"Size", progress.FormatBytes(r.size)})
 	}
-	if r.err != nil && isDenial(r.err) {
-		body += "\n" + noticeBoxHint(noticeTitle, append(denialLines(r.err, ""), "Use r to edit and retry."), inner, m.detailsKey())
-	} else if r.err != nil {
-		body += "\n" + errorStyle.Render("Error: "+clean(shownLine(uploadFailure(r.err, r.unverifiable)))) + detailsHint(m.detailsKey()) + "\nUse r to edit and retry."
+	body := strings.Join(kvBlock(rows, inner), "\n") + "\n"
+	if r.err != nil {
+		body += "\n" + strings.Join(errorLines(uploadFailure(r.err, r.unverifiable), "Use r to edit and retry.", inner, m.detailsKey()), "\n")
 	} else if !r.editing && !r.checked {
 		body += "\nChecking destination..."
 	}
@@ -309,18 +302,6 @@ func uploadFailure(err error, unverifiable bool) error {
 		return reword("An object already exists at this key. Nothing was overwritten.", err)
 	}
 	return err
-}
-
-// reviewRow is one aligned "Label  value" line of a transfer review. A long
-// path is shortened in the middle so it stays on one line and keeps its
-// file name; the full path is in the destination field when editing.
-func reviewRow(label, value string, inner int) string {
-	const labelWidth = 6
-	room := max(8, inner-labelWidth)
-	if ansi.StringWidth(value) > room {
-		value = middleTruncate(value, room)
-	}
-	return dimStyle.Render(pad(label, labelWidth)) + value + "\n"
 }
 
 // transferProgress is one reading of a transfer in flight.
@@ -383,18 +364,32 @@ func (r *rateMeter) observe(done int64, now time.Time) {
 }
 
 // status is "<done> / <total> (<pct>%) - <rate> - ETA <eta>", or
-// "<done> - <rate>" while the total is unknown. The ETA appears once a rate
-// is measured.
+// "<done> - <rate>" while the total is unknown: amounts and pace on one
+// line, for the medium URL upload popup.
 func (r rateMeter) status(p transferProgress) string {
-	done, rate := formatSize(p.done), progress.FormatRate(r.rate)
+	return r.amounts(p, true) + " - " + r.pace(p)
+}
+
+// amounts is "<done> / <total>", with " (<pct>%)" when withPct, or
+// "<done>" while the total is unknown.
+func (r rateMeter) amounts(p transferProgress, withPct bool) string {
+	done := progress.FormatBytes(p.done)
 	if p.total <= 0 {
-		return fmt.Sprintf("%s - %s", done, rate)
+		return done
 	}
-	pct := float64(p.done) / float64(p.total) * 100
-	eta := ""
-	if r.rate > 0 {
-		remaining := float64(p.total-p.done) / r.rate
-		eta = " - ETA " + progress.FormatDuration(time.Duration(remaining*float64(time.Second)))
+	if withPct {
+		return fmt.Sprintf("%s / %s (%.0f%%)", done, progress.FormatBytes(p.total), float64(p.done)/float64(p.total)*100)
 	}
-	return fmt.Sprintf("%s / %s (%.0f%%) - %s%s", done, formatSize(p.total), pct, rate, eta)
+	return done + " / " + progress.FormatBytes(p.total)
+}
+
+// pace is "<rate> - ETA <eta>"; the ETA appears once a rate is measured
+// and the total is known.
+func (r rateMeter) pace(p transferProgress) string {
+	rate := progress.FormatRate(r.rate)
+	if p.total <= 0 || r.rate <= 0 {
+		return rate
+	}
+	remaining := float64(p.total-p.done) / r.rate
+	return rate + " - ETA " + progress.FormatDuration(time.Duration(remaining*float64(time.Second)))
 }

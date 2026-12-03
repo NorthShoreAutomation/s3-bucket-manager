@@ -13,7 +13,7 @@ import (
 func TestNoticeBoxBorderTitleAndWrapping(t *testing.T) {
 	lines := []string{"Delete not permitted: these credentials lack s3:DeleteObject.", "Needs s3:DeleteObject", "The file was not deleted and is still in the bucket."}
 	for _, width := range []int{60, 100, 160, 24} {
-		box := noticeBox(noticeTitle, lines, width)
+		box := strings.Join(noticeLines(noticeTitle, lines, width, ""), "\n")
 		plain := strings.Split(ansi.Strip(box), "\n")
 		if !strings.HasPrefix(plain[0], "╭─┤ Not permitted ├─") || !strings.HasSuffix(plain[0], "╮") {
 			t.Fatalf("top border at %d: %q", width, plain[0])
@@ -112,9 +112,9 @@ func TestInlineNoticesReplaceTheMissingContent(t *testing.T) {
 			a.buckets.errs.set(errBrowse, awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"))
 		}, []string{"List files not permitted", "Press r to retry."}},
 		{"access policy and users", func(a *App) { step(a, key("tab")) },
-			[]string{"bucket policy isn't readable", "Needs s3:GetBucketPolicy", "Managed users can't be listed", "Needs iam:ListUsers"}},
+			[]string{"bucket policy isn't readable", "Needs s3:GetBucketPolicy", "Managed users can't be listed", "lack iam:ListUsers"}},
 		{"details stats", func(a *App) { a.buckets.detailTab = 2 },
-			[]string{"Storage statistics aren't available", "Needs cloudwatch:GetMetricStatistics"}},
+			[]string{"Read bucket statistics not permitted: needs cloudwatch:GetMetricStatistics.", "Object count and size are unknown."}},
 		{"users list", func(a *App) {
 			a.screen = screenUsers
 			a.users.loading = false
@@ -188,7 +188,7 @@ func TestActionDenialClearsOnTheNextKey(t *testing.T) {
 	a := layoutApp(100, 30)
 	a.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&a, key("!"))
-	if !strings.Contains(a.buckets.inspectText, "s3:DeleteObject") {
+	if a.buckets.errView == nil || !strings.Contains(errorDetails(a.buckets.errView.err), "s3:DeleteObject") {
 		t.Fatal("! did not open the details of the denial")
 	}
 	step(&a, key("esc"))
@@ -198,5 +198,31 @@ func TestActionDenialClearsOnTheNextKey(t *testing.T) {
 	step(&a, key("down"))
 	if noticeCount(a.View()) != 0 {
 		t.Fatalf("notice stayed after moving:\n%s", ansi.Strip(a.View()))
+	}
+}
+
+// A section's notice offers "! details" only while ! opens its own error.
+// When another error is on screen, ! opens that one, so the notice must
+// not claim the key.
+func TestSectionNoticeOffersDetailsOnlyForItsOwnError(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		tab  int
+	}{{"managed users", 1}, {"statistics", 2}} {
+		t.Run(c.name, func(t *testing.T) {
+			a := layoutApp(100, 30)
+			a.buckets.detailTab = c.tab
+			if view := ansi.Strip(a.View()); !strings.Contains(view, "╰─ ! details") {
+				t.Fatalf("the notice does not offer its details:\n%s", view)
+			}
+			other := awstest.Err("S3", "GetBucketTagging", 500, "InternalError", "We encountered an internal error.")
+			a.buckets.errs.set(errOther, other)
+			if a.buckets.visibleError() != other {
+				t.Fatal("the other error is not the one ! opens")
+			}
+			if view := ansi.Strip(a.View()); strings.Contains(view, "╰─ ! details") {
+				t.Fatalf("the notice offers ! details while ! opens another error:\n%s", view)
+			}
+		})
 	}
 }

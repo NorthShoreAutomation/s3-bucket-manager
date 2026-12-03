@@ -10,13 +10,13 @@ s3m dev                                                          demo-uploader �
 │                                                                                                  │
 │ MANAGED USERS                                                                                    │
 │ ▸   demo-uploader   Rea╭─┤ Remove access ├──────────────────────────────╮                        │
-│     reviewer        Rea│ Remove demo-uploader's access to s3://demo-    │                        │
-│                        │ media-archive?                                 │                        │
+│     reviewer        Rea│ Remove demo-uploader's access to               │                        │
+│                        │ s3://demo-media-archive?                       │                        │
 │ Settings and managed gr│ They can be given access again later.          │                        │
 │                        │                                                │                        │
 │                        │ Type yes to confirm:                           │                        │
 │                        │ >                                              │                        │
-│                        ╰─ Enter: Remove access  Esc: Cancel ────────────╯                        │
+│                        ╰─ Enter remove access ─ Esc cancel ─────────────╯                        │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

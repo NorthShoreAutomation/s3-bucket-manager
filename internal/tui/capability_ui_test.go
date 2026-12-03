@@ -28,7 +28,7 @@ func TestHintsHideKnownDeniedActionsAndKeepUnknownOnes(t *testing.T) {
 		t.Fatalf("? commands is not last: %q", hints)
 	}
 	// Another folder has its own grant: delete is not hidden there.
-	if got := permittedHints([]keyHint{{"x", "delete"}}, screenIDFiles, a.access, "demo-media-archive", "other/"); len(got) != 1 {
+	if got := permitted([]gatedHint{hintFor(screenIDFiles, "x")}, a.access, "demo-media-archive", "other/"); len(got) != 1 {
 		t.Fatalf("delete hidden in another folder: %v", got)
 	}
 }
@@ -147,5 +147,75 @@ func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
 	m, _ = m.update(cmd())
 	if len(fake.putUsers()) != 2 || m.mode != usersList || m.message != "Refreshed s3m policies for 2 managed users." {
 		t.Fatalf("put %v, mode %v, message %q", fake.putUsers(), m.mode, m.message)
+	}
+}
+
+// On Access, Enter edits what the cursor is on: a user's permission on a
+// user row (manage users), public access on the bucket or a folder
+// (change public access). The hint is gated by that action, not by the
+// first table row whose key reads "Enter".
+func TestAccessEnterHintFollowsTheRowsAction(t *testing.T) {
+	cases := []struct {
+		name      string
+		onUser    bool
+		denied    capability
+		wantEnter bool
+	}{
+		{"user row, public denied", true, capChangePublic, true},
+		{"user row, users denied", true, capManageUsers, false},
+		{"bucket row, users denied", false, capManageUsers, true},
+		{"bucket row, public denied", false, capChangePublic, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a := layoutApp(100, 30)
+			accessReadableScene(&a)
+			if c.onUser {
+				for range 3 { // past the bucket and both folders to the first user
+					step(&a, key("j"))
+				}
+			}
+			a.access.record("demo-media-archive", "", c.denied, stateDenied, sourceProbe, "")
+			hints := lastLine(a.View())
+			if got := strings.Contains(hints, "Enter edit"); got != c.wantEnter {
+				t.Fatalf("Enter edit hinted = %v, want %v: %q", got, c.wantEnter, hints)
+			}
+			// The ? panel lists the same edit for this row, permitted the
+			// same way.
+			step(&a, key("?"))
+			if a.commands == nil {
+				t.Fatal("? did not open the commands")
+			}
+			edits := 0
+			for i, act := range a.commands.items {
+				if act.press != "e" {
+					continue
+				}
+				edits++
+				if allowed := a.commands.statusAt(i).state != stateDenied; allowed != c.wantEnter {
+					t.Errorf("? lists %q allowed = %v, want %v", act.label, allowed, c.wantEnter)
+				}
+			}
+			if edits != 1 {
+				t.Errorf("? lists %d edit rows, want 1", edits)
+			}
+		})
+	}
+}
+
+// The selection border hints delete like the plain Files border: hidden
+// where deleting is known denied.
+func TestSelectionHintsFollowDeletePermission(t *testing.T) {
+	a := sceneApp(t, "files-marked", 100, 30)
+	if last := lastLine(a.View()); !strings.Contains(last, "x delete selected") {
+		t.Fatalf("no delete hint for the selection: %q", last)
+	}
+	a.access.record("demo-media-archive", "clients/acme/", capDelete, stateDenied, sourceProbe, "")
+	last := lastLine(a.View())
+	if strings.Contains(last, "x delete selected") {
+		t.Fatalf("selection offers delete where it is denied: %q", last)
+	}
+	if !strings.Contains(last, "3 selected") || !strings.Contains(last, "Esc clear") {
+		t.Fatalf("selection hints lost the count or clear: %q", last)
 	}
 }

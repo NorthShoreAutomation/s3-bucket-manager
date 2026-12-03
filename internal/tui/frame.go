@@ -20,6 +20,10 @@ import (
 // keyHint is one "key label" pair in a panel's bottom border.
 type keyHint struct{ key, label string }
 
+// cancelWaitHints are the keys while a change runs that can only be asked
+// to stop.
+var cancelWaitHints = []keyHint{{"Esc/Ctrl+C", "cancel and wait"}}
+
 // panel describes one boxed panel.
 type panel struct {
 	tabs   []string // titles in the top border; tabs[active] is highlighted
@@ -33,8 +37,6 @@ type panel struct {
 	hints  []keyHint
 	// keepLast keeps the last hint when hints are dropped to fit.
 	keepLast bool
-	// footer is a plain hint text used when hints is empty.
-	footer string
 	// tone colours the border and title; popups use it, panels keep the
 	// default.
 	tone popupTone
@@ -47,6 +49,8 @@ func (p panel) border() lipgloss.Style {
 		return noticeBorderStyle
 	case popupWarn:
 		return warnBorderStyle
+	case popupAccent:
+		return accentStyle
 	}
 	return borderStyle
 }
@@ -75,17 +79,8 @@ func (p panel) render(width, height int) string {
 	rows := height - 2
 	out := make([]string, 0, height)
 	out = append(out, p.topBorder(width))
-	notice := p.notice
-	if len(notice) > rows-1 {
-		notice = nil // too small to show it; the caller's status still applies
-	}
-	bodyRows := rows
-	switch {
-	case len(notice) > 0:
-		bodyRows -= len(notice)
-	case p.status != "" && rows > 0:
-		bodyRows--
-	}
+	notice := p.pinnedNotice(rows)
+	bodyRows := p.bodyRows(height)
 	for i := 0; i < bodyRows; i++ {
 		line := ""
 		if i < len(p.lines) {
@@ -102,6 +97,35 @@ func (p panel) render(width, height int) string {
 	}
 	out = append(out, p.bottomBorder(width))
 	return strings.Join(out, "\n")
+}
+
+// pinnedNotice is the notice when it fits in rows (the rows between the
+// borders) with a body line to spare; a panel too small shows none.
+func (p panel) pinnedNotice(rows int) []string {
+	if len(p.notice) > rows-1 {
+		return nil // too small to show it; the caller's status still applies
+	}
+	return p.notice
+}
+
+// bodyRows is how many body lines the panel shows at height: the rows
+// between the borders, less the pinned notice or the status line. Lists
+// size their window with it, so the cursor row never sits under a notice.
+func (p panel) bodyRows(height int) int {
+	rows := max(2, height) - 2
+	switch notice := p.pinnedNotice(rows); {
+	case len(notice) > 0:
+		return rows - len(notice)
+	case p.status != "" && rows > 0:
+		return rows - 1
+	}
+	return rows
+}
+
+// box draws the panel width columns wide and as tall as its body, for a
+// box inside another panel: a notice or a call to action.
+func (p panel) box(width int) []string {
+	return strings.Split(p.render(width, len(p.lines)+2), "\n")
 }
 
 func (p panel) row(line string, inner int) string {
@@ -176,11 +200,43 @@ func (p panel) bottomBorder(width int) string {
 	var middle string
 	if len(p.hints) > 0 {
 		middle = p.renderHints(fitHints(p.hints, avail, p.keepLast))
-	} else if p.footer != "" {
-		middle = " " + helpStyle.Render(truncate(p.footer, max(1, avail-2))) + " "
 	}
 	fill := max(0, width-4-ansi.StringWidth(middle))
 	return p.border().Render("╰─") + middle + p.border().Render(strings.Repeat("─", fill)+"─╯")
+}
+
+// cursorRow is the row under the cursor: "▸ " then plain, highlighted
+// across inner columns. plain carries no styles of its own.
+func cursorRow(plain string, inner int) string {
+	return rowSelectedStyle.Render(pad("▸ "+plain, inner))
+}
+
+// choiceLines is a pick list: every item indented past the cursor column,
+// the one at cursor (an index into items) highlighted. Line i is item i,
+// so the cursor's line in the result is cursor.
+func choiceLines(items []string, cursor, inner int) []string {
+	lines := make([]string, len(items))
+	for i, item := range items {
+		if i == cursor {
+			lines[i] = cursorRow(item, inner)
+			continue
+		}
+		lines[i] = "  " + item
+	}
+	return lines
+}
+
+// centre indents s to sit in the middle of width columns.
+func centre(s string, width int) string {
+	return strings.Repeat(" ", max(0, (width-ansi.StringWidth(s))/2)) + s
+}
+
+// indentLines indents each line n columns, for a box inside a section.
+func indentLines(lines []string, n int) []string {
+	for i := range lines {
+		lines[i] = strings.Repeat(" ", n) + lines[i]
+	}
+	return lines
 }
 
 // tableHeader is a table's header line, bold, and a thin dim rule under it
@@ -243,15 +299,6 @@ func (p panel) renderHints(hints []keyHint) string {
 	return strings.Join(parts, p.border().Render("─"))
 }
 
-// plainHints is the hint text without styles, for tests and fallbacks.
-func plainHints(hints []keyHint) string {
-	parts := make([]string, len(hints))
-	for i, h := range hints {
-		parts[i] = h.key + " " + h.label
-	}
-	return strings.Join(parts, " · ")
-}
-
 // joinColumns places rendered blocks side by side. Each block must already
 // have the same number of lines and a fixed width per block.
 func joinColumns(blocks ...string) string {
@@ -294,9 +341,10 @@ const (
 type popupTone int
 
 const (
-	popupTask  popupTone = iota // accent: a task
-	popupError                  // red: an error or failure
-	popupWarn                   // amber: a warning, or a secret on show
+	popupTask   popupTone = iota // accent: a task
+	popupError                   // red: an error or failure
+	popupWarn                    // amber: a warning, or a secret on show
+	popupAccent                  // accent border: a call to action
 )
 
 // popupDims is the popup's width and its tallest height in a body width x
@@ -339,7 +387,6 @@ type popupFrame struct {
 	status   string
 	hints    []keyHint
 	keepLast bool
-	footer   string
 	// offset is the first body line shown when the body is taller than the
 	// popup; cursor, when not negative, is a body line kept in view.
 	offset, cursor int
@@ -360,12 +407,14 @@ func (f popupFrame) bodyLines(inner int) []string {
 	if f.lines != nil {
 		return f.lines
 	}
-	return strings.Split(strings.TrimRight(wrapPopupText(f.body, inner), "\n"), "\n")
+	return wrap(strings.TrimRight(f.body, "\n"), inner)
 }
 
-// wrapPopupText wraps at spaces only, so a path or a name with hyphens
-// stays whole where it can, and breaks a word longer than width.
-func wrapPopupText(s string, width int) string {
+// wrap is the one word wrapper: it breaks s into lines of at most width
+// columns at spaces only, so a path or a name with hyphens stays whole
+// where it can, and breaks a word longer than width where it must. The
+// newlines in s are kept.
+func wrap(s string, width int) []string {
 	width = max(1, width)
 	var out []string
 	for _, line := range strings.Split(s, "\n") {
@@ -389,14 +438,29 @@ func wrapPopupText(s string, width int) string {
 				cur = candidate
 			}
 			if ansi.StringWidth(cur) > width {
-				parts := strings.Split(ansi.Hardwrap(cur, width, true), "\n")
+				parts := breakLong(cur, width)
 				out = append(out, parts[:len(parts)-1]...)
 				cur = parts[len(parts)-1]
 			}
 		}
 		out = append(out, cur)
 	}
-	return strings.Join(out, "\n")
+	return out
+}
+
+// breakLong breaks a line wider than width. A path breaks after a "/" and
+// its continuation lines keep the line's indent; anything else breaks hard.
+func breakLong(s string, width int) []string {
+	if !strings.Contains(ansi.Strip(s), "/") {
+		return strings.Split(ansi.Hardwrap(s, width, true), "\n")
+	}
+	body := strings.TrimLeft(s, " ")
+	indent := s[:len(s)-len(body)]
+	parts := strings.Split(wrapPath(body, max(1, width-len(indent))), "\n")
+	for i := range parts {
+		parts[i] = indent + parts[i]
+	}
+	return parts
 }
 
 // bodyRows is how many body lines show in a popup of size at its tallest,
@@ -430,7 +494,7 @@ func (f popupFrame) box(width, height int) string {
 		_, offset = viewportBounds(f.cursor, offset, len(lines), rows)
 	}
 	offset = max(0, min(offset, max(0, len(lines)-rows)))
-	p := panel{tabs: []string{f.titleText()}, lines: lines[offset:], status: f.status, hints: f.hints, keepLast: f.keepLast, footer: f.footer, tone: f.tone}
+	p := panel{tabs: []string{f.titleText()}, lines: lines[offset:], status: f.status, hints: f.hints, keepLast: f.keepLast, tone: f.tone}
 	if len(lines) > rows {
 		p.right = fmt.Sprintf("%d–%d of %d", offset+1, min(len(lines), offset+rows), len(lines))
 	}
@@ -442,38 +506,8 @@ func (f popupFrame) render(base string, width, height int) string {
 	return overlay(base, f.box(width, height), width, height)
 }
 
-// dialogSize is the popup size for a dialog's preferred width.
-func dialogSize(preferred int) popupSize {
-	switch {
-	case preferred <= 56:
-		return popupSmall
-	case preferred <= 80:
-		return popupMedium
-	}
-	return popupLarge
-}
-
-// dialogWidth is the width of a dialog that prefers preferred columns.
-func dialogWidth(width, preferred int) int {
-	w, _ := popupDims(dialogSize(preferred), width, 24)
-	return w
-}
-
-// renderDialog draws p as a popup over base. The body is wrapped to the
-// popup width and scrolled by offset when it does not fit.
-func renderDialog(base string, p panel, body string, width, height, preferred, offset int) string {
-	title := ""
-	if len(p.tabs) > 0 {
-		title = p.tabs[0]
-	}
-	return popupFrame{title: title, size: dialogSize(preferred), tone: p.tone, body: body, status: p.status, hints: p.hints, keepLast: p.keepLast, footer: p.footer, offset: offset, cursor: -1, fit: true}.render(base, width, height)
-}
-
 // sgrSequence matches an SGR colour sequence.
 var sgrSequence = regexp.MustCompile("\x1b\\[[0-9;:]*m")
-
-// backdropStyle is a dimmed backdrop line: faint, no colour.
-var backdropStyle = lipgloss.NewStyle().Faint(true)
 
 // backdropCodes are the sequences around a dimmed line, empty without
 // colour.
@@ -622,16 +656,47 @@ func section(title string) string { return sectionStyle.Render(strings.ToUpper(t
 // kv is one label/value pair of a key-value block.
 type kv struct{ label, value string }
 
-// kvBlock renders pairs indented two columns, labels dim and padded to a
-// common width, values in the normal colour.
-func kvBlock(pairs []kv) []string {
+// kvFit is how kvBlock fits a value too wide for its row.
+type kvFit int
+
+const (
+	// kvShorten shortens the value in the middle (losing its styles), so a
+	// path keeps its file name.
+	kvShorten kvFit = iota
+	// kvWrap wraps the value onto lines hung under the value column, at
+	// "/", "?", "&" or "=" where it can, so a URL reads whole.
+	kvWrap
+)
+
+// kvBlock renders label/value rows indented two columns, labels dim and
+// padded to a common width, values in the normal colour. With width > 0 a
+// value too wide for its row is fitted by fit (kvShorten by default).
+func kvBlock(pairs []kv, width int, fit ...kvFit) []string {
+	mode := kvShorten
+	if len(fit) > 0 {
+		mode = fit[0]
+	}
 	labelWidth := 0
 	for _, p := range pairs {
 		labelWidth = max(labelWidth, ansi.StringWidth(p.label))
 	}
+	room := max(4, width-labelWidth-5)
+	hang := strings.Repeat(" ", labelWidth+5)
 	lines := make([]string, 0, len(pairs))
 	for _, p := range pairs {
-		lines = append(lines, "  "+dimStyle.Render(pad(p.label, labelWidth))+"   "+p.value)
+		value := p.value
+		if width > 0 && ansi.StringWidth(value) > room {
+			if mode == kvWrap {
+				rows := strings.Split(ansi.Wrap(value, room, "/?&="), "\n")
+				lines = append(lines, "  "+dimStyle.Render(pad(p.label, labelWidth))+"   "+rows[0])
+				for _, row := range rows[1:] {
+					lines = append(lines, hang+row)
+				}
+				continue
+			}
+			value = middleTruncate(ansi.Strip(value), room)
+		}
+		lines = append(lines, "  "+dimStyle.Render(pad(p.label, labelWidth))+"   "+value)
 	}
 	return lines
 }

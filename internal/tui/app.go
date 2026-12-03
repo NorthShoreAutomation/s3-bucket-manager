@@ -168,7 +168,7 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// ? lists the commands of the current screen.
 				if id := a.currentScreenID(); id != screenNone {
 					bucket, prefix := a.scope()
-					a.commands = newCommandsPanel(id, a.access, bucket, prefix)
+					a.commands = newCommandsPanel(id, a.commandsRow(id), a.access, bucket, prefix)
 					if a.visibleError() != nil {
 						a.commands.addErrorDetails()
 					}
@@ -275,13 +275,7 @@ func (a App) usersScreen() bool {
 func (a App) View() string {
 	frame := a.render()
 	if safe := safetext.Terminal(frame); safe != frame {
-		width, height := a.width, a.height
-		if width <= 0 {
-			width = 80
-		}
-		if height <= 0 {
-			height = 24
-		}
+		width, height := screenSize(a.width, a.height)
 		return fitTerminal(safe, width, height)
 	}
 	return frame
@@ -291,13 +285,7 @@ func (a App) render() string {
 	if a.width > 0 && (a.width < 60 || a.height < 12) {
 		return fitTerminal("Resize to at least 60 columns and 12 lines. Your place is preserved.", a.width, a.height)
 	}
-	width, height := a.width, a.height
-	if width <= 0 {
-		width = 80
-	}
-	if height <= 0 {
-		height = 24
-	}
+	width, height := screenSize(a.width, a.height)
 	bodyHeight := max(1, height-1)
 	var content string
 	if a.usersScreen() {
@@ -310,8 +298,8 @@ func (a App) render() string {
 	case a.popup != nil:
 		content = a.popup.render(content, width, bodyHeight)
 	case a.quitPrompt:
-		content = renderDialog(content, panel{tabs: []string{"Cancel task and quit?"}, footer: "y: Cancel and quit after completion  Any other key: Stay"},
-			"Completed changes will remain. Stay to continue monitoring.", width, bodyHeight, 60, 0)
+		content = popupFrame{title: "Cancel task and quit?", size: popupMedium, body: "Completed changes will remain. Stay to continue monitoring.",
+			hints: []keyHint{{"y", "cancel and quit"}, {"any other key", "stay"}}, keepLast: true, cursor: -1, fit: true}.render(content, width, bodyHeight)
 	case a.commands != nil:
 		content = a.commands.render(content, width, bodyHeight)
 	case a.profiles != nil:
@@ -427,6 +415,15 @@ var gitDescribe = regexp.MustCompile(`-g[0-9a-f]{7,}`)
 
 // scope is the bucket and folder whose capabilities the current screen
 // uses: the open bucket and folder, or the account.
+// commandsRow is the kind of row under the cursor on screen id, for the
+// keys that act on one kind of Access row.
+func (a App) commandsRow(id screenID) rowKind {
+	if id != screenIDAccess {
+		return anyRow
+	}
+	return a.buckets.cursorRowKind()
+}
+
 func (a App) scope() (bucket, prefix string) {
 	if a.usersScreen() {
 		return "", ""
@@ -496,7 +493,7 @@ func (a App) currentScreenID() screenID {
 		return screenNone
 	}
 	b := a.buckets
-	if b.inspectText != "" || b.filePanel != nil {
+	if b.inspecting() || b.filePanel != nil {
 		return screenNone
 	}
 	switch b.mode {

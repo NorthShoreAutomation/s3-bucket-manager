@@ -17,7 +17,7 @@ s3m dev                                               demo-uploader · 1 bucket 
 │             │   Access     Read and upload                                         │             │
 │             │                                                                      │             │
 │             │ Creates the IAM user, its s3m policy and one access key.             │             │
-│             ╰─ Enter Create user ─ Esc back ───────────────────────────────────────╯             │
+│             ╰─ Enter create user ─ Esc back ───────────────────────────────────────╯             │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

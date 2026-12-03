@@ -13,11 +13,11 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/confirm"
 	"github.com/dcorbell/s3m/internal/model"
+	"github.com/dcorbell/s3m/internal/progress"
 )
 
 type bucketItem struct {
@@ -82,11 +82,9 @@ type bucketsModel struct {
 	errs                 errorSet // see errorScope
 	failedTransferReview *transferReview
 	partialBucketCreated bool
-	inspectText          string
-	errView              *errorDetailsView // the open error details (inspectText is set too)
-	inspectTitle         string
-	// inspectPath is the raw path the i popup shows, for c to copy;
-	// inspectNote says whether it was copied.
+	errView              *errorDetailsView // the open error details
+	// inspectPath is the raw path the i popup shows, for c to copy, and
+	// is set only while it is open; inspectNote says whether it was copied.
 	inspectPath, inspectNote string
 	// The latest read of each kind; older results are dropped.
 	listLoad, browseLoad, prefixLoad, usersLoad, metadataLoad latest
@@ -204,7 +202,7 @@ func newBucketsModel(client *awsClient.Client) bucketsModel {
 	pi.CharLimit = 200
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
-	sp.Style = lipgloss.NewStyle().Foreground(colorPrimary)
+	sp.Style = spinnerStyle
 	oi := textinput.New()
 	oi.Placeholder = "bucket-name or s3://bucket/path"
 	oi.CharLimit = 255
@@ -301,21 +299,19 @@ func (m bucketsModel) update(msg tea.Msg) (bucketsModel, tea.Cmd) {
 func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 	if key, ok := msg.(tea.KeyMsg); ok && m.errView != nil {
 		if m.errView.update(key) {
-			m.errView, m.inspectText, m.inspectTitle = nil, "", ""
+			m.errView = nil
 		}
 		return m, nil
 	}
-	if key, ok := msg.(tea.KeyMsg); ok && m.inspectText != "" {
+	if key, ok := msg.(tea.KeyMsg); ok && m.inspectPath != "" {
 		switch key.String() {
 		case "esc", "enter", "q":
-			m.inspectText, m.inspectTitle, m.inspectPath, m.inspectNote = "", "", "", ""
+			m.inspectPath, m.inspectNote = "", ""
 			m.dialogOffset = 0
 		case "c":
-			if m.inspectPath != "" {
-				m.inspectNote = "Path copied."
-				if err := m.copy(m.inspectPath); err != nil {
-					m.inspectNote = "Couldn't copy; select the path above."
-				}
+			m.inspectNote = "Path copied."
+			if err := m.copy(m.inspectPath); err != nil {
+				m.inspectNote = "Couldn't copy; select the path above."
 			}
 		case "up", "k", "pgup":
 			m.dialogOffset = max(0, m.dialogOffset-1)
@@ -746,7 +742,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			return m, nil
 		}
 		m.urlUpload = nil
-		m.detailMessage = fmt.Sprintf("Uploaded %s (%s)", msg.Key, formatSize(msg.Bytes))
+		m.detailMessage = fmt.Sprintf("Uploaded %s (%s)", msg.Key, progress.FormatBytes(msg.Bytes))
 		// Reload the browse view to show the new file
 		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
 		return m, cmd
@@ -971,7 +967,7 @@ func (m bucketsModel) updateCreate(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		m.loading = true
 		if err := awsClient.ValidateBucketName(name); err != nil {
 			m.loading = false
-			m.errs.set(errCreate, err)
+			m.errs.set(errCreate, plainError(err.Error())) // a message, no details
 			return m, nil
 		}
 		ctx, id := m.mutation.start()
@@ -1043,6 +1039,14 @@ const (
 )
 
 // cursorSection is the part of the Access list the cursor is in.
+// cursorRowKind is the kind of Access row under the cursor.
+func (m bucketsModel) cursorRowKind() rowKind {
+	if m.cursorSection() == sectionUsers {
+		return userRow
+	}
+	return policyRow
+}
+
 func (m bucketsModel) cursorSection() accessSection {
 	if m.detailCursor == 0 {
 		return sectionBucket
@@ -1230,17 +1234,19 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 	}
 	bucket := m.items[m.list.cursor]
 	username := m.pendingUser
-	old := "None"
+	old := model.PermissionLevel("")
 	for _, u := range m.bucketUsers {
 		if u.username == username {
-			old = string(u.permission)
+			old = u.permission
 		}
 	}
-	m.confirmAction = fmt.Sprintf("Apply access for %s on s3://%s? Current: %s. Requested: %s.", username, bucket.name, old, perm)
+	m.confirmAction = fmt.Sprintf("Apply access for %s on s3://%s? Current: %s. Requested: %s.", username, bucket.name, permissionLabel(old), permissionLabel(perm))
+	// The rows and level names of the Bucket access review.
+	lines := kvBlock([]kv{{"User", clean(username)}, {"Bucket", clean(bucket.name)}, {"Current", permissionLabel(old)}, {"Requested", permissionLabel(perm)}}, popupInner(popupSmall, m.width))
 	// A new grant needs a review; changing one a user relies on needs yes.
-	m.pendingConfirm = confirmSpec{tier: confirm.Review, title: "Grant access", action: "Grant access", lines: []string{clean(m.confirmAction)}}
-	if old != "None" {
-		m.pendingConfirm = confirmSpec{tier: confirm.TypeYes, title: "Change access", action: "Change access", lines: []string{clean(m.confirmAction)}}
+	m.pendingConfirm = confirmSpec{tier: confirm.Review, title: "Grant access", action: "Grant access", lines: lines}
+	if old != "" {
+		m.pendingConfirm = confirmSpec{tier: confirm.TypeYes, title: "Change access", action: "Change access", lines: lines}
 	}
 	m.mode = bucketDetailConfirm
 	m.permFromPicker = false
@@ -1554,9 +1560,11 @@ func (m bucketsModel) renderTransferProgress() string {
 	}
 	bar := meterBar(fraction, min(48, popupInner(popupSmall, m.width)-2))
 
-	status := m.transferMeter.status(*snap)
+	// Amounts and pace on two lines, so each fits the small popup at any
+	// realistic size; the meter shows the percentage.
+	amounts, pace := m.transferMeter.amounts(*snap, false), m.transferMeter.pace(*snap)
 
-	return fmt.Sprintf("  %s\n  %s\n  %s\n", label, bar, dimStyle.Render(status))
+	return fmt.Sprintf("  %s\n  %s\n  %s\n  %s\n", label, bar, dimStyle.Render(amounts), dimStyle.Render(pace))
 }
 
 // --- File Browser ---
@@ -1622,9 +1630,7 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	switch msg.String() {
 	case "i":
 		if m.browse.cursor >= 0 && m.browse.cursor < len(m.browseItems) {
-			m.inspectTitle = "Full path"
 			m.inspectPath = "s3://" + m.currentBucketName() + "/" + m.browseItems[m.browse.cursor].Key
-			m.inspectText = "Full object path\n" + clean(m.inspectPath)
 			m.inspectNote = ""
 			m.dialogOffset = 0
 		}
@@ -1878,19 +1884,12 @@ func (m bucketsModel) selectedBrowseCounts() (files, folders int) {
 func describeBrowseSelection(files, folders int) string {
 	parts := make([]string, 0, 2)
 	if files > 0 {
-		parts = append(parts, fmt.Sprintf("%d file%s", files, pluralSuffix(files)))
+		parts = append(parts, plural(files, "file"))
 	}
 	if folders > 0 {
-		parts = append(parts, fmt.Sprintf("%d folder%s", folders, pluralSuffix(folders)))
+		parts = append(parts, plural(folders, "folder"))
 	}
 	return strings.Join(parts, " and ")
-}
-
-func pluralSuffix(n int) string {
-	if n == 1 {
-		return ""
-	}
-	return "s"
 }
 
 func (m bucketsModel) updateDeleteSelection(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
@@ -2036,7 +2035,7 @@ func (m bucketsModel) updateDeleteFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd)
 // denial when the next key (other than the details key) is pressed on the
 // list or Files, Access or Details.
 func (m *bucketsModel) clearActionDenial(key string) {
-	if (m.mode != bucketsList && m.mode != bucketDetail) || m.inspectText != "" || m.overlayOpen() || isDetailsKey(key, m.detailsKey()) {
+	if (m.mode != bucketsList && m.mode != bucketDetail) || m.inspecting() || m.overlayOpen() || isDetailsKey(key, m.detailsKey()) {
 		return
 	}
 	for _, kind := range mutationErrorKinds {
@@ -2045,6 +2044,9 @@ func (m *bucketsModel) clearActionDenial(key string) {
 		}
 	}
 }
+
+// inspecting reports whether the error details or the path popup is open.
+func (m bucketsModel) inspecting() bool { return m.errView != nil || m.inspectPath != "" }
 
 // overlayOpen reports whether a panel or dialog sits over the screen.
 func (m bucketsModel) overlayOpen() bool {

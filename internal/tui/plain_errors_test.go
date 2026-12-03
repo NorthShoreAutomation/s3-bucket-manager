@@ -224,7 +224,7 @@ func TestDeniedListBucketsSuggestsOpeningABucket(t *testing.T) {
 	}
 	step(app, msg)
 	plain := ansi.Strip(app.View())
-	for _, want := range []string{"Not permitted", "This key can't list buckets.", "Needs s3:ListAllMyBuckets", "Press  o  to open a bucket by name", "o open by name"} {
+	for _, want := range []string{"Not permitted", "List buckets not permitted", "lack s3:ListAllMyBuckets", "Press  o  to open a bucket by name", "o open by name"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q:\n%s", want, plain)
 		}
@@ -252,7 +252,7 @@ func TestErrorDetailsShowTheCallAndCloseToThePlainLine(t *testing.T) {
 		}
 	}
 	step(app, key("esc"))
-	if app.buckets.inspectText != "" || app.buckets.mode != bucketDetail {
+	if app.buckets.errView != nil || app.buckets.mode != bucketDetail {
 		t.Fatal("Esc did not close the details")
 	}
 	if plain := ansi.Strip(app.View()); strings.Contains(plain, "RequestID") || !strings.Contains(plain, "List files not permitted") {
@@ -391,4 +391,34 @@ func usersDetails(m usersModel) string {
 		return ""
 	}
 	return errorDetails(m.errView.err)
+}
+
+// An invalid bucket name is a validation message with nothing behind it,
+// so neither Open by name nor Create bucket offers its details.
+func TestBucketNameValidationOffersNoDetails(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		open string
+		kind errKind
+	}{{"open by name", "o", errOpen}, {"create", "c", errCreate}} {
+		t.Run(c.name, func(t *testing.T) {
+			a := layoutApp(100, 30)
+			a.screen = screenBuckets
+			a.buckets.mode = bucketsList
+			a.buckets.errs.clear(bucketErrorKinds...)
+			step(&a, key(c.open))
+			typeText(&a, "Bad_Name")
+			step(&a, key("enter"))
+			err := a.buckets.errs.get(c.kind)
+			if err == nil {
+				t.Fatal("the invalid name was not refused")
+			}
+			if hasDetails(err) {
+				t.Errorf("validation error offers details: %T", err)
+			}
+			if view := ansi.Strip(a.View()); strings.Contains(view, "ctrl+o details") || strings.Contains(view, "! details") {
+				t.Errorf("view offers details for a validation error:\n%s", view)
+			}
+		})
+	}
 }

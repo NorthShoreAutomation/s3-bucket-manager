@@ -144,7 +144,7 @@ func TestEnterOnAFileOpensTheFilePanel(t *testing.T) {
 		t.Fatal("Enter on a file did not open its panel")
 	}
 	plain := ansi.Strip(a.View())
-	for _, want := range []string{"54.1 MB", "2026-11-02 13:28", "s3://demo-media-archive/clients/acme/2026-11-2_ACM_v1.zip", "d download", "Esc close"} {
+	for _, want := range []string{"54.1 MiB", "2026-11-02 13:28", "s3://demo-media-archive/clients/acme/2026-11-2_ACM_v1.zip", "d download", "Esc close"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("file panel lacks %q:\n%s", want, plain)
 		}
@@ -243,10 +243,14 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 	a.buckets.errs.clear(errUsers)
 	a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermRead}}
 	last = lastLine(a.View())
-	for _, want := range []string{"Enter edit", "a add user", "x remove", "? commands"} {
+	for _, want := range []string{"Enter edit", "a add user", "? commands"} {
 		if !strings.Contains(last, want) {
 			t.Fatalf("Access hints lack %q: %q", want, last)
 		}
+	}
+	// x removes a user, so it is hinted only on a user row.
+	if strings.Contains(last, "x remove") {
+		t.Fatalf("Access offers x remove on the bucket row: %q", last)
 	}
 	// The cursor moves through the bucket, the folders, then the users.
 	a.buckets.prefixes = []prefixItem{{prefix: "clients/"}}
@@ -254,9 +258,15 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 	if a.buckets.cursorSection() != sectionPrefixes {
 		t.Fatalf("down from Bucket went to %s", a.buckets.cursorSection())
 	}
+	if last = lastLine(a.View()); strings.Contains(last, "x remove") {
+		t.Fatalf("Access offers x remove on a folder row: %q", last)
+	}
 	step(&a, key("down"))
 	if a.buckets.cursorSection() != sectionUsers {
 		t.Fatalf("down from the last folder went to %s", a.buckets.cursorSection())
+	}
+	if last = lastLine(a.View()); !strings.Contains(last, "x remove") {
+		t.Fatalf("Access lacks x remove on a user row: %q", last)
 	}
 	step(&a, key("x"))
 	if a.buckets.mode != bucketDetailConfirmRemoveUser {
@@ -264,7 +274,7 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 	}
 	// Readable, then the record learns IAM and public changes are denied.
 	a = sceneApp(t, "access-readable-users", 160, 30)
-	if last = lastLine(a.View()); !strings.Contains(last, "a add user") || !strings.Contains(last, "x remove") {
+	if last = lastLine(a.View()); !strings.Contains(last, "a add user") {
 		t.Fatalf("readable Access at 160 lacks the user hints: %q", last)
 	}
 	a.access.record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")

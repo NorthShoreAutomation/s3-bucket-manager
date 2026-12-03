@@ -230,7 +230,7 @@ func TestPickersWrap(t *testing.T) {
 }
 
 func TestCommandsPanelSkipsExplanationRowsAndWraps(t *testing.T) {
-	c := newCommandsPanel(screenIDFiles, nil, "", "")
+	c := newCommandsPanel(screenIDFiles, anyRow, nil, "", "")
 	if c.items[c.cursor].press == "" {
 		t.Fatal("cursor starts on a row that cannot run")
 	}
@@ -250,7 +250,7 @@ func TestCommandsPanelSkipsExplanationRowsAndWraps(t *testing.T) {
 func TestNavigationGroupIsPerScreen(t *testing.T) {
 	keys := func(s screenID) string {
 		var out []string
-		for _, a := range actionsFor(s) {
+		for _, a := range actionsFor(s, anyRow) {
 			if a.group == "Navigation" {
 				out = append(out, a.key+" "+a.label)
 			}

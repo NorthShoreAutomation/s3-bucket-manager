@@ -10,14 +10,14 @@ s3m dev                                               demo-uploader · 1 bucket 
 │                                                                                                  │
 │                                                                                                  │
 │             ╭─┤ Remove access ├────────────────────────────────────────────────────╮             │
-│             │ User: demo-uploader                                                  │             │
-│             │ Bucket: demo-media-archive                                           │             │
-│             │ Current: Read and upload                                             │             │
-│             │ Requested: Remove bucket access                                      │             │
+│             │   User        demo-uploader                                          │             │
+│             │   Bucket      demo-media-archive                                     │             │
+│             │   Current     Read and upload                                        │             │
+│             │   Requested   Remove bucket access                                   │             │
 │             │                                                                      │             │
 │             │ Type yes to confirm:                                                 │             │
 │             │ >                                                                    │             │
-│             ╰─ Enter: Remove access  Esc: Cancel ──────────────────────────────────╯             │
+│             ╰─ Enter remove access ─ Esc cancel ───────────────────────────────────╯             │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
