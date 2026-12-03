@@ -83,7 +83,7 @@ func TestPermissionFailureKeepsConfirmedStateAndRetry(t *testing.T) {
 	m.confirmField.input.SetValue("yes")
 	m, cmd := m.update(key("enter"))
 	m, _ = m.update(cmd())
-	if len(service.putUsers()) != 1 || m.detailAccess[0].Permission != model.PermRead || !m.detailError || m.mutation.running {
+	if len(service.putUsers()) != 1 || m.detailAccess[0].Permission != model.PermRead || m.detailErr() == nil || m.mutation.running {
 		t.Fatal("failed apply must retain old access and allow retry")
 	}
 	if _, cmd = m.update(key("enter")); cmd == nil {
@@ -290,7 +290,7 @@ func TestKeyDeletionRechecksInactiveStatusBeforeDelete(t *testing.T) {
 	m.confirmField.input.SetValue("cted")
 	m, cmd := m.update(key("enter"))
 	m, _ = m.update(cmd())
-	if _, deleted := service.counts(); deleted != 0 || !m.detailError {
+	if _, deleted := service.counts(); deleted != 0 || m.detailErr() == nil {
 		t.Fatal("a key reactivated after review must not be deleted")
 	}
 }

@@ -1,5 +1,7 @@
 package tui
 
+import "errors"
+
 // errKind is the kind of work a failure belongs to. Each view shows only
 // the kinds that belong to it.
 type errKind uint8
@@ -26,6 +28,12 @@ const (
 	errUsers    // the users with access
 	errPicker   // the user picker
 	errAccess   // changing access or public settings
+
+	// Users screens.
+	errUserList   // loading the users list
+	errUserAction // creating, deleting and refreshing users; the new-user name
+	errUserDetail // a user's access and keys, and changing them
+	errUserPicker // the bucket picker
 )
 
 // scopedError is a failure recorded under the kind of work that failed.
@@ -95,4 +103,24 @@ func withoutKind(kinds []errKind, drop errKind) []errKind {
 		}
 	}
 	return out
+}
+
+// plainError is a message shown as an error line that has nothing more to
+// show: validation text, or a failure whose details add nothing.
+type plainError string
+
+func (e plainError) Error() string { return string(e) }
+
+// hasDetails reports whether err has details for ! to open.
+func hasDetails(err error) bool {
+	var plain plainError
+	return err != nil && !errors.As(err, &plain)
+}
+
+// detailsOf is err when it has details, else nil.
+func detailsOf(err error) error {
+	if hasDetails(err) {
+		return err
+	}
+	return nil
 }

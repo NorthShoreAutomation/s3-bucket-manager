@@ -439,9 +439,7 @@ func (a App) scope() (bucket, prefix string) {
 // setStatus shows text on the current screen's status line.
 func (a *App) setStatus(text string) {
 	if a.usersScreen() {
-		a.users.message = text
-		a.users.messageErr = nil
-		a.users.messageError = false
+		a.users.setMessage(text)
 		return
 	}
 	if a.buckets.mode == bucketsList {

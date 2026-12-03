@@ -35,7 +35,7 @@ const current, stale = 5, 4
 func usersState(m usersModel) string {
 	return fmt.Sprintf("mode=%d loading=%v/%v/%v mutating=%v items=%v access=%v buckets=%v keys=%v picker=%v msg=%q detail=%q creds=%v",
 		m.mode, m.loading, m.detailLoading, m.keyLoading, m.mutation.running, m.items, m.detailAccess, m.availableBuckets, m.keys,
-		m.pickerErr, m.message, m.detailMessage, m.creds.username)
+		m.errs.get(errUserPicker), m.message, m.detailMessage, m.creds.username)
 }
 
 // A result for an older request, or for another user than the one on
@@ -59,7 +59,7 @@ func TestUsersResultsFromOldRequestsOrOtherUsersAreDropped(t *testing.T) {
 		{"permission", usersDetailReview, usersResultMsg{access: []model.BucketAccess{{Bucket: "new-bucket", Permission: model.PermRead}}, message: "changed"}, true,
 			func(m usersModel) bool { return !m.mutation.running && m.detailMessage == "changed" }},
 		{"create", usersCreateReview, usersResultMsg{err: failed}, false,
-			func(m usersModel) bool { return !m.mutation.running && m.messageErr == failed }},
+			func(m usersModel) bool { return !m.mutation.running && m.messageErr() == failed }},
 		{"new-key", usersKeyReview, usersResultMsg{key: &model.AccessKey{AccessKeyID: "EXAMPLEKEYID0001", SecretAccessKey: "sample"}}, false,
 			func(m usersModel) bool { return m.mode == usersShowCreds }},
 		{"keys", usersKeys, usersResultMsg{keys: []model.AccessKey{{AccessKeyID: "EXAMPLEKEYID0001"}}}, true,

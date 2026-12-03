@@ -107,25 +107,25 @@ func (f userFilter) view(count, total int) string {
 
 type usersModel struct {
 	// record is the session access record, shared with App.
-	record                             *sessionAccess
-	client                             *awsClient.Client
-	items                              []userItem
-	list                               listState
-	loading                            bool
-	width, height                      int
-	mode                               usersMode
-	nameInput                          textinput.Model
-	confirmField                       confirmField // the typed text of the open confirmation
-	message                            string
-	messageError                       bool
-	creds                              credentialsModel
-	detailUser                         string
-	detailAccess                       []model.BucketAccess
-	accessList                         listState
-	detailLoading                      bool
-	detailKnown                        bool
+	record        *sessionAccess
+	client        *awsClient.Client
+	items         []userItem
+	list          listState
+	loading       bool
+	width, height int
+	mode          usersMode
+	nameInput     textinput.Model
+	confirmField  confirmField // the typed text of the open confirmation
+	// message is the users list status line when it shows no error.
+	message       string
+	creds         credentialsModel
+	detailUser    string
+	detailAccess  []model.BucketAccess
+	accessList    listState
+	detailLoading bool
+	detailKnown   bool
+	// detailMessage is the access and keys status line when it shows no error.
 	detailMessage                      string
-	detailError                        bool
 	availableBuckets                   []bucketItem
 	picker                             listState
 	pendingBucket                      string
@@ -148,11 +148,14 @@ type usersModel struct {
 	keyAction           string
 	currentSessionKeyID string
 	dialogOffset        int
-	// Raw failures behind message, detailMessage and the bucket picker, for
-	// the details view. Each is nil when its line is not an error.
-	messageErr, detailErr, pickerErr error
-	inspectText                      string
-	errView                          *errorDetailsView // the open error details
+	// errs holds the failures on the list line (errUserList, errUserAction),
+	// the detail line (errUserDetail) and the bucket picker (errUserPicker).
+	errs errorSet
+	// messagePrefix is the words shown before the list line's error, such as
+	// "Partial user list: ".
+	messagePrefix string
+	inspectText   string
+	errView       *errorDetailsView // the open error details
 	// assignAfterLoad opens the add-bucket picker when the user's access loads.
 	assignAfterLoad bool
 	// discard asks before Esc drops a typed new user name.
@@ -175,9 +178,7 @@ func (m *usersModel) resetDetailState() {
 	m.accessList = listState{}
 	m.detailLoading = false
 	m.detailKnown = false
-	m.detailMessage = ""
-	m.detailErr = nil
-	m.detailError = false
+	m.setDetailMessage("")
 	m.pendingBucket = ""
 	m.pendingAccess = nil
 	m.detailFilter = userFilter{}
@@ -186,18 +187,58 @@ func (m usersModel) ownsInput() bool {
 	return m.inspectText != "" || m.mutation.running || m.filter.active || m.pickerFilter.active || m.detailFilter.active || (m.mode != usersList && m.mode != usersDetail)
 }
 
-// setMessageError shows err on the users message line, after prefix.
-func (m *usersModel) setMessageError(prefix string, err error) {
-	m.message = prefix + errorLine(err)
-	m.messageError = true
-	m.messageErr = err
+// messageErr is the failure on the users list line, or nil.
+func (m usersModel) messageErr() error { return m.errs.get(errUserList, errUserAction) }
+
+// detailErr is the failure on the access and keys line, or nil.
+func (m usersModel) detailErr() error { return m.errs.get(errUserDetail) }
+
+// setMessage shows text on the users list line, replacing any error.
+func (m *usersModel) setMessage(text string) {
+	m.message, m.messagePrefix = text, ""
+	m.errs.clear(errUserList, errUserAction)
 }
 
-// setDetailError shows err on the detail message line.
+// setMessageError shows err on the users list line, after prefix. Its kind
+// is errUserAction.
+func (m *usersModel) setMessageError(prefix string, err error) {
+	m.setListLineError(errUserAction, prefix, err)
+}
+
+func (m *usersModel) setListLineError(kind errKind, prefix string, err error) {
+	m.setMessage("")
+	m.messagePrefix = prefix
+	m.errs.set(kind, err)
+}
+
+// messageText is the users list line: the error after its prefix, or the
+// message.
+func (m usersModel) messageText() string {
+	if err := m.messageErr(); err != nil {
+		return m.messagePrefix + errorLine(err)
+	}
+	return m.message
+}
+
+// setDetailMessage shows text on the access and keys line, replacing any
+// error.
+func (m *usersModel) setDetailMessage(text string) {
+	m.detailMessage = text
+	m.errs.clear(errUserDetail)
+}
+
+// setDetailError shows err on the access and keys line.
 func (m *usersModel) setDetailError(err error) {
-	m.detailMessage = errorLine(err)
-	m.detailError = true
-	m.detailErr = err
+	m.detailMessage = ""
+	m.errs.set(errUserDetail, err)
+}
+
+// detailText is the access and keys line: the error, or the message.
+func (m usersModel) detailText() string {
+	if err := m.detailErr(); err != nil {
+		return errorLine(err)
+	}
+	return m.detailMessage
 }
 
 // visibleError is the failure behind the error line the current screen shows.
@@ -206,21 +247,17 @@ func (m usersModel) visibleError() error {
 	case usersShowCreds:
 		return m.creds.saveErr
 	case usersCreateBuckets, usersDetailPickBucket:
-		if m.pickerErr != nil {
-			return m.pickerErr
+		if err := m.errs.get(errUserPicker); err != nil {
+			return err
 		}
-		if m.mode == usersCreateBuckets && m.messageError {
-			return m.messageErr
+		if m.mode == usersCreateBuckets {
+			return detailsOf(m.messageErr())
 		}
 		return nil
 	case usersList, usersCreate, usersCreatePerm, usersCreateReview, usersConfirmDelete, usersRefreshPolicies:
-		if m.messageError {
-			return m.messageErr
-		}
+		return detailsOf(m.messageErr())
 	case usersDetail, usersDetailReview, usersDetailConfirmRemove, usersKeys, usersKeyReview, usersKeyDelete:
-		if m.detailError {
-			return m.detailErr
-		}
+		return detailsOf(m.detailErr())
 	}
 	return nil
 }
@@ -242,10 +279,13 @@ func (m usersModel) detailsKey() string {
 }
 
 // errorNotice renders a message line, with the details key when err is set.
-func (m usersModel) errorNotice(text string, isError bool, err error) string {
+// errorNotice is a status line: text in the error style with the details
+// hint when err has details, in the error style alone for a plainError, and
+// in the success style when err is nil.
+func (m usersModel) errorNotice(text string, err error) string {
 	text = clean(text)
-	if text == "" || !isError || err == nil {
-		return m.notice(text, isError)
+	if text == "" || !hasDetails(err) {
+		return m.notice(text, err != nil)
 	}
 	return errorStyle.Render(text) + detailsHint(m.detailsKey()) + "\n"
 }
@@ -311,11 +351,11 @@ func (m usersModel) update(msg tea.Msg) (usersModel, tea.Cmd) {
 	if key, ok := msg.(tea.KeyMsg); ok && m.inspectText == "" && !isDetailsKey(key.String(), m.detailsKey()) {
 		// An action's denial notice clears on the next key; a denied list
 		// stays explained in place of the list.
-		if m.mode == usersList && m.messageError && isDenial(m.messageErr) && len(m.items) > 0 {
-			m.message, m.messageError, m.messageErr = "", false, nil
+		if m.mode == usersList && isDenial(m.messageErr()) && len(m.items) > 0 {
+			m.setMessage("")
 		}
-		if (m.mode == usersDetail && m.detailKnown || m.mode == usersKeys && m.keyListKnown) && m.detailError && isDenial(m.detailErr) {
-			m.detailMessage, m.detailError, m.detailErr = "", false, nil
+		if (m.mode == usersDetail && m.detailKnown || m.mode == usersKeys && m.keyListKnown) && isDenial(m.detailErr()) {
+			m.setDetailMessage("")
 		}
 	}
 	updated, cmd := m.updateContent(msg)
@@ -331,8 +371,7 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 	case usersResultMsg:
 		return m.applyResult(msg)
 	case operationDoneMsg:
-		m.message = msg.message
-		m.messageErr = nil
+		m.setMessage(msg.message)
 		m.mode = usersList
 		return m.loadUsers()
 	case tea.KeyMsg:
@@ -409,17 +448,13 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		}
 		m.loading = false
 		m.replaceUsers(r.items)
-		if r.err != nil {
-			m.setMessageError("Partial user list: ", r.err)
-			if len(r.items) == 0 {
-				m.setMessageError("Could not load users: ", r.err)
-			}
-		} else {
-			m.messageError = false
-			if m.message == "" || strings.HasPrefix(m.message, "Partial user list:") || strings.HasPrefix(m.message, "Could not load users:") {
-				m.message = ""
-				m.messageErr = nil
-			}
+		switch {
+		case r.err != nil && len(r.items) == 0:
+			m.setListLineError(errUserList, "Could not load users: ", r.err)
+		case r.err != nil:
+			m.setListLineError(errUserList, "Partial user list: ", r.err)
+		case m.errs.get(errUserList) != nil:
+			m.setMessage("")
 		}
 	case "access":
 		if !m.accessLoad.current(r.id) || r.username != m.detailUser {
@@ -439,9 +474,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		} else {
 			m.detailAccess = append([]model.BucketAccess(nil), r.access...)
 			m.detailKnown = true
-			m.detailError = false
-			m.detailMessage = ""
-			m.detailErr = nil
+			m.setDetailMessage("")
 			m.clampDetail()
 			if assign {
 				m.mode = usersDetailPickBucket
@@ -454,7 +487,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			return m, nil
 		}
 		m.loading = false
-		m.pickerErr = r.err
+		m.errs.set(errUserPicker, r.err)
 		if r.err != nil {
 			m.availableBuckets = nil
 		} else {
@@ -480,9 +513,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		}
 		m.detailAccess = append([]model.BucketAccess(nil), r.access...)
 		m.detailKnown = true
-		m.detailMessage = r.message
-		m.detailErr = nil
-		m.detailError = false
+		m.setDetailMessage(r.message)
 		m.pendingAccess = nil
 		m.mode = usersDetail
 		m.clampDetail()
@@ -507,9 +538,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.creds = newCredentials(r.username, r.key.AccessKeyID, r.key.SecretAccessKey)
 			m.creds.returnKeys = r.kind == "new-key"
 			m.mode = usersShowCreds
-			m.message = ""
-			m.messageErr = nil
-			m.messageError = false
+			m.setMessage("")
 			if wasCancelled {
 				m.creds.message = "Key creation completed before cancellation. Save this secret."
 			}
@@ -530,9 +559,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		} else {
 			m.keys = append([]model.AccessKey(nil), r.keys...)
 			m.keyListKnown = true
-			m.detailMessage = ""
-			m.detailErr = nil
-			m.detailError = false
+			m.setDetailMessage("")
 			m.keyList.cursor = max(0, min(m.keyList.cursor, len(m.keys)-1))
 		}
 	case "key-change":
@@ -545,9 +572,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			return m, nil
 		}
 		m.mode = usersKeys
-		m.detailMessage = r.message
-		m.detailErr = nil
-		m.detailError = false
+		m.setDetailMessage(r.message)
 		return m.loadKeys()
 	case "refresh":
 		if !m.mutation.current(r.id) {
@@ -559,9 +584,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.setMessageError(fmt.Sprintf("Refreshed %s, then stopped: ", plural(r.count, "user")), r.err)
 			return m, nil
 		}
-		m.message = r.message
-		m.messageErr = nil
-		m.messageError = false
+		m.setMessage(r.message)
 		return m, nil
 	case "delete":
 		if !m.mutation.current(r.id) {
@@ -572,9 +595,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.setMessageError("", r.err)
 			return m, nil
 		}
-		m.message = r.message
-		m.messageErr = nil
-		m.messageError = false
+		m.setMessage(r.message)
 		m.mode = usersList
 		return m.loadUsers()
 	}
@@ -662,8 +683,7 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		m.nameInput.SetValue("")
 		m.nameInput.Focus()
 		m.partialCreate = false
-		m.message = ""
-		m.messageErr = nil
+		m.setMessage("")
 		return m, textinput.Blink
 	case "r":
 		return m.loadUsers()
@@ -676,7 +696,7 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	case "R":
 		if !m.loading {
 			m.mode = usersRefreshPolicies
-			m.message, m.messageErr, m.messageError = "", nil, false
+			m.setMessage("")
 			return m, m.confirmField.start()
 		}
 	case "enter", "right", "l", "e", "a":
@@ -708,7 +728,7 @@ func (m usersModel) updateCreateName(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			m.mode = usersList
 			m.nameInput.SetValue("")
 			m.pendingBucket, m.pendingPermission = "", ""
-			m.message, m.messageErr, m.messageError = "", nil, false
+			m.setMessage("")
 		}
 		return m, nil
 	}
@@ -716,9 +736,7 @@ func (m usersModel) updateCreateName(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	case "enter":
 		name := strings.TrimSpace(m.nameInput.Value())
 		if name == "" {
-			m.message = "Enter a username."
-			m.messageErr = nil
-			m.messageError = true
+			m.setMessageError("", plainError("Enter a username."))
 			return m, nil
 		}
 		m.mode = usersCreateBuckets
@@ -964,15 +982,11 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 				return m, nil
 			}
 			if !m.keyListKnown {
-				m.detailMessage = "Key count is unknown. Refresh the key list before creating a key."
-				m.detailErr = nil
-				m.detailError = true
+				m.setDetailError(plainError("Key count is unknown. Refresh the key list before creating a key."))
 				return m, nil
 			}
 			if len(m.keys) >= 2 {
-				m.detailMessage = "Two keys already exist. Deactivate and delete an unused key before creating another."
-				m.detailErr = nil
-				m.detailError = true
+				m.setDetailError(plainError("Two keys already exist. Deactivate and delete an unused key before creating another."))
 				return m, nil
 			}
 			m.keyAction = "create"
@@ -985,9 +999,7 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			m.keyTarget = m.keys[m.keyList.cursor]
 			if msg.String() == "x" {
 				if m.keyTarget.Status != "Inactive" {
-					m.detailMessage = "Deactivate this key and verify its replacement before deleting it."
-					m.detailErr = nil
-					m.detailError = true
+					m.setDetailError(plainError("Deactivate this key and verify its replacement before deleting it."))
 					return m, nil
 				}
 				m.keyAction = "delete"
@@ -1185,16 +1197,16 @@ func (m usersModel) messageStatus() string {
 	if m.mutation.running {
 		return warningStyle.Render(m.mutationStatus())
 	}
-	if m.messageError && isDenial(m.messageErr) {
+	if isDenial(m.messageErr()) {
 		return "" // shown as a permission notice (userNotice)
 	}
-	return strings.TrimSuffix(m.errorNotice(m.message, m.messageError, m.messageErr), "\n")
+	return strings.TrimSuffix(m.errorNotice(m.messageText(), m.messageErr()), "\n")
 }
 
 // userNotice is the permission notice for a denied users-screen action,
 // pinned above the bottom border, or inside a dialog of width dw.
-func (m usersModel) userNotice(err error, isError bool, dw int) []string {
-	if !isError || !isDenial(err) {
+func (m usersModel) userNotice(err error, dw int) []string {
+	if !isDenial(err) {
 		return nil
 	}
 	return noticeLinesHint(noticeTitle, denialLines(err, ""), innerWidth(dw), m.detailsKey())
@@ -1205,19 +1217,19 @@ func (m usersModel) detailStatus() string {
 	if m.mutation.running {
 		return warningStyle.Render(m.mutationStatus())
 	}
-	if m.detailError && isDenial(m.detailErr) {
+	if isDenial(m.detailErr()) {
 		return "" // shown as a permission notice (userNotice)
 	}
 	if m.customisedPolicy() {
 		return "" // shown as the customised-policy notice above the list
 	}
-	return strings.TrimSuffix(m.errorNotice(m.detailMessage, m.detailError, m.detailErr), "\n")
+	return strings.TrimSuffix(m.errorNotice(m.detailText(), m.detailErr()), "\n")
 }
 
 // customisedPolicy reports whether the user's s3m policy holds statements s3m
 // did not write. s3m shows its own grants read-only and never rewrites it.
 func (m usersModel) customisedPolicy() bool {
-	return m.detailErr != nil && errors.Is(m.detailErr, awsClient.ErrCustomisedPolicy)
+	return errors.Is(m.detailErr(), awsClient.ErrCustomisedPolicy)
 }
 
 // filterLine is the filter shown above a list, or "" when none is set.
@@ -1248,7 +1260,7 @@ func (m usersModel) view() string {
 	case usersCreate, usersCreateBuckets, usersCreatePerm, usersCreateReview:
 		base := m
 		base.mode = usersList
-		base.message, base.messageErr, base.messageError = "", nil, false
+		base.setMessage("")
 		return m.newUserFrame().render(base.viewList(), width, height)
 	case usersConfirmDelete, usersRefreshPolicies:
 		base := m
@@ -1259,7 +1271,7 @@ func (m usersModel) view() string {
 		} else if status := m.messageStatus(); status != "" {
 			extra += "\n\n" + status
 		}
-		extra += m.userDialogNotice(m.messageErr, m.messageError)
+		extra += m.userDialogNotice(m.messageErr())
 		return m.confirmSpec().render(m.confirmField, base.viewList(), width, height, 64, m.dialogOffset, extra)
 	case usersDetail:
 		return m.viewDetail()
@@ -1302,8 +1314,8 @@ func (m usersModel) viewList() string {
 	width, height := m.size()
 	inner := innerWidth(width)
 	p := panel{tabs: []string{"Managed users"}, keepLast: true, status: m.messageStatus()}
-	if len(m.items) > 0 || !m.messageError {
-		p.notice = m.userNotice(m.messageErr, m.messageError, width)
+	if len(m.items) > 0 || m.messageErr() == nil {
+		p.notice = m.userNotice(m.messageErr(), width)
 	}
 	p.hints = filterHints(m.filter)
 	if p.hints == nil {
@@ -1321,11 +1333,11 @@ func (m usersModel) viewList() string {
 	}
 	if len(indices) == 0 {
 		switch {
-		case len(m.items) == 0 && m.messageError && isDenial(m.messageErr):
+		case len(m.items) == 0 && isDenial(m.messageErr()):
 			p.lines = append(p.lines, "")
-			p.lines = append(p.lines, noticeLinesHint(noticeTitle, denialLines(m.messageErr, "Managed users can't be shown."), inner, m.detailsKey())...)
+			p.lines = append(p.lines, noticeLinesHint(noticeTitle, denialLines(m.messageErr(), "Managed users can't be shown."), inner, m.detailsKey())...)
 			p.lines = append(p.lines, "", "  Press r to retry.")
-		case len(m.items) == 0 && m.messageError:
+		case len(m.items) == 0 && m.messageErr() != nil:
 			p.lines = append(p.lines, "", "  User list is unavailable. Press r to retry.")
 		case len(m.items) == 0:
 			p.lines = append(p.lines, "", "  No managed users found. Press c to create one.")
@@ -1360,7 +1372,7 @@ func (m usersModel) viewList() string {
 func (m usersModel) viewDetail() string {
 	width, height := m.size()
 	inner := innerWidth(width)
-	p := panel{tabs: []string{"Bucket access · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr, m.detailError, width)}
+	p := panel{tabs: []string{"Bucket access · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr(), width)}
 	p.hints = filterHints(m.detailFilter)
 	if p.hints == nil {
 		p.hints = []keyHint{{"e", "edit"}, {"a", "add"}, {"x", "remove"}, {"K", "keys"}, {"/", "filter"}, {"Esc", "back"}, {"?", "commands"}}
@@ -1419,7 +1431,7 @@ func (m usersModel) newUserFrame() popupFrame {
 	inner := popupInner(popupMedium, width)
 	f := popupFrame{title: "New user", steps: 4, size: popupMedium, keepLast: true, cursor: -1, offset: m.dialogOffset}
 	notice := func() []string {
-		if lines := m.userNotice(m.messageErr, m.messageError, dialogWidth(width, 72)); lines != nil {
+		if lines := m.userNotice(m.messageErr(), dialogWidth(width, 72)); lines != nil {
 			return append([]string{""}, lines...)
 		}
 		if status := m.messageStatus(); status != "" {
@@ -1487,18 +1499,18 @@ func (m usersModel) pickerHead(create bool, inner int) []string {
 		who = "Choose a bucket for " + clean(strings.TrimSpace(m.nameInput.Value()))
 	}
 	head := []string{dimStyle.Render(middleTruncate(who, inner))}
-	if create && m.messageError {
-		if isDenial(m.messageErr) {
-			head = append(head, noticeLinesHint(noticeTitle, denialLines(m.messageErr, ""), inner, m.detailsKey())...)
-		} else if line := strings.TrimSuffix(m.errorNotice(m.message, true, m.messageErr), "\n"); line != "" {
+	if err := m.messageErr(); create && err != nil {
+		if isDenial(err) {
+			head = append(head, noticeLinesHint(noticeTitle, denialLines(err, ""), inner, m.detailsKey())...)
+		} else if line := strings.TrimSuffix(m.errorNotice(m.messageText(), err), "\n"); line != "" {
 			head = append(head, truncate(line, inner))
 		}
 	}
-	if m.pickerErr != nil {
-		if isDenial(m.pickerErr) {
-			head = append(head, noticeLinesHint(noticeTitle, denialLines(m.pickerErr, ""), inner, m.detailsKey())...)
+	if err := m.errs.get(errUserPicker); err != nil {
+		if isDenial(err) {
+			head = append(head, noticeLinesHint(noticeTitle, denialLines(err, ""), inner, m.detailsKey())...)
 		} else {
-			head = append(head, truncate(strings.TrimSuffix(m.errorNotice("Error: "+errorLine(m.pickerErr), true, m.pickerErr), "\n"), inner))
+			head = append(head, truncate(strings.TrimSuffix(m.errorNotice("Error: "+errorLine(err), err), "\n"), inner))
 		}
 	}
 	return append(head, strings.TrimSuffix(m.pickerFilter.view(len(m.bucketIndices()), len(m.availableBuckets)), "\n"))
@@ -1522,8 +1534,8 @@ func (m usersModel) bucketPickerLines(create bool) []string {
 	}
 	indices := m.bucketIndices()
 	switch {
-	case len(indices) == 0 && m.pickerErr != nil && len(m.availableBuckets) == 0:
-		return append(lines, viewBucketsUnavailable(m.pickerErr))
+	case len(indices) == 0 && m.errs.get(errUserPicker) != nil && len(m.availableBuckets) == 0:
+		return append(lines, viewBucketsUnavailable(m.errs.get(errUserPicker)))
 	case len(indices) == 0:
 		return append(lines, "No matching buckets. Clear the filter or create a bucket.")
 	}
@@ -1578,7 +1590,7 @@ func (m usersModel) detailExtra() string {
 	if status := m.detailStatus(); status != "" {
 		extra += "\n\n" + status
 	}
-	return extra + m.userDialogNotice(m.detailErr, m.detailError)
+	return extra + m.userDialogNotice(m.detailErr())
 }
 
 // confirmSpec is the confirmation the current mode asks for.
@@ -1640,9 +1652,9 @@ func (m usersModel) keyDialogBody() string {
 }
 
 // userDialogNotice is a permission notice inside a 64-column dialog, or "".
-func (m usersModel) userDialogNotice(err error, isError bool) string {
+func (m usersModel) userDialogNotice(err error) string {
 	width, _ := m.size()
-	lines := m.userNotice(err, isError, dialogWidth(width, 64))
+	lines := m.userNotice(err, dialogWidth(width, 64))
 	if lines == nil {
 		return ""
 	}
@@ -1652,7 +1664,7 @@ func (m usersModel) userDialogNotice(err error, isError bool) string {
 func (m usersModel) viewKeys() string {
 	width, height := m.size()
 	inner := innerWidth(width)
-	p := panel{tabs: []string{"Access keys · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr, m.detailError, width),
+	p := panel{tabs: []string{"Access keys · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr(), width),
 		hints: permittedHints([]keyHint{{"c", "create key"}, {"t", "toggle active"}, {"x", "delete"}, {"r", "refresh"}, {"Esc", "back"}, {"?", "commands"}}, screenIDUserKeys, m.record, "", "")}
 	if m.keyLoading {
 		p.lines = []string{"Loading keys..."}
@@ -1715,7 +1727,11 @@ func (m usersModel) credentialsFrame() popupFrame {
 	if m.creds.returnKeys {
 		lines = append(lines, "Existing keys remain active. Update applications first.")
 	}
-	for _, line := range []string{strings.TrimSuffix(m.errorNotice(m.creds.saveError, true, m.creds.saveErr), "\n"), strings.TrimSuffix(m.notice(m.creds.message, false), "\n")} {
+	saveErr := m.creds.saveErr
+	if saveErr == nil && m.creds.saveError != "" {
+		saveErr = plainError(m.creds.saveError)
+	}
+	for _, line := range []string{strings.TrimSuffix(m.errorNotice(m.creds.saveError, saveErr), "\n"), strings.TrimSuffix(m.notice(m.creds.message, false), "\n")} {
 		if line != "" {
 			lines = append(lines, strings.Split(wrapPopupText(line, inner), "\n")...)
 		}
