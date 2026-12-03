@@ -307,3 +307,21 @@ func (m *bucketsModel) askDeleteFile(item awsClient.BrowseItem) tea.Cmd {
 		return operationDoneMsg{message: fmt.Sprintf("Deleted %s", item.Name), bucket: bucket.name, prefix: prefix, caps: []capability{capDelete}}
 	})
 }
+
+// updateDeleteMsg handles the progress of a bulk delete.
+func (m bucketsModel) updateDeleteMsg(msg tea.Msg) (bucketsModel, tea.Cmd) {
+	switch msg := msg.(type) {
+	case deleteProgressMsg:
+		m.bulkDelete.progressed("Emptying bucket", msg.deleted)
+		return m, nil
+
+	case folderDeleteProgressMsg:
+		m.bulkDelete.progressed("Deleting folder", msg.deleted)
+		return m, nil
+
+	case selectionDeleteProgressMsg:
+		m.bulkDelete.progressed("Deleting selected items", msg.deleted)
+		return m, nil
+	}
+	return m, nil
+}

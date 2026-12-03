@@ -7,15 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
-	"github.com/dcorbell/s3m/internal/confirm"
 	"github.com/dcorbell/s3m/internal/model"
-	"github.com/dcorbell/s3m/internal/progress"
 )
 
 type bucketItem struct {
@@ -37,17 +34,6 @@ type bucketItem struct {
 	access            string // access level from a fallback source; empty when unknown
 }
 
-type prefixItem struct {
-	prefix   string
-	isPublic bool
-	// customised: the folder's s3m grant is public but was edited outside s3m.
-	customised bool
-}
-
-func prefixItemFor(a model.PrefixAccess) prefixItem {
-	return prefixItem{prefix: a.Prefix, isPublic: a.IsPublic, customised: a.Customised}
-}
-
 type bucketsMode int
 
 const (
@@ -64,11 +50,6 @@ const (
 	bucketDetailConfirmRemoveUser             // type yes to remove a user's access
 	bucketsOpenByName                         // typing a bucket name to open
 )
-
-type bucketUserItem struct {
-	username   string
-	permission model.PermissionLevel
-}
 
 type bucketsModel struct {
 	fullBuckets          []bucketItem
@@ -226,14 +207,6 @@ func (m bucketsModel) loadBucketStatsCmd() tea.Cmd {
 		})
 	}
 	return tea.Batch(cmds...)
-}
-
-func userPermsToItems(users []model.UserPermission) []bucketUserItem {
-	items := make([]bucketUserItem, len(users))
-	for i, u := range users {
-		items[i] = bucketUserItem{username: u.Username, permission: u.Permission}
-	}
-	return items
 }
 
 func (m bucketsModel) update(msg tea.Msg) (bucketsModel, tea.Cmd) {
@@ -456,59 +429,14 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		cmd := m.init()
 		return m, cmd
 
-	case deleteProgressMsg:
-		m.bulkDelete.progressed("Emptying bucket", msg.deleted)
-		return m, nil
+	case deleteProgressMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg:
+		return m.updateDeleteMsg(msg)
 
-	case prefixesLoadedMsg:
-		if msg.bucket != m.currentBucketName() || !m.open.prefixLoad.current(msg.request) {
-			return m, nil
-		}
-		m.open.setPrefixes(msg.prefixes)
-		m.open.bucket.managedPublic = msg.rootPublic
-		m.open.bucket.managedCustomised = msg.rootCustomised
-		m.open.bucket.policyKnown = msg.known
-		m.open.policyNote = ""
-		if msg.policyErr != nil {
-			m.open.policyNote = policyUnreadableNote(msg.policyErr)
-		}
-		m.errs.clear(errPrefixes)
-		return m, nil
+	case prefixesLoadedMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg:
+		return m.updateAccessMsg(msg)
 
-	case browseLoadedMsg:
-		return m.browseLoaded(msg)
-
-	case browseFolderCreatedMsg:
-		if !m.mutation.current(msg.task) {
-			return m, nil
-		}
-		m.mutation.finish()
-		m.errs.clear(errFolder)
-		m.clearFilter()
-		m.message = msg.message
-		m.setDetailMessage(msg.message)
-		m.files.goTo(msg.prefix)
-		m.mode = bucketDetail
-		m.loading = true
-		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
-		return m, cmd
-
-	case folderCountedMsg:
-		if m.mode != bucketDetail || msg.bucket.name != m.currentBucketName() || msg.prefix != m.files.prefix || !m.files.load.current(msg.request) {
-			return m, nil
-		}
-		m.loading = false
-		m.errs.clear(errFolderCount)
-		return m, m.askDeleteFolder(folderDeletePlan{bucket: msg.bucket, key: msg.key, count: msg.count, public: msg.isPublic, known: msg.publicKnown})
-
-	case bucketUsersLoadedMsg:
-		if msg.bucket != m.currentBucketName() || !m.open.usersLoad.current(msg.request) {
-			return m, nil
-		}
-		m.errs.set(errUsers, msg.err)
-		m.open.users = userPermsToItems(msg.users)
-		m.open.usersLoading = false
-		return m, nil
+	case browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderFocusMsg:
+		return m.updateFilesMsg(msg)
 
 	case directBucketMetadataLoadedMsg:
 		if m.currentBucketName() != msg.bucket.name || !m.open.metadataLoad.current(msg.request) {
@@ -533,9 +461,6 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		}
 		return m, nil
 
-	case folderFocusMsg:
-		return m, m.focusCheck(msg)
-
 	case filterPauseMsg:
 		if !m.filterPause.current(msg.id) || m.mode != bucketsList {
 			return m, nil
@@ -545,98 +470,8 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 	case bucketOpenResolvedMsg:
 		return m.openResolved(msg)
 
-	case userPickerLoadedMsg:
-		if msg.bucket != m.currentBucketName() || m.mode != bucketDetailPickUser {
-			return m, nil
-		}
-		// Filter out users already assigned to this bucket
-		assigned := make(map[string]bool, len(m.open.users))
-		for _, u := range m.open.users {
-			assigned[u.username] = true
-		}
-		m.availableUsers = nil
-		for _, u := range msg.items {
-			if !assigned[u.name] {
-				m.availableUsers = append(m.availableUsers, u)
-			}
-		}
-		m.loading = false
-		m.errs.clear(errPicker)
-		m.userPicker = listState{}
-		m.userPickerSource = append([]userItem{}, m.availableUsers...)
-		m.userPickerFilter = userFilter{}
-		return m, nil
-
-	case bucketAccessUpdatedMsg:
-		if !m.mutation.current(msg.task) {
-			return m, nil
-		}
-		m.mutation.finish()
-		if msg.bucket != m.currentBucketName() {
-			return m, nil
-		}
-		m.setBucketUsers(userPermsToItems(msg.users))
-		m.errs.clear(errAccess, errPicker, errUsers, errOther)
-		m.setDetailMessage(msg.message)
-		m.accessNote, m.accessNoteErr = msg.note, nil
-		m.loading = false
-		return m, nil
-
-	case folderDeleteProgressMsg:
-		m.bulkDelete.progressed("Deleting folder", msg.deleted)
-		return m, nil
-
-	case selectionDeleteProgressMsg:
-		m.bulkDelete.progressed("Deleting selected items", msg.deleted)
-		return m, nil
-
-	case downloadDoneMsg:
-		if !m.transfer.current(msg.task) {
-			return m, nil
-		}
-		m.transfer.end()
-		m.errs.clear(errTransfer, errOther)
-		m.loading = false
-		m.setDetailMessage(fmt.Sprintf("Downloaded %s to %s", msg.filename, msg.path))
-		m.bulkDelete.progress = ""
-		return m, nil
-
-	case uploadDoneMsg:
-		if !m.transfer.current(msg.task) {
-			return m, nil
-		}
-		m.transfer.end()
-		m.errs.clear(errTransfer, errOther)
-		m.loading = false
-		m.setDetailMessage(fmt.Sprintf("Uploaded %s", msg.filename))
-		m.bulkDelete.progress = ""
-		// Reload the browse view to show the new file
-		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
-		return m, cmd
-
-	case urlUploadDoneMsg:
-		if u := m.activeURLUpload(); u == nil || msg.ID != u.id {
-			return m, nil
-		}
-		m.popup = nil
-		m.setDetailMessage(fmt.Sprintf("Uploaded %s (%s)", msg.Key, progress.FormatBytes(msg.Bytes)))
-		// Reload the browse view to show the new file
-		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
-		return m, cmd
-
-	case urlUploadErrMsg:
-		u := m.activeURLUpload()
-		if u == nil || msg.ID != u.id {
-			return m, nil
-		}
-		if !errors.Is(msg.Err, errURLUploadCancelled) {
-			updated := u.failed(msg.Err)
-			m.popup = &updated
-			return m, nil
-		}
-		m.popup = nil
-		m.setDetailMessage("URL upload cancelled")
-		return m, nil
+	case downloadDoneMsg, uploadDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, transferTickMsg:
+		return m.updateTransferMsg(msg)
 
 	case spinner.TickMsg:
 		if m.loading {
@@ -644,15 +479,6 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			m.spinner, cmd = m.spinner.Update(msg)
 			return m, cmd
 		}
-
-	case transferTickMsg:
-		if !m.transfer.active() || !m.transfer.current(msg.id) {
-			return m, nil
-		}
-		if snap := m.transfer.snap.load(); snap != nil {
-			m.transfer.meter.observe(snap.done, time.Now())
-		}
-		return m, transferTick(msg.id)
 
 	case tea.KeyMsg:
 		switch m.mode {
@@ -867,46 +693,7 @@ func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	if m.open.tab == tabDetails {
 		return m, nil
 	}
-	switch msg.String() {
-	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
-		m.open.moveAccessCursor(msg.String(), m.browseVisibleRows())
-	case "e", "enter":
-		if m.cursorSection() == sectionUsers {
-			idx := m.userIndex()
-			if idx >= 0 && idx < len(m.open.users) {
-				m.pendingUser = m.open.users[idx].username
-				m.permFromPicker = false
-				m.mode = bucketDetailPickPerm
-			}
-		} else {
-			return m.toggleSelected()
-		}
-	case "a":
-		if m.open.usersLoading {
-			return m, nil
-		}
-		m.mode = bucketDetailPickUser
-		m.loading = true
-		m.errs.clear(errPicker)
-		m.userPicker.cursor = 0
-		bucket := m.currentBucketName()
-		return m, func() tea.Msg {
-			users, err := m.client.ListManagedUsers(context.Background())
-			if err != nil {
-				return bucketErrorMsg{err: err, kind: errPicker, bucket: bucket}
-			}
-			items := make([]userItem, len(users))
-			for i, u := range users {
-				items[i] = userItem{name: u.Name, keyCount: u.KeyCount, created: u.CreateDate.Format("2006-01-02")}
-			}
-			return userPickerLoadedMsg{bucket: bucket, items: items}
-		}
-	case "x":
-		if m.cursorSection() == sectionUsers && m.userIndex() >= 0 && m.userIndex() < len(m.open.users) {
-			return m, m.askRemoveUser()
-		}
-	}
-	return m, nil
+	return m.updateAccess(msg)
 }
 
 // setDetailMessage shows text on the bucket screens' status line. The
@@ -914,186 +701,6 @@ func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 func (m *bucketsModel) setDetailMessage(text string) {
 	m.detailMessage = text
 	m.accessNote, m.accessNoteErr = "", nil
-}
-
-func (m bucketsModel) updateBucketDetailPickUser(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	if m.userPickerSource == nil {
-		m.userPickerSource = append([]userItem{}, m.availableUsers...)
-	}
-	if msg.String() == "esc" && !m.userPickerFilter.active && m.userPickerFilter.query != "" {
-		m.userPickerFilter.active = true
-	}
-	if m.userPickerFilter.key(msg) {
-		m.availableUsers = nil
-		for _, item := range m.userPickerSource {
-			if m.userPickerFilter.matches(item.name) {
-				m.availableUsers = append(m.availableUsers, item)
-			}
-		}
-		m.userPicker = listState{}
-		return m, nil
-	}
-	if m.userPicker.move(msg.String(), len(m.availableUsers), m.pickUserRows()) {
-		return m, nil
-	}
-	switch msg.String() {
-	case "enter", "right", "l":
-		if len(m.availableUsers) > 0 && m.userPicker.cursor < len(m.availableUsers) {
-			m.pendingUser = m.availableUsers[m.userPicker.cursor].name
-			m.mode = bucketDetailPickPerm
-			m.permFromPicker = true
-		}
-	case "esc":
-		m.mode = bucketDetail
-		m.availableUsers = nil
-		m.userPicker.cursor = 0
-	}
-	m.userPicker.clamp(len(m.availableUsers), m.pickUserRows())
-	return m, nil
-}
-
-func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	if msg.String() == "esc" {
-		// Step 2 of assigning goes back to the list; an edit closes.
-		m.mode = bucketDetail
-		if m.permFromPicker {
-			m.mode = bucketDetailPickUser
-		}
-		m.permFromPicker = false
-		m.pendingUser = ""
-		return m, nil
-	}
-	perm, ok := permissionKey(msg.String())
-	if !ok {
-		return m, nil
-	}
-	bucket := m.open.bucket
-	username := m.pendingUser
-	old := model.PermissionLevel("")
-	for _, u := range m.open.users {
-		if u.username == username {
-			old = u.permission
-		}
-	}
-	// The rows and level names of the Bucket access review.
-	lines := kvBlock([]kv{{"User", clean(username)}, {"Bucket", clean(bucket.name)}, {"Current", permissionLabel(old)}, {"Requested", permissionLabel(perm)}}, popupInner(popupSmall, m.width))
-	// A new grant needs a review; changing one a user relies on needs yes.
-	spec := confirmSpec{tier: confirm.Review, title: "Grant access", action: "Grant access", lines: lines}
-	if old != "" {
-		spec = confirmSpec{tier: confirm.TypeYes, title: "Change access", action: "Change access", lines: lines}
-	}
-	m.permFromPicker = false
-	client := m.client
-	return m, m.ask(bucketDetailConfirm, spec, func(ctx context.Context) taskResult {
-		access, err := client.GetUserBucketAccess(ctx, username)
-		if err != nil {
-			return bucketErrorMsg{err: err, kind: errAccess, bucket: bucket.name}
-		}
-		found := false
-		for i := range access {
-			if access[i].Bucket == bucket.name {
-				access[i].Permission = perm
-				found = true
-			}
-		}
-		if !found {
-			access = append(access, model.BucketAccess{Bucket: bucket.name, Permission: perm})
-		}
-		written, err := client.SetUserBucketAccessReport(ctx, username, access)
-		if err != nil {
-			return bucketErrorMsg{err: err, kind: errAccess, bucket: bucket.name}
-		}
-		note := ""
-		if written.SelfReadOmitted {
-			note = selfReadNote(username)
-		}
-		users, err := client.ListBucketUsers(ctx, bucket.name)
-		if err != nil {
-			return bucketErrorMsg{err: &annotatedError{prefix: "Access saved; refresh failed: ", err: err}, kind: errAccess, bucket: bucket.name, note: note}
-		}
-		return bucketAccessUpdatedMsg{bucket: bucket.name, users: users, message: fmt.Sprintf("Applied %s access for %s", perm, username), note: note}
-	})
-}
-
-// askRemoveUser asks for yes before removing the access of the user under
-// the Access cursor.
-func (m *bucketsModel) askRemoveUser() tea.Cmd {
-	idx := m.userIndex()
-	if idx < 0 || idx >= len(m.open.users) {
-		return nil
-	}
-	bucket, username, client := m.open.bucket, m.open.users[idx].username, m.client
-	remaining := make([]model.UserPermission, 0, len(m.open.users)-1)
-	for _, item := range m.open.users {
-		if item.username != username {
-			remaining = append(remaining, model.UserPermission{Username: item.username, Permission: item.permission})
-		}
-	}
-	spec := confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: []string{
-		"Remove " + m.open.users[idx].label() + "'s access to " + clean("s3://"+bucket.name) + "?",
-		"They can be given access again later."}}
-	return m.ask(bucketDetailConfirmRemoveUser, spec, func(ctx context.Context) taskResult {
-		// Get user's full access, remove entry for this bucket
-		access, err := client.GetUserBucketAccess(ctx, username)
-		if err != nil {
-			return bucketErrorMsg{err: err, kind: errAccess}
-		}
-		updated := make([]model.BucketAccess, 0, len(access))
-		for _, a := range access {
-			if a.Bucket != bucket.name {
-				updated = append(updated, a)
-			}
-		}
-		written, err := client.SetUserBucketAccessReport(ctx, username, updated)
-		if err != nil {
-			return bucketErrorMsg{err: err, kind: errAccess}
-		}
-		note := ""
-		if written.SelfReadOmitted {
-			note = selfReadNote(username)
-		}
-		return bucketAccessUpdatedMsg{bucket: bucket.name, message: fmt.Sprintf("Removed %s access to %s", username, bucket.name), users: remaining, note: note}
-	})
-}
-
-func (m bucketsModel) toggleSelected() (bucketsModel, tea.Cmd) {
-	bucket := m.open.bucket
-	if !bucket.policyKnown {
-		m.errs.set(errAccess, errors.New("public policy is unknown; refresh Access before editing"))
-		return m, nil
-	}
-	prefix := ""
-	current := bucket.managedPublic
-	if m.cursorSection() == sectionPrefixes {
-		idx := m.prefixIndex()
-		if idx < 0 || idx >= len(m.open.prefixes) {
-			return m, nil
-		}
-		prefix = m.open.prefixes[idx].prefix
-		current = m.open.prefixes[idx].isPublic
-	}
-	action, title := "Add managed public read grant", "Make public"
-	if current {
-		action, title = "Remove managed public read grant", "Make private"
-	}
-	question := fmt.Sprintf("%s for s3://%s/%s? This changes the bucket policy and public settings. Other grants may still apply.", action, bucket.name, prefix)
-	client := m.client
-	return m, m.ask(bucketDetailConfirm, confirmSpec{tier: confirm.TypeYes, title: title, action: title, lines: []string{clean(question)}}, func(ctx context.Context) taskResult {
-		var err error
-		removed := true
-		if current {
-			removed, err = client.RemovePublicGrant(ctx, bucket.name, prefix, bucket.region)
-		} else {
-			err = client.SetPrefixPublic(ctx, bucket.name, prefix, bucket.region)
-		}
-		if err != nil {
-			return bucketErrorMsg{err: err, kind: errAccess, bucket: bucket.name}
-		}
-		if !removed {
-			return operationDoneMsg{message: fmt.Sprintf("No s3m public grant existed for s3://%s/%s; nothing changed.", bucket.name, prefix), bucket: bucket.name}
-		}
-		return operationDoneMsg{message: "Applied public access change. Refresh Access to inspect current settings.", bucket: bucket.name, caps: []capability{capChangePublic}}
-	})
 }
 
 func (m bucketsModel) updateDetailConfirm(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
@@ -1116,33 +723,6 @@ func (m bucketsModel) updateDetailConfirm(msg tea.KeyMsg) (bucketsModel, tea.Cmd
 }
 
 // --- File Browser ---
-
-// openLocalUpload opens the local file picker for an upload.
-func (m bucketsModel) openLocalUpload() bucketsModel {
-	fp := newFilePicker()
-	fp.width = m.width
-	fp.height = m.height
-	m.popup = &localPicker{picker: fp.loadDir(), destination: "s3://" + m.currentBucketName() + "/" + m.files.prefix}
-	return m
-}
-
-// openURLUpload opens the upload-from-URL flow.
-func (m bucketsModel) openURLUpload() (bucketsModel, tea.Cmd) {
-	bucket := m.open.bucket
-	um := newURLUpload(m.client, bucket.name, bucket.region, m.files.prefix)
-	um.width = m.width
-	m.popup = &um
-	return m, um.Init()
-}
-
-// copy writes text to the clipboard (m.copyText in tests).
-func (m bucketsModel) copy(text string) error {
-	copyText := m.copyText
-	if copyText == nil {
-		copyText = clipboard.WriteAll
-	}
-	return copyText(text)
-}
 
 // clearActionDenial clears the notice of an action that just failed with a
 // denial when the next key (other than the details key) is pressed on the

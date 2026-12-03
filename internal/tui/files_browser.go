@@ -288,3 +288,38 @@ func (m bucketsModel) updateBrowseAddFolder(msg tea.KeyMsg) (bucketsModel, tea.C
 		return m, cmd
 	}
 }
+
+// updateFilesMsg handles what is loaded or changed for the Files tab.
+func (m bucketsModel) updateFilesMsg(msg tea.Msg) (bucketsModel, tea.Cmd) {
+	switch msg := msg.(type) {
+	case browseLoadedMsg:
+		return m.browseLoaded(msg)
+
+	case browseFolderCreatedMsg:
+		if !m.mutation.current(msg.task) {
+			return m, nil
+		}
+		m.mutation.finish()
+		m.errs.clear(errFolder)
+		m.clearFilter()
+		m.message = msg.message
+		m.setDetailMessage(msg.message)
+		m.files.goTo(msg.prefix)
+		m.mode = bucketDetail
+		m.loading = true
+		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
+		return m, cmd
+
+	case folderCountedMsg:
+		if m.mode != bucketDetail || msg.bucket.name != m.currentBucketName() || msg.prefix != m.files.prefix || !m.files.load.current(msg.request) {
+			return m, nil
+		}
+		m.loading = false
+		m.errs.clear(errFolderCount)
+		return m, m.askDeleteFolder(folderDeletePlan{bucket: msg.bucket, key: msg.key, count: msg.count, public: msg.isPublic, known: msg.publicKnown})
+
+	case folderFocusMsg:
+		return m, m.focusCheck(msg)
+	}
+	return m, nil
+}

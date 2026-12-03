@@ -576,3 +576,66 @@ func (m bucketsModel) transferProgressFrame() popupFrame {
 	}
 	return f
 }
+
+// updateTransferMsg handles the results and ticks of uploads, downloads and URL uploads.
+func (m bucketsModel) updateTransferMsg(msg tea.Msg) (bucketsModel, tea.Cmd) {
+	switch msg := msg.(type) {
+	case downloadDoneMsg:
+		if !m.transfer.current(msg.task) {
+			return m, nil
+		}
+		m.transfer.end()
+		m.errs.clear(errTransfer, errOther)
+		m.loading = false
+		m.setDetailMessage(fmt.Sprintf("Downloaded %s to %s", msg.filename, msg.path))
+		m.bulkDelete.progress = ""
+		return m, nil
+
+	case uploadDoneMsg:
+		if !m.transfer.current(msg.task) {
+			return m, nil
+		}
+		m.transfer.end()
+		m.errs.clear(errTransfer, errOther)
+		m.loading = false
+		m.setDetailMessage(fmt.Sprintf("Uploaded %s", msg.filename))
+		m.bulkDelete.progress = ""
+		// Reload the browse view to show the new file
+		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
+		return m, cmd
+
+	case urlUploadDoneMsg:
+		if u := m.activeURLUpload(); u == nil || msg.ID != u.id {
+			return m, nil
+		}
+		m.popup = nil
+		m.setDetailMessage(fmt.Sprintf("Uploaded %s (%s)", msg.Key, progress.FormatBytes(msg.Bytes)))
+		// Reload the browse view to show the new file
+		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
+		return m, cmd
+
+	case urlUploadErrMsg:
+		u := m.activeURLUpload()
+		if u == nil || msg.ID != u.id {
+			return m, nil
+		}
+		if !errors.Is(msg.Err, errURLUploadCancelled) {
+			updated := u.failed(msg.Err)
+			m.popup = &updated
+			return m, nil
+		}
+		m.popup = nil
+		m.setDetailMessage("URL upload cancelled")
+		return m, nil
+
+	case transferTickMsg:
+		if !m.transfer.active() || !m.transfer.current(msg.id) {
+			return m, nil
+		}
+		if snap := m.transfer.snap.load(); snap != nil {
+			m.transfer.meter.observe(snap.done, time.Now())
+		}
+		return m, transferTick(msg.id)
+	}
+	return m, nil
+}

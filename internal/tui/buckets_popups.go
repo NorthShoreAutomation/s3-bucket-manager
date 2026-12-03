@@ -3,10 +3,10 @@ package tui
 import (
 	"strings"
 
+	"github.com/atotto/clipboard"
+	bubprogress "github.com/charmbracelet/bubbles/progress"
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
-
-	bubprogress "github.com/charmbracelet/bubbles/progress"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/progress"
@@ -295,4 +295,31 @@ func (u *urlUploadModel) details() (error, bool) {
 		return detailsOf(u.inputErr), true
 	}
 	return nil, true
+}
+
+// openLocalUpload opens the local file picker for an upload.
+func (m bucketsModel) openLocalUpload() bucketsModel {
+	fp := newFilePicker()
+	fp.width = m.width
+	fp.height = m.height
+	m.popup = &localPicker{picker: fp.loadDir(), destination: "s3://" + m.currentBucketName() + "/" + m.files.prefix}
+	return m
+}
+
+// openURLUpload opens the upload-from-URL flow.
+func (m bucketsModel) openURLUpload() (bucketsModel, tea.Cmd) {
+	bucket := m.open.bucket
+	um := newURLUpload(m.client, bucket.name, bucket.region, m.files.prefix)
+	um.width = m.width
+	m.popup = &um
+	return m, um.Init()
+}
+
+// copy writes text to the clipboard (m.copyText in tests).
+func (m bucketsModel) copy(text string) error {
+	copyText := m.copyText
+	if copyText == nil {
+		copyText = clipboard.WriteAll
+	}
+	return copyText(text)
 }
