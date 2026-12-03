@@ -14,7 +14,9 @@ func readFailure(m *bucketsModel) bucketErrorMsg {
 }
 
 func taskTestModel() bucketsModel {
-	return bucketsModel{client: &awsClient.Client{}, items: []bucketItem{{name: "example-bucket"}}, mode: bucketDetail, detailTab: 1}
+	m := bucketsModel{client: &awsClient.Client{}, mode: bucketDetail, detailTab: 1}
+	setBuckets(&m, bucketItem{name: "example-bucket"})
+	return m
 }
 
 // A failed read never ends or cancels the change, transfer or bulk delete

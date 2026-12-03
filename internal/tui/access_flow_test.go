@@ -750,7 +750,7 @@ func TestAccessUpdateKeepsTheCursorOnItsFolderRow(t *testing.T) {
 	a.buckets.errs.clear(errUsers)
 	a.buckets.items[0].policyKnown = true
 	a.buckets.bucketUsers = []bucketUserItem{{username: "alice", permission: model.PermRead}}
-	step(&a, tea.KeyMsg{Type: tea.KeyTab})
+	step(&a, key("tab"))
 	step(&a, key("j"))
 	step(&a, key("j"))
 	if row := selectedAccessRow(t, a); !strings.Contains(row, "public/") {
