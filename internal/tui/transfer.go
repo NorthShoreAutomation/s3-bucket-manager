@@ -237,7 +237,6 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	}))
 }
 
-// viewTransferReview is the review popup on its own.
 // transferReviewFrame is the medium popup that reviews an upload or a
 // download: source to destination, size, and an overwrite that needs yes.
 func (m bucketsModel) transferReviewFrame() popupFrame {

@@ -128,15 +128,15 @@ func unreword(err error) error {
 	return err
 }
 
-// shownLine is the line err is shown as, before clean.
+// shownLine is the line err is shown as, cleaned for the terminal.
 func shownLine(err error) string {
 	switch e := err.(type) {
 	case nil:
 		return ""
 	case plainError:
-		return string(e)
+		return clean(string(e))
 	case *rewordedError:
-		return e.line
+		return clean(e.line)
 	}
 	return errorLine(err)
 }

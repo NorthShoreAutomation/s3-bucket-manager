@@ -56,7 +56,7 @@ func errorStatus(err error, key string, width int) string {
 	if hasDetails(err) {
 		hint = detailsHint(key)
 	}
-	line := "Error: " + clean(shownLine(err))
+	line := "Error: " + shownLine(err)
 	if width > 0 {
 		line = truncate(line, max(10, width-ansi.StringWidth(hint)))
 	}
@@ -75,7 +75,7 @@ func errorLines(err error, means string, width int, key string) []string {
 		return denialNotice(err, means, width, key)
 	}
 	var out []string
-	for _, line := range wrap("Error: "+clean(shownLine(err)), width) {
+	for _, line := range wrap("Error: "+shownLine(err), width) {
 		out = append(out, errorStyle.Render(line))
 	}
 	if hasDetails(err) {
