@@ -43,12 +43,18 @@ func redirectServer(t *testing.T, target string) *httptest.Server {
 func TestBlockedAddresses(t *testing.T) {
 	for _, a := range []string{"127.0.0.1", "127.9.9.9", "::1", "0.0.0.0", "::", "10.0.0.1", "172.16.0.1", "192.168.1.1",
 		"169.254.169.254", "fe80::1", "100.64.0.1", "100.127.255.254", "fc00::1", "fd00:ec2::254", "224.0.0.1", "ff02::1",
-		"::ffff:127.0.0.1", "::ffff:169.254.169.254", "::ffff:10.0.0.1", "64:ff9b::a9fe:a9fe", "255.255.255.255"} {
+		"::ffff:127.0.0.1", "::ffff:169.254.169.254", "::ffff:10.0.0.1", "64:ff9b::a9fe:a9fe", "255.255.255.255",
+		// RFC 8215 local-use NAT64, with IMDS embedded at /96 and /48, and a
+		// public address: the prefix length is the operator's choice, so the
+		// whole /48 is refused.
+		"64:ff9b:1::a9fe:a9fe", "64:ff9b:1:a9fe:a9:fe00::", "64:ff9b:1::808:808",
+		// Deprecated site-local.
+		"fec0::1", "feff:ffff::1"} {
 		if !blockedAddr(netip.MustParseAddr(a)) {
 			t.Errorf("%s should be blocked", a)
 		}
 	}
-	for _, a := range []string{"93.184.216.34", "8.8.8.8", "100.128.0.1", "2606:4700::1111", "64:ff9b::808:808"} {
+	for _, a := range []string{"93.184.216.34", "8.8.8.8", "100.128.0.1", "2606:4700::1111", "64:ff9b::808:808", "64:ff9b:2::808:808"} {
 		if blockedAddr(netip.MustParseAddr(a)) {
 			t.Errorf("%s should be allowed", a)
 		}

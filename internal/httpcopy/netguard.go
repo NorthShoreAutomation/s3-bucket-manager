@@ -38,6 +38,11 @@ var blockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("198.18.0.0/15"),     // benchmarking
 	netip.MustParsePrefix("240.0.0.0/4"),       // reserved, and broadcast
 	netip.MustParsePrefix("fd00:ec2::254/128"), // EC2 IMDS over IPv6 (also in fc00::/7)
+	netip.MustParsePrefix("fec0::/10"),         // deprecated site-local
+	// RFC 8215 local-use NAT64. The operator picks the prefix length
+	// (/48 to /96), so where the IPv4 address sits is unknown and it
+	// cannot be unwrapped reliably; the whole range is refused.
+	netip.MustParsePrefix("64:ff9b:1::/48"),
 }
 
 // nat64 is the well-known NAT64 prefix; the low 32 bits are an IPv4 address.
@@ -46,7 +51,8 @@ var nat64 = netip.MustParsePrefix("64:ff9b::/96")
 // blockedAddr reports whether a must not be connected to: loopback,
 // private (RFC 1918, ULA fc00::/7), link-local (169.254/16, fe80::/10),
 // CGNAT, unspecified, multicast and other special-use ranges, including
-// IPv4-mapped and NAT64 forms of those.
+// IPv4-mapped and well-known NAT64 forms of those, deprecated site-local
+// (fec0::/10) and all of local-use NAT64 (64:ff9b:1::/48).
 func blockedAddr(a netip.Addr) bool {
 	a = a.Unmap()
 	if a.Is6() && nat64.Contains(a) {
