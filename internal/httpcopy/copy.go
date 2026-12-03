@@ -34,6 +34,12 @@ type Progress struct {
 	ResolvedURL string // set once after any URL resolution step
 	Filename    string // final S3 key chosen
 	Phase       string // "resolving" | "uploading" | "done"
+	// PartSize is the multipart part size: the uploader reads a whole part
+	// from the source before it sends it. 0 until uploading.
+	PartSize int64
+	// SourceDone is true once the source has sent all its data, so a pause
+	// in BytesDone is the last parts being sent, not a stalled source.
+	SourceDone bool
 }
 
 // Options configures a single Run invocation.
@@ -141,6 +147,7 @@ func Run(ctx context.Context, up Uploader, opt Options) (key string, err error) 
 	}
 
 	// Wrap response body with a counting reader for progress callbacks.
+	// BytesDone counts bytes read from the source, not bytes sent to S3.
 	var onRead func(int64)
 	if opt.Progress != nil {
 		onRead = func(done int64) {
@@ -149,10 +156,24 @@ func Run(ctx context.Context, up Uploader, opt Options) (key string, err error) 
 				BytesDone:  done,
 				BytesTotal: bytesTotal,
 				Filename:   key,
+				PartSize:   partSize,
 			})
 		}
 	}
-	cr := progress.NewReader(body, onRead)
+	counted := progress.NewReader(body, onRead)
+	var cr io.Reader = counted
+	if opt.Progress != nil {
+		cr = &endReader{r: counted, onEnd: func() {
+			emit(Progress{
+				Phase:      "uploading",
+				BytesDone:  counted.Done(),
+				BytesTotal: bytesTotal,
+				Filename:   key,
+				PartSize:   partSize,
+				SourceDone: true,
+			})
+		}}
+	}
 
 	var uploadErr error
 	if opt.Conditional {
@@ -168,7 +189,7 @@ func Run(ctx context.Context, up Uploader, opt Options) (key string, err error) 
 		return key, fmt.Errorf("could not upload to s3://%s/%s: %w", opt.Bucket, key, uploadErr)
 	}
 
-	finalDone := cr.Done()
+	finalDone := counted.Done()
 	emit(Progress{
 		Phase:      "done",
 		BytesDone:  finalDone,

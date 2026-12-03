@@ -419,6 +419,10 @@ type transferProgress struct {
 	// URL uploads only: "resolving", "uploading" or "done", and the key
 	// once the file name is known.
 	phase, key string
+	// URL uploads only: the part size the uploader reads before sending,
+	// and whether the source has sent all its data.
+	partSize   int64
+	sourceDone bool
 }
 
 // progressFeed carries the latest reading from a transfer's goroutine to
@@ -467,6 +471,13 @@ type rateMeter struct {
 	// before sending it, so a pause in progress is a part being sent, never
 	// a stall. sending is true while progress pauses.
 	upload, sending bool
+	// partSize and sourceDone are set for an upload from a URL, whose
+	// progress counts bytes read from the source. The uploader stops
+	// reading only at a part boundary or once the source has ended, so a
+	// pause anywhere else is the source not sending: sourceStalled after
+	// stallAfter. 0 partSize means a pause is always sending.
+	partSize                  int64
+	sourceDone, sourceStalled bool
 }
 
 // newRateMeter is the meter for a download, whose progress is bytes
@@ -491,9 +502,20 @@ func (r *rateMeter) observe(done int64, now time.Time) {
 		r.lastMove = now
 	}
 	quiet := r.rate > 0 && now.After(r.lastMove)
-	r.sending = r.upload && quiet
-	r.stalled = !r.upload && quiet && now.Sub(r.lastMove) >= stallAfter
+	long := quiet && now.Sub(r.lastMove) >= stallAfter
+	midPart := r.partSize > 0 && !r.sourceDone && done%r.partSize != 0
+	r.sending = r.upload && quiet && !midPart
+	r.sourceStalled = r.upload && long && midPart
+	r.stalled = !r.upload && long
 	r.lastDone, r.lastTime = done, now
+}
+
+// observeSource is observe for an upload from a URL: p also carries the
+// part size and whether the source has ended, which tell a stalled source
+// from a part being sent.
+func (r *rateMeter) observeSource(p transferProgress, now time.Time) {
+	r.partSize, r.sourceDone = p.partSize, p.sourceDone
+	r.observe(p.done, now)
 }
 
 // status is "<done> / <total> (<pct>%) - <rate> - ETA <eta>", or
@@ -518,11 +540,14 @@ func (r rateMeter) amounts(p transferProgress, withPct bool) string {
 
 // pace is "<rate> - ETA <eta>"; the ETA appears once a rate is measured
 // and the total is known. A stalled download's pace is "stalled"; an
-// upload sending a part it has read is "sending…", not a frozen speed.
+// upload sending a part it has read is "sending…", not a frozen speed; a
+// URL upload whose source stopped mid-part is "source stalled".
 func (r rateMeter) pace(p transferProgress) string {
 	switch {
 	case r.stalled:
 		return "stalled"
+	case r.sourceStalled:
+		return "source stalled"
 	case r.sending:
 		return "sending…"
 	}
