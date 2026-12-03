@@ -94,3 +94,15 @@ func TestUserListWarningIsPlain(t *testing.T) {
 		t.Fatalf("raw error in warning: %s", warnings.String())
 	}
 }
+
+func TestAccessShowMarksCustomisedGrants(t *testing.T) {
+	var out, warnings bytes.Buffer
+	accesses := []model.PrefixAccess{{Prefix: "docs/", Known: true, IsPublic: true, Customised: true}, {Prefix: "media/", Known: true, IsPublic: true}}
+	if err := writePrefixAccess(&out, &warnings, accesses, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(out.String(), "\n")
+	if !strings.Contains(lines[1], "PUBLIC (customised)") || strings.Contains(lines[2], "customised") || !strings.Contains(lines[2], "PUBLIC") {
+		t.Fatalf("output:\n%s", out.String())
+	}
+}

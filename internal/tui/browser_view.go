@@ -1099,7 +1099,10 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 		state, text := dotUnknown, "Unknown"
 		if b.policyKnown {
 			text = "Private · no managed public grant"
-			if p.isPublic {
+			switch {
+			case p.isPublic && p.customised:
+				state, text, public = dotPublic, "Public (customised) · s3m grant edited outside s3m", true
+			case p.isPublic:
 				state, text, public = dotPublic, "Public · managed public grant", true
 			}
 		}

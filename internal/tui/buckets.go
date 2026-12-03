@@ -42,6 +42,12 @@ type bucketItem struct {
 type prefixItem struct {
 	prefix   string
 	isPublic bool
+	// customised: the folder's s3m grant is public but was edited outside s3m.
+	customised bool
+}
+
+func prefixItemFor(a model.PrefixAccess) prefixItem {
+	return prefixItem{prefix: a.Prefix, isPublic: a.IsPublic, customised: a.Customised}
 }
 
 type bucketsMode int
@@ -1520,7 +1526,7 @@ func (m bucketsModel) loadPrefixes() tea.Cmd {
 				rootPublic = a.IsPublic
 				continue
 			}
-			items = append(items, prefixItem{prefix: a.Prefix, isPublic: a.IsPublic})
+			items = append(items, prefixItemFor(a))
 		}
 		return prefixesLoadedMsg{bucket: bucket.name, prefixes: items, request: request, rootPublic: rootPublic, known: policyErr == nil, policyErr: policyErr}
 	}

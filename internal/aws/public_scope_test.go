@@ -174,27 +174,39 @@ func TestRemovePublicGrantReportsNoMatch(t *testing.T) {
 // A statement s3m did not write exactly must not count as s3m's public grant
 // in the status either, or the status says PUBLIC for a folder that
 // SetPrefixPublic then refuses as foreign.
-func TestPrefixStatusAgreesWithTheManagedGrantMatcher(t *testing.T) {
-	lookalikes := map[string]string{
-		"extra action": `{"Sid":"s3m-public-folder","Effect":"Allow","Principal":"*","Action":["s3:GetObject","s3:PutObject"],"Resource":"arn:aws:s3:::bucket/folder/*"}`,
-		"condition":    `{"Sid":"s3m-public-folder","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket/folder/*","Condition":{"IpAddress":{"aws:SourceIp":"192.0.2.0/24"}}}`,
-		"extra target": `{"Sid":"s3m-public-folder","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":["arn:aws:s3:::bucket/folder/*","arn:aws:s3:::bucket/*"]}`,
+// A folder whose s3m statement was edited outside s3m is still public. It
+// must read as public and customised, never as private, and the grant can
+// still be removed by its Sid.
+func TestPrefixStatusShowsCustomisedGrantsAsPublic(t *testing.T) {
+	shapes := map[string]string{
+		"extra action":    `{"Sid":"s3m-public-folder","Effect":"Allow","Principal":"*","Action":["s3:GetObject","s3:PutObject"],"Resource":"arn:aws:s3:::bucket/folder/*"}`,
+		"second resource": `{"Sid":"s3m-public-folder","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":["arn:aws:s3:::bucket/folder/*","arn:aws:s3:::bucket/*"]}`,
+		"condition":       `{"Sid":"s3m-public-folder","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket/folder/*","Condition":{"IpAddress":{"aws:SourceIp":"192.0.2.0/24"}}}`,
 	}
-	for name, statement := range lookalikes {
-		m := &publicS3{policy: policyWith(statement)}
-		c := &Client{S3: m}
-		access, err := c.GetPrefixAccessStatus(context.Background(), "bucket", "", []string{"folder/"})
-		if err != nil || len(access) != 1 {
-			t.Fatalf("%s: %+v %v", name, access, err)
-		}
-		setErr := c.SetPrefixPublic(context.Background(), "bucket", "folder/", "")
-		if foreign := errors.Is(setErr, ErrForeignPublicStatements); access[0].IsPublic == foreign {
-			t.Errorf("%s: status public=%v but SetPrefixPublic foreign=%v", name, access[0].IsPublic, foreign)
-		}
+	for name, statement := range shapes {
+		t.Run(name, func(t *testing.T) {
+			c := &Client{S3: &publicS3{policy: policyWith(statement)}}
+			access, err := c.GetPrefixAccessStatus(context.Background(), "bucket", "", []string{"folder/"})
+			if err != nil || len(access) != 1 {
+				t.Fatalf("%+v %v", access, err)
+			}
+			if !access[0].IsPublic || !access[0].Customised {
+				t.Fatalf("want public and customised, got %+v", access[0])
+			}
+			// SetPrefixPublic still refuses to overwrite it.
+			if err := c.SetPrefixPublic(context.Background(), "bucket", "folder/", ""); !errors.Is(err, ErrForeignPublicStatements) {
+				t.Fatalf("SetPrefixPublic: %v", err)
+			}
+			// Removal by Sid still works.
+			removed, err := c.RemovePublicGrants(context.Background(), "bucket", []string{"folder/"}, "")
+			if err != nil || len(removed) != 1 {
+				t.Fatalf("RemovePublicGrants: %v %v", removed, err)
+			}
+		})
 	}
 	m := &publicS3{policy: policyWith(s3mGrantFolder)}
 	access, err := (&Client{S3: m}).GetPrefixAccessStatus(context.Background(), "bucket", "", []string{"folder/"})
-	if err != nil || !access[0].IsPublic {
+	if err != nil || !access[0].IsPublic || access[0].Customised {
 		t.Fatalf("s3m's own grant: %+v %v", access, err)
 	}
 }

@@ -78,6 +78,9 @@ func writePrefixAccess(out, warnings io.Writer, accesses []model.PrefixAccess, e
 			if a.IsPublic {
 				access = "PUBLIC"
 			}
+			if a.IsPublic && a.Customised {
+				access = "PUBLIC (customised)"
+			}
 		}
 		fmt.Fprintf(w, "%s\t%s\n", safetext.Clean(a.Prefix), access)
 	}

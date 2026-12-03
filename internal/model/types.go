@@ -53,4 +53,7 @@ type PrefixAccess struct {
 	Prefix   string
 	IsPublic bool
 	Known    bool
+	// Customised means the folder's s3m statement is public but was changed
+	// outside s3m, so it is no longer the exact grant s3m writes.
+	Customised bool
 }
