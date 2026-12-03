@@ -444,3 +444,78 @@ func TestStandaloneAccountIDsAreStillRemoved(t *testing.T) {
 		}
 	}
 }
+
+// An account ID inside an AWS hostname is still an account ID, even though
+// it is joined to the labels around it like a name.
+func TestAccountIDsInAWSHostnamesAreRemoved(t *testing.T) {
+	texts := map[string]string{
+		"access point":            "dial tcp: lookup myap-123456789012.s3-accesspoint.us-east-1.amazonaws.com: no such host",
+		"access point ap- prefix": "lookup ap-123456789012.s3-accesspoint.us-east-1.amazonaws.com failed",
+		"dualstack access point":  "lookup myap-123456789012.s3-accesspoint.dualstack.us-east-1.amazonaws.com failed",
+		"s3 control":              "lookup 123456789012.s3-control.us-east-1.amazonaws.com: i/o timeout",
+		"s3 control fips":         "lookup 123456789012.s3-control-fips.dualstack.us-east-1.amazonaws.com failed",
+		"multi-region ap":         "lookup mfzwi23gnjvgw.mrap.accesspoint.s3-global.amazonaws.com via 123456789012.s3-control.amazonaws.com failed",
+		"china partition":         "lookup myap-123456789012.s3-accesspoint.cn-north-1.amazonaws.com.cn failed",
+		"api.aws host":            "lookup myap-123456789012.s3-accesspoint.dualstack.us-east-1.api.aws failed",
+		"on.aws host":             "lookup 123456789012.example.on.aws failed",
+		"upper case host":         "lookup MyAP-123456789012.S3-AccessPoint.US-East-1.AmazonAWS.com failed",
+		"host ends a sentence":    "could not reach 123456789012.s3-control.us-east-1.amazonaws.com.",
+		"host with port":          "dial tcp 123456789012.s3-control.us-east-1.amazonaws.com:443: connection refused",
+		"https url":               `Get "https://myap-123456789012.s3-accesspoint.us-east-1.amazonaws.com/backup-202612031030.tar": EOF`,
+		"url with query":          "Put https://123456789012.s3-control.us-east-1.amazonaws.com/v20180820/jobs?x=1: timeout",
+		"account dot":             "denied for account.123456789012 by policy",
+		"account dot at end":      "denied for account.123456789012",
+		"Account dash":            "owner Account-123456789012 denied",
+	}
+	for name, text := range texts {
+		errs := map[string]error{
+			"local": errors.New(text),
+			"aws": &smithy.OperationError{ServiceID: "S3", OperationName: "GetObject",
+				Err: &smithy.GenericAPIError{Code: "InvalidRequest", Message: text}},
+		}
+		for kind, err := range errs {
+			if got := LineWide(err, "retry"); strings.Contains(got, "123456789012") {
+				t.Errorf("%s/%s: LineWide showed an account ID: %q", name, kind, got)
+			}
+			if got := Line(err, "retry"); strings.Contains(got, "123456789012") {
+				t.Errorf("%s/%s: Line showed an account ID: %q", name, kind, got)
+			}
+			if kind == "aws" {
+				if got := Message(err, "retry"); strings.Contains(got, "123456789012") {
+					t.Errorf("%s/%s: Message showed an account ID: %q", name, kind, got)
+				}
+			}
+		}
+	}
+}
+
+// The hostname rule does not reach names that are not AWS hosts, nor the
+// path after an AWS host.
+func TestNamesNearAWSHostnamesSurvive(t *testing.T) {
+	for name, tc := range map[string]struct{ text, keep string }{
+		"key in a url path":   {`Get "https://example-bucket.s3.us-east-1.amazonaws.com/backup-202612031030.tar": EOF`, "backup-202612031030.tar"},
+		"key after a host":    {"example-bucket.s3.amazonaws.com: report-202612031200.csv is too large", "report-202612031200.csv"},
+		"other host":          {"lookup backup-202612031030.example.com failed", "backup-202612031030.example.com"},
+		"look-alike suffix":   {"lookup build-202612031030.notamazonaws.com failed", "build-202612031030.notamazonaws.com"},
+		"bucket name":         {"bucket logs-123456789012 is not empty", "logs-123456789012"},
+		"file name":           {"open backup-202612031030.tar: no such file", "backup-202612031030.tar"},
+		"accounts in a word":  {"open accountsbackup-202612031030.tar failed", "accountsbackup-202612031030.tar"},
+		"bucket after a host": {"s3.amazonaws.com says logs-123456789012 is not empty", "logs-123456789012"},
+	} {
+		local := errors.New(tc.text)
+		aws := &smithy.OperationError{ServiceID: "S3", OperationName: "GetObject",
+			Err: &smithy.GenericAPIError{Code: "InvalidRequest", Message: tc.text}}
+		if got := LineWide(local, "retry"); !strings.Contains(got, tc.keep) {
+			t.Errorf("%s: LineWide lost %q: %q", name, tc.keep, got)
+		}
+		if got := Line(local, "retry"); !strings.Contains(got, tc.keep) {
+			t.Errorf("%s: Line lost %q: %q", name, tc.keep, got)
+		}
+		if got := LineWide(aws, "retry"); !strings.Contains(got, tc.keep) {
+			t.Errorf("%s: LineWide (aws) lost %q: %q", name, tc.keep, got)
+		}
+		if got := Message(aws, "retry"); !strings.Contains(got, tc.keep) && !strings.HasSuffix(got, "...") {
+			t.Errorf("%s: Message lost %q: %q", name, tc.keep, got)
+		}
+	}
+}

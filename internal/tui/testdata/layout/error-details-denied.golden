@@ -23,7 +23,7 @@ s3m dev                                                          demo-uploader �
 │         │   Host ID     Zm9vYmFyHostIDvalue=                                           │         │
 │         │                                                                              │         │
 │         │ FULL MESSAGE                                                                 │         │
-│         │   operation error S3: PutObject, https response error StatusCode: 403,       │         │
+│         │   operation error S3: PutObject, https response error StatusCode: 403, api   │         │
 │         ╰─ c copy ─ ↑/↓ scroll ─ Esc close ────────────────────────────────────────────╯         │
 │                                                                                                  │
 │                                                                                                  │

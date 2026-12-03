@@ -144,3 +144,30 @@ func TestS3HostIDShowsOnlyInTheDetails(t *testing.T) {
 		}
 	}
 }
+
+// The details' full message keeps the whole cause, but not its request ID,
+// host ID, ARNs or account IDs.
+func TestErrorDetailsFullMessageHasNoIdentifiers(t *testing.T) {
+	err := awstest.Err("S3", "GetObject", 403, "AccessDenied",
+		"User: arn:aws:iam::123456789012:user/alice is not authorized via myap-123456789012.s3-accesspoint.us-east-1.amazonaws.com for account 123456789012",
+		awstest.WithRequestID(awstest.RequestID), awstest.WithHostID(awstest.HostID))
+	var full string
+	for _, b := range detailBlocks(err) {
+		if b.title == "Full message" {
+			full = strings.Join(b.lines, "\n")
+		}
+	}
+	if full == "" {
+		t.Fatal("no full message block")
+	}
+	for _, absent := range []string{"123456789012", "arn:aws", "user/alice", awstest.RequestID, awstest.HostID, "RequestID", "HostID"} {
+		if strings.Contains(full, absent) {
+			t.Errorf("full message shows %q: %s", absent, full)
+		}
+	}
+	for _, want := range []string{"operation error S3: GetObject", "StatusCode: 403", "api error AccessDenied", "is not authorized via myap-<account>.s3-accesspoint.us-east-1.amazonaws.com for account <account>"} {
+		if !strings.Contains(full, want) {
+			t.Errorf("full message lost %q: %s", want, full)
+		}
+	}
+}

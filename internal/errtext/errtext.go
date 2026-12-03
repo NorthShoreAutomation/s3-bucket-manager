@@ -290,10 +290,15 @@ func dropRestated(prefix string) string {
 	}
 }
 
+// requestIDs matches a request or host ID with the separator after it.
+const requestIDs = `(RequestID|HostID): [^,]*,? ?`
+
 var (
-	noisePattern = regexp.MustCompile(`operation error [^:,]+: [^,]+, |https? response error StatusCode: \d+, |(RequestID|HostID): [^,]*,? ?|api error [^:]*: `)
+	noisePattern = regexp.MustCompile(`operation error [^:,]+: [^,]+, |https? response error StatusCode: \d+, |` + requestIDs + `|api error [^:]*: `)
+	idPattern    = regexp.MustCompile(requestIDs)
 	arnPattern   = regexp.MustCompile(`"?arn:aws[a-zA-Z-]*:\S*`)
 	digitRun     = regexp.MustCompile(`\d+`)
+	hostPattern  = regexp.MustCompile(`[A-Za-z0-9.-]+`)
 	spacePattern = regexp.MustCompile(`\s+`)
 )
 
@@ -307,19 +312,40 @@ func scrub(s string) string {
 	return oneLine(s)
 }
 
+// ScrubIDs removes request and host IDs and replaces ARNs and account IDs
+// in s, as Line does, but keeps the rest of s as it is: the SDK's operation,
+// status and error code, line breaks and length. It is for showing a full
+// error message. The result is not escaped for a terminal.
+func ScrubIDs(s string) string {
+	s = idPattern.ReplaceAllString(s, "")
+	s = arnPattern.ReplaceAllString(s, "<resource>")
+	return scrubAccounts(s)
+}
+
 // scrubAccounts replaces account IDs: runs of exactly 12 digits that stand
 // alone. A run inside a name, such as the timestamp in
 // "backup-202612031030.tar" or "report_202612031200.csv", is part of that
-// name and kept. Account IDs inside ARNs are removed with the ARN.
+// name and kept, except inside an AWS hostname such as
+// "myap-123456789012.s3-accesspoint.us-east-1.amazonaws.com" or right after
+// "account", as in "account.123456789012": there it is an account ID. Account
+// IDs inside ARNs are removed with the ARN.
 func scrubAccounts(s string) string {
 	runs := digitRun.FindAllStringIndex(s, -1)
 	if len(runs) == 0 {
 		return s
 	}
+	hosts := awsHosts(s)
 	var b strings.Builder
 	last := 0
 	for _, r := range runs {
-		if r[1]-r[0] != 12 || inName(s, r[0], r[1]) {
+		if r[1]-r[0] != 12 {
+			continue
+		}
+		for len(hosts) > 0 && hosts[0][1] <= r[0] {
+			hosts = hosts[1:]
+		}
+		inHost := len(hosts) > 0 && hosts[0][0] <= r[0]
+		if !inHost && !afterAccount(s, r[0]) && inName(s, r[0], r[1]) {
 			continue
 		}
 		b.WriteString(s[last:r[0]])
@@ -328,6 +354,39 @@ func scrubAccounts(s string) string {
 	}
 	b.WriteString(s[last:])
 	return b.String()
+}
+
+// awsDomains are the parent domains of AWS service endpoints, including S3
+// Control, access point and multi-region access point hosts.
+var awsDomains = []string{".amazonaws.com", ".amazonaws.com.cn", ".api.aws", ".on.aws"}
+
+// awsHosts returns the spans of s, in order, that are AWS hostnames: runs of
+// letters, digits, '.' and '-' that end in one of awsDomains. A full stop
+// after the host, as at the end of a sentence, is not part of it.
+func awsHosts(s string) [][]int {
+	var hosts [][]int
+	for _, span := range hostPattern.FindAllStringIndex(s, -1) {
+		host := strings.TrimRight(s[span[0]:span[1]], ".")
+		for _, domain := range awsDomains {
+			if len(host) > len(domain) && strings.EqualFold(host[len(host)-len(domain):], domain) {
+				hosts = append(hosts, []int{span[0], span[0] + len(host)})
+				break
+			}
+		}
+	}
+	return hosts
+}
+
+// afterAccount reports whether s[:start] ends in "account", optionally
+// followed by '.', '-' or '_', in any case. A 12-digit run there is an
+// account ID, not a timestamp.
+func afterAccount(s string, start int) bool {
+	prefix := s[:start]
+	if n := len(prefix); n > 0 && strings.ContainsRune(".-_", rune(prefix[n-1])) {
+		prefix = prefix[:n-1]
+	}
+	const word = "account"
+	return len(prefix) >= len(word) && strings.EqualFold(prefix[len(prefix)-len(word):], word)
 }
 
 // inName reports whether s[start:end] is joined to a name: a letter, digit,
