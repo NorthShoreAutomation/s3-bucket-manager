@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 )
 
 // popupBase is a full screen of styled text for a popup to sit over.
@@ -83,7 +84,7 @@ func TestPopupSizesFitEachTerminal(t *testing.T) {
 }
 
 func TestPopupDimsTheScreenBehindIt(t *testing.T) {
-	forceColour(t)
+	withColorProfile(t, termenv.TrueColor)
 	width, height := 100, 29
 	frame := popupFrame{title: "Popup", size: popupSmall, lines: []string{"hello"}, cursor: -1}.render(popupBase(width, height), width, height)
 	on, _ := backdropCodes()
@@ -158,7 +159,7 @@ func TestPopupScrollsAndKeepsTheCursorVisible(t *testing.T) {
 }
 
 func TestPopupToneColoursTheBorder(t *testing.T) {
-	forceColour(t)
+	withColorProfile(t, termenv.TrueColor)
 	for tone, style := range map[popupTone]string{popupTask: borderStyle.Render("╭─"), popupError: noticeBorderStyle.Render("╭─"), popupWarn: warnBorderStyle.Render("╭─")} {
 		box := popupFrame{title: "T", tone: tone, size: popupSmall, lines: []string{"x"}, cursor: -1}.box(100, 29)
 		if !strings.HasPrefix(box, style) {

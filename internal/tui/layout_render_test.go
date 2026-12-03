@@ -11,6 +11,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/awstest"
@@ -22,8 +23,7 @@ import (
 func layoutApp(width, height int) App {
 	client := &awsClient.Client{Profile: "dev-profile", Region: "us-east-1", Account: "000000000000", CallerARN: "arn:aws:iam::000000000000:user/demo-uploader"}
 	a := NewApp(client)
-	next, _ := a.Update(tea.WindowSizeMsg{Width: width, Height: height})
-	a = next.(App)
+	step(&a, tea.WindowSizeMsg{Width: width, Height: height})
 	b := &a.buckets
 	b.loading = false
 	b.items = []bucketItem{{name: "demo-media-archive", region: "us-west-2", created: "2026-06-30", accessKnown: true, statsChecked: true,
@@ -111,16 +111,16 @@ var layoutScenes = []layoutScene{
 	{"confirm-yes-public", func(a *App) {
 		a.buckets.items[0].policyKnown = true
 		a.buckets.clearError("users")
-		step(a, tea.KeyMsg{Type: tea.KeyTab})
-		step(a, tea.KeyMsg{Type: tea.KeyEnter})
+		step(a, key("tab"))
+		step(a, key("enter"))
 	}},
 	{"confirm-yes-mismatch", func(a *App) {
 		a.buckets.items[0].policyKnown = true
 		a.buckets.clearError("users")
-		step(a, tea.KeyMsg{Type: tea.KeyTab})
-		step(a, tea.KeyMsg{Type: tea.KeyEnter})
+		step(a, key("tab"))
+		step(a, key("enter"))
 		step(a, key("y"))
-		step(a, tea.KeyMsg{Type: tea.KeyEnter})
+		step(a, key("enter"))
 	}},
 	{"confirm-review-grant", func(a *App) {
 		a.screen = screenUsers
@@ -158,12 +158,12 @@ var layoutScenes = []layoutScene{
 	}},
 	{"confirm-review-activate-key", func(a *App) { setupUserKeys(a); a.users.keyCursor = 1; step(a, key("t")) }},
 	{"confirm-yes-deactivate-key", func(a *App) { setupUserKeys(a); step(a, key("t")) }},
-	{"file-panel", func(a *App) { step(a, tea.KeyMsg{Type: tea.KeyEnter}) }},
+	{"file-panel", func(a *App) { step(a, key("enter")) }},
 	{"upload-chooser", func(a *App) { step(a, key("u")) }},
 	{"commands-files", func(a *App) { step(a, key("?")) }},
-	{"access-unreadable-iam-denied", func(a *App) { step(a, tea.KeyMsg{Type: tea.KeyTab}) }},
+	{"access-unreadable-iam-denied", func(a *App) { step(a, key("tab")) }},
 	{"access-readable-users", accessReadableScene},
-	{"commands-access", func(a *App) { step(a, tea.KeyMsg{Type: tea.KeyTab}); step(a, key("?")) }},
+	{"commands-access", func(a *App) { step(a, key("tab")); step(a, key("?")) }},
 	{"details-stats-denied", func(a *App) { a.buckets.detailTab = 2 }},
 	{"details-stats-known", func(a *App) {
 		b := &a.buckets.items[0]
@@ -220,12 +220,12 @@ var layoutScenes = []layoutScene{
 		a.buckets.clearError(bucketErrorKinds...)
 		step(a, key("o"))
 		a.buckets.openInput.SetValue("My_Bucket")
-		step(a, tea.KeyMsg{Type: tea.KeyEnter})
+		step(a, key("enter"))
 	}},
 	{"access-unreadable", func(a *App) {
 		a.buckets.clearError("users")
 		a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermReadWrite}}
-		step(a, tea.KeyMsg{Type: tea.KeyTab})
+		step(a, key("tab"))
 	}},
 	{"action-denied", func(a *App) {
 		a.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
@@ -264,15 +264,15 @@ var layoutScenes = []layoutScene{
 	{"popup-url-upload-review", urlReviewScene},
 	{"popup-file-picker", pickerScene},
 	{"popup-assign-user", assignScene},
-	{"popup-assign-user-2", func(a *App) { assignScene(a); step(a, key("j")); step(a, tea.KeyMsg{Type: tea.KeyEnter}) }},
+	{"popup-assign-user-2", func(a *App) { assignScene(a); step(a, key("j")); step(a, key("enter")) }},
 	{"popup-add-access", addAccessScene},
-	{"popup-add-access-2", func(a *App) { addAccessScene(a); step(a, tea.KeyMsg{Type: tea.KeyEnter}) }},
+	{"popup-add-access-2", func(a *App) { addAccessScene(a); step(a, key("enter")) }},
 	{"popup-new-user-1", func(a *App) { newUserScene(a, 1) }},
 	{"popup-new-user-2", func(a *App) { newUserScene(a, 2) }},
 	{"popup-new-user-3", func(a *App) { newUserScene(a, 3) }},
 	{"popup-new-user-4", func(a *App) { newUserScene(a, 4) }},
 	{"popup-credentials", credentialsScene},
-	{"popup-credentials-esc", func(a *App) { credentialsScene(a); step(a, tea.KeyMsg{Type: tea.KeyEsc}) }},
+	{"popup-credentials-esc", func(a *App) { credentialsScene(a); step(a, key("esc")) }},
 }
 
 func setupBucketsList(a *App) {
@@ -290,7 +290,7 @@ func accessReadableScene(a *App) {
 	a.buckets.prefixes[1].isPublic = true
 	a.buckets.clearError("users")
 	a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermReadWrite}, {"reviewer", model.PermRead}}
-	step(a, tea.KeyMsg{Type: tea.KeyTab})
+	step(a, key("tab"))
 }
 
 // userAccessScene is a user's bucket access list.
@@ -308,11 +308,6 @@ func setupUserKeys(a *App) {
 	a.users.detailUser = "demo-uploader"
 	a.users.keyListKnown = true
 	a.users.keys = []model.AccessKey{{AccessKeyID: "EXAMPLEKEYID0001", Status: "Active", CreateDate: time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)}, {AccessKeyID: "EXAMPLEKEYID0002", Status: "Inactive", CreateDate: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}}
-}
-
-func step(a *App, msg tea.Msg) {
-	next, _ := a.Update(msg)
-	*a = next.(App)
 }
 
 var layoutSizes = [][2]int{{70, 20}, {100, 30}, {120, 35}, {160, 45}}
@@ -380,7 +375,7 @@ func TestLayoutANSIRenders(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "topbar-levels.txt"), []byte(strings.Join(bars, "\n")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	forceColour(t)
+	withColorProfile(t, termenv.TrueColor)
 	for _, name := range []string{"files", "files-marked", "popup-share", "popup-new-user-2"} {
 		a := layoutApp(100, 30)
 		layoutSceneNamed(t, name).setup(&a)

@@ -33,7 +33,7 @@ func TestCustomisedPolicyShowsGrantsWithNote(t *testing.T) {
 			t.Fatalf("customised policy must not offer %q:\n%s", hint, view)
 		}
 	}
-	for _, k := range []tea.KeyMsg{key("e"), key("a"), key("x"), {Type: tea.KeyEnter}} {
+	for _, k := range []tea.KeyMsg{key("e"), key("a"), key("x"), key("enter")} {
 		next, cmd := m.update(k)
 		if next.mode != usersDetail || cmd != nil {
 			t.Fatalf("%q must not start an edit of a customised policy (mode %v)", k.String(), next.mode)

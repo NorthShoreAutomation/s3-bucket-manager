@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
@@ -97,7 +96,7 @@ func TestLocationLineSanitisesAndStylesSegments(t *testing.T) {
 	if strings.Contains(got, "\x1b[2J") || strings.Contains(got, "\x07") {
 		t.Fatalf("raw control bytes in %q", got)
 	}
-	forceColour(t)
+	withColorProfile(t, termenv.TrueColor)
 	styled := m.locationLine("bucket-a", "clients/acme/", 80)
 	if !strings.Contains(styled, locationLastStyle.Render("acme")) || !strings.Contains(styled, dimStyle.Render("s3://")) {
 		t.Fatalf("styles: %q", styled)
@@ -221,7 +220,7 @@ func TestMarkedRowsKeepTheColumnsAligned(t *testing.T) {
 }
 
 func TestMarkedRowsHaveTheirOwnTint(t *testing.T) {
-	forceColour(t)
+	withColorProfile(t, termenv.TrueColor)
 	if markedRowStyle.GetBackground() == rowSelectedStyle.GetBackground() {
 		t.Fatal("marked and cursor rows share a background")
 	}
@@ -276,7 +275,7 @@ func TestMarkedRowsInAscii(t *testing.T) {
 
 func TestEscClearsTheSelectionFirst(t *testing.T) {
 	a := markedApp(100)
-	step(&a, tea.KeyMsg{Type: tea.KeyEsc})
+	step(&a, key("esc"))
 	if len(a.buckets.browseSelected) != 0 || a.buckets.browsePrefix != "clients/acme/" {
 		t.Fatalf("Esc: selection %d, prefix %q", len(a.buckets.browseSelected), a.buckets.browsePrefix)
 	}

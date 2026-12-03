@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/dcorbell/s3m/internal/awstest"
@@ -68,7 +67,7 @@ func TestOpenByNameValidatesTheNormalisedName(t *testing.T) {
 		a.buckets.mode = bucketsList
 		step(&a, key("o"))
 		a.buckets.openInput.SetValue(input)
-		step(&a, tea.KeyMsg{Type: tea.KeyEnter})
+		step(&a, key("enter"))
 		if a.buckets.mode != bucketsOpenByName || a.buckets.openResolving {
 			t.Errorf("%q accepted", input)
 			continue

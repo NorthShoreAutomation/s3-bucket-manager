@@ -1,0 +1,85 @@
+package tui
+
+import (
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
+)
+
+// namedKeys are the key names key turns into real key types.
+var namedKeys = map[string]tea.KeyType{
+	"enter": tea.KeyEnter, "esc": tea.KeyEsc, "tab": tea.KeyTab, "shift+tab": tea.KeyShiftTab,
+	"up": tea.KeyUp, "down": tea.KeyDown, "left": tea.KeyLeft, "right": tea.KeyRight,
+	"pgup": tea.KeyPgUp, "pgdown": tea.KeyPgDown, "home": tea.KeyHome, "end": tea.KeyEnd,
+	"space": tea.KeySpace, "backspace": tea.KeyBackspace, "delete": tea.KeyDelete,
+	"ctrl+c": tea.KeyCtrlC, "ctrl+o": tea.KeyCtrlO,
+}
+
+// key is the key press s: a named key ("enter", "tab", "ctrl+c", ...) as its
+// real key type, anything else as typed runes. A real type matters where a
+// text input has focus: runes "tab" would type the letters.
+func key(s string) tea.KeyMsg {
+	if t, ok := namedKeys[s]; ok {
+		msg := tea.KeyMsg{Type: t}
+		if t == tea.KeySpace {
+			msg.Runes = []rune{' '}
+		}
+		return msg
+	}
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
+}
+
+// step sends msg through Update and returns the command it produced.
+func step(a *App, msg tea.Msg) tea.Cmd {
+	next, cmd := a.Update(msg)
+	*a = next.(App)
+	return cmd
+}
+
+// typeText types s into a one rune at a time.
+func typeText(a *App, s string) {
+	for _, r := range s {
+		step(a, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+}
+
+// drain runs cmd and every command it batches, and returns the messages.
+func drain(cmd tea.Cmd) []tea.Msg {
+	if cmd == nil {
+		return nil
+	}
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		var out []tea.Msg
+		for _, c := range batch {
+			out = append(out, drain(c)...)
+		}
+		return out
+	}
+	if msg == nil {
+		return nil
+	}
+	return []tea.Msg{msg}
+}
+
+// runUntil drains cmd and returns the first message want accepts, or nil.
+// The others (ticks and the like) are dropped.
+func runUntil(t *testing.T, cmd tea.Cmd, want func(tea.Msg) bool) tea.Msg {
+	t.Helper()
+	for _, msg := range drain(cmd) {
+		if want(msg) {
+			return msg
+		}
+	}
+	return nil
+}
+
+// withColorProfile renders with profile p for the rest of the test.
+func withColorProfile(t *testing.T, p termenv.Profile) {
+	t.Helper()
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(p)
+	t.Cleanup(func() { lipgloss.SetColorProfile(old) })
+}

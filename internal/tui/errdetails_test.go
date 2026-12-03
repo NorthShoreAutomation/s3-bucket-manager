@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 
 	"github.com/dcorbell/s3m/internal/awstest"
 )
@@ -84,19 +85,19 @@ func TestErrorDetailsViewFitsAndScrolls(t *testing.T) {
 	}
 	v := newErrorDetails(err)
 	first := ansi.Strip(v.render("", 60, 12))
-	for _, k := range []tea.KeyMsg{{Type: tea.KeyDown}, key("j"), {Type: tea.KeyPgDown}} {
+	for _, k := range []tea.KeyMsg{key("down"), key("j"), key("pgdown")} {
 		v.update(k)
 	}
 	if after := ansi.Strip(v.render("", 60, 12)); after == first || !strings.Contains(first, "WHAT HAPPENED") || strings.Contains(after, "WHAT HAPPENED") {
 		t.Fatalf("did not scroll:\n%s\n---\n%s", first, after)
 	}
-	v.update(tea.KeyMsg{Type: tea.KeyPgUp})
+	v.update(key("pgup"))
 	v.update(key("k"))
-	v.update(tea.KeyMsg{Type: tea.KeyUp})
+	v.update(key("up"))
 	if ansi.Strip(v.render("", 60, 12)) != first {
 		t.Fatal("did not scroll back")
 	}
-	if closed := v.update(tea.KeyMsg{Type: tea.KeyEsc}); !closed {
+	if closed := v.update(key("esc")); !closed {
 		t.Fatal("Esc did not close")
 	}
 }
@@ -106,7 +107,7 @@ func TestErrorDetailsCopiesPlainText(t *testing.T) {
 	old := copyDetails
 	copyDetails = func(s string) error { copied = s; return nil }
 	defer func() { copyDetails = old }()
-	forceColour(t)
+	withColorProfile(t, termenv.TrueColor)
 	v := newErrorDetails(awstest.Denied("S3", "PutObject", "s3:PutObject"))
 	v.update(key("c"))
 	if copied == "" || strings.Contains(copied, "\x1b") || !strings.Contains(copied, "WHAT YOU CAN DO") || !strings.Contains(copied, awstest.RequestID) {
@@ -118,7 +119,7 @@ func TestErrorDetailsCopiesPlainText(t *testing.T) {
 }
 
 func TestErrorDetailsBorderColourFollowsKind(t *testing.T) {
-	forceColour(t)
+	withColorProfile(t, termenv.TrueColor)
 	red := newErrorDetails(awstest.Denied("S3", "PutObject", "s3:PutObject")).render("", 100, 30)
 	amber := newErrorDetails(awstest.Err("S3", "PutObject", 503, "SlowDown", "slow down")).render("", 100, 30)
 	if !strings.Contains(red, noticeBorderStyle.Render("╭─")) || !strings.Contains(amber, warnBorderStyle.Render("╭─")) {

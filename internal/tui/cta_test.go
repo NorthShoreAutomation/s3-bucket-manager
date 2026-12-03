@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 )
 
 // hasInfoPanel reports whether a frame shows the Info panel.
@@ -50,7 +51,7 @@ func TestBangOpensDetailsForTheListBucketsDenial(t *testing.T) {
 }
 
 func TestCallToActionUsesTheAccentNotTheErrorColour(t *testing.T) {
-	forceColour(t)
+	withColorProfile(t, termenv.TrueColor)
 	a := layoutApp(160, 45)
 	layoutSceneNamed(t, "buckets-denied").setup(&a)
 	for _, line := range strings.Split(a.View(), "\n") {

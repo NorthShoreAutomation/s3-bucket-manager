@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/dcorbell/s3m/internal/awstest"
@@ -55,7 +54,7 @@ func TestDenialsRenderAsNoticesAndOtherErrorsAsALine(t *testing.T) {
 		{"access action", func(a *App, err error) {
 			a.buckets.clearError("users")
 			a.buckets.items[0].policyKnown, a.buckets.policyNote = true, ""
-			step(a, tea.KeyMsg{Type: tea.KeyTab})
+			step(a, key("tab"))
 			a.buckets.setError("access", err)
 		}},
 		{"bucket list action", func(a *App, err error) {
@@ -112,7 +111,7 @@ func TestInlineNoticesReplaceTheMissingContent(t *testing.T) {
 			a.buckets.browseItems = nil
 			a.buckets.setError("browse", awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"))
 		}, []string{"List files not permitted", "Press r to retry."}},
-		{"access policy and users", func(a *App) { step(a, tea.KeyMsg{Type: tea.KeyTab}) },
+		{"access policy and users", func(a *App) { step(a, key("tab")) },
 			[]string{"bucket policy isn't readable", "Needs s3:GetBucketPolicy", "Managed users can't be listed", "Needs iam:ListUsers"}},
 		{"details stats", func(a *App) { a.buckets.detailTab = 2 },
 			[]string{"Storage statistics aren't available", "Needs cloudwatch:GetMetricStatistics"}},
@@ -193,11 +192,11 @@ func TestActionDenialClearsOnTheNextKey(t *testing.T) {
 	if !strings.Contains(a.buckets.inspectText, "s3:DeleteObject") {
 		t.Fatal("! did not open the details of the denial")
 	}
-	step(&a, tea.KeyMsg{Type: tea.KeyEsc})
+	step(&a, key("esc"))
 	if noticeCount(a.View()) != 1 {
 		t.Fatalf("notice gone after closing details:\n%s", ansi.Strip(a.View()))
 	}
-	step(&a, tea.KeyMsg{Type: tea.KeyDown})
+	step(&a, key("down"))
 	if noticeCount(a.View()) != 0 {
 		t.Fatalf("notice stayed after moving:\n%s", ansi.Strip(a.View()))
 	}

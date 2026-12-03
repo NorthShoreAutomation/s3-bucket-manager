@@ -139,7 +139,7 @@ func TestFolderFocusIsCheckedAfterAPauseOnce(t *testing.T) {
 	if cmd := a.step(key("k")); cmd != nil {
 		a.feed(cmd)
 	}
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyEnter}))
+	a.feed(a.step(key("enter")))
 	if h, p, d := s.counts(); h != heads+1 || p != puts+1 || d != deletes+1 {
 		t.Fatalf("checks repeated: %d head, %d put, %d delete", h-heads, p-puts, d-deletes)
 	}

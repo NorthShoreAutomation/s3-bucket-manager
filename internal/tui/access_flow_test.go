@@ -168,25 +168,6 @@ func (selfReadIAM) ListUsers(context.Context, *iam.ListUsersInput, ...func(*iam.
 	return nil, awstest.Denied("IAM", "ListUsers", "iam:ListUsers")
 }
 
-// drain runs cmd and every command it batches, and returns the messages.
-func drain(cmd tea.Cmd) []tea.Msg {
-	if cmd == nil {
-		return nil
-	}
-	msg := cmd()
-	if batch, ok := msg.(tea.BatchMsg); ok {
-		var out []tea.Msg
-		for _, c := range batch {
-			out = append(out, drain(c)...)
-		}
-		return out
-	}
-	if msg == nil {
-		return nil
-	}
-	return []tea.Msg{msg}
-}
-
 // accessApp is an App with a bucket-scoped client, sized and driven through
 // Update. Messages a step produces can be fed back with feed.
 type accessApp struct {
@@ -206,11 +187,7 @@ func newAccessApp(t *testing.T, s *accessS3, iamAPI awsClient.IAMAPI) *accessApp
 	return a
 }
 
-func (a *accessApp) step(msg tea.Msg) tea.Cmd {
-	next, cmd := a.app.Update(msg)
-	a.app = next.(App)
-	return cmd
-}
+func (a *accessApp) step(msg tea.Msg) tea.Cmd { return step(&a.app, msg) }
 
 // feed runs cmd and feeds every message it yields back into Update, until
 // no command is left. Spinner and cursor ticks are dropped.
@@ -236,11 +213,7 @@ func (a *accessApp) body() string {
 	return rest
 }
 
-func (a *accessApp) typeText(text string) {
-	for _, r := range text {
-		a.step(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-	}
-}
+func (a *accessApp) typeText(text string) { typeText(&a.app, text) }
 
 // openBucket puts bucket under the cursor and opens it through Enter.
 func (a *accessApp) openBucket(name string) {
@@ -248,7 +221,7 @@ func (a *accessApp) openBucket(name string) {
 	a.app.buckets.items = []bucketItem{{name: name, region: "us-west-2"}}
 	a.app.buckets.fullBuckets = append([]bucketItem{}, a.app.buckets.items...)
 	a.app.buckets.cursor = 0
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyEnter}))
+	a.feed(a.step(key("enter")))
 }
 
 func TestProbesRunOnceAfterAListingAndAgainOnR(t *testing.T) {
@@ -283,7 +256,7 @@ func TestProbesRunOnceAfterAListingAndAgainOnR(t *testing.T) {
 		t.Fatalf("probes repeated: %d head, %d put, %d delete", h, p, d)
 	}
 	// A subfolder is probed separately, under its own prefix.
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyEnter})) // focus is on sub/
+	a.feed(a.step(key("enter"))) // focus is on sub/
 	if h, p, d := s.counts(); h != 2 || p != 2 || d != 2 {
 		t.Fatalf("subfolder probes: %d head, %d put, %d delete", h, p, d)
 	}
@@ -405,7 +378,7 @@ func TestOwnPolicyFeedsHeaderAndDetails(t *testing.T) {
 		t.Fatalf("policy level = %v %v", level, ok)
 	}
 	a.app.buckets.cursor = 0
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyEnter}))
+	a.feed(a.step(key("enter")))
 	if a.app.buckets.currentBucketName() != "managed-bucket" || a.app.buckets.mode != bucketDetail {
 		t.Fatalf("did not open managed-bucket: %q mode %d", a.app.buckets.currentBucketName(), a.app.buckets.mode)
 	}
@@ -560,13 +533,13 @@ func TestOpenByNameOpensAndRemembers(t *testing.T) {
 		t.Fatalf("o did not open the dialog:\n%s", a.view())
 	}
 	a.typeText("Bad_Name")
-	a.step(tea.KeyMsg{Type: tea.KeyEnter})
+	a.step(key("enter"))
 	if a.app.buckets.errorFor("open") == nil || a.app.buckets.mode != bucketsOpenByName {
 		t.Fatal("invalid name accepted")
 	}
 	a.app.buckets.openInput.SetValue("")
 	a.typeText("typed-bucket")
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyEnter}))
+	a.feed(a.step(key("enter")))
 	if a.app.buckets.mode != bucketDetail || a.app.buckets.currentBucketName() != "typed-bucket" {
 		t.Fatalf("bucket not opened: mode %d %q", a.app.buckets.mode, a.app.buckets.currentBucketName())
 	}
@@ -583,7 +556,7 @@ func TestOpenByNameOpensAndRemembers(t *testing.T) {
 	assertEmptyDir(t, home)
 
 	// Leaving shows it in the list, remembered.
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyEsc}))
+	a.feed(a.step(key("esc")))
 	if got := bucketNames(a.app.buckets.items); fmt.Sprint(got) != "[typed-bucket]" || !strings.Contains(a.view(), noteFromRecent) {
 		t.Fatalf("after leaving: %v\n%s", got, a.view())
 	}
@@ -621,11 +594,11 @@ func TestDeniedOrMissingBucketIsForgotten(t *testing.T) {
 			if got := bucketNames(a.app.buckets.items); fmt.Sprint(got) != "[gone kept]" {
 				t.Fatalf("buckets = %v", got)
 			}
-			a.feed(a.step(tea.KeyMsg{Type: tea.KeyEnter}))
+			a.feed(a.step(key("enter")))
 			if got := loadRecent("111122223333", "work"); len(got) != 1 || got[0].Name != "kept" {
 				t.Fatalf("recent = %v", got)
 			}
-			a.feed(a.step(tea.KeyMsg{Type: tea.KeyEsc}))
+			a.feed(a.step(key("esc")))
 			if got := bucketNames(a.app.buckets.items); fmt.Sprint(got) != "[kept]" {
 				t.Fatalf("buckets after leaving = %v", got)
 			}
@@ -730,8 +703,8 @@ func TestOpenByNameEscWhileResolvingLeavesTheListUsable(t *testing.T) {
 	a.feed(a.app.Init())
 	a.step(key("o"))
 	a.typeText("typed-bucket")
-	resolve := a.step(tea.KeyMsg{Type: tea.KeyEnter})
-	a.step(tea.KeyMsg{Type: tea.KeyEsc})
+	resolve := a.step(key("enter"))
+	a.step(key("esc"))
 	a.feed(resolve)
 	if a.app.buckets.mode != bucketsList || a.app.buckets.loading || a.app.buckets.openResolving {
 		t.Fatalf("mode %d loading %v resolving %v", a.app.buckets.mode, a.app.buckets.loading, a.app.buckets.openResolving)

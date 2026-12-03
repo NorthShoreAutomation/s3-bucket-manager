@@ -54,7 +54,7 @@ var partialCases = []struct {
 	{"public rollback", "Public settings left changed", `grant for "public/" was not applied`, func(a *App) {
 		a.buckets.items[0].policyKnown, a.buckets.policyNote = true, ""
 		a.buckets.clearError("users")
-		step(a, tea.KeyMsg{Type: tea.KeyTab})
+		step(a, key("tab"))
 		step(a, bucketErrorMsg{kind: "access", bucket: "demo-media-archive", err: &awsClient.PublicSettingsLoosenedError{Prefix: "public/", Err: errors.New("restore failed")}})
 	}},
 	{"credentials expired", "Credentials stopped working", "AWS now rejects them", func(a *App) {
@@ -88,7 +88,7 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 			assertNoRawIdentifiers(t, view)
 
 			screen, mode, users := a.screen, a.buckets.mode, a.users.mode
-			for _, k := range []tea.KeyMsg{key("q"), key("x"), key("?"), key("p"), {Type: tea.KeyEsc}, {Type: tea.KeyDown}, key("U"), key("e"), key("E")} {
+			for _, k := range []tea.KeyMsg{key("q"), key("x"), key("?"), key("p"), key("esc"), key("down"), key("U"), key("e"), key("E")} {
 				step(&a, k)
 			}
 			if a.popup == nil || a.screen != screen || a.buckets.mode != mode || a.users.mode != users || a.commands != nil || a.profiles != nil || a.quitPrompt {
@@ -101,11 +101,11 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 			if !strings.Contains(ansi.Strip(a.View()), "Error details") || !strings.Contains(ansi.Strip(a.View()), "WHAT HAPPENED") {
 				t.Fatal("! did not show details")
 			}
-			step(&a, tea.KeyMsg{Type: tea.KeyEsc})
+			step(&a, key("esc"))
 			if a.popup == nil || a.popup.details != nil {
 				t.Fatal("Esc from details should return to the popup")
 			}
-			step(&a, tea.KeyMsg{Type: tea.KeyEnter})
+			step(&a, key("enter"))
 			if a.popup != nil {
 				t.Fatal("Enter did not dismiss the popup")
 			}

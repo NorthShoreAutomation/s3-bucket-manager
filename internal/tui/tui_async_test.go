@@ -9,7 +9,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
@@ -134,7 +133,7 @@ func TestBrowseKeysIgnoredDuringTransferExceptCancel(t *testing.T) {
 		},
 	}
 
-	updated, cmd := m.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	updated, cmd := m.updateBrowse(key("u"))
 	if cmd != nil {
 		t.Fatal("expected no command for non-cancel key during transfer")
 	}
@@ -143,11 +142,11 @@ func TestBrowseKeysIgnoredDuringTransferExceptCancel(t *testing.T) {
 	}
 
 	// Esc asks first; y cancels.
-	updated, _ = updated.updateBrowse(tea.KeyMsg{Type: tea.KeyEsc})
+	updated, _ = updated.updateBrowse(key("esc"))
 	if cancelled || !updated.cancelAsk {
 		t.Fatal("expected esc to ask before cancelling")
 	}
-	updated, cmd = updated.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	updated, cmd = updated.updateBrowse(key("y"))
 	if cmd != nil {
 		t.Fatal("expected cancel key not to start a command")
 	}
@@ -167,19 +166,19 @@ func TestBrowseSpaceTogglesSelectionAndKeepsItWhileScrolling(t *testing.T) {
 		},
 	}
 
-	updated, _ := m.updateBrowse(tea.KeyMsg{Type: tea.KeySpace})
+	updated, _ := m.updateBrowse(key("space"))
 	if !updated.browseSelected["one.txt"] {
 		t.Fatal("expected space to select the highlighted item")
 	}
 
-	updated, _ = updated.updateBrowse(tea.KeyMsg{Type: tea.KeyDown})
-	updated, _ = updated.updateBrowse(tea.KeyMsg{Type: tea.KeySpace})
+	updated, _ = updated.updateBrowse(key("down"))
+	updated, _ = updated.updateBrowse(key("space"))
 	if !updated.browseSelected["one.txt"] || !updated.browseSelected["two.txt"] {
 		t.Fatalf("expected selections to survive scrolling, got %#v", updated.browseSelected)
 	}
 
-	updated, _ = updated.updateBrowse(tea.KeyMsg{Type: tea.KeyUp})
-	updated, _ = updated.updateBrowse(tea.KeyMsg{Type: tea.KeySpace})
+	updated, _ = updated.updateBrowse(key("up"))
+	updated, _ = updated.updateBrowse(key("space"))
 	if updated.browseSelected["one.txt"] {
 		t.Fatal("expected space to deselect an already selected item")
 	}
@@ -191,18 +190,18 @@ func TestBrowseSelectAllTogglesCurrentListing(t *testing.T) {
 		{Name: "file.txt", Key: "file.txt"},
 	}}
 
-	updated, _ := m.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	updated, _ := m.updateBrowse(key("a"))
 	if len(updated.browseSelected) != 2 {
 		t.Fatalf("expected all items selected, got %#v", updated.browseSelected)
 	}
 
-	updated, _ = updated.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	updated, _ = updated.updateBrowse(key("a"))
 	if len(updated.browseSelected) != 0 {
 		t.Fatalf("expected select-all to clear a fully selected listing, got %#v", updated.browseSelected)
 	}
 
 	m.browseSelected = map[string]bool{"file.txt": true}
-	updated, _ = m.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	updated, _ = m.updateBrowse(key("a"))
 	if len(updated.browseSelected) != 0 {
 		t.Fatalf("expected select-all to clear a partial selection, got %#v", updated.browseSelected)
 	}
@@ -216,7 +215,7 @@ func TestBrowseNavigationClearsSelection(t *testing.T) {
 		browseSelected: map[string]bool{"parent/child/": true},
 	}
 
-	updated, _ := m.updateBrowse(tea.KeyMsg{Type: tea.KeyRight})
+	updated, _ := m.updateBrowse(key("right"))
 	if len(updated.browseSelected) != 0 {
 		t.Fatalf("expected entering a folder to clear selections, got %#v", updated.browseSelected)
 	}
@@ -231,7 +230,7 @@ func TestBrowseDeleteUsesOneBulkConfirmationForSelection(t *testing.T) {
 	}
 	m.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
 
-	updated, _ := m.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
+	updated, _ := m.updateBrowse(key("x"))
 	if updated.mode != bucketDetailDeleteSelection {
 		t.Fatalf("expected one bulk-delete confirmation mode, got %v", updated.mode)
 	}
@@ -267,7 +266,7 @@ func TestBrowseBulkDeleteRunsFilesAndFoldersAfterOneConfirmation(t *testing.T) {
 	m.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
 	m.confirmField.input.SetValue("delete 2 items")
 
-	updated, cmd := m.updateDeleteSelection(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, cmd := m.updateDeleteSelection(key("enter"))
 	if cmd == nil {
 		t.Fatal("expected confirmed deletion to return one command")
 	}
@@ -321,7 +320,7 @@ func TestBulkDeleteCanBeCancelledAndRefreshesAfterFailure(t *testing.T) {
 		bulkDeleteCancel: func() { cancelled = true },
 	}
 
-	updated, cmd := m.updateBrowse(tea.KeyMsg{Type: tea.KeyEsc})
+	updated, cmd := m.updateBrowse(key("esc"))
 	if !cancelled || cmd != nil || !updated.bulkDeleting {
 		t.Fatalf("expected escape to request cancellation without changing state early, cancelled=%v", cancelled)
 	}
@@ -353,7 +352,7 @@ func TestAppConfirmsBulkDeleteCancellationAndWaitsBeforeQuitting(t *testing.T) {
 		bulkDeleteCancel: func() { cancelled = true },
 	}}
 
-	next, cmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	next, cmd := app.Update(key("q"))
 	if cancelled || cmd != nil || !next.(App).quitPrompt {
 		t.Fatal("quit must offer Stay or Cancel and quit")
 	}
@@ -373,7 +372,7 @@ func TestRootFilePickerKeysRouteThroughDetail(t *testing.T) {
 		},
 	}
 
-	updated, cmd := m.updateDetail(tea.KeyMsg{Type: tea.KeyEsc})
+	updated, cmd := m.updateDetail(key("esc"))
 	if cmd != nil {
 		t.Fatal("expected root picker escape not to start a command")
 	}
@@ -398,8 +397,8 @@ func TestRootTransferCancelRoutesThroughDetail(t *testing.T) {
 		},
 	}
 
-	updated, _ := m.updateDetail(tea.KeyMsg{Type: tea.KeyEsc})
-	updated, cmd := updated.updateDetail(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	updated, _ := m.updateDetail(key("esc"))
+	updated, cmd := updated.updateDetail(key("y"))
 	if cmd != nil {
 		t.Fatal("expected root transfer escape not to start a command")
 	}
@@ -613,7 +612,7 @@ func TestBrowseAddFolderKeepsCurrentPrefixUntilCreateSucceeds(t *testing.T) {
 	}
 	m.prefixInput.SetValue("new-folder")
 
-	updated, cmd := m.updateBrowseAddFolder(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, cmd := m.updateBrowseAddFolder(key("enter"))
 
 	if cmd == nil {
 		t.Fatal("expected create-folder command")

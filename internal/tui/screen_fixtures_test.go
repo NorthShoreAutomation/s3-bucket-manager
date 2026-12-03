@@ -22,8 +22,7 @@ import (
 // These fixtures render sample data only. They never call live services or a clipboard.
 func screenFixture(width, height int) App {
 	a := NewApp(nil)
-	next, _ := a.Update(tea.WindowSizeMsg{Width: width, Height: height})
-	a = next.(App)
+	step(&a, tea.WindowSizeMsg{Width: width, Height: height})
 	a.buckets.loading = false
 	a.users.loading = false
 	a.buckets.items = []bucketItem{{name: "example-bucket", region: "us-west-2", created: "2026-01-02", statsKnown: true, accessKnown: true}}
@@ -206,8 +205,7 @@ func TestUserAndBucketListsKeepPagedFocusVisible(t *testing.T) {
 					}
 				}
 				for i := 0; i < 50; i++ {
-					next, _ := a.Update(tea.KeyMsg{Type: tea.KeyPgDown})
-					a = next.(App)
+					step(&a, key("pgdown"))
 				}
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
@@ -231,7 +229,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 			}
 			fp.allItems = append([]localFileItem(nil), fp.items...)
 			for i := 0; i < 50; i++ {
-				fp, _, _ = fp.update(tea.KeyMsg{Type: tea.KeyPgDown})
+				fp, _, _ = fp.update(key("pgdown"))
 			}
 			a.buckets.filePicker = fp
 			view := a.View()
@@ -296,15 +294,12 @@ func (*fixtureIAM) ListAccessKeys(context.Context, *iam.ListAccessKeysInput, ...
 
 func TestUserLoadFinishesAfterSwitchingToBuckets(t *testing.T) {
 	a := NewApp(&awsClient.Client{IAM: &fixtureIAM{}})
-	next, cmd := a.Update(key("U"))
-	a = next.(App)
+	cmd := step(&a, key("U"))
 	if cmd == nil || a.users.listRequest == 0 {
 		t.Fatal("opening users must retain the new request identity")
 	}
-	next, _ = a.Update(key("b"))
-	a = next.(App)
-	next, _ = a.Update(cmd())
-	a = next.(App)
+	step(&a, key("b"))
+	step(&a, cmd())
 	if a.screen != screenBuckets || len(a.users.items) != 1 || a.users.items[0].name != "sample-user" || a.users.loading {
 		t.Fatal("inactive user result was lost or reopened its screen")
 	}

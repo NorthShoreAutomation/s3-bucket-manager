@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 
 	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/model"
@@ -43,7 +44,7 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 			a.profiles = &profileDialog{names: []string{"dev-profile"}, current: "dev-profile", err: denied, ident: map[string]profileOutcome{}}
 		}},
 	} {
-		for _, k := range []tea.KeyMsg{key("!"), {Type: tea.KeyCtrlO}} {
+		for _, k := range []tea.KeyMsg{key("!"), key("ctrl+o")} {
 			e := layoutApp(100, 30)
 			tc.setup(&e)
 			if step(&e, key("E")); detailsOpen(e) {
@@ -55,7 +56,7 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 			if !detailsOpen(a) {
 				t.Fatalf("%s: %s did not open details:\n%s", tc.name, k, ansi.Strip(a.View()))
 			}
-			step(&a, tea.KeyMsg{Type: tea.KeyEsc})
+			step(&a, key("esc"))
 			if detailsOpen(a) {
 				t.Fatalf("%s: Esc did not close details", tc.name)
 			}
@@ -83,7 +84,7 @@ func TestBangIsTypedIntoFocusedFields(t *testing.T) {
 	if view := ansi.Strip(a.View()); !strings.Contains(view, "ctrl+o details") {
 		t.Fatalf("dialog does not say ctrl+o:\n%s", view)
 	}
-	step(&a, tea.KeyMsg{Type: tea.KeyCtrlO})
+	step(&a, key("ctrl+o"))
 	if !detailsOpen(a) {
 		t.Fatal("ctrl+o did not open details from the dialog")
 	}
@@ -135,7 +136,7 @@ func TestNoticeBorderCarriesTheDetailsKey(t *testing.T) {
 			t.Fatalf("a notice without details has a hint: %q", plain)
 		}
 	}
-	forceColour(t)
+	withColorProfile(t, termenv.TrueColor)
 	if !strings.Contains(noticeBoxHint(noticeTitle, lines, 60, "!"), detailsKeyStyle.Render("!")) {
 		t.Fatal("the key is not bold red")
 	}

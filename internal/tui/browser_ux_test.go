@@ -7,21 +7,17 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
-
-func key(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
 
 func TestBucketFilterUpdatesWhileTypingAndProtectsShortcuts(t *testing.T) {
 	a := NewApp(nil)
 	a.buckets.loading = false
 	a.buckets.items = []bucketItem{{name: "archive"}, {name: "Quarterly"}, {name: "uploads"}}
 	for _, s := range []string{"/", "q", "U"} {
-		next, _ := a.Update(key(s))
-		a = next.(App)
+		step(&a, key(s))
 	}
 	if a.screen != screenBuckets || len(a.buckets.items) != 1 || a.buckets.currentBucketName() != "Quarterly" {
 		t.Fatalf("live filter did not retain matching bucket: %#v", a.buckets.items)
@@ -29,8 +25,7 @@ func TestBucketFilterUpdatesWhileTypingAndProtectsShortcuts(t *testing.T) {
 	if !strings.Contains(a.View(), "1 of 3") {
 		t.Fatal("missing filtered count")
 	}
-	next, _ := a.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	a = next.(App)
+	step(&a, key("esc"))
 	if len(a.buckets.items) != 3 {
 		t.Fatal("escape did not restore buckets")
 	}
@@ -51,13 +46,13 @@ func TestFileFilterSearchesWholeListingAndActionsUseFullKeys(t *testing.T) {
 	if len(m.browseItems) != 1 || m.browseItems[0].Key != "dir/file-1499" {
 		t.Fatal("filter did not search full listing")
 	}
-	m, _ = m.update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.update(key("enter"))
 	m, _ = m.updateBrowse(key("a"))
 	if len(m.browseSelected) != 1 || !m.browseSelected["dir/file-1499"] {
 		t.Fatal("selection did not use displayed full key")
 	}
 	m, _ = m.update(key("/"))
-	m, _ = m.update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.update(key("esc"))
 	if len(m.browseItems) != 1500 || len(m.browseSelected) != 0 {
 		t.Fatal("clear did not restore list and reset selection")
 	}
@@ -82,8 +77,7 @@ func TestObsoleteBrowseAndPrefixResultsCannotReplaceCurrentResource(t *testing.T
 func TestInactiveBucketOwnerReceivesResult(t *testing.T) {
 	a := NewApp(nil)
 	a.screen = screenUsers
-	next, _ := a.Update(bucketsLoadedMsg{buckets: []bucketItem{{name: "loaded"}}})
-	a = next.(App)
+	step(&a, bucketsLoadedMsg{buckets: []bucketItem{{name: "loaded"}}})
 	if len(a.buckets.items) != 1 || a.screen != screenUsers {
 		t.Fatal("inactive bucket result was lost or stole screen")
 	}
@@ -175,7 +169,7 @@ func TestFileBrowserShowsLocationListingAndPinnedHints(t *testing.T) {
 func TestEmptyPageDownAndCreateFailureKeepUsefulState(t *testing.T) {
 	m := newBucketsModel(nil)
 	m.loading = false
-	m, _ = m.updateList(tea.KeyMsg{Type: tea.KeyPgDown})
+	m, _ = m.updateList(key("pgdown"))
 	if m.cursor < 0 {
 		t.Fatal("empty cursor went negative")
 	}
@@ -206,11 +200,11 @@ func TestAccessChangesAlwaysRequireReview(t *testing.T) {
 	m.mode = bucketDetail
 	m.detailTab = 1
 	m.loading = false
-	m, cmd := m.update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd := m.update(key("enter"))
 	if m.mode != bucketDetailConfirm || cmd == nil || m.loading {
 		t.Fatal("access change bypassed review")
 	}
-	m, _ = m.update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.update(key("esc"))
 	if m.mode != bucketDetail || m.mutationPending {
 		t.Fatal("cancel made a mutation")
 	}
@@ -235,7 +229,7 @@ func TestNewFolderChecksFilteredOutEntries(t *testing.T) {
 	m.loading = false
 	m.fullBrowse = []awsClient.BrowseItem{{Name: "existing/", Key: "existing/", IsFolder: true}}
 	m.prefixInput.SetValue("existing")
-	m, cmd := m.updateBrowseAddFolder(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd := m.updateBrowseAddFolder(key("enter"))
 	if cmd != nil || m.loading {
 		t.Fatal("folder hidden by filter bypassed duplicate check")
 	}
@@ -282,7 +276,7 @@ func TestInspectShowsFullObjectPathAndReturnsToSelection(t *testing.T) {
 	if !strings.Contains(m.view(), "Full object path") || !strings.Contains(m.view(), "s3://bucket/archive/report.txt") {
 		t.Fatal("full object path is unavailable")
 	}
-	m, _ = m.update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.update(key("esc"))
 	if m.mode != bucketDetail || m.browseCursor != 0 || strings.Contains(m.view(), "Full object path") {
 		t.Fatal("inspection did not return to focused file")
 	}

@@ -29,15 +29,13 @@ func (encodedS3) ListObjectsV2(_ context.Context, in *s3.ListObjectsV2Input, _ .
 // as a visible \x1b.
 func TestEncodedKeyListsAndShowsAsEscape(t *testing.T) {
 	app := NewApp(&awsClient.Client{S3: encodedS3{}})
-	next, _ := app.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	app = next.(App)
+	step(&app, tea.WindowSizeMsg{Width: 100, Height: 30})
 	app.buckets.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
 	app.buckets.fullBuckets = append([]bucketItem(nil), app.buckets.items...)
 	app.buckets.mode = bucketDetail
 	app.buckets.loading = true
 	app.buckets.bucketUsersLoading = false
-	next, _ = app.Update(app.buckets.loadBrowse()())
-	app = next.(App)
+	step(&app, app.buckets.loadBrowse()())
 	if len(app.buckets.browseItems) != 1 || app.buckets.browseItems[0].Key != "evil\x1b[2Jname.txt" {
 		t.Fatalf("items: %+v", app.buckets.browseItems)
 	}

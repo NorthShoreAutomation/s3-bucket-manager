@@ -216,28 +216,22 @@ func (usersDeniedIAM) ListUsers(context.Context, *iam.ListUsersInput, ...func(*i
 	return nil, awstest.Denied("IAM", "ListUsers", "iam:ListUsers")
 }
 
-func deniedApp(t *testing.T) (*App, func(tea.Msg) tea.Cmd) {
+func deniedApp(t *testing.T) *App {
 	t.Helper()
 	app := NewApp(&awsClient.Client{S3: browseDeniedS3{}, IAM: usersDeniedIAM{}})
-	next, _ := app.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	app = next.(App)
+	step(&app, tea.WindowSizeMsg{Width: 100, Height: 30})
 	app.buckets.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
 	app.buckets.fullBuckets = append([]bucketItem(nil), app.buckets.items...)
 	app.buckets.mode = bucketDetail
 	app.buckets.loading = false
 	app.buckets.bucketUsersLoading = false
-	step := func(msg tea.Msg) tea.Cmd {
-		next, cmd := app.Update(msg)
-		app = next.(App)
-		return cmd
-	}
-	return &app, step
+	return &app
 }
 
 func TestDeniedBrowseShowsErrorNotEmptyFolder(t *testing.T) {
-	app, step := deniedApp(t)
+	app := deniedApp(t)
 	app.buckets.loading = true
-	step(app.buckets.loadBrowse()())
+	step(app, app.buckets.loadBrowse()())
 	plain := ansi.Strip(app.View())
 	if strings.Contains(plain, "This folder is empty") {
 		t.Fatalf("failed listing shown as empty:\n%s", plain)
@@ -251,14 +245,14 @@ func TestDeniedBrowseShowsErrorNotEmptyFolder(t *testing.T) {
 }
 
 func TestDeniedListBucketsSuggestsOpeningABucket(t *testing.T) {
-	app, step := deniedApp(t)
+	app := deniedApp(t)
 	app.buckets.mode = bucketsList
 	app.buckets.items = nil
 	msg := runUntil(t, app.buckets.init(), func(m tea.Msg) bool { _, ok := m.(bucketErrorMsg); return ok })
 	if msg == nil {
 		t.Fatal("bucket load did not fail")
 	}
-	step(msg)
+	step(app, msg)
 	plain := ansi.Strip(app.View())
 	for _, want := range []string{"Not permitted", "This key can't list buckets.", "Needs s3:ListAllMyBuckets", "Press  o  to open a bucket by name", "o open by name"} {
 		if !strings.Contains(plain, want) {
@@ -276,20 +270,20 @@ func TestDeniedListBucketsSuggestsOpeningABucket(t *testing.T) {
 }
 
 func TestErrorDetailsOpenWithBangAndCloseWithEsc(t *testing.T) {
-	app, step := deniedApp(t)
-	step(app.buckets.loadBrowse()())
-	step(key("e"))
+	app := deniedApp(t)
+	step(app, app.buckets.loadBrowse()())
+	step(app, key("e"))
 	if app.buckets.inspectText != "" {
 		t.Fatal("e opened details")
 	}
-	step(key("!"))
+	step(app, key("!"))
 	plain := strings.Join(strings.Fields(ansi.Strip(app.View())), " ")
 	for _, want := range []string{"Error details", "WHAT HAPPENED", "Service S3", "Operation ListObjectsV2", "Action s3:ListBucket", "Code AccessDenied (HTTP 403)", "Request ID REQ1234567890ABCD"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("details missing %q:\n%s", want, plain)
 		}
 	}
-	step(tea.KeyMsg{Type: tea.KeyEsc})
+	step(app, key("esc"))
 	if app.buckets.inspectText != "" || app.buckets.mode != bucketDetail {
 		t.Fatal("Esc did not close the details")
 	}
@@ -299,47 +293,47 @@ func TestErrorDetailsOpenWithBangAndCloseWithEsc(t *testing.T) {
 }
 
 func TestAccessTabUsesBangForDetails(t *testing.T) {
-	app, step := deniedApp(t)
+	app := deniedApp(t)
 	app.buckets.detailTab = 1
-	step(bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "bucket-a"})
+	step(app, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "bucket-a"})
 	if plain := ansi.Strip(app.View()); !strings.Contains(plain, "─ ! details ─") || strings.Contains(plain, "Details\n") && strings.Contains(plain, "E: Details") {
 		t.Fatalf("Access notice lacks ! details:\n%s", plain)
 	}
-	step(key("E"))
+	step(app, key("E"))
 	if app.buckets.inspectText != "" {
 		t.Fatal("E still opens details")
 	}
-	step(key("!"))
+	step(app, key("!"))
 	if !strings.Contains(app.buckets.inspectText, awstest.RequestID) {
 		t.Fatal("! did not open details on Access")
 	}
 }
 
 func TestAccessErrorStaysOnAccessTabAndClearsOnLoad(t *testing.T) {
-	app, step := deniedApp(t)
+	app := deniedApp(t)
 	request := nextRequest(app.buckets.prefixRequests)
-	step(bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "bucket-a", request: request})
+	step(app, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "bucket-a", request: request})
 	if plain := ansi.Strip(app.View()); strings.Contains(plain[strings.Index(plain, "\n"):], "not permitted") {
 		t.Fatalf("Access error shown on Files:\n%s", plain)
 	}
-	step(tea.KeyMsg{Type: tea.KeyTab})
+	step(app, key("tab"))
 	if plain := ansi.Strip(app.View()); !strings.Contains(plain, "List files not permitted") {
 		t.Fatalf("Access error missing on Access:\n%s", plain)
 	}
-	step(prefixesLoadedMsg{bucket: "bucket-a", request: request, known: true})
+	step(app, prefixesLoadedMsg{bucket: "bucket-a", request: request, known: true})
 	if plain := ansi.Strip(app.View()); strings.Contains(plain, "not permitted") {
 		t.Fatalf("Access error stayed after a successful load:\n%s", plain)
 	}
 }
 
 func TestAddUserPickerShowsItsDenial(t *testing.T) {
-	app, step := deniedApp(t)
+	app := deniedApp(t)
 	app.buckets.detailTab = 1
-	cmd := step(key("a"))
+	cmd := step(app, key("a"))
 	if app.buckets.mode != bucketDetailPickUser || cmd == nil {
 		t.Fatalf("picker did not open: mode=%v", app.buckets.mode)
 	}
-	step(cmd())
+	step(app, cmd())
 	plain := ansi.Strip(app.View())
 	if !strings.Contains(plain, "IAM access denied") || !strings.Contains(plain, "could not be loaded") {
 		t.Fatalf("picker hides its load error:\n%s", plain)
@@ -350,15 +344,15 @@ func TestAddUserPickerShowsItsDenial(t *testing.T) {
 }
 
 func TestUsersBucketPickerShowsDeniedListBuckets(t *testing.T) {
-	app, step := deniedApp(t)
+	app := deniedApp(t)
 	app.screen = screenUsers
 	app.users.mode = usersCreate
 	app.users.nameInput.SetValue("new-user")
-	cmd := step(tea.KeyMsg{Type: tea.KeyEnter})
+	cmd := step(app, key("enter"))
 	if app.users.mode != usersCreateBuckets || cmd == nil {
 		t.Fatalf("bucket picker did not open: mode=%v", app.users.mode)
 	}
-	step(cmd())
+	step(app, cmd())
 	plain := ansi.Strip(app.View())
 	for _, want := range []string{"List buckets not permitted", "These credentials can't list buckets.", "! details"} {
 		if !strings.Contains(plain, want) {
@@ -366,7 +360,7 @@ func TestUsersBucketPickerShowsDeniedListBuckets(t *testing.T) {
 		}
 	}
 	assertNoRawIdentifiers(t, plain)
-	step(key("!"))
+	step(app, key("!"))
 	if !strings.Contains(app.users.inspectText, "ListBuckets") {
 		t.Fatal("! did not open picker error details")
 	}
@@ -379,13 +373,13 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 		Completed: []string{"removed policy \"s3m-bucket-access\""},
 		Err:       awstest.Denied("IAM", "DeleteAccessKey", "iam:DeleteAccessKey"),
 	}
-	app, step := deniedApp(t)
+	app := deniedApp(t)
 	app.screen = screenUsers
 	app.users.mode = usersConfirmDelete
 	app.users.loading = false
 	app.users.deleteUser = "sample-user"
 	app.users.mutationRequest = 7
-	step(usersResultMsg{id: 7, kind: "delete", username: "sample-user", err: err})
+	step(app, usersResultMsg{id: 7, kind: "delete", username: "sample-user", err: err})
 	// A partial deletion opens the partial-failure popup.
 	if app.popup == nil {
 		t.Fatalf("no popup:\n%s", ansi.Strip(app.View()))
@@ -401,36 +395,36 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 		t.Fatalf("popup hints or a repeated error line:\n%s", view)
 	}
 	assertNoRawIdentifiers(t, view)
-	step(key("!"))
+	step(app, key("!"))
 	if !strings.Contains(ansi.Strip(app.View()), awstest.RequestID) {
 		t.Fatal("! did not open user deletion details")
 	}
-	step(tea.KeyMsg{Type: tea.KeyEsc})
-	step(tea.KeyMsg{Type: tea.KeyEnter})
+	step(app, key("esc"))
+	step(app, key("enter"))
 	if app.popup != nil || app.users.mode != usersConfirmDelete {
 		t.Fatal("Esc then Enter did not close details and the popup")
 	}
 }
 
 func TestUsersAccessListUsesBangForDetails(t *testing.T) {
-	app, step := deniedApp(t)
+	app := deniedApp(t)
 	app.screen = screenUsers
 	app.users.mode = usersDetail
 	app.users.detailUser = "sample-user"
 	app.users.detailRequest = 3
-	step(usersResultMsg{id: 3, kind: "access", username: "sample-user", err: awstest.Denied("IAM", "GetUserPolicy", "iam:GetUserPolicy")})
+	step(app, usersResultMsg{id: 3, kind: "access", username: "sample-user", err: awstest.Denied("IAM", "GetUserPolicy", "iam:GetUserPolicy")})
 	if plain := ansi.Strip(app.View()); !strings.Contains(plain, "! details") || strings.Contains(plain, "Details") || !strings.Contains(plain, "Read user access not permitted") {
 		t.Fatalf("user access error line:\n%s", plain)
 	}
-	step(key("E"))
-	step(key("e")) // e edits; it never opens details
+	step(app, key("E"))
+	step(app, key("e")) // e edits; it never opens details
 	if app.users.inspectText != "" {
 		t.Fatal("E or e opened details")
 	}
 	if app.users.mode != usersDetail {
-		step(tea.KeyMsg{Type: tea.KeyEsc})
+		step(app, key("esc"))
 	}
-	step(key("!"))
+	step(app, key("!"))
 	if !strings.Contains(app.users.inspectText, "GetUserPolicy") {
 		t.Fatal("! did not open details")
 	}

@@ -56,28 +56,6 @@ func (s *writeOnlyS3) lastPut() *s3.PutObjectInput {
 	return s.put
 }
 
-// runUntil executes cmd, expanding batches, and returns the first message
-// accepted by want. Unwanted messages (ticks) are discarded.
-func runUntil(t *testing.T, cmd tea.Cmd, want func(tea.Msg) bool) tea.Msg {
-	t.Helper()
-	if cmd == nil {
-		return nil
-	}
-	msg := cmd()
-	if batch, ok := msg.(tea.BatchMsg); ok {
-		for _, c := range batch {
-			if found := runUntil(t, c, want); found != nil {
-				return found
-			}
-		}
-		return nil
-	}
-	if want(msg) {
-		return msg
-	}
-	return nil
-}
-
 func uploadReviewModel(t *testing.T, stub *writeOnlyS3) bucketsModel {
 	t.Helper()
 	source := filepath.Join(t.TempDir(), "report.txt")
@@ -124,7 +102,7 @@ func TestUploadReviewUnverifiableDestinationUploadsWithoutOverwrite(t *testing.T
 			t.Fatalf("review missing %q:\n%s", want, view)
 		}
 	}
-	m, cmd := m.updateTransferReview(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd := m.updateTransferReview(key("enter"))
 	if cmd == nil || m.transferSnap == nil {
 		t.Fatal("Enter did not start the upload")
 	}
@@ -140,7 +118,7 @@ func TestUploadReviewUnverifiableDestinationUploadsWithoutOverwrite(t *testing.T
 func TestUploadReviewUnverifiableDestinationExistsFailsWithoutOverwrite(t *testing.T) {
 	stub := &writeOnlyS3{putErr: awstest.APIErr("S3", "PutObject", "PreconditionFailed", "At least one of the pre-conditions you specified did not hold")}
 	m := uploadReviewModel(t, stub)
-	m, cmd := m.updateTransferReview(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd := m.updateTransferReview(key("enter"))
 	msg := runTransfer(t, cmd)
 	m, _ = m.update(msg)
 	if m.transferReview == nil || m.transferReview.err == nil {
@@ -150,9 +128,9 @@ func TestUploadReviewUnverifiableDestinationExistsFailsWithoutOverwrite(t *testi
 	if !strings.Contains(view, "already exists") || !strings.Contains(view, "Nothing was overwritten") {
 		t.Fatalf("refusal not explained:\n%s", view)
 	}
-	for _, key := range []tea.KeyMsg{{Type: tea.KeyEnter}, {Type: tea.KeyRunes, Runes: []rune("o")}} {
-		if _, cmd := m.updateTransferReview(key); cmd != nil {
-			t.Fatalf("%s retried after the destination was found to exist", key)
+	for _, k := range []tea.KeyMsg{key("enter"), key("o")} {
+		if _, cmd := m.updateTransferReview(k); cmd != nil {
+			t.Fatalf("%s retried after the destination was found to exist", k)
 		}
 	}
 }
@@ -163,20 +141,20 @@ func TestUploadReviewExistingDestinationStillNeedsOverwriteConsent(t *testing.T)
 	if !m.transferReview.exists {
 		t.Fatal("existing destination not detected")
 	}
-	m, cmd := m.updateTransferReview(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd := m.updateTransferReview(key("enter"))
 	if cmd != nil || m.transferSnap != nil {
 		t.Fatal("Enter replaced an existing object without consent")
 	}
 	// Overwriting needs "yes" (it used to be the o key).
 	for _, k := range []string{"o", "y"} {
-		m, _ = m.updateTransferReview(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)})
+		m, _ = m.updateTransferReview(key(k))
 	}
-	m, cmd = m.updateTransferReview(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd = m.updateTransferReview(key("enter"))
 	if cmd != nil || m.transferSnap != nil {
 		t.Fatal("o or y replaced an existing object")
 	}
 	m.transferReview.overwrite.input.SetValue("Yes")
-	m, cmd = m.updateTransferReview(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd = m.updateTransferReview(key("enter"))
 	if cmd == nil {
 		t.Fatal("explicit overwrite did not start")
 	}
@@ -198,7 +176,7 @@ func urlUploadToReview(t *testing.T, stub *writeOnlyS3) urlUploadModel {
 	m.httpClient = server.Client()
 	m.urlInput.SetValue(server.URL + "/file")
 	m.keyInput.SetValue("dest.txt")
-	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd := m.Update(key("enter"))
 	msg := runUntil(t, cmd, func(msg tea.Msg) bool {
 		switch msg.(type) {
 		case urlUploadResolvedMsg, urlUploadResolveFailedMsg:
@@ -237,7 +215,7 @@ func TestURLUploadUnverifiableDestinationUploadsWithoutOverwrite(t *testing.T) {
 			t.Fatalf("review missing %q:\n%s", want, view)
 		}
 	}
-	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd := m.Update(key("enter"))
 	if m.phase != urlUploadPhaseProgress {
 		t.Fatal("Enter did not start the upload")
 	}
@@ -253,7 +231,7 @@ func TestURLUploadUnverifiableDestinationUploadsWithoutOverwrite(t *testing.T) {
 func TestURLUploadUnverifiableDestinationExistsFailsWithoutOverwrite(t *testing.T) {
 	stub := &writeOnlyS3{putErr: awstest.APIErr("S3", "PutObject", "PreconditionFailed", "At least one of the pre-conditions you specified did not hold")}
 	m := urlUploadToReview(t, stub)
-	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd := m.Update(key("enter"))
 	failure, ok := runURLUpload(t, cmd).(urlUploadErrMsg)
 	if !ok {
 		t.Fatal("refused upload reported success")
@@ -275,7 +253,7 @@ func TestURLUploadRefusesPrivateAddress(t *testing.T) {
 	m := newURLUpload(&awsClient.Client{S3: stub}, "bucket", "", "")
 	m.urlInput.SetValue(server.URL + "/file")
 	m.keyInput.SetValue("dest.txt")
-	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd := m.Update(key("enter"))
 	msg := runUntil(t, cmd, func(msg tea.Msg) bool {
 		switch msg.(type) {
 		case urlUploadResolvedMsg, urlUploadResolveFailedMsg:
@@ -303,7 +281,7 @@ func TestURLUploadErrorRedactsURL(t *testing.T) {
 		})}
 		m.urlInput.SetValue(raw)
 		m.keyInput.SetValue("dest.txt")
-		m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		m, cmd := m.Update(key("enter"))
 		msg := runUntil(t, cmd, func(msg tea.Msg) bool {
 			_, failed := msg.(urlUploadResolveFailedMsg)
 			return failed

@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 
 	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/httpcopy"
@@ -74,9 +75,6 @@ func popupJoined(t *testing.T, view, title string) string {
 	return strings.Join(popupLines(t, view, title), "")
 }
 
-func esc() tea.KeyMsg   { return tea.KeyMsg{Type: tea.KeyEsc} }
-func enter() tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyEnter} }
-
 func TestSharePopupOpensOverFiles(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("s"))
@@ -84,7 +82,7 @@ func TestSharePopupOpensOverFiles(t *testing.T) {
 		t.Fatal("share did not open")
 	}
 	assertPopupOver(t, a.View(), "Share link", "Files")
-	step(&a, esc())
+	step(&a, key("esc"))
 	if a.buckets.share != nil && a.buckets.share.active {
 		t.Fatal("Esc on the expiry choice closes the popup")
 	}
@@ -93,26 +91,26 @@ func TestSharePopupOpensOverFiles(t *testing.T) {
 func TestShareCustomDurationAsksBeforeDiscarding(t *testing.T) {
 	m, _ := newTestShare(time.Time{})
 	for range 3 {
-		m, _ = m.Update(shareKey("down"))
+		m, _ = m.Update(key("down"))
 	}
-	m, _ = m.Update(shareKey("enter"))
-	m, _ = m.Update(shareKey("2"))
-	m, _ = m.Update(shareKey("esc"))
+	m, _ = m.Update(key("enter"))
+	m, _ = m.Update(key("2"))
+	m, _ = m.Update(key("esc"))
 	if m.stage != shareCustom || !strings.Contains(ansi.Strip(m.View(100, 29)), discardQuestion) {
 		t.Fatalf("Esc with a typed duration must ask:\n%s", ansi.Strip(m.View(100, 29)))
 	}
-	m, _ = m.Update(shareKey("n"))
+	m, _ = m.Update(key("n"))
 	if m.stage != shareCustom || m.customInput.Value() != "2" {
 		t.Fatal("n keeps the typed duration")
 	}
-	m, _ = m.Update(shareKey("esc"))
-	m, _ = m.Update(shareKey("y"))
+	m, _ = m.Update(key("esc"))
+	m, _ = m.Update(key("y"))
 	if m.stage != shareChoose || m.customInput.Value() != "" {
 		t.Fatal("y discards and steps back to the choices")
 	}
 	// An empty field steps back at once.
-	m, _ = m.Update(shareKey("enter"))
-	m, _ = m.Update(shareKey("esc"))
+	m, _ = m.Update(key("enter"))
+	m, _ = m.Update(key("esc"))
 	if m.stage != shareChoose {
 		t.Fatal("Esc on an empty duration steps back without asking")
 	}
@@ -132,7 +130,7 @@ func TestPathPopupShowsAndCopiesThePath(t *testing.T) {
 	if copied != "s3://demo-media-archive/clients/acme/2026-11-2_ACM_v1.zip" || !strings.Contains(ansi.Strip(a.View()), "Path copied.") {
 		t.Fatalf("copied %q:\n%s", copied, ansi.Strip(a.View()))
 	}
-	step(&a, esc())
+	step(&a, key("esc"))
 	if a.buckets.inspectText != "" || strings.Contains(ansi.Strip(a.View()), "Full path") {
 		t.Fatal("Esc closes the path popup")
 	}
@@ -172,11 +170,11 @@ func TestTransferReviewOpensOverFilesAndOverwriteNeedsYes(t *testing.T) {
 			t.Fatalf("review missing %q:\n%s", want, ansi.Strip(view))
 		}
 	}
-	step(&a, enter())
+	step(&a, key("enter"))
 	if a.buckets.transferSnap != nil {
 		t.Fatal("overwrite started without yes")
 	}
-	step(&a, esc())
+	step(&a, key("esc"))
 	if a.buckets.transferReview != nil {
 		t.Fatal("Esc closes the review")
 	}
@@ -190,7 +188,7 @@ func TestTransferReviewAsksBeforeDroppingAnEditedPath(t *testing.T) {
 	}
 	assertPopupOver(t, a.View(), "Download file", "Files")
 	step(&a, key("x"))
-	step(&a, esc())
+	step(&a, key("esc"))
 	if a.buckets.transferReview == nil || !strings.Contains(ansi.Strip(a.View()), discardQuestion) {
 		t.Fatalf("Esc on an edited path must ask:\n%s", ansi.Strip(a.View()))
 	}
@@ -198,14 +196,14 @@ func TestTransferReviewAsksBeforeDroppingAnEditedPath(t *testing.T) {
 	if a.buckets.transferReview == nil || !strings.HasSuffix(a.buckets.transferReview.path.Value(), "x") {
 		t.Fatal("n keeps the edited path")
 	}
-	step(&a, esc())
+	step(&a, key("esc"))
 	step(&a, key("y"))
 	if a.buckets.transferReview != nil {
 		t.Fatal("y discards the review")
 	}
 	// The suggested path, unchanged, closes at once.
 	step(&a, key("d"))
-	step(&a, esc())
+	step(&a, key("esc"))
 	if a.buckets.transferReview != nil {
 		t.Fatal("Esc with the suggested path closes at once")
 	}
@@ -226,7 +224,7 @@ func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 	if text := strings.Join(popupLines(t, a.View(), "Uploading"), " "); !strings.Contains(text, "74%") {
 		t.Fatalf("progress did not update in the popup:\n%s", ansi.Strip(a.View()))
 	}
-	step(&a, esc())
+	step(&a, key("esc"))
 	if cancelled || !strings.Contains(ansi.Strip(a.View()), "Cancel the transfer? y/N") {
 		t.Fatalf("Esc must ask first:\n%s", ansi.Strip(a.View()))
 	}
@@ -234,7 +232,7 @@ func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 	if cancelled || a.buckets.cancelAsk {
 		t.Fatal("n keeps the transfer going")
 	}
-	step(&a, esc())
+	step(&a, key("esc"))
 	step(&a, key("y"))
 	if !cancelled {
 		t.Fatal("y cancels the transfer")
@@ -244,8 +242,8 @@ func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 // urlScene opens upload from URL over Files and types a URL.
 func urlScene(a *App, url string) {
 	step(a, key("u"))
-	step(a, tea.KeyMsg{Type: tea.KeyTab})
-	step(a, enter())
+	step(a, key("tab"))
+	step(a, key("enter"))
 	for _, r := range url {
 		step(a, key(string(r)))
 	}
@@ -285,7 +283,7 @@ func TestURLUploadIsOnePopupFromURLToReview(t *testing.T) {
 		t.Fatalf("review:\n%s", ansi.Strip(view))
 	}
 	// Esc steps back to the URL as typed.
-	step(&a, esc())
+	step(&a, key("esc"))
 	if a.buckets.urlUpload == nil || a.buckets.urlUpload.phase != urlUploadPhaseInput || a.buckets.urlUpload.urlInput.Value() != "https://media.example.com/a.zip" {
 		t.Fatal("Esc on the review steps back to the URL")
 	}
@@ -294,7 +292,7 @@ func TestURLUploadIsOnePopupFromURLToReview(t *testing.T) {
 func TestURLUploadAsksBeforeDiscardingATypedURL(t *testing.T) {
 	a := layoutApp(100, 30)
 	urlScene(&a, "https://x")
-	step(&a, esc())
+	step(&a, key("esc"))
 	if a.buckets.urlUpload == nil || !strings.Contains(ansi.Strip(a.View()), discardQuestion) {
 		t.Fatalf("Esc with a typed URL must ask:\n%s", ansi.Strip(a.View()))
 	}
@@ -302,9 +300,8 @@ func TestURLUploadAsksBeforeDiscardingATypedURL(t *testing.T) {
 	if a.buckets.urlUpload == nil || a.buckets.urlUpload.urlInput.Value() != "https://x" {
 		t.Fatal("n keeps the URL")
 	}
-	step(&a, esc())
-	next, cmd := a.Update(key("y"))
-	a = next.(App)
+	step(&a, key("esc"))
+	cmd := step(&a, key("y"))
 	if cmd == nil {
 		t.Fatal("y must cancel the upload")
 	}
@@ -314,8 +311,7 @@ func TestURLUploadAsksBeforeDiscardingATypedURL(t *testing.T) {
 	}
 	// An empty field closes at once.
 	urlScene(&a, "")
-	next, cmd = a.Update(esc())
-	a = next.(App)
+	cmd = step(&a, key("esc"))
 	if cmd == nil {
 		t.Fatal("Esc on an empty URL closes at once")
 	}
@@ -342,7 +338,7 @@ func TestFilePickerIsALargePopupOverTheDestination(t *testing.T) {
 // assignScene opens Assign user on the Access tab with three users listed.
 func assignScene(a *App) {
 	a.buckets.clearError("users")
-	step(a, tea.KeyMsg{Type: tea.KeyTab})
+	step(a, key("tab"))
 	step(a, key("a"))
 	step(a, userPickerLoadedMsg{bucket: "demo-media-archive", items: []userItem{{name: "demo-uploader"}, {name: "reviewer"}, {name: "render-farm"}}})
 }
@@ -372,9 +368,9 @@ func TestAssignUserIsAListThenPermissionInOnePopup(t *testing.T) {
 	if a.buckets.userPickerFilter.query != "rjk" {
 		t.Fatalf("filter took %q", a.buckets.userPickerFilter.query)
 	}
-	step(&a, esc())
+	step(&a, key("esc"))
 	step(&a, key("j"))
-	step(&a, enter())
+	step(&a, key("enter"))
 	if a.buckets.mode != bucketDetailPickPerm || a.buckets.pendingUser != "reviewer" {
 		t.Fatalf("Enter did not choose reviewer: mode %d user %q", a.buckets.mode, a.buckets.pendingUser)
 	}
@@ -384,20 +380,20 @@ func TestAssignUserIsAListThenPermissionInOnePopup(t *testing.T) {
 		t.Fatalf("step 2:\n%s", ansi.Strip(view))
 	}
 	// Esc steps back to the list, cursor kept.
-	step(&a, esc())
+	step(&a, key("esc"))
 	if a.buckets.mode != bucketDetailPickUser || a.buckets.userPickerCursor != 1 {
 		t.Fatalf("Esc on step 2 goes back to the list: mode %d cursor %d", a.buckets.mode, a.buckets.userPickerCursor)
 	}
-	step(&a, enter())
+	step(&a, key("enter"))
 	step(&a, key("1"))
 	if a.buckets.mode != bucketDetailConfirm {
 		t.Fatal("choosing a permission goes on to the review")
 	}
-	step(&a, esc())
+	step(&a, key("esc"))
 	// Esc on step 1 closes.
 	a = layoutApp(100, 30)
 	assignScene(&a)
-	step(&a, esc())
+	step(&a, key("esc"))
 	if a.buckets.mode != bucketDetail {
 		t.Fatal("Esc on step 1 closes the popup")
 	}
@@ -408,23 +404,23 @@ func TestAddBucketAccessIsAListThenPermissionInOnePopup(t *testing.T) {
 	addAccessScene(&a)
 	assertPopupOver(t, a.View(), "Add bucket access · 1/2", "Bucket access · demo-uploader")
 	step(&a, key("j"))
-	step(&a, enter())
+	step(&a, key("enter"))
 	if a.users.mode != usersDetailPickPerm || a.users.pendingBucket != "app-review-drop" {
 		t.Fatalf("Enter: mode %d bucket %q", a.users.mode, a.users.pendingBucket)
 	}
 	assertPopupOver(t, a.View(), "Add bucket access · 2/2", "Bucket access · demo-uploader")
-	step(&a, esc())
+	step(&a, key("esc"))
 	if a.users.mode != usersDetailPickBucket || a.users.pickerCursor != 1 {
 		t.Fatal("Esc on step 2 goes back to the list with the cursor kept")
 	}
-	step(&a, enter())
+	step(&a, key("enter"))
 	step(&a, key("2"))
 	if a.users.mode != usersDetailReview || a.users.pendingPermission != model.PermReadWrite {
 		t.Fatal("choosing a permission goes on to the review")
 	}
-	step(&a, esc())
+	step(&a, key("esc"))
 	step(&a, key("a"))
-	step(&a, esc())
+	step(&a, key("esc"))
 	if a.users.mode != usersDetail {
 		t.Fatal("Esc on step 1 closes the popup")
 	}
@@ -450,13 +446,13 @@ func newUserScene(a *App, n int) {
 	for _, r := range "editor-jo" {
 		step(a, key(string(r)))
 	}
-	step(a, enter())
+	step(a, key("enter"))
 	step(a, usersResultMsg{id: a.users.pickerRequest, kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive", region: "us-west-2"}, {name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
 	if n == 2 {
 		return
 	}
 	step(a, key("j"))
-	step(a, enter())
+	step(a, key("enter"))
 	if n == 3 {
 		return
 	}
@@ -483,8 +479,7 @@ func TestNewUserIsOnePopupOfFourSteps(t *testing.T) {
 		}
 	}
 	// Enter creates the user, as before.
-	next, cmd := a.Update(enter())
-	a = next.(App)
+	cmd := step(&a, key("enter"))
 	if cmd == nil || !a.users.mutating {
 		t.Fatal("Enter on the review must create the user")
 	}
@@ -493,28 +488,28 @@ func TestNewUserIsOnePopupOfFourSteps(t *testing.T) {
 func TestNewUserBackKeepsEarlierAnswers(t *testing.T) {
 	a := layoutApp(100, 30)
 	newUserScene(&a, 4)
-	step(&a, esc()) // to the permission
+	step(&a, key("esc")) // to the permission
 	if a.users.mode != usersCreatePerm || a.users.pendingPermission != model.PermReadWrite {
 		t.Fatal("back to step 3 keeps the permission")
 	}
 	if text := strings.Join(popupLines(t, a.View(), "New user"), "\n"); !strings.Contains(text, "▸ [2] Read and upload") {
 		t.Fatalf("the chosen permission is not marked:\n%s", ansi.Strip(a.View()))
 	}
-	step(&a, esc()) // to the bucket
+	step(&a, key("esc")) // to the bucket
 	if a.users.mode != usersCreateBuckets || a.users.pendingBucket != "app-logs" || a.users.pickerCursor != 1 {
 		t.Fatalf("back to step 2 keeps the bucket: cursor %d", a.users.pickerCursor)
 	}
-	step(&a, esc()) // to the name
+	step(&a, key("esc")) // to the name
 	if a.users.mode != usersCreate || a.users.nameInput.Value() != "editor-jo" {
 		t.Fatal("back to step 1 keeps the name")
 	}
 	// Forward again: the bucket list reloads with the same bucket chosen.
-	step(&a, enter())
+	step(&a, key("enter"))
 	step(&a, usersResultMsg{id: a.users.pickerRequest, kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive"}, {name: "app-logs"}, {name: "app-review-drop"}}})
 	if a.users.pickerCursor != 1 {
 		t.Fatalf("the reloaded list lost the chosen bucket: cursor %d", a.users.pickerCursor)
 	}
-	step(&a, enter())
+	step(&a, key("enter"))
 	step(&a, key("3"))
 	if a.users.mode != usersCreateReview || a.users.pendingBucket != "app-logs" || a.users.pendingPermission != model.PermReadWriteDelete {
 		t.Fatal("forward again keeps the bucket and takes the new permission")
@@ -524,7 +519,7 @@ func TestNewUserBackKeepsEarlierAnswers(t *testing.T) {
 func TestNewUserEscOnStepOneAsksWhenANameWasTyped(t *testing.T) {
 	a := layoutApp(100, 30)
 	newUserScene(&a, 1)
-	step(&a, esc())
+	step(&a, key("esc"))
 	if a.users.mode != usersCreate || !strings.Contains(ansi.Strip(a.View()), discardQuestion) {
 		t.Fatalf("Esc with a typed name must ask:\n%s", ansi.Strip(a.View()))
 	}
@@ -539,14 +534,14 @@ func TestNewUserEscOnStepOneAsksWhenANameWasTyped(t *testing.T) {
 	if a.users.nameInput.Value() != "editor-jo!jkhl" {
 		t.Fatalf("field took %q", a.users.nameInput.Value())
 	}
-	step(&a, esc())
+	step(&a, key("esc"))
 	step(&a, key("y"))
 	if a.users.mode != usersList {
 		t.Fatal("y cancels the wizard")
 	}
 	// An empty name cancels at once.
 	step(&a, key("c"))
-	step(&a, esc())
+	step(&a, key("esc"))
 	if a.users.mode != usersList {
 		t.Fatal("Esc on an empty name cancels at once")
 	}
@@ -561,7 +556,7 @@ func credentialsScene(a *App) {
 }
 
 func TestCredentialsPopupClosesOnlyWithEnter(t *testing.T) {
-	forceColour(t)
+	withColorProfile(t, termenv.TrueColor)
 	a := layoutApp(100, 30)
 	credentialsScene(&a)
 	view := a.View()
@@ -572,7 +567,7 @@ func TestCredentialsPopupClosesOnlyWithEnter(t *testing.T) {
 	if strings.Contains(view, "sample-secret-not-a-credential") {
 		t.Fatal("the secret shows before v")
 	}
-	for _, k := range []tea.KeyMsg{esc(), key("q")} {
+	for _, k := range []tea.KeyMsg{key("esc"), key("q")} {
 		step(&a, k)
 		if a.users.mode != usersShowCreds || a.users.creds.secretKey == "" {
 			t.Fatalf("%s closed the credentials", k)
@@ -581,15 +576,15 @@ func TestCredentialsPopupClosesOnlyWithEnter(t *testing.T) {
 			t.Fatalf("%s did not warn:\n%s", k, ansi.Strip(a.View()))
 		}
 	}
-	step(&a, enter())
+	step(&a, key("enter"))
 	if !a.users.creds.confirmExit || !strings.Contains(ansi.Strip(a.View()), "You won't see this secret again. Leave without saving?") {
 		t.Fatalf("Enter on an unsaved secret asks:\n%s", ansi.Strip(a.View()))
 	}
-	step(&a, esc())
+	step(&a, key("esc"))
 	if a.users.creds.confirmExit || a.users.mode != usersShowCreds {
 		t.Fatal("Esc on the question stays")
 	}
-	step(&a, enter())
+	step(&a, key("enter"))
 	step(&a, key("a"))
 	if a.users.mode != usersList || a.users.creds.secretKey != "" || a.users.creds.accessKeyID != "" || a.users.creds.username != "" {
 		t.Fatal("closing clears the credentials")
@@ -618,16 +613,16 @@ func TestCredentialsPopupRevealCopyAndSave(t *testing.T) {
 	step(&a, key("s"))
 	path := t.TempDir() + "/editor-jo.json"
 	a.users.creds.pathInput.SetValue(path)
-	step(&a, esc())
+	step(&a, key("esc"))
 	if !a.users.creds.discard.asking {
 		t.Fatal("Esc on an edited path asks")
 	}
 	step(&a, key("n"))
-	step(&a, enter())
+	step(&a, key("enter"))
 	if !a.users.creds.saved || a.users.creds.savePath != path {
 		t.Fatalf("save failed: %q", a.users.creds.saveError)
 	}
-	step(&a, enter())
+	step(&a, key("enter"))
 	if a.users.mode != usersList || a.users.creds.secretKey != "" {
 		t.Fatal("Enter closes a saved secret and clears it")
 	}
@@ -661,7 +656,7 @@ func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
 				t.Fatalf("mode %d, want %d", a.buckets.mode, c.mode)
 			}
 			// Empty: Esc closes at once.
-			step(&a, esc())
+			step(&a, key("esc"))
 			if a.buckets.mode != c.after {
 				t.Fatal("Esc on an empty field closes at once")
 			}
@@ -669,7 +664,7 @@ func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
 			for _, r := range "abc" {
 				step(&a, key(string(r)))
 			}
-			step(&a, esc())
+			step(&a, key("esc"))
 			if a.buckets.mode != c.mode || !strings.Contains(ansi.Strip(a.View()), discardQuestion) {
 				t.Fatalf("Esc with typed text must ask:\n%s", ansi.Strip(a.View()))
 			}
@@ -677,7 +672,7 @@ func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
 			if a.buckets.mode != c.mode {
 				t.Fatal("n keeps editing")
 			}
-			step(&a, esc())
+			step(&a, key("esc"))
 			step(&a, key("y"))
 			if a.buckets.mode != c.after {
 				t.Fatal("y discards and closes")
@@ -700,7 +695,7 @@ func TestErrorDetailsOpenOverAPopupAndReturnToIt(t *testing.T) {
 	if !strings.Contains(view, "Error details") || !strings.Contains(view, "WHAT HAPPENED") {
 		t.Fatalf("! did not open details over the popup:\n%s", view)
 	}
-	step(&a, esc())
+	step(&a, key("esc"))
 	if a.buckets.share == nil || !a.buckets.share.active {
 		t.Fatal("Esc from the details closed the popup")
 	}

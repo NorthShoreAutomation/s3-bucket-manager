@@ -101,7 +101,7 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 
 	// Focusing the credential_process profile checks it.
 	for a.app.profiles.names[a.app.profiles.cursor] != "proc" {
-		a.feed(a.step(tea.KeyMsg{Type: tea.KeyUp}))
+		a.feed(a.step(key("up")))
 	}
 	if !strings.Contains(a.view(), "proc-user · process · ap-southeast-2 · ✓ can list buckets") {
 		t.Fatalf("focused credential_process profile not checked:\n%s", a.view())
@@ -109,9 +109,9 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 	// Moving around and reopening does not sign in again: results are kept
 	// for the session.
 	n := len(fake.calls)
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyDown}))
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyUp}))
-	a.step(tea.KeyMsg{Type: tea.KeyEsc})
+	a.feed(a.step(key("down")))
+	a.feed(a.step(key("up")))
+	a.step(key("esc"))
 	a.feed(a.step(key("p")))
 	if len(fake.calls) != n {
 		t.Fatalf("signed in again: %v", fake.calls[n:])
@@ -167,7 +167,7 @@ func TestProfileSwitchSwapsTheClientAndResetsTheSession(t *testing.T) {
 		t.Fatal("old session has no policy")
 	}
 	a.app.buckets.cursor = 0
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyEnter})) // open a bucket in the old session
+	a.feed(a.step(key("enter"))) // open a bucket in the old session
 	// A result from the old client that is still on its way.
 	staleOwn := stampCmd(a.app.session, func() tea.Msg {
 		return ownAccessMsg{access: awsClient.OwnAccess{Managed: true, Buckets: []model.BucketAccess{{Bucket: "stale", Permission: model.PermRead}}}}
@@ -178,9 +178,9 @@ func TestProfileSwitchSwapsTheClientAndResetsTheSession(t *testing.T) {
 
 	a.feed(a.step(key("p")))
 	for a.app.profiles.names[a.app.profiles.cursor] != "other" {
-		a.step(tea.KeyMsg{Type: tea.KeyUp})
+		a.step(key("up"))
 	}
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyEnter}))
+	a.feed(a.step(key("enter")))
 	if a.app.client != other || a.app.buckets.client != other || a.app.users.client != other {
 		t.Fatal("client not swapped everywhere")
 	}
@@ -217,10 +217,10 @@ func TestProfileSwitchFailureStaysOnTheCurrentProfile(t *testing.T) {
 	client, access := a.app.client, a.app.access
 	a.feed(a.step(key("p")))
 	for a.app.profiles.names[a.app.profiles.cursor] != "broken" {
-		a.step(tea.KeyMsg{Type: tea.KeyUp})
+		a.step(key("up"))
 	}
 	a.app.profiles.ident["broken"] = profileOutcome{} // not yet resolved as failing
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyEnter}))
+	a.feed(a.step(key("enter")))
 	if a.app.client != client || a.app.access != access || a.app.profiles == nil {
 		t.Fatal("a failed switch changed the session")
 	}
@@ -236,8 +236,8 @@ func TestProfileSwitchFailureStaysOnTheCurrentProfile(t *testing.T) {
 	if a.app.profiles.details == nil || !strings.Contains(a.view(), "GetCallerIdentity") {
 		t.Fatalf("! did not show details:\n%s", a.view())
 	}
-	a.step(tea.KeyMsg{Type: tea.KeyEsc})
-	a.step(tea.KeyMsg{Type: tea.KeyEsc})
+	a.step(key("esc"))
+	a.step(key("esc"))
 	if a.app.profiles != nil || a.app.client != client {
 		t.Fatal("Esc did not close the dialog")
 	}

@@ -4,23 +4,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 
 	"github.com/dcorbell/s3m/internal/model"
 )
 
-// forceColour renders with true colour for the test.
-func forceColour(t *testing.T) {
-	t.Helper()
-	old := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	t.Cleanup(func() { lipgloss.SetColorProfile(old) })
-}
-
 func TestEachDotHasOneMeaning(t *testing.T) {
-	forceColour(t)
+	withColorProfile(t, termenv.TrueColor)
 	if ansi.Strip(stateDot(dotPublic)) != "◉" || ansi.Strip(stateDot(dotInactive)) != "○" {
 		t.Fatal("public is ◉ and inactive is ○")
 	}

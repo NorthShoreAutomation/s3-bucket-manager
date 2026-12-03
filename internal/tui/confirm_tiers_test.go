@@ -11,8 +11,6 @@ import (
 	"github.com/dcorbell/s3m/internal/model"
 )
 
-var enterKey = tea.KeyMsg{Type: tea.KeyEnter}
-
 // typeInto types text into a model's confirmation through its keys.
 func typeConfirm[M any](m M, text string, update func(M, tea.KeyMsg) (M, tea.Cmd)) M {
 	for _, r := range text {
@@ -51,7 +49,7 @@ func TestDeletingAFileNeedsItsExactName(t *testing.T) {
 	for _, typed := range []string{"", "y", "yes", "report.pdf", "Report"} {
 		attempt := m
 		attempt.confirmField.input.SetValue(typed)
-		attempt, cmd := attempt.update(enterKey)
+		attempt, cmd := attempt.update(key("enter"))
 		if cmd != nil || attempt.mode != bucketDetailConfirm || attempt.mutationPending {
 			t.Fatalf("%q deleted the file", typed)
 		}
@@ -60,10 +58,10 @@ func TestDeletingAFileNeedsItsExactName(t *testing.T) {
 		}
 	}
 	m = typeConfirm(m, "Report.pdf", bucketsUpdate)
-	if _, cmd := m.update(enterKey); cmd == nil {
+	if _, cmd := m.update(key("enter")); cmd == nil {
 		t.Fatal("the exact name did not delete")
 	}
-	m, _ = m.update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.update(key("esc"))
 	if m.mode != bucketDetail {
 		t.Fatal("Esc did not cancel")
 	}
@@ -76,7 +74,7 @@ func TestAHostileNameCanBeTypedAsShown(t *testing.T) {
 		t.Fatalf("the name to type is not shown escaped:\n%s", ansi.Strip(m.view()))
 	}
 	m.confirmField.input.SetValue(shown)
-	if _, cmd := m.update(enterKey); cmd == nil {
+	if _, cmd := m.update(key("enter")); cmd == nil {
 		t.Fatal("the name as shown did not confirm")
 	}
 }
@@ -89,7 +87,7 @@ func TestDeletingAFolderOrSelectionNeedsItsName(t *testing.T) {
 	m.confirmField.start()
 	for _, typed := range []string{"delete", "y", "Old", "old/"} {
 		m.confirmField.input.SetValue(typed)
-		if _, cmd := m.update(enterKey); cmd != nil {
+		if _, cmd := m.update(key("enter")); cmd != nil {
 			t.Fatalf("%q deleted the folder", typed)
 		}
 	}
@@ -97,7 +95,7 @@ func TestDeletingAFolderOrSelectionNeedsItsName(t *testing.T) {
 		t.Fatalf("folder dialog:\n%s", view)
 	}
 	m.confirmField.input.SetValue("old")
-	if _, cmd := m.update(enterKey); cmd == nil {
+	if _, cmd := m.update(key("enter")); cmd == nil {
 		t.Fatal("the folder name did not delete")
 	}
 
@@ -109,12 +107,12 @@ func TestDeletingAFolderOrSelectionNeedsItsName(t *testing.T) {
 	}
 	for _, typed := range []string{"delete", "Delete 2 items", "delete 1 items"} {
 		s.confirmField.input.SetValue(typed)
-		if _, cmd := s.update(enterKey); cmd != nil {
+		if _, cmd := s.update(key("enter")); cmd != nil {
 			t.Fatalf("%q deleted the selection", typed)
 		}
 	}
 	s.confirmField.input.SetValue("delete 2 items")
-	if _, cmd := s.update(enterKey); cmd == nil {
+	if _, cmd := s.update(key("enter")); cmd == nil {
 		t.Fatal("delete 2 items did not delete")
 	}
 }
@@ -126,7 +124,7 @@ func TestDeletingABucketNeedsItsName(t *testing.T) {
 	m, _ = m.update(key("x"))
 	for _, typed := range []string{"y", "yes", "Media-Archive"} {
 		m.confirmField.input.SetValue(typed)
-		if next, cmd := m.update(enterKey); cmd != nil || next.mode != bucketsConfirmDeleteNonEmpty {
+		if next, cmd := m.update(key("enter")); cmd != nil || next.mode != bucketsConfirmDeleteNonEmpty {
 			t.Fatalf("%q deleted the bucket", typed)
 		}
 	}
@@ -134,7 +132,7 @@ func TestDeletingABucketNeedsItsName(t *testing.T) {
 		t.Fatalf("bucket dialog:\n%s", view)
 	}
 	m.confirmField.input.SetValue("media-archive")
-	if _, cmd := m.update(enterKey); cmd == nil {
+	if _, cmd := m.update(key("enter")); cmd == nil {
 		t.Fatal("the bucket name did not delete")
 	}
 }
@@ -156,7 +154,7 @@ func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 		t.Fatalf("remove dialog:\n%s", view)
 	}
 	m.confirmField.input.SetValue("YES")
-	if next, cmd := m.update(enterKey); cmd == nil || !next.mutationPending {
+	if next, cmd := m.update(key("enter")); cmd == nil || !next.mutationPending {
 		t.Fatal("YES did not remove access")
 	}
 
@@ -164,15 +162,15 @@ func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 	p := filesModel("a.txt")
 	p.detailTab = 1
 	p.items[0].policyKnown = true
-	p, _ = p.update(enterKey)
+	p, _ = p.update(key("enter"))
 	if p.mode != bucketDetailConfirm || !strings.Contains(ansi.Strip(p.view()), "Enter: Make public") {
 		t.Fatalf("public dialog:\n%s", ansi.Strip(p.view()))
 	}
-	if _, cmd := p.update(enterKey); cmd != nil {
+	if _, cmd := p.update(key("enter")); cmd != nil {
 		t.Fatal("Enter alone made the bucket public")
 	}
 	p.confirmField.input.SetValue(" yes ")
-	if _, cmd := p.update(enterKey); cmd == nil {
+	if _, cmd := p.update(key("enter")); cmd == nil {
 		t.Fatal("yes did not confirm")
 	}
 }
@@ -182,19 +180,19 @@ func TestUserConfirmationTiers(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{})
 	m.loading = false
 	m.items = []userItem{{name: "alice"}}
-	m, _ = m.update(userKey("x"))
-	if next, _ := m.update(userKey("y")); next.mutating || next.mode != usersConfirmDelete {
+	m, _ = m.update(key("x"))
+	if next, _ := m.update(key("y")); next.mutating || next.mode != usersConfirmDelete {
 		t.Fatal("y deleted the user")
 	}
 	m.confirmField.input.SetValue("Alice")
-	if _, cmd := m.update(userKey("enter")); cmd != nil {
+	if _, cmd := m.update(key("enter")); cmd != nil {
 		t.Fatal("the name is case-sensitive")
 	}
 	if view := ansi.Strip(m.view()); !strings.Contains(view, "Type alice to confirm:") || !strings.Contains(view, "Enter: Delete user") {
 		t.Fatalf("user dialog:\n%s", view)
 	}
 	m.confirmField.input.SetValue("alice")
-	if _, cmd := m.update(userKey("enter")); cmd == nil {
+	if _, cmd := m.update(key("enter")); cmd == nil {
 		t.Fatal("the user name did not delete")
 	}
 
@@ -204,19 +202,19 @@ func TestUserConfirmationTiers(t *testing.T) {
 		k.detailUser = "alice"
 		k.keyListKnown = true
 		k.keys = []model.AccessKey{{AccessKeyID: "AKIAEXAMPLE0001", Status: status}}
-		k, _ = k.update(userKey("t"))
+		k, _ = k.update(key("t"))
 		return k
 	}
 	// Deactivate: yes.
 	d := keys("Active")
-	if _, cmd := d.update(userKey("enter")); cmd != nil {
+	if _, cmd := d.update(key("enter")); cmd != nil {
 		t.Fatal("Enter alone deactivated a key")
 	}
 	if !strings.Contains(ansi.Strip(d.view()), "Enter: Deactivate key") {
 		t.Fatalf("deactivate dialog:\n%s", ansi.Strip(d.view()))
 	}
 	d.confirmField.input.SetValue("yes")
-	if _, cmd := d.update(userKey("enter")); cmd == nil {
+	if _, cmd := d.update(key("enter")); cmd == nil {
 		t.Fatal("yes did not deactivate")
 	}
 	// Activate: a review and Enter.
@@ -224,7 +222,7 @@ func TestUserConfirmationTiers(t *testing.T) {
 	if !strings.Contains(ansi.Strip(a.view()), "Enter: Activate key") {
 		t.Fatalf("activate dialog:\n%s", ansi.Strip(a.view()))
 	}
-	if _, cmd := a.update(userKey("enter")); cmd == nil {
+	if _, cmd := a.update(key("enter")); cmd == nil {
 		t.Fatal("Enter did not activate")
 	}
 }
@@ -239,12 +237,12 @@ func TestGrantingIsAReviewAndChangingNeedsYes(t *testing.T) {
 	if !strings.Contains(ansi.Strip(m.view()), "Enter: Grant access") {
 		t.Fatalf("grant dialog:\n%s", ansi.Strip(m.view()))
 	}
-	if _, cmd := m.update(userKey("enter")); cmd == nil {
+	if _, cmd := m.update(key("enter")); cmd == nil {
 		t.Fatal("Enter did not grant")
 	}
 	m.pendingAction = "edit"
 	m.pendingOld = model.PermReadWrite
-	if _, cmd := m.update(userKey("enter")); cmd != nil {
+	if _, cmd := m.update(key("enter")); cmd != nil {
 		t.Fatal("Enter alone changed a grant")
 	}
 }

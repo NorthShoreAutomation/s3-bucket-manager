@@ -56,14 +56,8 @@ func TestStaleFolderCountCannotOpenDeleteInAnotherBucket(t *testing.T) {
 	app.buckets.width = 100
 	app.buckets.height = 25
 	app.buckets.browseItems = []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}
-	step := func(msg tea.Msg) tea.Cmd {
-		next, cmd := app.Update(msg)
-		app = next.(App)
-		return cmd
-	}
-	runes := func(value string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(value)} }
 
-	countBatch := step(runes("x"))
+	countBatch := step(&app, key("x"))
 	if countBatch == nil || !app.buckets.loading || app.buckets.mode != bucketDetail {
 		t.Fatal("x must start count while staying in bucket detail")
 	}
@@ -78,34 +72,34 @@ func TestStaleFolderCountCannotOpenDeleteInAnotherBucket(t *testing.T) {
 	}
 	t.Log("1. d in bucket-a/folder/ starts count; hold actual folderCountedMsg(count=3)")
 
-	step(tea.KeyMsg{Type: tea.KeyEsc})
+	step(&app, key("esc"))
 	if app.buckets.mode != bucketsList || !app.buckets.loading {
 		t.Fatal("Escape must return to list while loading remains true")
 	}
-	step(tea.KeyMsg{Type: tea.KeyDown})
+	step(&app, key("down"))
 	if app.buckets.cursor != 0 {
 		t.Fatal("direct navigation should be blocked while loading")
 	}
 	t.Log("2. Escape returns to list with loading=true; Down is blocked")
 
-	if step(runes("r")) == nil {
+	if step(&app, key("r")) == nil {
 		t.Fatal("refresh must be allowed while loading")
 	}
-	step(bucketsLoadedMsg{buckets: append([]bucketItem(nil), app.buckets.items...), request: app.buckets.listRequests.Load()})
+	step(&app, bucketsLoadedMsg{buckets: append([]bucketItem(nil), app.buckets.items...), request: app.buckets.listRequests.Load()})
 	if app.buckets.loading {
 		t.Fatal("matching list refresh result must clear loading")
 	}
 	t.Log("3. r plus current bucketsLoadedMsg clears loading before old count arrives")
 
-	step(tea.KeyMsg{Type: tea.KeyDown})
-	step(tea.KeyMsg{Type: tea.KeyEnter})
+	step(&app, key("down"))
+	step(&app, key("enter"))
 	if app.buckets.currentBucketName() != "bucket-b" || app.buckets.mode != bucketDetail {
 		t.Fatal("Down then Enter must open B")
 	}
-	step(browseLoadedMsg{bucket: "bucket-b", request: app.buckets.browseRequests.Load(), items: []awsClient.BrowseItem{{Name: "other.txt", Key: "other.txt"}}})
+	step(&app, browseLoadedMsg{bucket: "bucket-b", request: app.buckets.browseRequests.Load(), items: []awsClient.BrowseItem{{Name: "other.txt", Key: "other.txt"}}})
 	t.Log("4. Down then Enter opens bucket-b; current browseLoadedMsg finishes B listing")
 
-	step(lateCount)
+	step(&app, lateCount)
 	if app.buckets.mode != bucketDetail || app.buckets.currentBucketName() != "bucket-b" || app.buckets.folderDeleteKey != "" {
 		t.Fatalf("obsolete folder count changed current bucket state: mode=%v bucket=%s target=%s", app.buckets.mode, app.buckets.currentBucketName(), app.buckets.folderDeleteKey)
 	}
@@ -151,7 +145,7 @@ func TestFolderCountKeepsCurrentDeletionWorking(t *testing.T) {
 		t.Fatal("current count should open the correct delete review")
 	}
 	m.confirmField.input.SetValue("folder")
-	m, cmd = m.updateDeleteFolder(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd = m.updateDeleteFolder(key("enter"))
 	if cmd == nil || !m.bulkDeleting {
 		t.Fatal("confirmed current folder should queue deletion")
 	}

@@ -70,9 +70,9 @@ func TestCommandsShowThreeStatesAndEnterOnDeniedDoesNotRun(t *testing.T) {
 		t.Fatalf("allowed Download carries a note:\n%s", plain)
 	}
 	for a.commands.items[a.commands.cursor].label != "Delete focused or selected" {
-		step(&a, tea.KeyMsg{Type: tea.KeyDown})
+		step(&a, key("down"))
 	}
-	step(&a, tea.KeyMsg{Type: tea.KeyEnter})
+	step(&a, key("enter"))
 	if a.commands != nil || a.buckets.mode != bucketDetail {
 		t.Fatalf("denied action ran: mode %v", a.buckets.mode)
 	}
@@ -86,7 +86,7 @@ func TestAccessTabHidesUserHintsWhenIAMIsDenied(t *testing.T) {
 	a.buckets.items[0].policyKnown = true
 	a.buckets.clearError("users")
 	a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermReadWrite}}
-	step(&a, tea.KeyMsg{Type: tea.KeyTab})
+	step(&a, key("tab"))
 	if hints := bottomBorder(a); !strings.Contains(hints, "a add user") || !strings.Contains(hints, "x remove") {
 		t.Fatalf("hints = %q", hints)
 	}
@@ -176,7 +176,7 @@ func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
 	m.loading = false
 	m.items = []userItem{{name: "alice"}, {name: "bob"}}
 	m.width, m.height = 100, 30
-	m, _ = m.update(userKey("R"))
+	m, _ = m.update(key("R"))
 	if m.mode != usersRefreshPolicies {
 		t.Fatal("R did not open the review")
 	}
@@ -184,15 +184,15 @@ func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
 		t.Fatalf("review:\n%s", view)
 	}
 	for _, r := range "refresh" {
-		m, _ = m.update(userKey(string(r)))
+		m, _ = m.update(key(string(r)))
 	}
 	var cmd tea.Cmd
-	m, cmd = m.update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd = m.update(key("enter"))
 	if cmd != nil || m.mutating || len(fake.put) != 0 {
 		t.Fatal("refresh ran without typing REFRESH")
 	}
 	m.confirmField.input.SetValue("REFRESH")
-	m, cmd = m.update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd = m.update(key("enter"))
 	if cmd == nil {
 		t.Fatal("REFRESH did not start the refresh")
 	}
