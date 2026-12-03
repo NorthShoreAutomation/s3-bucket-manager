@@ -19,9 +19,14 @@ func TestNothingToListShowsTheCallToActionWithoutInfo(t *testing.T) {
 			if hasInfoPanel(view) {
 				t.Fatalf("%s at %d: Info panel with nothing to describe:\n%s", name, size[0], view)
 			}
-			for _, want := range []string{"Open a bucket", "Press  o  to open a bucket by name", "e.g. my-bucket or s3://my-bucket/folder/"} {
+			for _, want := range []string{"Open a bucket", "Press  o  to open a bucket by name", "! details"} {
 				if !strings.Contains(view, want) {
 					t.Fatalf("%s at %d missing %q:\n%s", name, size[0], want, view)
+				}
+			}
+			for _, banned := range []string{"e.g.", "switch profile"} {
+				if strings.Contains(view, banned) {
+					t.Fatalf("%s at %d: the call to action holds only the open action, found %q:\n%s", name, size[0], banned, view)
 				}
 			}
 			// The main panel takes the full width.
@@ -34,19 +39,13 @@ func TestNothingToListShowsTheCallToActionWithoutInfo(t *testing.T) {
 	}
 }
 
-func TestCallToActionOffersProfilesOnlyWhenThereAreOthers(t *testing.T) {
-	a := layoutApp(160, 45)
+func TestBangOpensDetailsForTheListBucketsDenial(t *testing.T) {
+	a := layoutApp(100, 30)
 	layoutSceneNamed(t, "buckets-denied").setup(&a)
-	if strings.Contains(ansi.Strip(a.View()), "to switch profile") {
-		t.Fatal("offers a profile switch with no other profile")
-	}
-	step(&a, profileNamesMsg{names: []string{"dev-profile", "review-ro"}})
-	if !strings.Contains(ansi.Strip(a.View()), "Press  p  to switch profile") {
-		t.Fatalf("no profile line with another profile:\n%s", ansi.Strip(a.View()))
-	}
-	step(&a, profileNamesMsg{names: []string{"dev-profile"}})
-	if strings.Contains(ansi.Strip(a.View()), "to switch profile") {
-		t.Fatal("the current profile alone is not another profile")
+	step(&a, key("!"))
+	view := ansi.Strip(a.View())
+	if !strings.Contains(view, "Error details") || !strings.Contains(view, "ListBuckets") {
+		t.Fatalf("! did not open details for the denied bucket list:\n%s", view)
 	}
 }
 
@@ -81,5 +80,19 @@ func TestInfoPanelShowsOnlyWithSomethingToDescribe(t *testing.T) {
 	layoutSceneNamed(t, "empty-folder").setup(&a)
 	if !hasInfoPanel(a.View()) {
 		t.Fatal("an empty folder lost its Info panel")
+	}
+}
+
+func TestCallToActionFitsShortTerminals(t *testing.T) {
+	for _, size := range [][2]int{{60, 12}, {70, 20}, {100, 30}} {
+		a := layoutApp(size[0], size[1])
+		layoutSceneNamed(t, "buckets-denied").setup(&a)
+		view := ansi.Strip(a.View())
+		if !strings.Contains(view, "Press  o  to open a bucket by name") || strings.Count(view, "╰") < 3 {
+			t.Fatalf("call to action cut off at %dx%d:\n%s", size[0], size[1], view)
+		}
+		if !strings.Contains(view, "! details") {
+			t.Fatalf("notice lost its details hint at %dx%d:\n%s", size[0], size[1], view)
+		}
 	}
 }

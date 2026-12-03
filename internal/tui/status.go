@@ -151,7 +151,13 @@ func (m bucketsModel) visibleError() error {
 		}
 		return nil
 	}
-	return m.errorFor(m.errorScope()...)
+	if err := m.errorFor(m.errorScope()...); err != nil {
+		return err
+	}
+	if m.mode == bucketsList && m.listEmptyDenied() {
+		return m.listDeniedErr
+	}
+	return nil
 }
 
 // detailsKey is the key that opens error details on the current screen:

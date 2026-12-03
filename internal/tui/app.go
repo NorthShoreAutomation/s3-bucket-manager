@@ -84,7 +84,7 @@ func (a App) Init() tea.Cmd {
 			loadOwnAccess(a.client),
 		))
 	}
-	return stampCmd(a.session, tea.Batch(a.buckets.init(), loadOwnAccess(a.client), loadRecentBuckets(a.client), a.loadProfileNames()))
+	return stampCmd(a.session, tea.Batch(a.buckets.init(), loadOwnAccess(a.client), loadRecentBuckets(a.client)))
 }
 
 // Update unwraps a result from a command of this session and drops one
@@ -201,10 +201,6 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, nil
 			}
 		}
-	}
-	if names, ok := msg.(profileNamesMsg); ok {
-		a.buckets.otherProfiles = hasOtherProfile(names.names, profileName(a.client))
-		return a, nil
 	}
 	switch msg.(type) {
 	case profilesLoadedMsg, profileIdentityMsg, profileSwitchedMsg:

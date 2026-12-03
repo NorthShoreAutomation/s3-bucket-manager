@@ -59,34 +59,6 @@ type profilesLoadedMsg struct {
 	err   error
 }
 
-// profileNamesMsg carries the profile names read at startup, so the empty
-// bucket list can offer a profile switch only when there is another.
-type profileNamesMsg struct {
-	names []string
-}
-
-// loadProfileNames reads the profile names (section names only, no keys).
-func (a App) loadProfileNames() tea.Cmd {
-	list := a.listProfiles
-	if list == nil {
-		list = awsClient.ListProfiles
-	}
-	return func() tea.Msg {
-		names, _ := list()
-		return profileNamesMsg{names: names}
-	}
-}
-
-// hasOtherProfile reports whether names holds a profile besides current.
-func hasOtherProfile(names []string, current string) bool {
-	for _, n := range names {
-		if n != current {
-			return true
-		}
-	}
-	return false
-}
-
 type profileIdentityMsg struct {
 	profile string
 	outcome profileOutcome
@@ -276,7 +248,6 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd, bool) {
 	d := a.profiles
 	switch msg := msg.(type) {
 	case profilesLoadedMsg:
-		a.buckets.otherProfiles = hasOtherProfile(msg.names, d.current)
 		d.loading = false
 		d.loadErr = msg.err
 		names := msg.names

@@ -205,8 +205,22 @@ func (m bucketsModel) listPanel(width int) panel {
 		case m.filterScope != "":
 			p.lines = []string{"", "  No matching buckets. Esc clears the filter."}
 		case m.listEmptyDenied():
-			p.lines = append([]string{""}, noticeLines(noticeTitle, []string{"This key can't list buckets.", "Needs s3:ListAllMyBuckets"}, inner)...)
-			p.lines = append(append(p.lines, ""), ctaLines(inner, m.otherProfiles)...)
+			key := ""
+			if m.listDeniedErr != nil {
+				key = "!"
+			}
+			notice := strings.Split(noticeBoxHint(noticeTitle, []string{"This key can't list buckets.", "Needs s3:ListAllMyBuckets"}, inner, key), "\n")
+			_, height := m.size()
+			body := height - 3 // top bar and the panel borders
+			switch {
+			case body >= len(notice)+8: // room to breathe
+				p.lines = append(append([]string{""}, notice...), "", "")
+				p.lines = append(p.lines, ctaLines(inner, false)...)
+			case body >= len(notice)+6:
+				p.lines = append(append(notice, ""), ctaLines(inner, false)...)
+			default:
+				p.lines = append(append(notice, ""), ctaLines(inner, true)...)
+			}
 		case m.errorFor("buckets") != nil:
 			p.lines = []string{"", "  Could not load buckets. Press r to retry."}
 		default:

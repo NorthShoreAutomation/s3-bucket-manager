@@ -185,7 +185,7 @@ type bucketsModel struct {
 	// Bucket list without s3:ListAllMyBuckets: built from the own s3m policy
 	// and the remembered buckets.
 	listDenied      bool
-	otherProfiles   bool // a profile other than the current one exists
+	listDeniedErr   error // the ListBuckets denial, kept for ! details
 	listNote        string
 	ownBuckets      []model.BucketAccess
 	recent          []recentBucket
@@ -412,6 +412,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		if msg.kind == "buckets" && deniedListBuckets(msg.err) {
 			// Not an error to show: the list is built from other sources.
 			m.listDenied = true
+			m.listDeniedErr = msg.err
 			m.loading = false
 			m.message = ""
 			m.clearError("buckets")
@@ -503,6 +504,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		}
 		focused := m.currentBucketName()
 		m.listDenied = false
+		m.listDeniedErr = nil
 		m.listNote = ""
 		m.fullBuckets = append([]bucketItem{}, msg.buckets...)
 		m.items = msg.buckets
