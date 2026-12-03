@@ -587,11 +587,6 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.mode = bucketsList
 		return m, m.init()
 
-	case bucketNotEmptyMsg:
-		m.loading = false
-		m.mode = bucketsConfirmDeleteNonEmpty
-		return m, m.confirmField.start()
-
 	case deleteProgressMsg:
 		m.deleteRemoved = msg.deleted
 		m.deleteProgress = fmt.Sprintf("Emptying bucket... %s objects removed", formatWithCommas(msg.deleted))

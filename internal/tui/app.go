@@ -202,10 +202,11 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
-	switch msg.(type) {
-	case profileNamesMsg:
-		a.buckets.otherProfiles = hasOtherProfile(msg.(profileNamesMsg).names, profileName(a.client))
+	if names, ok := msg.(profileNamesMsg); ok {
+		a.buckets.otherProfiles = hasOtherProfile(names.names, profileName(a.client))
 		return a, nil
+	}
+	switch msg.(type) {
 	case profilesLoadedMsg, profileIdentityMsg, profileSwitchedMsg:
 		if id, ok := msg.(profileIdentityMsg); ok && a.profiles == nil {
 			// Cached for the next time the dialog opens.
@@ -231,7 +232,7 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Recorded by learn.
 	case recentLoadedMsg, bucketRegionMsg, bucketOpenResolvedMsg, folderFocusMsg:
 		a.buckets, cmd = a.buckets.update(msg)
-	case bucketDeleteCompleteMsg, bucketsLoadedMsg, bucketStatsMsg, bucketNotEmptyMsg, deleteProgressMsg, prefixesLoadedMsg, browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg, downloadDoneMsg, uploadDoneMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg, directBucketMetadataLoadedMsg, bucketErrorMsg, operationDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, urlUploadProgressTickMsg, sharePreparedMsg, shareGeneratedMsg, shareClosedMsg, transferTickMsg, transferCheckedMsg:
+	case bucketDeleteCompleteMsg, bucketsLoadedMsg, bucketStatsMsg, deleteProgressMsg, prefixesLoadedMsg, browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg, downloadDoneMsg, uploadDoneMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg, directBucketMetadataLoadedMsg, bucketErrorMsg, operationDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, urlUploadProgressTickMsg, sharePreparedMsg, shareGeneratedMsg, shareClosedMsg, transferTickMsg, transferCheckedMsg:
 		a.buckets, cmd = a.buckets.update(msg)
 		if result, ok := msg.(bucketAccessUpdatedMsg); ok && result.bucket == a.buckets.currentBucketName() && a.users.detailUser != "" {
 			var refresh tea.Cmd
@@ -577,11 +578,6 @@ type bucketStatsMsg struct {
 	known     bool
 	updated   time.Time
 	err       error
-}
-
-type bucketNotEmptyMsg struct {
-	name   string
-	region string
 }
 
 type deleteProgressMsg struct {

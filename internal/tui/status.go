@@ -1,8 +1,9 @@
 package tui
 
 import (
-	"github.com/dcorbell/s3m/internal/confirm"
 	"sync/atomic"
+
+	"github.com/dcorbell/s3m/internal/confirm"
 )
 
 type bucketErrorMsg struct {

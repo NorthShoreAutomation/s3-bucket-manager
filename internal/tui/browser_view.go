@@ -32,14 +32,6 @@ func (m bucketsModel) size() (int, int) {
 	return width, height
 }
 
-// openBucket is the bucket whose screens are showing, if any.
-func (m bucketsModel) openBucket() (bucketItem, bool) {
-	if m.mode < bucketDetail || m.mode == bucketsOpenByName || m.cursor < 0 || m.cursor >= len(m.items) {
-		return bucketItem{}, false
-	}
-	return m.items[m.cursor], true
-}
-
 func (m bucketsModel) statusText() string {
 	if err := m.errorFor(m.noticeScope()...); err != nil {
 		if isDenial(err) {

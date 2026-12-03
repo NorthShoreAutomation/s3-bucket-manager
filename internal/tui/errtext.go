@@ -3,11 +3,11 @@ package tui
 import (
 	"errors"
 	"fmt"
-	"github.com/charmbracelet/x/ansi"
 	"regexp"
 	"strings"
 
 	"github.com/aws/smithy-go"
+	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
