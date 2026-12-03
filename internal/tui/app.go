@@ -449,7 +449,7 @@ func (a *App) setStatus(text string) {
 		a.buckets.message = text
 		return
 	}
-	a.buckets.detailMessage = text
+	a.buckets.setDetailMessage(text)
 }
 
 // accessSummary summarises access for the open bucket and folder, or for the

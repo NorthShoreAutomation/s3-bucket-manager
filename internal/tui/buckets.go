@@ -523,7 +523,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.mutation.finish()
 		m.errs.clear(mutationErrorKinds...)
 		m.message = msg.message
-		m.detailMessage = msg.message
+		m.setDetailMessage(msg.message)
 		m.deleteProgress = ""
 		m.bulkDelete.finish()
 		// If we were browsing files, reload the current directory
@@ -611,7 +611,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.clearFilter()
 		m.fullBrowse = nil
 		m.message = msg.message
-		m.detailMessage = msg.message
+		m.setDetailMessage(msg.message)
 		m.browsePrefix = msg.prefix
 		m.browseItems = nil
 		m.browse = listState{}
@@ -710,7 +710,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		}
 		m.setBucketUsers(userPermsToItems(msg.users))
 		m.errs.clear(errAccess, errPicker, errUsers, errOther)
-		m.detailMessage = msg.message
+		m.setDetailMessage(msg.message)
 		m.accessNote = msg.note
 		m.loading = false
 		return m, nil
@@ -735,7 +735,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.transferSnap = nil
 		m.transferLabel = ""
 		m.loading = false
-		m.detailMessage = fmt.Sprintf("Downloaded %s to %s", msg.filename, msg.path)
+		m.setDetailMessage(fmt.Sprintf("Downloaded %s to %s", msg.filename, msg.path))
 		m.deleteProgress = ""
 		return m, nil
 
@@ -749,7 +749,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.transferSnap = nil
 		m.transferLabel = ""
 		m.loading = false
-		m.detailMessage = fmt.Sprintf("Uploaded %s", msg.filename)
+		m.setDetailMessage(fmt.Sprintf("Uploaded %s", msg.filename))
 		m.deleteProgress = ""
 		// Reload the browse view to show the new file
 		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
@@ -760,7 +760,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			return m, nil
 		}
 		m.urlUpload = nil
-		m.detailMessage = fmt.Sprintf("Uploaded %s (%s)", msg.Key, progress.FormatBytes(msg.Bytes))
+		m.setDetailMessage(fmt.Sprintf("Uploaded %s (%s)", msg.Key, progress.FormatBytes(msg.Bytes)))
 		// Reload the browse view to show the new file
 		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
 		return m, cmd
@@ -775,7 +775,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			return m, nil
 		}
 		m.urlUpload = nil
-		m.detailMessage = "URL upload cancelled"
+		m.setDetailMessage("URL upload cancelled")
 		return m, nil
 
 	case spinner.TickMsg:
@@ -870,7 +870,7 @@ func (m bucketsModel) failRun(err error, id uint64) (bucketsModel, tea.Cmd) {
 	}
 	if wasTransfer && errors.Is(err, context.Canceled) {
 		m.errs.clear(errTransfer)
-		m.detailMessage = "Cancelled"
+		m.setDetailMessage("Cancelled")
 		return m, nil
 	}
 	if m.bulkDelete.current(id) {
@@ -878,7 +878,7 @@ func (m bucketsModel) failRun(err error, id uint64) (bucketsModel, tea.Cmd) {
 		m.bulkDelete.finish()
 		m.browseSelected = nil
 		m.deleteProgress = ""
-		m.detailMessage = "Delete stopped. " + completed
+		m.setDetailMessage("Delete stopped. " + completed)
 		m.errs.clear(errOther)
 		var stopped error = &annotatedError{prefix: completed + "; ", err: err}
 		if m.deleteRemoved > 0 {
@@ -887,7 +887,7 @@ func (m bucketsModel) failRun(err error, id uint64) (bucketsModel, tea.Cmd) {
 		}
 		m.errs.set(errDelete, stopped)
 		if errors.Is(err, context.Canceled) {
-			m.detailMessage = "Delete cancelled. " + completed
+			m.setDetailMessage("Delete cancelled. " + completed)
 			m.errs.clear(errDelete)
 		}
 		m.loading = true
@@ -959,7 +959,7 @@ func (m bucketsModel) openBucketNamed(name string) (bucketsModel, tea.Cmd) {
 	m.browse = listState{}
 	m.browseSelected = nil
 	m.detailCursor = 0
-	m.detailMessage = ""
+	m.setDetailMessage("")
 	m.filePanel = nil
 	m.resetPrefixState()
 	m.errs.clear(bucketErrorKinds...)
@@ -1183,6 +1183,13 @@ func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	return m, nil
 }
 
+// setDetailMessage shows text on the bucket screens' status line. The
+// Access tab's note belongs to the line it came with, so it goes too.
+func (m *bucketsModel) setDetailMessage(text string) {
+	m.detailMessage = text
+	m.accessNote = ""
+}
+
 func (m bucketsModel) leaveBucket() (bucketsModel, tea.Cmd) {
 	// Results still on their way belong to the bucket being left.
 	m.metadataLoad.next()
@@ -1195,8 +1202,7 @@ func (m bucketsModel) leaveBucket() (bucketsModel, tea.Cmd) {
 	m.browseItems = nil
 	m.fullBrowse = nil
 	m.browseSelected = nil
-	m.detailMessage = ""
-	m.accessNote = ""
+	m.setDetailMessage("")
 	m.resetPrefixState()
 	m.errs.clear(bucketErrorKinds...)
 	if m.directBucket {
@@ -1429,12 +1435,12 @@ func (m bucketsModel) updateBrowseAddFolder(msg tea.KeyMsg) (bucketsModel, tea.C
 		}
 		for _, item := range entries {
 			if item.Key == newKey {
-				m.detailMessage = fmt.Sprintf("Folder %q already exists here", raw)
+				m.setDetailMessage(fmt.Sprintf("Folder %q already exists here", raw))
 				m.mode = bucketDetail
 				return m, nil
 			}
 			if !item.IsFolder && item.Name == raw {
-				m.detailMessage = fmt.Sprintf("A file named %q already exists here", raw)
+				m.setDetailMessage(fmt.Sprintf("A file named %q already exists here", raw))
 				m.mode = bucketDetail
 				return m, nil
 			}
@@ -1935,7 +1941,7 @@ func (m bucketsModel) updateDeleteSelection(msg tea.KeyMsg) (bucketsModel, tea.C
 
 		if m.list.cursor < 0 || m.list.cursor >= len(m.items) {
 			m.mode = bucketDetail
-			m.detailMessage = "Delete cancelled: bucket is no longer available"
+			m.setDetailMessage("Delete cancelled: bucket is no longer available")
 			return m, nil
 		}
 		bucket := m.items[m.list.cursor]
@@ -1950,7 +1956,7 @@ func (m bucketsModel) updateDeleteSelection(msg tea.KeyMsg) (bucketsModel, tea.C
 		if len(selected) == 0 {
 			m.mode = bucketDetail
 			m.browseSelected = nil
-			m.detailMessage = "Delete cancelled: selection is no longer available"
+			m.setDetailMessage("Delete cancelled: selection is no longer available")
 			return m, nil
 		}
 		ctx, id := m.bulkDelete.start()
@@ -2027,7 +2033,7 @@ func (m bucketsModel) updateDeleteFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd)
 		bucket := m.folderDeleteBucket
 		if bucket.name == "" || bucket.name != m.currentBucketName() {
 			m.mode = bucketDetail
-			m.detailMessage = "Delete cancelled: the original bucket is no longer selected."
+			m.setDetailMessage("Delete cancelled: the original bucket is no longer selected.")
 			return m, nil
 		}
 		m.loading = true

@@ -2,7 +2,10 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/awstest"
@@ -83,4 +86,33 @@ func TestAccessTabShowsStatusAndNote(t *testing.T) {
 			assertOnScreen(t, view, "Note")
 		})
 	}
+}
+
+// A later message on the Access tab replaces the grant's note with it:
+// the note never outlives the line it came with.
+func TestAccessNoteClearsWithTheNextMessage(t *testing.T) {
+	a := layoutApp(100, 30)
+	a.buckets.client.IAM = tooBigOnce()
+	assignScene(&a)
+	step(&a, key("j"))
+	step(&a, key("enter"))
+	step(&a, key("1"))
+	runApp(&a, step(&a, key("enter")))
+	assertOnScreen(t, a.View(), "Note")
+	_, id := a.buckets.mutation.start()
+	step(&a, operationDoneMsg{message: "Made clients/ public", task: id})
+	view := a.View()
+	assertOnScreen(t, view, "Made clients/ public")
+	if a.buckets.accessNote != "" {
+		t.Fatalf("stale note kept: %q", a.buckets.accessNote)
+	}
+	for _, line := range []string{"Note", "Self-read left out"} {
+		if containsLine(view, line) {
+			t.Fatalf("stale %q on screen:\n%s", line, view)
+		}
+	}
+}
+
+func containsLine(view, want string) bool {
+	return strings.Contains(ansi.Strip(view), want)
 }
