@@ -74,7 +74,7 @@ type Client struct {
 	STS                STSAPI
 	CloudWatch         CloudWatchAPI
 	Region             string
-	Profile            string
+	Profile            string // the shared-config profile in use, as the SDK resolved it
 	Account            string
 	PresignS3          PresignGetObjectAPI
 	Credentials        aws.CredentialsProvider
@@ -86,7 +86,21 @@ type Client struct {
 	probesOff atomic.Bool
 }
 
-// NewClient creates an AWS client with the given profile and region.
+// resolvedProfile is the shared-config profile the SDK loads for the
+// --profile value: the flag, then AWS_PROFILE, then AWS_DEFAULT_PROFILE, then
+// "default".
+func resolvedProfile(profile string) string {
+	for _, name := range []string{profile, os.Getenv("AWS_PROFILE"), os.Getenv("AWS_DEFAULT_PROFILE")} {
+		if name != "" {
+			return name
+		}
+	}
+	return "default"
+}
+
+// NewClient creates an AWS client with the given profile and region. The
+// client's Profile is the profile the SDK resolved, so it names the profile
+// in use even when the flag was empty and AWS_PROFILE chose it.
 func NewClient(ctx context.Context, profile, region string) (*Client, error) {
 	var opts []func(*config.LoadOptions) error
 
@@ -117,7 +131,7 @@ func NewClient(ctx context.Context, profile, region string) (*Client, error) {
 		STS:         stsClient,
 		CloudWatch:  cwClient,
 		Region:      cfg.Region,
-		Profile:     profile,
+		Profile:     resolvedProfile(profile),
 		PresignS3:   s3.NewPresignClient(s3Client),
 		Credentials: cfg.Credentials,
 	}
