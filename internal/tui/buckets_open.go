@@ -105,6 +105,13 @@ func (m bucketsModel) leaveBucket() (bucketsModel, tea.Cmd) {
 	}
 	if left.name != "" {
 		m.items[m.list.cursor] = left
+		// The unfiltered list too, so clearing a filter keeps the row.
+		m.fullBuckets = append([]bucketItem{}, m.fullBuckets...)
+		for i := range m.fullBuckets {
+			if m.fullBuckets[i].name == left.name {
+				m.fullBuckets[i] = left
+			}
+		}
 	}
 	// Zero values drop the results still on their way for the bucket left.
 	m.open = openBucket{}
