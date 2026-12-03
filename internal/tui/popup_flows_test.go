@@ -180,6 +180,43 @@ func TestDownloadPathFieldScrollsWhileEditing(t *testing.T) {
 	t.Fatalf("no To row:\n%s", ansi.Strip(a.View()))
 }
 
+// The path field scrolls with the cursor wherever it is, not only at the
+// end. Review: #102 comment 4785344790 (follow-up).
+func TestDownloadPathFieldFollowsTheCursor(t *testing.T) {
+	long := "/home/alice/projects/example/exports/clients/acme/quarterly/2026/final/report-ending-HERE.pdf"
+	for _, c := range []struct {
+		name, want string
+		place      func(a *App)
+	}{
+		{"home", "/home/alice/projects", func(a *App) { step(a, key("home")) }},
+		{"middle", "clients/acme", func(a *App) {
+			step(a, key("home"))
+			for range 45 {
+				step(a, key("right"))
+			}
+		}},
+		{"one left of the end", "report-ending-HERE.pd", func(a *App) { step(a, key("end")); step(a, key("left")) }},
+	} {
+		a := layoutApp(80, 24)
+		step(&a, key("d"))
+		a.buckets.transferReview.path.SetValue(long)
+		c.place(&a)
+		found := false
+		for _, line := range strings.Split(ansi.Strip(a.View()), "\n") {
+			if !strings.Contains(line, " To ") {
+				continue
+			}
+			found = true
+			if strings.Contains(line, "…") || !strings.Contains(line, c.want) {
+				t.Fatalf("%s: To row %q lacks %q", c.name, line, c.want)
+			}
+		}
+		if !found {
+			t.Fatalf("%s: no To row", c.name)
+		}
+	}
+}
+
 func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 	a := layoutApp(100, 30)
 	cancelled := false

@@ -65,6 +65,7 @@ func (m bucketsModel) prepareLocalUpload(source string) (bucketsModel, tea.Cmd) 
 		size = info.Size()
 	}
 	m.transferReview = &transferReview{id: newRequestID(), upload: true, source: source, key: input.Value(), name: filepath.Base(source), path: input, overwrite: newConfirmField(), size: size, suggested: input.Value()}
+	m.fitPathField()
 	return m, m.checkUploadDestination()
 }
 
@@ -93,6 +94,7 @@ func (m bucketsModel) prepareDownload(item awsClient.BrowseItem) (bucketsModel, 
 		size = item.Size
 	}
 	m.transferReview = &transferReview{id: newRequestID(), key: item.Key, name: item.Name, path: input, editing: true, overwrite: newConfirmField(), size: size, suggested: destination}
+	m.fitPathField()
 	return m, textinput.Blink
 }
 
@@ -119,6 +121,7 @@ func (m bucketsModel) updateTransferChecked(msg transferCheckedMsg) (bucketsMode
 
 func (m bucketsModel) updateTransferReview(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	r := m.transferReview
+	m.fitPathField()
 	// Esc closes the review; a destination the user changed asks first.
 	if handled, discard := r.discard.key(msg.String(), r.editing && r.path.Value() != r.suggested); handled {
 		if discard {
@@ -250,20 +253,11 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 	}
 	// A long path is shortened in the middle so it stays on one line and
 	// keeps its file name. While editing, the field instead scrolls within
-	// the row, so the part being edited is never hidden.
-	rows := []kv{{"From", clean("s3://" + m.currentBucketName() + "/" + r.key)}, {"To", ""}}
-	if r.upload {
-		rows[0].value = clean(r.source)
-		if r.editing {
-			rows = append(rows, kv{"In", clean("s3://" + m.currentBucketName() + "/")})
-		}
-	}
-	if r.size >= 0 {
-		rows = append(rows, kv{"Size", progress.FormatBytes(r.size)})
-	}
+	// the row (see fitPathField), so the part being edited is never hidden.
+	rows := m.transferRows()
 	switch {
 	case r.editing:
-		rows[1].value = pathFieldView(r.path, kvRoom(rows, inner))
+		rows[1].value = r.path.View()
 	case r.upload:
 		rows[1].value = clean("s3://" + m.currentBucketName() + "/" + r.key)
 	default:
@@ -293,12 +287,36 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 	return f
 }
 
-// pathFieldView renders a copy of the path field sized to room columns,
-// prompt and end cursor included, so it scrolls instead of overflowing.
-func pathFieldView(in textinput.Model, room int) string {
-	in.Width = max(1, room-ansi.StringWidth(in.Prompt)-1)
-	in.SetCursor(in.Position()) // recompute the visible window for the new width
-	return in.View()
+// transferRows are the review's rows, with the To value left empty.
+func (m bucketsModel) transferRows() []kv {
+	r := m.transferReview
+	rows := []kv{{"From", clean("s3://" + m.currentBucketName() + "/" + r.key)}, {"To", ""}}
+	if r.upload {
+		rows[0].value = clean(r.source)
+		if r.editing {
+			rows = append(rows, kv{"In", clean("s3://" + m.currentBucketName() + "/")})
+		}
+	}
+	if r.size >= 0 {
+		rows = append(rows, kv{"Size", progress.FormatBytes(r.size)})
+	}
+	return rows
+}
+
+// fitPathField sizes the stored path field to the To row's room, prompt
+// and end cursor included, so the textinput scrolls with its cursor
+// instead of overflowing the row. It runs from Update: when the review
+// opens, before each key and on resize.
+func (m bucketsModel) fitPathField() {
+	r := m.transferReview
+	if r == nil {
+		return
+	}
+	room := kvRoom(m.transferRows(), popupInner(popupMedium, m.width))
+	if width := max(1, room-ansi.StringWidth(r.path.Prompt)-1); r.path.Width != width {
+		r.path.Width = width
+		r.path.SetCursor(r.path.Position()) // recompute the visible window
+	}
 }
 
 // unverifiableNotice explains an upload whose destination could not be checked.

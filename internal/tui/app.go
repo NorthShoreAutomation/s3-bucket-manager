@@ -115,6 +115,7 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.users.height = max(1, size.Height-1)
 		a.buckets.filePicker.width = size.Width
 		a.buckets.filePicker.height = max(1, size.Height-1)
+		a.buckets.fitPathField()
 		if a.screen == screenBuckets && a.buckets.mode == bucketsList {
 			// A taller list shows rows the first check did not reach.
 			return a, a.buckets.checkBucketList()
