@@ -1,0 +1,264 @@
+package tui
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aws/smithy-go"
+
+	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/model"
+)
+
+func fixedAccess() *sessionAccess {
+	s := newSessionAccess()
+	s.now = func() time.Time { return time.Date(2026, 12, 2, 14, 2, 0, 0, time.Local) }
+	return s
+}
+
+func assertState(t *testing.T, s *sessionAccess, bucket, prefix string, c capability, want accessState, wantSource accessSource) {
+	t.Helper()
+	state, source, _ := s.State(bucket, prefix, c)
+	if state != want || source != wantSource {
+		t.Fatalf("%s at %q/%q = %v (%v), want %v (%v)", c.Label(), bucket, prefix, state, source, want, wantSource)
+	}
+}
+
+func TestCapabilitiesHaveLabelsAndActions(t *testing.T) {
+	for _, c := range append(append([]capability{}, bucketCapabilities...), accountCapabilities...) {
+		if c.Label() == "" || len(c.Actions()) == 0 {
+			t.Fatalf("capability %d lacks a label or actions", c)
+		}
+	}
+	for action, want := range map[string][]capability{
+		"s3:GetObject":        {capDownload, capShare},
+		"s3:PutObject":        {capUpload, capNewFolder},
+		"s3:DeleteObject":     {capDelete},
+		"s3:ListBucket":       {capListFiles},
+		"s3:PutBucketPolicy":  {capChangePublic},
+		"iam:ListUsers":       {capManageUsers},
+		"iam:CreateAccessKey": {capManageKeys},
+		"s3:ListAllMyBuckets": {capListBuckets},
+	} {
+		got := capabilitiesFor(action)
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Fatalf("capabilitiesFor(%s) = %v, want %v", action, got, want)
+		}
+	}
+	if len(capabilitiesFor("kms:Decrypt")) != 0 {
+		t.Fatal("KMS denials are per object and must not mark a bucket capability")
+	}
+}
+
+func TestLookupFallsBackFromPrefixToBucketToUnknown(t *testing.T) {
+	s := fixedAccess()
+	assertState(t, s, "b", "docs/", capUpload, stateUnknown, sourceNone)
+	s.Record("b", "", capUpload, stateDenied, sourceProbe, "")
+	assertState(t, s, "b", "docs/", capUpload, stateDenied, sourceProbe)
+	s.Record("b", "docs/", capUpload, stateAllowed, sourceProbe, "")
+	assertState(t, s, "b", "docs/", capUpload, stateAllowed, sourceProbe)
+	assertState(t, s, "b", "", capUpload, stateDenied, sourceProbe)
+	assertState(t, s, "b", "other/", capUpload, stateDenied, sourceProbe)
+	assertState(t, s, "other-bucket", "", capUpload, stateUnknown, sourceNone)
+}
+
+func TestAccountAndBucketWideCapabilitiesIgnorePrefix(t *testing.T) {
+	s := fixedAccess()
+	s.Record("b", "docs/", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
+	assertState(t, s, "", "", capManageUsers, stateDenied, sourceDeduced)
+	assertState(t, s, "other", "x/", capManageUsers, stateDenied, sourceDeduced)
+	s.Record("b", "docs/", capChangePublic, stateDenied, sourceDeduced, "")
+	assertState(t, s, "b", "", capChangePublic, stateDenied, sourceDeduced)
+}
+
+func TestPrecedencePolicyProbeDeducedObserved(t *testing.T) {
+	s := fixedAccess()
+	// Observed first, then each stronger source replaces it.
+	s.Record("b", "", capDelete, stateAllowed, sourceObserved, "")
+	s.Record("b", "", capDelete, stateDenied, sourceDeduced, "x")
+	assertState(t, s, "b", "", capDelete, stateDenied, sourceDeduced)
+	s.Record("b", "", capDelete, stateAllowed, sourceProbe, "")
+	assertState(t, s, "b", "", capDelete, stateAllowed, sourceProbe)
+	s.Record("b", "", capDelete, stateDenied, sourcePolicy, "Read + Write")
+	assertState(t, s, "b", "", capDelete, stateDenied, sourcePolicy)
+	// Weaker sources never override a stronger result.
+	s.Record("b", "", capDelete, stateAllowed, sourceProbe, "")
+	s.Record("b", "", capDelete, stateAllowed, sourceObserved, "")
+	assertState(t, s, "b", "", capDelete, stateDenied, sourcePolicy)
+	// The same source refreshes its own result.
+	s.Record("b", "", capUpload, stateDenied, sourceProbe, "")
+	s.Record("b", "", capUpload, stateAllowed, sourceProbe, "")
+	assertState(t, s, "b", "", capUpload, stateAllowed, sourceProbe)
+	// A stronger source at bucket level beats a weaker one at the prefix.
+	s.Record("b", "docs/", capDelete, stateAllowed, sourceObserved, "")
+	assertState(t, s, "b", "docs/", capDelete, stateDenied, sourcePolicy)
+}
+
+func TestObservedDenialOverridesPolicyAllowed(t *testing.T) {
+	s := fixedAccess()
+	s.RecordPolicy([]model.BucketAccess{{Bucket: "b", Permission: model.PermReadWriteDelete}})
+	assertState(t, s, "b", "", capDelete, stateAllowed, sourcePolicy)
+	s.ObserveError("b", "docs/", deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
+	assertState(t, s, "b", "docs/", capDelete, stateDenied, sourceObserved)
+	assertState(t, s, "b", "", capDelete, stateAllowed, sourcePolicy)
+	// At bucket level too, and in either arrival order.
+	s.ObserveError("b", "", deniedWithIDs("S3", "PutObject", "s3:PutObject"))
+	assertState(t, s, "b", "", capUpload, stateDenied, sourceObserved)
+	late := fixedAccess()
+	late.ObserveError("b", "", deniedWithIDs("S3", "PutObject", "s3:PutObject"))
+	late.RecordPolicy([]model.BucketAccess{{Bucket: "b", Permission: model.PermReadWrite}})
+	assertState(t, late, "b", "", capUpload, stateDenied, sourceObserved)
+	// An observed denial never overrides a policy or probe denial's source,
+	// and an observed success never overrides a policy denial.
+	late.ObserveSuccess("b", "", capDelete)
+	assertState(t, late, "b", "", capDelete, stateDenied, sourcePolicy)
+}
+
+func TestPolicyLevelsMapToCapabilities(t *testing.T) {
+	s := fixedAccess()
+	s.RecordPolicy([]model.BucketAccess{
+		{Bucket: "r", Permission: model.PermRead},
+		{Bucket: "rw", Permission: model.PermReadWrite},
+		{Bucket: "rwd", Permission: model.PermReadWriteDelete},
+	})
+	want := map[string]map[capability]accessState{
+		"r":   {capListFiles: stateAllowed, capDownload: stateAllowed, capShare: stateAllowed, capUpload: stateDenied, capNewFolder: stateDenied, capDelete: stateDenied},
+		"rw":  {capListFiles: stateAllowed, capDownload: stateAllowed, capShare: stateAllowed, capUpload: stateAllowed, capNewFolder: stateAllowed, capDelete: stateDenied},
+		"rwd": {capListFiles: stateAllowed, capDownload: stateAllowed, capShare: stateAllowed, capUpload: stateAllowed, capNewFolder: stateAllowed, capDelete: stateAllowed},
+	}
+	for bucket, caps := range want {
+		for c, st := range caps {
+			assertState(t, s, bucket, "x/", c, st, sourcePolicy)
+		}
+		// The s3m policy says nothing about public settings.
+		assertState(t, s, bucket, "", capChangePublic, stateUnknown, sourceNone)
+	}
+	_, _, reason := s.State("rw", "", capDelete)
+	if reason != "Read + Write" {
+		t.Fatalf("reason = %q", reason)
+	}
+	if got := s.Lookup("rw", "", capDelete).describe(); got != "policy: Read + Write" {
+		t.Fatalf("describe = %q", got)
+	}
+}
+
+func TestDeductions(t *testing.T) {
+	s := fixedAccess()
+	s.ObserveError("b", "", fmt.Errorf("%w: %w", awsClient.ErrPolicyUnreadable, deniedWithIDs("S3", "GetBucketPolicy", "s3:GetBucketPolicy")))
+	assertState(t, s, "b", "", capChangePublic, stateDenied, sourceDeduced)
+	assertState(t, s, "b", "", capReadPublic, stateDenied, sourceObserved)
+	if got := s.Lookup("b", "", capChangePublic).describe(); got != "bucket policy not readable" {
+		t.Fatalf("describe = %q", got)
+	}
+
+	s.ObserveError("", "", deniedWithIDs("IAM", "ListUsers", "iam:ListUsers"))
+	assertState(t, s, "", "", capManageUsers, stateDenied, sourceDeduced)
+	if got := s.Lookup("", "", capManageUsers).describe(); got != "iam:ListUsers" {
+		t.Fatalf("describe = %q", got)
+	}
+	s.ObserveError("", "", deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets"))
+	assertState(t, s, "", "", capListBuckets, stateDenied, sourceDeduced)
+
+	// Only denials are recorded; other failures make no claim.
+	other := fixedAccess()
+	other.ObserveError("b", "", errors.New("network down"))
+	other.ObserveError("b", "", &smithy.OperationError{ServiceID: "S3", OperationName: "PutObject", Err: &smithy.GenericAPIError{Code: "ExpiredToken"}})
+	if len(other.entries) != 0 {
+		t.Fatalf("non-denials recorded: %v", other.entries)
+	}
+}
+
+func TestDescribeShowsSourceAndTime(t *testing.T) {
+	s := fixedAccess()
+	s.Record("b", "", capDelete, stateDenied, sourceProbe, "")
+	if got := s.Lookup("b", "", capDelete).describe(); got != "probe, 14:02" {
+		t.Fatalf("describe = %q", got)
+	}
+	s.ObserveError("b", "", deniedWithIDs("S3", "PutObject", "s3:PutObject"))
+	if got := s.Lookup("b", "", capUpload).describe(); got != "s3:PutObject, 14:02" {
+		t.Fatalf("describe = %q", got)
+	}
+	s.ObserveSuccess("b", "", capDownload)
+	if got := s.Lookup("b", "", capDownload).describe(); got != "worked at 14:02" {
+		t.Fatalf("describe = %q", got)
+	}
+	if got := s.Lookup("b", "", capShare).describe(); got != "" {
+		t.Fatalf("unknown describe = %q", got)
+	}
+	for st, want := range map[accessState]string{stateUnknown: "not checked yet", stateAllowed: "allowed", stateDenied: "not permitted"} {
+		if st.String() != want {
+			t.Fatalf("%d = %q", st, st.String())
+		}
+	}
+}
+
+func TestSummary(t *testing.T) {
+	s := fixedAccess()
+	if got := s.Summary("b", "").String(); got != "" {
+		t.Fatalf("nothing known = %q", got)
+	}
+	s.RecordPolicy([]model.BucketAccess{{Bucket: "managed", Permission: model.PermReadWrite}})
+	if got := s.Summary("managed", "docs/").String(); got != "Read + Write · managed" {
+		t.Fatalf("policy summary = %q", got)
+	}
+	// A deduced public-access denial does not contradict the s3m policy.
+	s.Record("managed", "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
+	if got := s.Summary("managed", "").String(); got != "Read + Write · managed" {
+		t.Fatalf("policy summary with deduction = %q", got)
+	}
+	s.ObserveError("managed", "", deniedWithIDs("S3", "PutObject", "s3:PutObject"))
+	if got := s.Summary("managed", "").String(); got != "limited" {
+		t.Fatalf("contradicted policy = %q", got)
+	}
+
+	for _, c := range probeCapabilities {
+		s.Record("open", "", c, stateAllowed, sourceProbe, "")
+	}
+	if got := s.Summary("open", "").String(); got != "full" {
+		t.Fatalf("all probes allowed = %q", got)
+	}
+	s.Record("open", "docs/", capDelete, stateDenied, sourceProbe, "")
+	if got := s.Summary("open", "").String(); got != "limited" {
+		t.Fatalf("any denial = %q", got)
+	}
+
+	if got := s.Summary("", "").String(); got != "" {
+		t.Fatalf("account summary = %q", got)
+	}
+	s.ObserveError("", "", deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets"))
+	if got := s.Summary("", "").String(); got != "limited" {
+		t.Fatalf("account summary with denial = %q", got)
+	}
+}
+
+func TestProbeBookkeeping(t *testing.T) {
+	s := fixedAccess()
+	if !s.needsProbe("b", "docs/") {
+		t.Fatal("new folder needs probing")
+	}
+	s.markProbed("b", "docs/")
+	if s.needsProbe("b", "docs/") {
+		t.Fatal("folder probed twice")
+	}
+	if !s.needsProbe("b", "") {
+		t.Fatal("probes are per folder")
+	}
+	s.forgetProbe("b", "docs/")
+	if !s.needsProbe("b", "docs/") {
+		t.Fatal("r must re-run probes")
+	}
+	var nilAccess *sessionAccess
+	if nilAccess.needsProbe("b", "") || nilAccess.Summary("b", "").String() != "" {
+		t.Fatal("nil record must be inert")
+	}
+	nilAccess.Record("b", "", capDelete, stateDenied, sourceProbe, "")
+	if st, _, _ := nilAccess.State("b", "", capDelete); st != stateUnknown {
+		t.Fatal("nil record must be inert")
+	}
+	if !strings.Contains(levelLabel(model.PermReadWriteDelete), "Delete") {
+		t.Fatal("level label")
+	}
+}

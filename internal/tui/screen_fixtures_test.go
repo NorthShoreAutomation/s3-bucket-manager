@@ -128,6 +128,7 @@ func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
 		{bucketDetailConfirm, 0, "Enter: Apply"}, {bucketDetailDeleteFolder, 0, "Enter: Apply"},
 		{bucketDetailDeleteSelection, 0, "Enter: Apply"}, {bucketDetailPickUser, 0, "Select"},
 		{bucketDetailPickPerm, 0, "Press 1, 2, or 3"}, {bucketDetailConfirmRemoveUser, 1, "[y/N]"},
+		{bucketsOpenByName, 0, "Enter: Open"},
 	}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 15}} {
 		for _, c := range cases {
