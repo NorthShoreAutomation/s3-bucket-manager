@@ -1206,14 +1206,7 @@ func permissionPicker(user, bucket string, current, selected model.PermissionLev
 
 // size is the area the users screens draw in, below the top bar.
 func (m usersModel) size() (int, int) {
-	width, height := m.width, m.height
-	if width <= 0 {
-		width = 80
-	}
-	if height <= 0 {
-		height = 23
-	}
-	return width, height
+	return bodySize(m.width, m.height)
 }
 
 // listErr is the failure on the users list line, as shown (a rewording

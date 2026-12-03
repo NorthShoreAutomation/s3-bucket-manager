@@ -275,13 +275,7 @@ func (a App) usersScreen() bool {
 func (a App) View() string {
 	frame := a.render()
 	if safe := safetext.Terminal(frame); safe != frame {
-		width, height := a.width, a.height
-		if width <= 0 {
-			width = 80
-		}
-		if height <= 0 {
-			height = 24
-		}
+		width, height := screenSize(a.width, a.height)
 		return fitTerminal(safe, width, height)
 	}
 	return frame
@@ -291,13 +285,7 @@ func (a App) render() string {
 	if a.width > 0 && (a.width < 60 || a.height < 12) {
 		return fitTerminal("Resize to at least 60 columns and 12 lines. Your place is preserved.", a.width, a.height)
 	}
-	width, height := a.width, a.height
-	if width <= 0 {
-		width = 80
-	}
-	if height <= 0 {
-		height = 24
-	}
+	width, height := screenSize(a.width, a.height)
 	bodyHeight := max(1, height-1)
 	var content string
 	if a.usersScreen() {

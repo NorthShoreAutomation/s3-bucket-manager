@@ -23,14 +23,7 @@ var detailTabs = []string{"Files", "Access", "Details"}
 
 // size is the area the bucket screens draw in, below the top bar.
 func (m bucketsModel) size() (int, int) {
-	width, height := m.width, m.height
-	if width <= 0 {
-		width = 80
-	}
-	if height <= 0 {
-		height = 23
-	}
-	return width, height
+	return bodySize(m.width, m.height)
 }
 
 func (m bucketsModel) statusText() string {
