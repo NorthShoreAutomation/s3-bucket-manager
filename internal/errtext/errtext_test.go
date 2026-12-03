@@ -168,6 +168,21 @@ func TestMessageTruncatesLongOtherErrors(t *testing.T) {
 	}
 }
 
+func TestLineWideKeepsLongMessagesWhole(t *testing.T) {
+	long := strings.TrimSpace(strings.Repeat("something went wrong ", 20))
+	awsErr := &smithy.OperationError{ServiceID: "IAM", OperationName: "DeleteAccessKey", Err: &smithy.GenericAPIError{Code: "ServiceFailure", Message: long}}
+	err := fmt.Errorf("could not delete user %q: %w", "alice", &aws.PartialUserDeletionError{Username: "alice", Step: "deleting access keys", Err: awsErr})
+	if got := LineWide(awsErr, "retry"); !strings.Contains(got, long) {
+		t.Fatalf("LineWide cut the message: %q", got)
+	}
+	if got := LineWide(err, "retry"); !strings.Contains(got, long) || !strings.Contains(got, "still exists") {
+		t.Fatalf("LineWide cut a nested message: %q", got)
+	}
+	if got := Line(awsErr, "press r"); len([]rune(got)) > maxMessageCols {
+		t.Fatalf("Line must keep the status-bar width: %q", got)
+	}
+}
+
 func TestMessageKeepsDeniedWithinWidthForLongActions(t *testing.T) {
 	msg := Message(denied("S3", "PutPublicAccessBlock"), "press r")
 	if len([]rune(msg)) > maxMessageCols || !strings.Contains(msg, "s3:PutBucketPublicAccessBlock") {

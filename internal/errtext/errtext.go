@@ -26,19 +26,30 @@ import (
 // an AWS failure, such as which step stopped, is kept around the plain
 // message of that failure.
 func Line(err error, retry string) string {
+	return lineWithin(err, retry, maxMessageCols)
+}
+
+// LineWide is Line without the status-bar width limit on the AWS message,
+// for the command line, where long messages wrap instead.
+func LineWide(err error, retry string) string {
+	return lineWithin(err, retry, 0)
+}
+
+// lineWithin is Line with AWS messages cut to cols columns; 0 means no limit.
+func lineWithin(err error, retry string, cols int) string {
 	if err == nil {
 		return ""
 	}
 	// line scrubs what it takes from err, but an identifier can be split
 	// across a %w boundary, so the assembled line is scrubbed again.
-	return strings.TrimSpace(scrub(line(err, retry)))
+	return strings.TrimSpace(scrub(line(err, retry, cols)))
 }
 
-func line(err error, retry string) string {
+func line(err error, retry string, cols int) string {
 	if parts := joined(err); parts != nil {
 		var lines []string
 		for _, e := range parts {
-			if l := strings.TrimSpace(oneLine(line(e, retry))); l != "" {
+			if l := strings.TrimSpace(oneLine(line(e, retry, cols))); l != "" {
 				lines = append(lines, l)
 			}
 		}
@@ -50,19 +61,19 @@ func line(err error, retry string) string {
 	case aws.ErrPolicyUnreadable:
 		return PolicyUnreadable(err) + "."
 	case aws.ErrDestinationUnverifiable:
-		return "Can't check the destination: " + Message(err, retry)
+		return "Can't check the destination: " + message(err, retry, cols)
 	}
-	if text, ok := typed(err, retry); ok {
+	if text, ok := typed(err, retry, cols); ok {
 		return text
 	}
 	if isLeaf(err) {
-		return Message(err, retry)
+		return message(err, retry, cols)
 	}
-	if text, ok := peel(err, retry); ok {
+	if text, ok := peel(err, retry, cols); ok {
 		return text
 	}
 	if IsAWS(err) {
-		return Message(err, retry)
+		return message(err, retry, cols)
 	}
 	return scrub(err.Error())
 }
@@ -89,8 +100,8 @@ func carriedSentinel(err error) error {
 
 // typed words s3m's own error types. It looks at err itself, not its chain,
 // so context wrapped around a typed error is kept by peel.
-func typed(err error, retry string) (string, bool) {
-	if o, ok := outcomeOf(err, retry); ok {
+func typed(err error, retry string, cols int) (string, bool) {
+	if o, ok := outcomeOf(err, retry, cols); ok {
 		return o.Done + " " + o.NotDone + " " + o.Next, true
 	}
 	switch e := err.(type) {
@@ -98,13 +109,13 @@ func typed(err error, retry string) (string, bool) {
 		if e.Err == nil {
 			return scrub(fmt.Sprintf("User %q is not managed by s3m (no %s tag), so nothing was changed.", e.Username, aws.ManagedTag)), true
 		}
-		return scrub(fmt.Sprintf("Could not confirm that user %q is managed by s3m, so nothing was changed: ", e.Username)) + Message(e.Err, retry), true
+		return scrub(fmt.Sprintf("Could not confirm that user %q is managed by s3m, so nothing was changed: ", e.Username)) + message(e.Err, retry, cols), true
 	case *aws.SummaryError:
 		noun := "users"
 		if e.Count == 1 {
 			noun = "user"
 		}
-		return scrub(fmt.Sprintf("%s for %d %s: ", e.What, e.Count, noun)) + Message(e.First, retry), true
+		return scrub(fmt.Sprintf("%s for %d %s: ", e.What, e.Count, noun)) + message(e.First, retry, cols), true
 	case *aws.CustomisedPolicyError:
 		return scrub(e.Error() + ". Customised policy — edit in IAM."), true
 	case *aws.ForeignPublicStatementsError:
@@ -136,22 +147,22 @@ func Partial(err error, retry string) (Outcome, bool) {
 	var bucketCreate *aws.PartialBucketCreationError
 	switch {
 	case errors.As(err, &userCreate):
-		return outcomeOf(userCreate, retry)
+		return outcomeOf(userCreate, retry, maxMessageCols)
 	case errors.As(err, &userDelete):
-		return outcomeOf(userDelete, retry)
+		return outcomeOf(userDelete, retry, maxMessageCols)
 	case errors.As(err, &bucketCreate):
-		return outcomeOf(bucketCreate, retry)
+		return outcomeOf(bucketCreate, retry, maxMessageCols)
 	}
 	return Outcome{}, false
 }
 
-func outcomeOf(err error, retry string) (Outcome, bool) {
+func outcomeOf(err error, retry string, cols int) (Outcome, bool) {
 	switch e := err.(type) {
 	case *aws.PartialUserCreationError:
 		return Outcome{
 			Title:   "User creation stopped partway",
 			Done:    scrub(fmt.Sprintf("Done: user %q was created.", e.Username)),
-			NotDone: scrub(fmt.Sprintf("Not done: %s failed. ", e.Step)) + sentence(Line(e.Err, retry)),
+			NotDone: scrub(fmt.Sprintf("Not done: %s failed. ", e.Step)) + sentence(lineWithin(e.Err, retry, cols)),
 			Next:    "Next: review the user in IAM before retrying. Creating it again will fail because it exists.",
 		}, true
 	case *aws.PartialUserDeletionError:
@@ -162,14 +173,14 @@ func outcomeOf(err error, retry string) (Outcome, bool) {
 		return Outcome{
 			Title:   "Deletion stopped partway",
 			Done:    scrub("Done: " + done + "."),
-			NotDone: scrub(fmt.Sprintf("Not done: stopped at %s. ", e.Step)) + sentence(Line(e.Err, retry)) + scrub(fmt.Sprintf(" The user %q still exists.", e.Username)),
+			NotDone: scrub(fmt.Sprintf("Not done: stopped at %s. ", e.Step)) + sentence(lineWithin(e.Err, retry, cols)) + scrub(fmt.Sprintf(" The user %q still exists.", e.Username)),
 			Next:    "Next: fix the cause, then delete the user again.",
 		}, true
 	case *aws.PartialBucketCreationError:
 		return Outcome{
 			Title:   "Bucket created partway",
 			Done:    scrub(fmt.Sprintf("Done: bucket %q was created.", e.Bucket)),
-			NotDone: "Not done: public access setup failed. " + sentence(Line(e.Err, retry)),
+			NotDone: "Not done: public access setup failed. " + sentence(lineWithin(e.Err, retry, cols)),
 			Next:    "Next: inspect the bucket's public access settings before retrying.",
 		}, true
 	}
@@ -226,7 +237,7 @@ func IsAWS(err error) bool {
 // each wrapped error with line. It fails when the wrapped text cannot be
 // found in the wrapper's text. The wrapper text is not scrubbed here: an
 // identifier can straddle the boundary, so Line scrubs the whole line.
-func peel(err error, retry string) (string, bool) {
+func peel(err error, retry string, cols int) (string, bool) {
 	var inner []error
 	switch w := err.(type) {
 	case interface{ Unwrap() error }:
@@ -252,7 +263,7 @@ func peel(err error, retry string) (string, bool) {
 			literal = dropRestated(literal)
 		}
 		b.WriteString(literal) // Line scrubs the assembled text
-		b.WriteString(line(e, retry))
+		b.WriteString(line(e, retry, cols))
 		text = text[at+len(raw):]
 		if strings.HasSuffix(b.String(), ".") {
 			text = strings.TrimPrefix(text, ".")
