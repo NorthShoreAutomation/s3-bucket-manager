@@ -357,7 +357,7 @@ func (c commandsPanel) render(base string, width, height int) string {
 		}
 		if i == c.cursor {
 			cursorLine = len(lines)
-			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+plain, inner)))
+			lines = append(lines, cursorRow(plain, inner))
 			continue
 		}
 		switch st.state {

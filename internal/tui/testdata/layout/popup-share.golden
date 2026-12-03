@@ -13,7 +13,7 @@ s3m dev                                                          demo-uploader �
 │             │ s3://demo-media-archive/clients/acme/2026-11-2_ACM_v1.zip            │             │
 │             │                                                                      │             │
 │             │ Choose how long the link should work:                                │             │
-│             │ > 1 hour                                                             │             │
+│             │ ▸ 1 hour                                                             │             │
 │             │   24 hours                                                           │             │
 │             │   7 days                                                             │             │
 │             │   Custom                                                             │             │

@@ -219,7 +219,7 @@ func (fp filePickerModel) lines(inner int) []string {
 		}
 		row := pad(middleTruncate(name, nameWidth), nameWidth) + "  " + padRight(size, 10)
 		if i == cursor {
-			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+row, width)))
+			lines = append(lines, cursorRow(row, width))
 		} else {
 			lines = append(lines, "  "+rowStyle.Render(row))
 		}

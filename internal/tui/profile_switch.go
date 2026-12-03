@@ -431,7 +431,7 @@ func (d profileDialog) render(base string, width, height int) string {
 		label := pad(middleTruncate(clean(name), nameWidth), nameWidth)
 		if i == d.cursor {
 			f.cursor = len(lines)
-			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+label+"  "+truncate(plainNote, room), inner)))
+			lines = append(lines, cursorRow(label+"  "+truncate(plainNote, room), inner))
 			continue
 		}
 		if ansi.StringWidth(plainNote) > room {

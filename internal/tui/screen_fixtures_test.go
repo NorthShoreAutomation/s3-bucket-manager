@@ -284,7 +284,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 				if !strings.Contains(plain, "Esc ") {
 					t.Fatalf("share screen has no exit action:\n%s", plain)
 				}
-				if stage == shareChoose && !strings.Contains(plain, "> Custom") {
+				if stage == shareChoose && !strings.Contains(plain, "▸ Custom") {
 					t.Fatalf("selected duration is hidden:\n%s", plain)
 				}
 			})

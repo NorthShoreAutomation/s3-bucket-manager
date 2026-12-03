@@ -271,7 +271,7 @@ func (m bucketsModel) listPanel(width int) panel {
 			cells += "  " + plain
 		}
 		if i == cursor {
-			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+cells, inner)))
+			p.lines = append(p.lines, cursorRow(cells, inner))
 			continue
 		}
 		cells = pad(middleTruncate(b.label(), nameWidth), nameWidth) + "  " + dimStyle.Render(pad(clean(b.region), regionWidth))
@@ -765,11 +765,11 @@ func (c fileColumns) row(item awsClient.BrowseItem, inner int, cursor, marked bo
 		mark = "✓ "
 	}
 	if cursor {
-		line := "▸ " + mark + pad(name, c.name) + "  " + padRight(size, c.size)
+		line := mark + pad(name, c.name) + "  " + padRight(size, c.size)
 		if c.modified > 0 {
 			line += "  " + pad(modified, c.modified)
 		}
-		return rowSelectedStyle.Render(pad(line, inner))
+		return cursorRow(line, inner)
 	}
 	// Each piece carries the row's background, so a reset inside the row
 	// does not end the tint.
@@ -943,14 +943,7 @@ func (m bucketsModel) viewUploadChooser(backdrop string) string {
 	b := m.items[m.list.cursor]
 	dw := dialogWidth(width, 56)
 	choices := []string{"From this computer", "From a URL"}
-	lines := []string{dimStyle.Render(middleTruncate(clean("To s3://"+b.name+"/"+m.browsePrefix), innerWidth(dw))), ""}
-	for i, c := range choices {
-		if i == m.uploadChoice {
-			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+c, innerWidth(dw))))
-		} else {
-			lines = append(lines, "  "+c)
-		}
-	}
+	lines := append([]string{dimStyle.Render(middleTruncate(clean("To s3://"+b.name+"/"+m.browsePrefix), innerWidth(dw))), ""}, choiceLines(choices, m.uploadChoice, innerWidth(dw))...)
 	return popupFrame{title: "Upload", size: popupSmall, body: strings.Join(lines, "\n"), cursor: -1, fit: true,
 		hints: []keyHint{{"Tab", "switch"}, {"Enter", "choose"}, {"Esc", "cancel"}}, keepLast: true}.render(backdrop, width, height)
 }
@@ -1032,11 +1025,11 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	cursorLine := 0
 	row := func(index int, dot, label, value string) string {
 		if index == m.detailCursor {
-			plain := "▸ " + ansi.Strip(dot) + " "
+			lead := ansi.Strip(dot) + " "
 			if dot == "" {
-				plain = "▸   "
+				lead = "  "
 			}
-			return rowSelectedStyle.Render(pad(plain+pad(middleTruncate(label, labelWidth), labelWidth)+"   "+ansi.Strip(value), inner))
+			return cursorRow(lead+pad(middleTruncate(label, labelWidth), labelWidth)+"   "+ansi.Strip(value), inner)
 		}
 		lead := "  "
 		if dot != "" {
@@ -1233,16 +1226,12 @@ func (m bucketsModel) assignFrame() popupFrame {
 	case len(m.availableUsers) == 0:
 		lines = append(lines, "No matching users. Clear the filter or refresh Managed users.")
 	}
-	rows := m.pickUserRows()
-	cursor, offset := viewportBounds(m.userPicker.cursor, m.userPicker.offset, len(m.availableUsers), rows)
-	for i := offset; i < min(len(m.availableUsers), offset+rows); i++ {
-		if i == cursor {
-			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+m.availableUsers[i].label(), inner)))
-			continue
-		}
-		lines = append(lines, "  "+m.availableUsers[i].label())
+	start, end := m.userPicker.window(len(m.availableUsers), m.pickUserRows())
+	shown := make([]string, 0, end-start)
+	for _, u := range m.availableUsers[start:end] {
+		shown = append(shown, u.label())
 	}
-	f.lines = lines
+	f.lines = append(lines, choiceLines(shown, m.userPicker.cursor-start, inner)...)
 	f.hints = filterHints(m.userPickerFilter)
 	if f.hints == nil {
 		f.hints = []keyHint{{"Enter", "select"}, {"/", "filter"}, {"Esc", "cancel"}}

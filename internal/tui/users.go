@@ -1193,16 +1193,14 @@ func permissionPicker(user, bucket string, current, selected model.PermissionLev
 	if current != "" {
 		lines = append(lines, "Current: "+permissionLabel(current))
 	}
-	lines = append(lines, "", "Choose the access:")
+	choices, cursor := make([]string, len(permissionLevels)), -1
 	for i, level := range permissionLevels {
-		line := fmt.Sprintf("[%d] %s: %s", i+1, permissionLabel(level), permissionHelp[level])
+		choices[i] = fmt.Sprintf("[%d] %s: %s", i+1, permissionLabel(level), permissionHelp[level])
 		if level == selected {
-			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+line, inner)))
-			continue
+			cursor = i
 		}
-		lines = append(lines, "  "+line)
 	}
-	return lines
+	return append(append(lines, "", "Choose the access:"), choiceLines(choices, cursor, inner)...)
 }
 
 // size is the area the users screens draw in, below the top bar.
@@ -1409,7 +1407,7 @@ func (m usersModel) viewList() string {
 		}
 		cells := pad(middleTruncate(u.label(), nameWidth), nameWidth) + "  " + pad(count, 7) + "  "
 		if row == m.list.cursor {
-			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+cells+u.created, inner)))
+			p.lines = append(p.lines, cursorRow(cells+u.created, inner))
 			continue
 		}
 		p.lines = append(p.lines, "  "+cells+dimStyle.Render(u.created))
@@ -1493,7 +1491,7 @@ func (m usersModel) viewDetail() string {
 		a := m.detailAccess[indices[row]]
 		cells := pad(middleTruncate(clean(a.Bucket), nameWidth), nameWidth) + "  " + permissionLabel(a.Permission)
 		if row == m.accessList.cursor {
-			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+cells, inner)))
+			p.lines = append(p.lines, cursorRow(cells, inner))
 			continue
 		}
 		p.lines = append(p.lines, "  "+cells)
@@ -1603,7 +1601,7 @@ func (m usersModel) bucketPickerLines(create bool) []string {
 		b := m.availableBuckets[indices[row]]
 		line := pad(middleTruncate(b.label(), nameWidth), nameWidth) + "  " + clean(b.region)
 		if row == m.picker.cursor {
-			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+line, inner)))
+			lines = append(lines, cursorRow(line, inner))
 			continue
 		}
 		lines = append(lines, "  "+line)
@@ -1750,7 +1748,7 @@ func (m usersModel) viewKeys() string {
 		}
 		created := key.CreateDate.Format("2006-01-02")
 		if row == m.keyList.cursor {
-			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+pad(id, idWidth)+"  "+pad(ansi.Strip(stateDot(state))+" "+status, 10)+"  "+created, inner)))
+			p.lines = append(p.lines, cursorRow(pad(id, idWidth)+"  "+pad(ansi.Strip(stateDot(state))+" "+status, 10)+"  "+created, inner))
 			continue
 		}
 		p.lines = append(p.lines, "  "+pad(id, idWidth)+"  "+stateDot(state)+" "+pad(status, 8)+"  "+dimStyle.Render(created))

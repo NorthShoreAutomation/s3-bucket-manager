@@ -560,7 +560,7 @@ func TestShareChoiceStaysInViewOnASmallTerminal(t *testing.T) {
 	for range 3 {
 		step(&a, key("j"))
 	}
-	if !strings.Contains(ansi.Strip(a.View()), "> Custom") {
+	if !strings.Contains(ansi.Strip(a.View()), "▸ Custom") {
 		t.Fatalf("the chosen duration scrolled out of view:\n%s", ansi.Strip(a.View()))
 	}
 }

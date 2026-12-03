@@ -205,6 +205,27 @@ func (p panel) bottomBorder(width int) string {
 	return p.border().Render("╰─") + middle + p.border().Render(strings.Repeat("─", fill)+"─╯")
 }
 
+// cursorRow is the row under the cursor: "▸ " then plain, highlighted
+// across inner columns. plain carries no styles of its own.
+func cursorRow(plain string, inner int) string {
+	return rowSelectedStyle.Render(pad("▸ "+plain, inner))
+}
+
+// choiceLines is a pick list: every item indented past the cursor column,
+// the one at cursor (an index into items) highlighted. Line i is item i,
+// so the cursor's line in the result is cursor.
+func choiceLines(items []string, cursor, inner int) []string {
+	lines := make([]string, len(items))
+	for i, item := range items {
+		if i == cursor {
+			lines[i] = cursorRow(item, inner)
+			continue
+		}
+		lines[i] = "  " + item
+	}
+	return lines
+}
+
 // centre indents s to sit in the middle of width columns.
 func centre(s string, width int) string {
 	return strings.Repeat(" ", max(0, (width-ansi.StringWidth(s))/2)) + s

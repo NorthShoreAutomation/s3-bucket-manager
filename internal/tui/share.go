@@ -324,18 +324,11 @@ func (m shareModel) frame(width, height int) popupFrame {
 	copyStatus := clean(m.copyStatus)
 	f := popupFrame{title: "Share link", size: popupMedium, keepLast: true, cursor: -1}
 	var body string
+	var choices []string // the durations to pick from, under the body
 	switch m.stage {
 	case shareChoose:
-		choices := []string{"1 hour", "24 hours", "7 days", "Custom"}
-		var lines []string
-		for i, choice := range choices {
-			if i == m.choice {
-				lines = append(lines, rowSelectedStyle.Render(pad("> "+choice, inner)))
-				continue
-			}
-			lines = append(lines, "  "+choice)
-		}
-		body = "File:\n" + path + "\n\nChoose how long the link should work:\n" + strings.Join(lines, "\n")
+		choices = choiceLines([]string{"1 hour", "24 hours", "7 days", "Custom"}, m.choice, inner)
+		body = "File:\n" + path + "\n\nChoose how long the link should work:"
 		f.hints = []keyHint{{"↑/↓", "choose"}, {"Enter", "review"}, {"Esc", "cancel"}}
 	case shareCustom:
 		body = "File:\n" + path + "\n\nDuration: " + m.customInput.View() + "\nUse a whole number of minutes, hours, or days. Range: 1m to 7d."
@@ -382,13 +375,10 @@ func (m shareModel) frame(width, height int) popupFrame {
 		f.hints = discardHints
 	}
 	f.lines = wrap(body, inner)
-	if m.stage == shareChoose {
+	if choices != nil {
 		// Keep the chosen duration in view on a short terminal.
-		for i, line := range f.lines {
-			if strings.Contains(line, "> ") {
-				f.cursor = i
-			}
-		}
+		f.cursor = len(f.lines) + m.choice
+		f.lines = append(f.lines, choices...)
 	}
 	return f
 }
