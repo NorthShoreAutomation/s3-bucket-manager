@@ -729,3 +729,35 @@ func TestSubfolderUploadProbeIgnoresBucketLevelDownload(t *testing.T) {
 		t.Fatalf("sub/ upload = %v, want unknown", e.state)
 	}
 }
+
+// selectedAccessRow is the Access tab row the cursor is on.
+func selectedAccessRow(t *testing.T, a App) string {
+	t.Helper()
+	for _, line := range strings.Split(ansi.Strip(a.View()), "\n") {
+		if strings.Contains(line, "▸") {
+			return line
+		}
+	}
+	t.Fatalf("no selected row:\n%s", ansi.Strip(a.View()))
+	return ""
+}
+
+// Granting a user access from a folder row keeps the cursor on that folder:
+// the new user does not pull it into the users.
+func TestAccessUpdateKeepsTheCursorOnItsFolderRow(t *testing.T) {
+	a := layoutApp(120, 35)
+	a.buckets.clearError("users")
+	a.buckets.items[0].policyKnown = true
+	a.buckets.bucketUsers = []bucketUserItem{{username: "alice", permission: model.PermRead}}
+	step(&a, tea.KeyMsg{Type: tea.KeyTab})
+	step(&a, key("j"))
+	step(&a, key("j"))
+	if row := selectedAccessRow(t, a); !strings.Contains(row, "public/") {
+		t.Fatalf("cursor not on the public/ row: %q", row)
+	}
+	step(&a, bucketAccessUpdatedMsg{bucket: "demo-media-archive", message: "Applied", users: []model.UserPermission{
+		{Username: "alice", Permission: model.PermRead}, {Username: "bob", Permission: model.PermReadWrite}}})
+	if row := selectedAccessRow(t, a); !strings.Contains(row, "public/") {
+		t.Fatalf("cursor left the public/ row after the update: %q", row)
+	}
+}

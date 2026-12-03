@@ -767,14 +767,11 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		if msg.bucket != m.currentBucketName() {
 			return m, nil
 		}
-		m.bucketUsers = userPermsToItems(msg.users)
+		m.setBucketUsers(userPermsToItems(msg.users))
 		m.clearError("access", "picker", "users", "other")
 		m.detailMessage = msg.message
 		m.loading = false
 		m.mutationPending = false
-		if m.detailCursor > len(m.bucketUsers) {
-			m.detailCursor = max(0, len(m.bucketUsers))
-		}
 		return m, nil
 
 	case folderDeleteProgressMsg:
@@ -1069,6 +1066,29 @@ func (m bucketsModel) cursorSection() string {
 		return "users"
 	}
 	return "prefixes"
+}
+
+// setBucketUsers replaces the users with access, keeping the Access cursor
+// on the same row: the bucket, the same folder, or the same user. A removed
+// user leaves the cursor on the row that took its place.
+func (m *bucketsModel) setBucketUsers(users []bucketUserItem) {
+	section, user, prefix := m.cursorSection(), m.userIndex(), m.prefixIndex()
+	focused := ""
+	if section == "users" {
+		focused = m.bucketUsers[user].username
+	}
+	m.bucketUsers = users
+	switch section {
+	case "prefixes":
+		m.detailCursor = 1 + len(users) + prefix
+	case "users":
+		m.detailCursor = min(m.detailCursor, len(users))
+		for i, u := range users {
+			if u.username == focused {
+				m.detailCursor = 1 + i
+			}
+		}
+	}
 }
 
 // userIndex returns the index into bucketUsers for the current cursor position.
