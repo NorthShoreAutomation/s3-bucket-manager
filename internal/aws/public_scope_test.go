@@ -90,6 +90,11 @@ func TestPublicRefusesForeignPublicStatements(t *testing.T) {
 		"s3m sid, cond":   `{"Sid":"s3m-public-other","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket/other/*","Condition":{"Bool":{"aws:SecureTransport":"true"}}}`,
 		"not principal":   `{"Sid":"Everyone","Effect":"Allow","NotPrincipal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket/*"}`,
 		"same sid, wider": `{"Sid":"s3m-public-folder","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket/*"}`,
+		// Grants an older s3m wrote for prefixes it now refuses. Their
+		// resources match their Sids, but they are no longer s3m's own.
+		"legacy wildcard":     `{"Sid":"s3m-public-*","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket/**"}`,
+		"legacy wildcard dir": `{"Sid":"s3m-public-*","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket/*/*"}`,
+		"legacy variable":     `{"Sid":"s3m-public-${aws:username}","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket/${aws:username}/*"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			before := policyWith(privateGrant, foreign)
