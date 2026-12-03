@@ -17,7 +17,7 @@ func openRegularFile(path string) (*os.File, os.FileInfo, error) {
 		f.Close()
 		return nil, nil, err
 	}
-	if !info.Mode().IsRegular() {
+	if refusedFileMode(info.Mode()) {
 		f.Close()
 		return nil, nil, errNotRegular(path)
 	}

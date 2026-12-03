@@ -66,7 +66,7 @@ func (fp filePickerModel) loadDir() filePickerModel {
 				item.isDir, item.size = target.IsDir(), target.Size()
 			}
 		}
-		item.special = !item.broken && !info.IsDir() && !info.Mode().IsRegular()
+		item.special = !item.broken && !info.IsDir() && refusedFileMode(info.Mode())
 		if !info.ModTime().IsZero() {
 			item.modTime = info.ModTime().Format("2006-01-02 15:04")
 		}
