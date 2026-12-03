@@ -38,7 +38,7 @@ func noticeLines(title string, lines []string, width int, key string) []string {
 		if i == 0 {
 			style = errorStyle
 		}
-		for _, row := range strings.Split(wrapWords(line, innerWidth(width)), "\n") {
+		for _, row := range wrap(line, innerWidth(width)) {
 			p.lines = append(p.lines, style.Render(row))
 		}
 	}
@@ -46,11 +46,6 @@ func noticeLines(title string, lines []string, width int, key string) []string {
 		p.hints = []keyHint{{key, "details"}}
 	}
 	return p.box(width)
-}
-
-// wrapWords wraps at word boundaries and breaks words longer than width.
-func wrapWords(s string, width int) string {
-	return ansi.Hardwrap(ansi.Wordwrap(s, width, ""), width, true)
 }
 
 // isDenial reports whether err is a permission denial.

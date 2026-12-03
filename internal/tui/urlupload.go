@@ -464,7 +464,7 @@ func (m urlUploadModel) frame(width, _ int) popupFrame {
 		default:
 			f.hints = []keyHint{{"Enter", "upload"}, {"r", "rename"}, {"Esc", "back"}}
 		}
-		lines = strings.Split(wrapPopupText(body, inner), "\n")
+		lines = wrap(body, inner)
 	case urlUploadPhaseProgress:
 		f.steps, f.title = 0, "Uploading from URL"
 		if m.cancelling {

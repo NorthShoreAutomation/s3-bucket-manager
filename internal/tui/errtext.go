@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"strings"
-
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
@@ -77,7 +75,7 @@ func errorLines(err error, means string, width int, key string) []string {
 		return denialNotice(err, means, width, key)
 	}
 	var out []string
-	for _, line := range strings.Split(wrapPopupText("Error: "+clean(shownLine(err)), width), "\n") {
+	for _, line := range wrap("Error: "+clean(shownLine(err)), width) {
 		out = append(out, errorStyle.Render(line))
 	}
 	if hasDetails(err) {

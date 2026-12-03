@@ -99,9 +99,7 @@ func (c confirmSpec) hints() []keyHint {
 // frame is the confirmation popup, with extra (status and notices) under
 // the body.
 func (c confirmSpec) frame(f confirmField, width, preferred, offset int, extra string) popupFrame {
-	// Wrap at word boundaries so names and paths break cleanly.
-	body := wrapWords(c.body(f)+extra, innerWidth(dialogWidth(width, preferred)))
-	return popupFrame{title: c.title, size: dialogSize(preferred), body: body, hints: c.hints(), offset: offset, cursor: -1, fit: true}
+	return popupFrame{title: c.title, size: dialogSize(preferred), body: c.body(f) + extra, hints: c.hints(), offset: offset, cursor: -1, fit: true}
 }
 
 // render draws the confirmation over base.

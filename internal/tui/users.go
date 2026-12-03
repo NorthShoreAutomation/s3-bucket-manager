@@ -1786,10 +1786,10 @@ func (m usersModel) credentialsFrame() popupFrame {
 	}
 	lines = append(lines, errorLines(m.creds.saveErr, "", inner, m.detailsKey())...)
 	if m.creds.message != "" {
-		lines = append(lines, strings.Split(wrapPopupText(successStyle.Render(clean(m.creds.message)), inner), "\n")...)
+		lines = append(lines, wrap(successStyle.Render(clean(m.creds.message)), inner)...)
 	}
 	if m.creds.saved {
-		lines = append(lines, strings.Split(wrapPopupText("Saved: "+clean(m.creds.savePath), inner), "\n")...)
+		lines = append(lines, wrap("Saved: "+clean(m.creds.savePath), inner)...)
 	}
 	f := popupFrame{title: "New credentials", size: popupMedium, tone: popupWarn, keepLast: true, cursor: -1, offset: m.dialogOffset,
 		hints: []keyHint{{"v", "reveal"}, {"c", "copy"}, {"s", "save"}, {"a", "captured"}, {"Enter", "done"}}}
@@ -1809,7 +1809,7 @@ func (m usersModel) credentialsFrame() popupFrame {
 			f.hints = discardHints
 		}
 	case !m.creds.saved:
-		lines = append(lines, strings.Split(wrapPopupText("Save destination: "+clean(m.creds.savePath), inner), "\n")...)
+		lines = append(lines, wrap("Save destination: "+clean(m.creds.savePath), inner)...)
 	}
 	if m.creds.warned && !m.creds.confirmExit && !m.creds.editingPath {
 		f.status = warningStyle.Render(secretGoneWarning + " Press Enter to close.")

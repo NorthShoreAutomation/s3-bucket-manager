@@ -177,7 +177,7 @@ func detailLines(blocks []detailBlock, width int, styled bool) []string {
 	}
 	wrapIndented := func(text, first, rest string) []string {
 		var out []string
-		for i, line := range strings.Split(wrapWords(text, max(1, width-ansi.StringWidth(first))), "\n") {
+		for i, line := range wrap(text, max(1, width-ansi.StringWidth(first))) {
 			if i == 0 {
 				out = append(out, first+line)
 			} else {
