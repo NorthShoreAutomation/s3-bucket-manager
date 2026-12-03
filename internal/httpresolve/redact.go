@@ -22,7 +22,7 @@ func RedactURL(rawURL string) string {
 		return "(unparseable URL)"
 	}
 	path := u.EscapedPath()
-	if (isWeTransferHost(u.Host) || isWeTransferShortHost(u.Host)) && strings.Trim(path, "/") != "" {
+	if IsWeTransferLink(u.Host) && strings.Trim(path, "/") != "" {
 		path = "/…"
 		if strings.HasPrefix(u.Path, "/downloads/") {
 			path = "/downloads/…"
@@ -33,13 +33,4 @@ func RedactURL(rawURL string) string {
 		out += "?…"
 	}
 	return safetext.Clean(out)
-}
-
-// isWeTransferShortHost reports whether host is WeTransfer's link
-// shortener, whose whole path is the secret.
-func isWeTransferShortHost(host string) bool {
-	if i := strings.IndexByte(host, ':'); i != -1 {
-		host = host[:i]
-	}
-	return host == "we.tl"
 }

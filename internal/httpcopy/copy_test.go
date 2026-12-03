@@ -529,3 +529,36 @@ func TestRun_keepsPersianNameWithZWNJ(t *testing.T) {
 		}
 	}
 }
+
+// TestRun_weTransferShortLinkTokenIsNotAKey checks that a we.tl short
+// link's token, which is the whole secret, never becomes the object key.
+// The name must come from the response or from the user.
+func TestRun_weTransferShortLinkTokenIsNotAKey(t *testing.T) {
+	for _, src := range []string{"https://we.tl/t-SecretToken", "https://WE.TL/t-SecretToken", "https://we.tl./t-SecretToken"} {
+		for _, key := range []string{"", "in/"} {
+			t.Run(src+" key="+key, func(t *testing.T) {
+				up := &fakeUploader{}
+				rt := roundTripFunc(func(*http.Request) (*http.Response, error) {
+					return makeResponse(http.StatusOK, "x", nil), nil
+				})
+				_, err := Run(context.Background(), up, Options{URL: src, Bucket: "b", Key: key, HTTPClient: &http.Client{Transport: rt}})
+				if err == nil || !strings.Contains(err.Error(), "source has no filename") {
+					t.Fatalf("err = %v, want the no-filename error (key %q)", err, up.key)
+				}
+				if strings.Contains(err.Error(), "SecretToken") || up.called {
+					t.Fatalf("token leaked: err = %v, uploaded = %v", err, up.called)
+				}
+			})
+		}
+	}
+	// The response's file name, or an explicit key, still works.
+	up := &fakeUploader{}
+	rt := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		h := http.Header{}
+		h.Set("Content-Disposition", `attachment; filename="photos.zip"`)
+		return makeResponse(http.StatusOK, "x", h), nil
+	})
+	if _, err := Run(context.Background(), up, Options{URL: "https://we.tl/t-SecretToken", Bucket: "b", Key: "in/", HTTPClient: &http.Client{Transport: rt}}); err != nil || up.key != "in/photos.zip" {
+		t.Fatalf("err = %v, key = %q, want in/photos.zip", err, up.key)
+	}
+}

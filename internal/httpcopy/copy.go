@@ -101,7 +101,8 @@ func defaultClient(opt Options) *http.Client {
 // Key derivation (in precedence order when opt.Key is empty or ends with "/"):
 //  1. Content-Disposition filename parameter from the direct HTTP response.
 //  2. Fallback filename returned by the WeTransfer resolver (<transfer_id>.zip).
-//  3. Last path segment of the direct URL.
+//  3. Last path segment of the direct URL, unless it is a WeTransfer link
+//     (we.tl or an unresolved wetransfer.com URL), whose path is a secret.
 //
 // The resolved key is always sanitized by stripping any leading "/".
 // If the upload itself fails, the resolved key is returned with the error.
@@ -281,7 +282,8 @@ func unsafeName(name string) bool {
 // Precedence when opt.Key is empty or ends with "/":
 //  1. Content-Disposition filename (authoritative source on the actual file).
 //  2. WeTransfer resolver fallback (<transfer_id>.zip).
-//  3. Last path segment of the direct URL.
+//  3. Last path segment of the direct URL, unless it is a WeTransfer link
+//     (we.tl or an unresolved wetransfer.com URL), whose path is a secret.
 //
 // The base is then appended to the opt.Key prefix and the result is sanitized
 // by stripping any leading "/". A derived name holding a control,
@@ -296,7 +298,7 @@ func deriveKey(optKey, contentDisposition, resolverFilename, directURL string) (
 	if base == "" {
 		base = resolverFilename
 	}
-	if base == "" {
+	if base == "" && !weTransferLink(directURL) {
 		base = lastPathSegment(directURL)
 	}
 
@@ -330,6 +332,13 @@ func filenameFromContentDisposition(header string) string {
 		return ""
 	}
 	return base
+}
+
+// weTransferLink reports whether rawURL is on a host whose path is a
+// WeTransfer secret (httpresolve.IsWeTransferLink).
+func weTransferLink(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	return err != nil || httpresolve.IsWeTransferLink(u.Host)
 }
 
 // lastPathSegment returns the final non-empty path segment of rawURL, or
