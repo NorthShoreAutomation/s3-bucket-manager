@@ -2,7 +2,6 @@ package tui
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -382,22 +381,15 @@ func (m shareModel) frame(width, height int) popupFrame {
 
 func describeShareDuration(duration time.Duration) string {
 	if duration%(24*time.Hour) == 0 {
-		return shareUnit(duration/(24*time.Hour), "day")
+		return plural(duration/(24*time.Hour), "day")
 	}
 	if duration%time.Hour == 0 {
-		return shareUnit(duration/time.Hour, "hour")
+		return plural(duration/time.Hour, "hour")
 	}
 	if duration%time.Minute == 0 {
-		return shareUnit(duration/time.Minute, "minute")
+		return plural(duration/time.Minute, "minute")
 	}
 	return duration.String()
-}
-
-func shareUnit(count time.Duration, unit string) string {
-	if count == 1 {
-		return fmt.Sprintf("1 %s", unit)
-	}
-	return fmt.Sprintf("%d %ss", count, unit)
 }
 
 func formatShareTime(value time.Time) string {

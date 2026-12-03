@@ -1872,19 +1872,12 @@ func (m bucketsModel) selectedBrowseCounts() (files, folders int) {
 func describeBrowseSelection(files, folders int) string {
 	parts := make([]string, 0, 2)
 	if files > 0 {
-		parts = append(parts, fmt.Sprintf("%d file%s", files, pluralSuffix(files)))
+		parts = append(parts, plural(files, "file"))
 	}
 	if folders > 0 {
-		parts = append(parts, fmt.Sprintf("%d folder%s", folders, pluralSuffix(folders)))
+		parts = append(parts, plural(folders, "folder"))
 	}
 	return strings.Join(parts, " and ")
-}
-
-func pluralSuffix(n int) string {
-	if n == 1 {
-		return ""
-	}
-	return "s"
 }
 
 func (m bucketsModel) updateDeleteSelection(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {

@@ -60,11 +60,17 @@ func (m bucketsModel) filterView(count, total int) string {
 	return fmt.Sprintf("Filter: %s  (%d of %d)", value, count, total)
 }
 
-func plural(n int, word string) string {
+// plural is n and word, with an "s" unless n is 1: "1 item", "3 items".
+func plural[N ~int | ~int64](n N, word string) string {
+	return fmt.Sprintf("%d %s", n, pluralNoun(n, word))
+}
+
+// pluralNoun is word with an "s" unless n is 1, for a count shown apart.
+func pluralNoun[N ~int | ~int64](n N, word string) string {
 	if n == 1 {
-		return "1 " + word
+		return word
 	}
-	return fmt.Sprintf("%d %ss", n, word)
+	return word + "s"
 }
 
 // --- Dispatch ---
@@ -544,7 +550,7 @@ func (m bucketsModel) confirmSpec() confirmSpec {
 			"Deletes the bucket and all object versions. This cannot be undone."}}
 	case bucketDetailDeleteFolder:
 		lines := []string{
-			"Delete " + formatCount(m.folderDeleteCnt) + " current " + pluralWord(m.folderDeleteCnt, "object") + " under:",
+			"Delete " + formatCount(m.folderDeleteCnt) + " current " + pluralNoun(m.folderDeleteCnt, "object") + " under:",
 			"  " + clean("s3://"+bucket+"/"+m.folderDeleteKey),
 			"Previous versions may remain. Deletion cannot be undone here."}
 		if !m.folderDeleteKnown {
@@ -1377,12 +1383,4 @@ func (m bucketsModel) filesWidth() int {
 		return width - infoWidth(width)
 	}
 	return width
-}
-
-// pluralWord is word or word+"s" for n.
-func pluralWord(n int64, word string) string {
-	if n == 1 {
-		return word
-	}
-	return word + "s"
 }
