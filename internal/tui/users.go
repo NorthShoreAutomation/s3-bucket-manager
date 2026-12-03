@@ -91,7 +91,8 @@ type usersResultMsg struct {
 	keys     []model.AccessKey
 	key      *model.AccessKey
 	message  string
-	count    int // users updated, for "refresh"
+	count    int    // users updated, for "refresh"
+	notes    string // sentences added to the result line, for "refresh"
 	err      error
 }
 
@@ -583,11 +584,21 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		}
 		m.mutation.finish()
 		m.mode = usersList
-		if r.err != nil {
-			m.setMessageError(fmt.Sprintf("Refreshed %s, then stopped: ", plural(r.count, "user")), r.err)
-			return m, nil
+		switch {
+		case r.err != nil && errors.Is(r.err, context.Canceled):
+			// The policies written before the cancel stay written.
+			m.setMessageError("", reword(fmt.Sprintf("Refresh cancelled after updating %s.", plural(r.count, "user"))+r.notes, r.err))
+		case r.err != nil:
+			// The error already says how many were updated and skipped.
+			m.setMessageError("", reword(shownLine(r.err)+r.notes, r.err))
+			if isDenial(r.err) {
+				// A denial shows as a notice of its own, without the
+				// rewording; the notes go in it as its last sentences.
+				m.message = strings.TrimSpace(r.notes)
+			}
+		default:
+			m.setMessage(r.message + r.notes)
 		}
-		m.setMessage(r.message)
 		return m, nil
 	case resultDelete:
 		if !m.mutation.current(r.id) {
@@ -828,11 +839,36 @@ func (m usersModel) updateRefreshPolicies(msg tea.KeyMsg) (usersModel, tea.Cmd) 
 	return m, func() tea.Msg {
 		res, err := client.RefreshManagedPolicies(ctx)
 		msg := fmt.Sprintf("Refreshed s3m policies for %s.", plural(res.Updated, "managed user"))
-		if n := len(res.Customised); n > 0 {
-			msg += fmt.Sprintf(" Skipped %s with customised policies (edit in IAM).", plural(n, "user"))
-		}
-		return usersResultMsg{id: id, kind: resultRefresh, count: res.Updated, message: msg, err: err}
+		return usersResultMsg{id: id, kind: resultRefresh, count: res.Updated, message: msg, notes: refreshNotes(res), err: err}
 	}
+}
+
+// refreshNotes are the sentences a refresh adds to its result line: users
+// left alone for their customised policies, and users whose policy left
+// out self-read, or "".
+func refreshNotes(res awsClient.RefreshResult) string {
+	var notes string
+	if n := len(res.Customised); n > 0 {
+		notes += fmt.Sprintf(" Skipped %s with customised policies (edit in IAM).", plural(n, "user"))
+	}
+	if len(res.SelfReadOmitted) > 0 {
+		notes += " Self-read left out for " + quoteNames(res.SelfReadOmitted) + ": " + awsClient.SelfReadOmittedNote
+	}
+	return notes
+}
+
+// quoteNames lists up to five names, quoted, and counts the rest.
+func quoteNames(names []string) string {
+	shown := names[:min(5, len(names))]
+	quoted := make([]string, len(shown))
+	for i, n := range shown {
+		quoted[i] = fmt.Sprintf("%q", clean(n))
+	}
+	out := strings.Join(quoted, ", ")
+	if rest := len(names) - len(shown); rest > 0 {
+		out += fmt.Sprintf(" and %d more", rest)
+	}
+	return out
 }
 
 // updateConfirmDelete deletes the user once their name is typed.
@@ -1335,7 +1371,8 @@ func (m usersModel) listRows() int {
 func (m usersModel) listChrome(width int) panel {
 	p := panel{tabs: []string{"Managed users"}, keepLast: true, status: m.messageStatus()}
 	if len(m.items) > 0 || m.messageErr() == nil {
-		p.notice = denialNotice(m.listErr(), "", innerWidth(width), m.detailsKey())
+		// A message next to a denial (a refresh's notes) goes in the notice.
+		p.notice = denialNotice(m.listErr(), clean(m.message), innerWidth(width), m.detailsKey())
 	}
 	return p
 }

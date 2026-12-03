@@ -22,6 +22,7 @@ type fakeIAM struct {
 	keys    []iamtypes.AccessKeyMetadata // ListAccessKeys
 	putErr  error                        // PutUserPolicy fails with it
 	putFunc func(context.Context) error  // or, when set, with what it returns
+	putUser func(user string) error      // or, when set, with what it returns for the user
 
 	mu               sync.Mutex
 	puts             []string // users PutUserPolicy was called for
@@ -51,6 +52,12 @@ func (f *fakeIAM) PutUserPolicy(ctx context.Context, in *iam.PutUserPolicyInput,
 	f.mu.Lock()
 	f.puts = append(f.puts, sdkaws.ToString(in.UserName))
 	f.mu.Unlock()
+	if f.putUser != nil {
+		if err := f.putUser(sdkaws.ToString(in.UserName)); err != nil {
+			return nil, err
+		}
+		return &iam.PutUserPolicyOutput{}, nil
+	}
 	if f.putFunc != nil {
 		return nil, f.putFunc(ctx)
 	}
