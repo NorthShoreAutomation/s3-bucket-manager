@@ -128,6 +128,14 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	if k, ok := msg.(tea.KeyMsg); ok {
+		// Keys go to the overlay render draws on top: popup, quit prompt,
+		// commands, then profiles.
+		if a.popup != nil && k.String() != "ctrl+c" {
+			if !a.popup.update(k) {
+				a.popup = nil
+			}
+			return a, nil
+		}
 		if a.quitPrompt {
 			a.quitPrompt = false
 			if k.String() == "y" {
@@ -136,16 +144,6 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, cmd
 			}
 			return a, nil
-		}
-		if a.popup != nil && k.String() != "ctrl+c" {
-			if !a.popup.update(k) {
-				a.popup = nil
-			}
-			return a, nil
-		}
-		if a.profiles != nil && k.String() != "ctrl+c" {
-			next, cmd, _ := a.updateProfiles(k)
-			return next, cmd
 		}
 		if a.commands != nil && k.String() != "ctrl+c" {
 			run, open, denied := a.commands.update(k)
@@ -160,6 +158,10 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a.handle(keyMsgFor(run.press))
 			}
 			return a, nil
+		}
+		if a.profiles != nil && k.String() != "ctrl+c" {
+			next, cmd, _ := a.updateProfiles(k)
+			return next, cmd
 		}
 		if k.String() == "ctrl+c" && a.operationActive() {
 			cmd := a.cancelOperation()

@@ -153,3 +153,38 @@ func TestSuccessfulLoadMarksTheSessionStarted(t *testing.T) {
 		t.Fatal("a successful listing did not mark the session started")
 	}
 }
+
+// A bulk delete that fails after q asked to quit shows its popup over the
+// quit prompt, so the next keys go to the popup that is drawn, not to the
+// hidden prompt.
+func TestPopupOverQuitPromptTakesTheKeys(t *testing.T) {
+	a := layoutApp(100, 30)
+	a.buckets.bulkDeleting = true
+	step(&a, folderDeleteProgressMsg{deleted: 1200})
+	step(&a, key("q"))
+	if !a.quitPrompt {
+		t.Fatal("q during a delete did not ask to quit")
+	}
+	step(&a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
+	if a.popup == nil {
+		t.Fatal("no popup for the stopped delete")
+	}
+	if !strings.Contains(ansi.Strip(a.View()), "Deletion stopped partway") {
+		t.Fatalf("popup not drawn:\n%s", ansi.Strip(a.View()))
+	}
+	step(&a, key("!"))
+	if a.popup == nil || a.popup.details == nil {
+		t.Fatalf("! did not open the drawn popup's details (popup %v, quit prompt %v)", a.popup != nil, a.quitPrompt)
+	}
+	step(&a, key("esc"))
+	step(&a, key("enter"))
+	if a.popup != nil {
+		t.Fatal("Enter did not close the popup")
+	}
+	if !a.quitPrompt {
+		t.Fatal("the quit prompt was lost behind the popup")
+	}
+	if !strings.Contains(ansi.Strip(a.View()), "Cancel task and quit?") {
+		t.Fatalf("quit prompt not drawn after the popup closed:\n%s", ansi.Strip(a.View()))
+	}
+}
