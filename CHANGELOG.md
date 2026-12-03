@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- Upload and New folder no longer show as "not permitted" in a folder where another policy denies reads but allows writes. The upload check is refused there for the read, so s3m now confirms reads before calling a refusal a denial; when it can't, Upload stays unknown and works or fails on first use. Fixes #113.
 
 ## [1.0.0] - 2026-12-03
 ### Added
