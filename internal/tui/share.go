@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -62,8 +61,8 @@ type shareModel struct {
 	// downloadDenied is set when these credentials are known not to be
 	// permitted to download here: a link they sign would not work.
 	downloadDenied bool
-	request        latest
-	cancel         context.CancelFunc
+	// request is the prepare or generate call on its way.
+	request task
 	// discard asks before Esc drops a typed custom duration.
 	discard discardPrompt
 }
@@ -92,10 +91,7 @@ func (m shareModel) Update(msg tea.Msg) (shareModel, tea.Cmd) {
 		if !m.request.current(typed.request) || m.stage != sharePreparing {
 			return m, nil
 		}
-		if m.cancel != nil {
-			m.cancel()
-		}
-		m.cancel = nil
+		m.request.finish()
 		if typed.err != nil {
 			m.err = typed.err
 			m.stage = shareReview
@@ -116,10 +112,7 @@ func (m shareModel) Update(msg tea.Msg) (shareModel, tea.Cmd) {
 		if !m.request.current(typed.request) || m.stage != shareGenerating {
 			return m, nil
 		}
-		if m.cancel != nil {
-			m.cancel()
-		}
-		m.cancel = nil
+		m.request.finish()
 		if typed.err != nil {
 			if errors.Is(typed.err, awsClient.ErrPresignedDurationNeedsConfirmation) {
 				return m.beginPrepare()
@@ -265,12 +258,7 @@ func (m *shareModel) scrollBody(pressed string) {
 }
 
 func (m shareModel) beginPrepare() (shareModel, tea.Cmd) {
-	if m.cancel != nil {
-		m.cancel()
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	m.cancel = cancel
-	request := m.request.next()
+	ctx, request := m.request.start()
 	m.stage = sharePreparing
 	m.plan = nil
 	m.err = nil
@@ -283,9 +271,7 @@ func (m shareModel) beginPrepare() (shareModel, tea.Cmd) {
 }
 
 func (m shareModel) beginGenerate(acceptShorter bool) (shareModel, tea.Cmd) {
-	ctx, cancel := context.WithCancel(context.Background())
-	m.cancel = cancel
-	request := m.request.next()
+	ctx, request := m.request.start()
 	m.stage = shareGenerating
 	m.bodyOffset = 0
 	client, plan := m.client, m.plan
@@ -316,11 +302,7 @@ func (m *shareModel) copyLink() {
 }
 
 func (m shareModel) close() (shareModel, tea.Cmd) {
-	if m.cancel != nil {
-		m.cancel()
-		m.cancel = nil
-	}
-	m.request.next() // a result still on its way is dropped
+	m.request.finish() // a result still on its way is dropped
 	m.active = false
 	m.plan = nil
 	m.result = awsClient.PresignedDownload{}

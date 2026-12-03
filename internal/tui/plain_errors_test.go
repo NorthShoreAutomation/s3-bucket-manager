@@ -161,7 +161,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 
 			share := newShare(nil, "example-bucket", "example.txt", "us-west-2")
 			share.stage = shareReview
-			share, _ = share.Update(sharePreparedMsg{request: uint64(share.request), err: denied("GetObject", "s3:GetObject")})
+			share, _ = share.Update(sharePreparedMsg{request: share.request.id, err: denied("GetObject", "s3:GetObject")})
 			share.stage = shareReview
 			a.buckets.share = &share
 			assertNoRawIdentifiers(t, a.View())
