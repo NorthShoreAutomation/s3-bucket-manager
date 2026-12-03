@@ -309,7 +309,7 @@ func prepareOverwrite(ctx context.Context, client *awsClient.Client, opts *httpc
 	switch {
 	case err == nil:
 		opts.Condition = condition // nil when absent: If-None-Match: *
-	case awsClient.Explain(err).Kind == awsClient.KindDenied:
+	case errors.Is(err, awsClient.ErrDestinationUnverifiable):
 		fmt.Fprintf(warnings, "Warning: cannot read %s to check it; replacing it without a change check.\n", safetext.Clean("s3://"+opts.Bucket+"/"+opts.Key))
 		opts.Conditional = false
 	default:
