@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Restricted credentials.** When AWS denies a call, s3m keeps working with what it can read and says what is missing, instead of failing. Fixes #89.
+- **Your access, checked up front.** Opening a bucket or folder checks what your key can do: list, download, upload, delete, share, read public settings, change public access and manage users. The Info panel shows the result. Commands you can't use are marked "not permitted" in footers and in `?`.
+- **Permission errors in plain words.** Errors appear as one line. `!` opens the details: what was denied, why, and what to ask an administrator for. Request IDs, ARNs and account IDs are never shown.
+- `o` opens a bucket by name when the key can't list buckets. `--bucket` does the same from the command line.
+- `p` switches AWS profile. The dialog checks each profile's identity, type, region and sign-in status. `credential_process` profiles are checked only when you select them.
+- `?` lists every command of the current screen.
+- The current folder's `s3://` path is shown above the file list.
+- `--no-probe` turns off the permission checks that try an action without changing anything.
+- `--allow-private-network` lets `http-copy` fetch from private addresses. This is off by default.
+
+### Changed
+- New layout: bordered panels with an Info panel beside the list, key hints in panel borders, and task dialogs as popups over the screen they came from.
+- **Keys changed.** `d` downloads, `u` uploads (from this computer or a URL), `x` deletes, `p` switches profile, and `U` opens Managed users.
+- **Confirmations by risk.** Anything that can't be undone asks you to type its name; for an access key, its last 4 characters. Changes that break access, such as deactivating a key, removing access or changing public access, ask you to type `yes`. Safe actions need only Enter. `s3m user delete` and `s3m bucket delete` also ask for the name; `--yes` still skips the prompt.
+- **Sizes and speeds use binary units** (KiB, MiB, GiB), matching the 1024-based maths. The AWS console labels the same numbers MB and GB.
+- A policy edited outside s3m is shown, never rewritten: "Customised policy — edit in IAM". A public folder whose grant was edited outside s3m shows as "Public (customised)".
+- s3m changes only IAM users tagged `s3m:managed=true`, and refuses when it can't read the tags.
+- Public folders must end with `/`. Wildcards and policy variables are refused. Making a folder public is refused while the bucket policy has other public statements. Removing the last public grant turns the public access block back on.
+- Managed users can read their own s3m policy (`iam:GetUserPolicy`), so s3m can show their access. Policy ARNs use the account's partition, which fixes GovCloud and China.
+- `http-copy` never overwrites an existing object without `--overwrite`.
+
+### Fixed
+- Access status works when `s3:GetBucketPolicy` is denied (#89).
+- Uploads are allowed when the destination can't be checked first.
+- The CLI prints each error once, in plain words.
+- Folders whose keys contain control characters can be listed, counted and deleted.
+- A hidden quit prompt no longer takes keystrokes. `!` details are no longer missing. The cursor no longer jumps after a refresh. A stray "context canceled" no longer appears after a cancel.
+- Key hints match what your permissions allow. Notices no longer hide the cursor. Dialogs fit small terminals. Long paths in dialogs break after a `/`.
+
+### Security
+- Names, keys and error text can't inject terminal escape sequences. Hidden and direction-changing characters show as visible escapes, such as `\x1b` and `\u202e`.
+- `http-copy` and URL upload refuse loopback, private, link-local and cloud metadata addresses, including after redirects and DNS rebinding.
+- Signed URLs, passwords in URLs and WeTransfer hashes are redacted from output and errors.
+- s3m never rewrites a policy it can't round-trip exactly, so an edit can't turn a Deny into an Allow or drop a Condition.
+- Saved credential files are created exclusively, with mode 0600, and never follow symlinks. `recent.json` is size-limited and validated.
+- The build toolchain is Go 1.26.11, with no reachable standard-library vulnerabilities.
+
+### Added
 - Live name filtering with `/` for buckets, current-folder files, managed users, and pickers. Escape restores the full list.
 - Temporary download links for individual files, with preset or custom durations, credential-expiry confirmation, clipboard retry, and a full-link display.
 - Guided access-key management with explicit creation, reversible deactivation, and confirmation before deleting an inactive key.
