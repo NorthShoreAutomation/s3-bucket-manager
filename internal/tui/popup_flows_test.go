@@ -578,3 +578,50 @@ func TestTransferReviewKeepsPathsOnOneLine(t *testing.T) {
 		}
 	}
 }
+
+// A source URL too long for the review wraps under the value column, so
+// "From" keeps the URL's start on its line and the URL reads whole.
+func TestURLReviewWrapsALongSourceUnderItsValue(t *testing.T) {
+	// A presigned-style link with fake values only.
+	url := "https://example-bucket.s3.us-east-1.amazonaws.com/exports/2026-11-2_ACM_v1.zip" +
+		"?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=EXAMPLEKEYID%2F20261202%2Fus-east-1%2Fs3%2Faws4_request" +
+		"&X-Amz-Date=20261202T000000Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=0000000000000000fake"
+	for _, width := range []int{80, 100, 160} {
+		a := layoutApp(width, 30)
+		urlScene(&a, url)
+		tag := "\"etag\""
+		step(&a, urlUploadResolvedMsg{ID: a.buckets.urlUpload.id, resolved: httpcopy.Resolved{URL: url, Key: "clients/acme/2026-11-2_ACM_v1.zip", BytesTotal: 56728371}, condition: &tag})
+		lines := strings.Split(ansi.Strip(a.View()), "\n")
+		from := -1
+		for i, line := range lines {
+			if strings.Contains(line, " From ") {
+				from = i
+				break
+			}
+		}
+		if from < 0 {
+			t.Fatalf("no From row at %d:\n%s", width, strings.Join(lines, "\n"))
+		}
+		at := strings.Index(lines[from], "https://")
+		if at < 0 {
+			t.Fatalf("From is alone on its line at %d: %q", width, lines[from])
+		}
+		column := ansi.StringWidth(lines[from][:at])
+		// A row's value ends at the popup's right border.
+		value := func(s string) string { s, _, _ = strings.Cut(s, "│"); return strings.TrimRight(s, " ") }
+		got := value(lines[from][at:])
+		for _, line := range lines[from+1:] {
+			if strings.Contains(line, " To ") {
+				break
+			}
+			cell := ansi.Cut(line, column, ansi.StringWidth(line))
+			if lead := ansi.Cut(line, 0, column); !strings.HasSuffix(lead, strings.Repeat(" ", 6)) {
+				t.Fatalf("continuation not under the value column at %d: %q", width, line)
+			}
+			got += value(cell)
+		}
+		if got != url {
+			t.Fatalf("URL does not read whole at %d:\ngot  %q\nwant %q", width, got, url)
+		}
+	}
+}

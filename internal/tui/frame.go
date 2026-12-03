@@ -641,20 +641,40 @@ func section(title string) string { return sectionStyle.Render(strings.ToUpper(t
 // kv is one label/value pair of a key-value block.
 type kv struct{ label, value string }
 
+// kvFit is how kvBlock fits a value too wide for its row.
+type kvFit int
+
+const (
+	// kvShorten shortens the value in the middle (losing its styles), so a
+	// path keeps its file name.
+	kvShorten kvFit = iota
+	// kvWrap wraps the value onto lines hung under the value column, at
+	// "/", "?", "&" or "=" where it can, so a URL reads whole.
+	kvWrap
+)
+
 // kvBlock renders label/value rows indented two columns, labels dim and
 // padded to a common width, values in the normal colour. With width > 0 a
-// value too wide for its row is shortened in the middle (losing its
-// styles), so a path keeps its file name.
-func kvBlock(pairs []kv, width int) []string {
+// value too wide for its row is fitted by fit (kvShorten by default).
+func kvBlock(pairs []kv, width int, fit ...kvFit) []string {
 	labelWidth := 0
 	for _, p := range pairs {
 		labelWidth = max(labelWidth, ansi.StringWidth(p.label))
 	}
 	room := max(4, width-labelWidth-5)
+	hang := strings.Repeat(" ", labelWidth+5)
 	lines := make([]string, 0, len(pairs))
 	for _, p := range pairs {
 		value := p.value
 		if width > 0 && ansi.StringWidth(value) > room {
+			if len(fit) > 0 && fit[0] == kvWrap {
+				rows := strings.Split(ansi.Wrap(value, room, "/?&="), "\n")
+				lines = append(lines, "  "+dimStyle.Render(pad(p.label, labelWidth))+"   "+rows[0])
+				for _, row := range rows[1:] {
+					lines = append(lines, hang+row)
+				}
+				continue
+			}
 			value = middleTruncate(ansi.Strip(value), room)
 		}
 		lines = append(lines, "  "+dimStyle.Render(pad(p.label, labelWidth))+"   "+value)

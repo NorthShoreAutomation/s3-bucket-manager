@@ -445,9 +445,10 @@ func (m urlUploadModel) frame(width, _ int) popupFrame {
 		if m.resolved.BytesTotal >= 0 {
 			rows = append(rows, kv{"Size", formatSize(m.resolved.BytesTotal)})
 		}
-		// The source stays whole (wrapped), so the review shows exactly
-		// what will be fetched.
-		body := strings.Join(kvBlock(rows, 0), "\n") + "\n"
+		// The source and destination stay whole, wrapped under their
+		// values, so the review shows exactly what will be fetched and
+		// where it will go.
+		body := strings.Join(kvBlock(rows, inner, kvWrap), "\n") + "\n"
 		switch {
 		case m.condition != nil:
 			body += "\n" + overwriteSpec().body(m.overwrite)
