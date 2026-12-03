@@ -2,7 +2,6 @@ package progress
 
 import (
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -27,30 +26,6 @@ func FormatRate(bps float64) string {
 		return fmt.Sprintf("%.1f KiB/s", bps/kb)
 	default:
 		return fmt.Sprintf("%.0f B/s", bps)
-	}
-}
-
-// ParseRateBytesPerSec is the inverse of FormatRate, used so the ETA
-// calculation can be driven by the displayed rate rather than a raw float.
-// Returns 0 on unparseable input or the em-dash placeholder.
-func ParseRateBytesPerSec(r string) float64 {
-	if r == "—/s" || r == "" {
-		return 0
-	}
-	var val float64
-	var unit string
-	if _, err := fmt.Sscanf(r, "%f %s", &val, &unit); err != nil {
-		return 0
-	}
-	switch unit = strings.Replace(unit, "iB", "B", 1); {
-	case strings.HasPrefix(unit, "GB"):
-		return val * (1 << 30)
-	case strings.HasPrefix(unit, "MB"):
-		return val * (1 << 20)
-	case strings.HasPrefix(unit, "KB"):
-		return val * (1 << 10)
-	default:
-		return val
 	}
 }
 

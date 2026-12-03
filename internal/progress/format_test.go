@@ -47,27 +47,3 @@ func TestFormatDuration(t *testing.T) {
 		})
 	}
 }
-
-func TestParseRateBytesPerSecRoundTrip(t *testing.T) {
-	tests := []float64{512, 2048, 5 * (1 << 20), 3 * (1 << 30)}
-	for _, bps := range tests {
-		got := ParseRateBytesPerSec(FormatRate(bps))
-		// Allow 5% slack since FormatRate truncates to 1 decimal.
-		diff := got - bps
-		if diff < 0 {
-			diff = -diff
-		}
-		if diff/bps > 0.05 {
-			t.Errorf("round-trip %v -> %q -> %v drift exceeds 5%%", bps, FormatRate(bps), got)
-		}
-	}
-}
-
-func TestParseRateBytesPerSecEmpty(t *testing.T) {
-	if ParseRateBytesPerSec("") != 0 {
-		t.Errorf("expected 0 for empty input")
-	}
-	if ParseRateBytesPerSec("—/s") != 0 {
-		t.Errorf("expected 0 for em-dash placeholder")
-	}
-}
