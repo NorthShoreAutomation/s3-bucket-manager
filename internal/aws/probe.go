@@ -111,7 +111,9 @@ func (c *Client) ProbeDownload(ctx context.Context, bucket, key, region string) 
 //
 // S3 needs read permission to evaluate If-Match, so a write-only key (PutObject
 // without GetObject) is also denied. Callers must only probe when Download is
-// known to be allowed, and otherwise leave Upload unknown.
+// known to be allowed, and otherwise leave Upload unknown. For the same
+// reason a 403 is a write denial only where reads were confirmed by a
+// request: a policy that denies reads but allows writes also gets a 403.
 //
 // A success means the server ignored If-Match and stored an empty object: the
 // probe deletes it at once (by version when one is returned) and returns
