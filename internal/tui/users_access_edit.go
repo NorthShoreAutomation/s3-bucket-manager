@@ -43,7 +43,7 @@ type accessEdit struct {
 // buckets to pick from.
 func (m *usersModel) addAccess() tea.Cmd {
 	e := accessEdit{action: editAdd, step: editPickBucket}
-	cmd := e.picker.start(*m, m.detailUser)
+	cmd := e.picker.start(*m, m.detail.user)
 	m.popup = e
 	return cmd
 }
@@ -55,7 +55,7 @@ func (e *accessEdit) goTo(step editStep) {
 }
 
 // who is whom the bucket picker picks for.
-func (e accessEdit) who(m usersModel) string { return "For " + clean(m.detailUser) }
+func (e accessEdit) who(m usersModel) string { return "For " + clean(m.detail.user) }
 
 func (e accessEdit) update(m *usersModel, msg tea.KeyMsg) (usersPopup, tea.Cmd) {
 	if e.step != editPickBucket && m.pageKey(&e.offset, msg) {
@@ -75,7 +75,7 @@ func (e accessEdit) update(m *usersModel, msg tea.KeyMsg) (usersPopup, tea.Cmd) 
 		case "esc":
 			return nil, nil
 		case "r":
-			return e, e.picker.start(*m, m.detailUser)
+			return e, e.picker.start(*m, m.detail.user)
 		}
 	case editPickPermission:
 		if msg.String() == "esc" {
@@ -87,7 +87,7 @@ func (e accessEdit) update(m *usersModel, msg tea.KeyMsg) (usersPopup, tea.Cmd) 
 		}
 		if p, ok := permissionKey(msg.String()); ok {
 			e.permission = p
-			e.access = append(copyAccessWithout(m.detailAccess, e.bucket), model.BucketAccess{Bucket: e.bucket, Permission: p})
+			e.access = append(copyAccessWithout(m.detail.items, e.bucket), model.BucketAccess{Bucket: e.bucket, Permission: p})
 			e.goTo(editReview)
 			return e, m.confirmField.start()
 		}
@@ -100,7 +100,7 @@ func (e accessEdit) update(m *usersModel, msg tea.KeyMsg) (usersPopup, tea.Cmd) 
 			return e, typed
 		}
 		ctx, id := m.mutation.start()
-		client, username, access := m.client, m.detailUser, append([]model.BucketAccess(nil), e.access...)
+		client, username, access := m.client, m.detail.user, append([]model.BucketAccess(nil), e.access...)
 		return e, func() tea.Msg {
 			written, err := client.SetUserBucketAccessReport(ctx, username, access)
 			note := ""
@@ -117,7 +117,7 @@ func (e accessEdit) update(m *usersModel, msg tea.KeyMsg) (usersPopup, tea.Cmd) 
 func (e accessEdit) applyBuckets(m *usersModel, r usersResultMsg) usersPopup {
 	if e.step == editPickBucket && e.picker.accepts(r) {
 		m.errs.set(errUserPicker, r.err)
-		e.picker.apply(r, m.detailAccess, "")
+		e.picker.apply(r, m.detail.items, "")
 	}
 	return e
 }
@@ -127,7 +127,7 @@ func (e accessEdit) applyBuckets(m *usersModel, r usersResultMsg) usersPopup {
 func (e accessEdit) confirmSpec(m usersModel) confirmSpec {
 	width, _ := m.size()
 	inner := popupInner(popupMedium, width)
-	rows := []kv{{"User", clean(m.detailUser)}, {"Bucket", clean(e.bucket)}, {"Current", permissionLabel(e.old)}}
+	rows := []kv{{"User", clean(m.detail.user)}, {"Bucket", clean(e.bucket)}, {"Current", permissionLabel(e.old)}}
 	if e.action == editRemove {
 		rows = append(rows, kv{"Requested", "Remove bucket access"})
 		return confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: kvBlock(rows, inner)}
@@ -163,7 +163,7 @@ func (e accessEdit) frame(m usersModel) popupFrame {
 		f := popupFrame{title: "Add bucket access", step: 1, steps: 2, size: popupMedium, keepLast: true, cursor: -1}
 		if e.step == editPickPermission {
 			f.step = 2
-			f.lines = permissionPicker(m.detailUser, e.bucket, "", "", inner)
+			f.lines = permissionPicker(m.detail.user, e.bucket, "", "", inner)
 			f.hints = permissionHints
 			return f
 		}
@@ -172,7 +172,7 @@ func (e accessEdit) frame(m usersModel) popupFrame {
 		return f
 	}
 	return popupFrame{title: "Change access", size: popupMedium, keepLast: true, cursor: -1, offset: e.offset,
-		lines: permissionPicker(m.detailUser, e.bucket, e.old, "", inner), hints: permissionHints}
+		lines: permissionPicker(m.detail.user, e.bucket, e.old, "", inner), hints: permissionHints}
 }
 
 func (e accessEdit) visibleError(m usersModel) error {

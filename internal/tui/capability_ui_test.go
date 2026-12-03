@@ -96,7 +96,7 @@ func TestUsersScreensHideDeniedHints(t *testing.T) {
 		}
 	}
 	setUsersMode(&a.users, usersKeys)
-	a.users.detailUser = "alice"
+	a.users.detail.user = "alice"
 	a.users.keys.known = true
 	if hints := lastLine(a.View()); strings.Contains(hints, "c create key") || strings.Contains(hints, "x delete") {
 		t.Fatalf("keys hints = %q", hints)

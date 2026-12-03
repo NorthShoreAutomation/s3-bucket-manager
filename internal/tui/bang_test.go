@@ -44,7 +44,7 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 		}, "", "DeleteUser"},
 		{"user access", func(a *App) {
 			layoutSceneNamed(t, "user-access").setup(a)
-			a.users.accessLoad = 3
+			a.users.detail.load = 3
 			step(a, usersResultMsg{id: 3, kind: "access", username: "demo-uploader", err: awstest.Denied("IAM", "GetUserPolicy", "iam:GetUserPolicy")})
 		}, "Read user access not permitted", "GetUserPolicy"},
 		{"keys", func(a *App) {
@@ -129,7 +129,7 @@ func TestBangIsTypedIntoFocusedFields(t *testing.T) {
 func TestEStillEditsOnAccessAndUsers(t *testing.T) {
 	a := sceneApp(t, "user-access", 100, 30)
 	a.users.setDetailError(awstest.Denied("IAM", "GetUserPolicy", "iam:GetUserPolicy"))
-	a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}}
+	a.users.detail.items = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}}
 	step(&a, key("e"))
 	if detailsOpen(a) || usersModeOf(a.users) != usersDetailPickPerm {
 		t.Fatalf("e on user access: mode %v, details %v", usersModeOf(a.users), detailsOpen(a))

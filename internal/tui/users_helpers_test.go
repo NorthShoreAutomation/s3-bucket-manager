@@ -182,7 +182,7 @@ func setPickerRequest(m *usersModel, id uint64) {
 	_, wizard := m.popup.(newUserWizard)
 	editPicker(m, func(p *bucketPicker) {
 		p.load = latest(id)
-		p.user = m.detailUser
+		p.user = m.detail.user
 		if wizard {
 			p.user = ""
 		}

@@ -42,9 +42,9 @@ func TestCursorStaysAboveAPinnedNotice(t *testing.T) {
 		}},
 		{"bucket access", func(a *App) string {
 			userAccessScene(a)
-			a.users.detailAccess = nil
+			a.users.detail.items = nil
 			for i := range 40 {
-				a.users.detailAccess = append(a.users.detailAccess, model.BucketAccess{Bucket: fmt.Sprintf("bucket-%02d", i), Permission: model.PermRead})
+				a.users.detail.items = append(a.users.detail.items, model.BucketAccess{Bucket: fmt.Sprintf("bucket-%02d", i), Permission: model.PermRead})
 			}
 			step(a, key("end"))
 			a.users.errs.set(errUserDetail, denied)

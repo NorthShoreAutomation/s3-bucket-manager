@@ -18,13 +18,13 @@ import (
 func usersInFlight(mode usersMode) usersModel {
 	m := newUsersModel(&awsClient.Client{IAM: &fakeIAM{}})
 	m.width, m.height = 100, 30
-	m.detailUser = "alice"
+	m.detail.user = "alice"
 	m.items = []userItem{{name: "alice"}}
-	m.detailAccess = []model.BucketAccess{{Bucket: "old-bucket", Permission: model.PermRead}}
+	m.detail.items = []model.BucketAccess{{Bucket: "old-bucket", Permission: model.PermRead}}
 	setUsersMode(&m, mode)
-	m.listLoad, m.accessLoad, m.mutation.id, m.keys.load = current, current, current, current
+	m.listLoad, m.detail.load, m.mutation.id, m.keys.load = current, current, current, current
 	setPickerRequest(&m, current)
-	m.loading, m.detailLoading, m.keys.loading, m.mutation.running = true, true, true, true
+	m.loading, m.detail.loading, m.keys.loading, m.mutation.running = true, true, true, true
 	return m
 }
 
@@ -35,7 +35,7 @@ const current, stale = 5, 4
 // of it.
 func usersState(m usersModel) string {
 	return fmt.Sprintf("mode=%d loading=%v/%v/%v/%v mutating=%v items=%v access=%v buckets=%v keys=%v picker=%v msg=%q detail=%q creds=%v",
-		usersModeOf(m), m.loading, m.detailLoading, m.keys.loading, pickerLoading(m), m.mutation.running, m.items, m.detailAccess, pickerBuckets(m), m.keys.items,
+		usersModeOf(m), m.loading, m.detail.loading, m.keys.loading, pickerLoading(m), m.mutation.running, m.items, m.detail.items, pickerBuckets(m), m.keys.items,
 		m.errs.get(errUserPicker), m.message, m.detailMessage, m.creds.username)
 }
 
@@ -54,7 +54,7 @@ func TestUsersResultsFromOldRequestsOrOtherUsersAreDropped(t *testing.T) {
 		{resultList, usersList, usersResultMsg{items: []userItem{{name: "new"}}}, false,
 			func(m usersModel) bool { return !m.loading && m.items[0].name == "new" }},
 		{resultAccess, usersDetail, usersResultMsg{access: []model.BucketAccess{{Bucket: "new-bucket", Permission: model.PermRead}}}, true,
-			func(m usersModel) bool { return !m.detailLoading && m.detailAccess[0].Bucket == "new-bucket" }},
+			func(m usersModel) bool { return !m.detail.loading && m.detail.items[0].Bucket == "new-bucket" }},
 		{resultBuckets, usersDetailPickBucket, usersResultMsg{buckets: []bucketItem{{name: "new-bucket"}}}, true,
 			func(m usersModel) bool { return len(pickerBuckets(m)) == 1 }},
 		{resultPermission, usersDetailReview, usersResultMsg{access: []model.BucketAccess{{Bucket: "new-bucket", Permission: model.PermRead}}, message: "changed"}, true,

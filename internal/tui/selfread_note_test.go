@@ -72,9 +72,9 @@ func TestUserPermissionEditShowsTheSelfReadNote(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{IAM: fake})
 	m.width, m.height = 100, 30
 	setUsersMode(&m, usersDetailReview)
-	m.detailUser = "demo-uploader"
-	m.detailKnown = true
-	m.detailAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}
+	m.detail.user = "demo-uploader"
+	m.detail.known = true
+	m.detail.items = []model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}
 	editUsersDraft(&m, func(d *usersDraft) {
 		d.action, d.bucket, d.old, d.permission = editChange, "files", model.PermRead, model.PermReadWrite
 		d.access = []model.BucketAccess{{Bucket: "files", Permission: model.PermReadWrite}}

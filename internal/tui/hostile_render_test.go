@@ -107,10 +107,10 @@ func hostilize(a *App) {
 	for i := range u.items {
 		u.items[i].name = hostile(u.items[i].name)
 	}
-	u.detailUser = hostile("user")
+	u.detail.user = hostile("user")
 	editUsersDraft(u, func(d *usersDraft) { d.deleteUser, d.bucket = hostile("user"), hostile("bucket") })
-	for i := range u.detailAccess {
-		u.detailAccess[i].Bucket = hostile(u.detailAccess[i].Bucket)
+	for i := range u.detail.items {
+		u.detail.items[i].Bucket = hostile(u.detail.items[i].Bucket)
 	}
 	for i, b := range pickerBuckets(*u) {
 		pickerBuckets(*u)[i].name = hostile(b.name)

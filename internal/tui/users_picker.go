@@ -119,7 +119,7 @@ func (m usersModel) pickerRows(p bucketPicker, who string, err error) int {
 }
 
 // pickerLoading reports whether p, or the access it adds to, is loading.
-func (m usersModel) pickerLoading(p bucketPicker) bool { return p.loading || m.detailLoading }
+func (m usersModel) pickerLoading(p bucketPicker) bool { return p.loading || m.detail.loading }
 
 // pickerLines is a bucket picker popup's body: the head, then the buckets
 // around the cursor and where the list is.

@@ -130,16 +130,12 @@ type usersModel struct {
 	// note); detailNote is the same under a user's access.
 	note, detailNote string
 	creds            credentialsModel
-	detailUser       string
-	detailAccess     []model.BucketAccess
-	accessList       listState
-	detailLoading    bool
-	detailKnown      bool
+	detail           userAccess
 	// detailMessage is the access and keys status line when it shows no error.
-	detailMessage        string
-	filter, detailFilter userFilter
-	// The latest read of each list; older results are dropped.
-	listLoad, accessLoad latest
+	detailMessage string
+	filter        userFilter
+	// listLoad is the latest read of the users; older results are dropped.
+	listLoad latest
 	// mutation is the change on its way; Esc or Ctrl+C asks to cancel it.
 	mutation   task
 	deleteUser string
@@ -151,8 +147,6 @@ type usersModel struct {
 	// the detail line (errUserDetail) and the bucket picker (errUserPicker).
 	errs    errorSet
 	errView *errorDetailsView // the open error details
-	// assignAfterLoad opens the add-bucket picker when the user's access loads.
-	assignAfterLoad bool
 }
 
 func newUsersModel(client *awsClient.Client) usersModel {
@@ -161,15 +155,6 @@ func newUsersModel(client *awsClient.Client) usersModel {
 		m.keys.sessionKeyID = client.CurrentAccessKeyID
 	}
 	return m
-}
-func (m *usersModel) resetDetailState() {
-	m.detailUser = ""
-	m.detailAccess = nil
-	m.accessList = listState{}
-	m.detailLoading = false
-	m.detailKnown = false
-	m.setDetailMessage("")
-	m.detailFilter = userFilter{}
 }
 
 // usersPopup is a dialog open over a users screen. At most one is open,
@@ -220,7 +205,7 @@ func (m usersModel) screenID() screenID {
 }
 
 func (m usersModel) ownsInput() bool {
-	return m.popup != nil || m.errView != nil || m.mutation.running || m.filter.active || m.detailFilter.active || (m.mode != usersList && m.mode != usersDetail)
+	return m.popup != nil || m.errView != nil || m.mutation.running || m.filter.active || m.detail.filter.active || (m.mode != usersList && m.mode != usersDetail)
 }
 
 // messageErr is the failure on the users list line, or nil.
@@ -285,7 +270,7 @@ func (m usersModel) visibleError() error {
 // focus and takes "!" as a character.
 func (m usersModel) detailsKey() string {
 	switch {
-	case m.filter.active, m.detailFilter.active:
+	case m.filter.active, m.detail.filter.active:
 		return "ctrl+o"
 	case m.popup != nil && m.popup.typing(m):
 		return "ctrl+o"
@@ -312,14 +297,6 @@ func (m *usersModel) init() tea.Cmd {
 	}
 }
 func (m usersModel) loadUsers() (usersModel, tea.Cmd) { cmd := m.init(); return m, cmd }
-func (m usersModel) loadAccess() (usersModel, tea.Cmd) {
-	m.detailLoading = true
-	id, username, client := m.accessLoad.next(), m.detailUser, m.client
-	return m, func() tea.Msg {
-		access, err := client.GetUserBucketAccess(context.Background(), username)
-		return usersResultMsg{id: id, kind: resultAccess, username: username, access: access, err: err}
-	}
-}
 
 // busy reports whether a change is on its way.
 func (m usersModel) busy() bool { return m.mutation.running }
@@ -341,7 +318,7 @@ func (m usersModel) update(msg tea.Msg) (usersModel, tea.Cmd) {
 		if m.popup == nil && m.mode == usersList && isDenial(m.messageErr()) && len(m.items) > 0 {
 			m.setMessage("")
 		}
-		if m.popup == nil && (m.mode == usersDetail && m.detailKnown || m.mode == usersKeys && m.keys.known) && isDenial(m.detailErr()) {
+		if m.popup == nil && (m.mode == usersDetail && m.detail.known || m.mode == usersKeys && m.keys.known) && isDenial(m.detailErr()) {
 			m.setDetailMessage("")
 		}
 	}
@@ -434,29 +411,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.setMessage("")
 		}
 	case resultAccess:
-		if !m.accessLoad.current(r.id) || r.username != m.detailUser {
-			return m, nil
-		}
-		m.detailLoading = false
-		assign := m.assignAfterLoad && m.popup == nil && m.mode == usersDetail
-		m.assignAfterLoad = false
-		if errors.Is(r.err, awsClient.ErrCustomisedPolicy) {
-			// Read-only: the s3m grants plus the "edit in IAM" note. The
-			// client refuses any change to a customised policy.
-			m.detailAccess = append([]model.BucketAccess(nil), r.access...)
-			m.detailKnown = false
-			m.setDetailError(r.err)
-		} else if r.err != nil {
-			m.setDetailError(r.err)
-		} else {
-			m.detailAccess = append([]model.BucketAccess(nil), r.access...)
-			m.detailKnown = true
-			m.setDetailMessage("")
-			m.clampDetail()
-			if assign {
-				return m, m.addAccess()
-			}
-		}
+		return m.applyAccess(r)
 	case resultBuckets:
 		switch p := m.popup.(type) {
 		case newUserWizard:
@@ -465,23 +420,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.popup = p.applyBuckets(&m, r)
 		}
 	case resultPermission:
-		if !m.mutation.current(r.id) || r.username != m.detailUser {
-			return m, nil
-		}
-		m.mutation.finish()
-		m.detailLoading = false
-		if r.err != nil {
-			m.setDetailError(r.err)
-			return m, nil
-		}
-		m.detailAccess = append([]model.BucketAccess(nil), r.access...)
-		m.detailKnown = true
-		m.setDetailMessage(r.message)
-		m.detailNote = r.note
-		m.popup = nil
-		m.mode = usersDetail
-		m.clampDetail()
-		return m.loadAccess()
+		return m.applyPermission(r)
 	case resultCreate, resultNewKey:
 		if !m.mutation.current(r.id) {
 			return m, nil
@@ -515,7 +454,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			}
 		}
 	case resultKeys:
-		if !m.keys.load.current(r.id) || r.username != m.detailUser {
+		if !m.keys.load.current(r.id) || r.username != m.detail.user {
 			return m, nil
 		}
 		m.keys.apply(r.keys, r.err)
@@ -525,7 +464,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.setDetailMessage("")
 		}
 	case resultKeyChange:
-		if !m.mutation.current(r.id) || r.username != m.detailUser {
+		if !m.mutation.current(r.id) || r.username != m.detail.user {
 			return m, nil
 		}
 		m.mutation.finish()
@@ -604,19 +543,6 @@ func (m usersModel) userIndices() []int {
 	}
 	return out
 }
-func (m usersModel) accessIndices() []int {
-	var out []int
-	for i, a := range m.detailAccess {
-		if m.detailFilter.matches(a.Bucket) {
-			out = append(out, i)
-		}
-	}
-	return out
-}
-func (m *usersModel) clampDetail() {
-	m.accessList.cursor = max(0, min(m.accessList.cursor, len(m.accessIndices())-1))
-}
-
 func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.filter.key(msg) {
 		m.list = listState{}
@@ -631,7 +557,7 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			m.list = listState{}
 		}
 	case "c":
-		m.resetDetailState()
+		m.closeUser()
 		m.popup = newNewUserWizard()
 		m.setMessage("")
 		return m, textinput.Blink
@@ -653,18 +579,12 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		if len(indices) > 0 {
 			// a opens the add-bucket picker once the user's current access
 			// has loaded, so the new grant never replaces unread access.
-			m.assignAfterLoad = msg.String() == "a"
-			m.detailUser = m.items[indices[m.list.cursor]].name
-			m.accessList = listState{}
-			m.detailFilter = userFilter{}
-			m.mode = usersDetail
-			m.detailAccess = nil
-			m.detailKnown = false
-			return m.loadAccess()
+			m.detail.assignAfterLoad = msg.String() == "a"
+			return m.openUser(m.items[indices[m.list.cursor]].name)
 		}
 	case "K":
 		if len(indices) > 0 {
-			m.detailUser = m.items[indices[m.list.cursor]].name
+			m.detail.user = m.items[indices[m.list.cursor]].name
 			m.mode = usersKeys
 			return m.loadKeys()
 		}
@@ -744,46 +664,6 @@ func (m usersModel) updateConfirmDelete(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		err := client.DeleteManagedUser(ctx, username)
 		return usersResultMsg{id: id, kind: resultDelete, username: username, message: fmt.Sprintf("Deleted user %q", username), err: err}
 	}
-}
-func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	if m.detailFilter.key(msg) {
-		m.accessList = listState{}
-		return m, nil
-	}
-	indices := m.accessIndices()
-	m.accessList.move(msg.String(), len(indices), m.accessRows())
-	if m.customisedPolicy() {
-		switch msg.String() {
-		case "enter", "e", "a", "x":
-			return m, nil // the notice says why; s3m never rewrites this policy
-		}
-	}
-	switch msg.String() {
-	case "enter", "e":
-		if !m.detailLoading && len(indices) > 0 {
-			a := m.detailAccess[indices[m.accessList.cursor]]
-			m.popup = accessEdit{action: editChange, step: editPickPermission, bucket: a.Bucket, old: a.Permission, permission: a.Permission}
-		}
-	case "a":
-		if !m.detailLoading && (m.detailKnown || m.detailAccess != nil) {
-			return m, m.addAccess()
-		}
-	case "x":
-		if !m.detailLoading && len(indices) > 0 {
-			a := m.detailAccess[indices[m.accessList.cursor]]
-			m.popup = accessEdit{action: editRemove, step: editReview, bucket: a.Bucket, old: a.Permission, access: copyAccessWithout(m.detailAccess, a.Bucket)}
-			return m, m.confirmField.start()
-		}
-	case "r":
-		return m.loadAccess()
-	case "K":
-		m.mode = usersKeys
-		return m.loadKeys()
-	case "esc", "left", "h":
-		m.mode = usersList
-		m.resetDetailState()
-	}
-	return m, nil
 }
 func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.creds.editingPath {
@@ -872,7 +752,7 @@ func (m usersModel) closeCredentials() (usersModel, tea.Cmd) {
 		return m.loadKeys()
 	}
 	m.mode = usersList
-	m.resetDetailState()
+	m.closeUser()
 	return m.loadUsers()
 }
 
@@ -978,12 +858,6 @@ func (m usersModel) dialogStatus(err error, message string, inner int) []string 
 		return []string{successStyle.Render(clean(message))}
 	}
 	return nil
-}
-
-// customisedPolicy reports whether the user's s3m policy holds statements s3m
-// did not write. s3m shows its own grants read-only and never rewrites it.
-func (m usersModel) customisedPolicy() bool {
-	return errors.Is(m.detailErr(), awsClient.ErrCustomisedPolicy)
 }
 
 // filterLine is the filter shown above a list, or "" when none is set.
@@ -1103,81 +977,11 @@ func (m usersModel) viewList() string {
 	return p.render(width, height)
 }
 
-// accessRows is how many grants show on a user's bucket access: the
-// panel's body less the lines above the table, the header and its rule.
-func (m usersModel) accessRows() int {
-	width, height := m.size()
-	return max(1, m.detailChrome("Bucket access", width).bodyRows(height)-len(m.accessHead(innerWidth(width)))-2)
-}
-
 // detailChrome is a user's bucket access or keys panel without its body:
 // its title, status and pinned notice.
 func (m usersModel) detailChrome(title string, width int) panel {
-	return panel{tabs: []string{title + " · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(),
+	return panel{tabs: []string{title + " · " + clean(m.detail.user)}, keepLast: true, status: m.detailStatus(),
 		notice: denialNotice(m.detailErr(), "", innerWidth(width), m.detailsKey()), note: noteBox(m.detailNote, innerWidth(width))}
-}
-
-// accessHead is the lines above a user's bucket access table: the
-// customised-policy notice and the filter, when they show.
-func (m usersModel) accessHead(inner int) []string {
-	var head []string
-	if m.customisedPolicy() {
-		head = append(head, noticeLines("Customised policy", []string{
-			"This user's s3m policy was changed outside s3m, so s3m won't edit it.",
-			"Edit it in IAM. The grants s3m wrote are listed below.",
-		}, inner-2, "")...)
-		head = append(head, "")
-	}
-	if line := filterLine(m.detailFilter, len(m.accessIndices()), len(m.detailAccess)); line != "" {
-		head = append(head, line)
-	}
-	return head
-}
-
-func (m usersModel) viewDetail() string {
-	width, height := m.size()
-	inner := innerWidth(width)
-	p := m.detailChrome("Bucket access", width)
-	p.hints = filterHints(m.detailFilter.active)
-	if p.hints == nil {
-		p.hints = screenHints(screenIDUserAccess, m.record, "", "", "e", "a", "x", "K", "/", "esc")
-	}
-	if m.detailLoading {
-		p.lines = []string{"Loading access..."}
-		return p.render(width, height)
-	}
-	if !m.detailKnown && m.detailAccess == nil {
-		p.lines = []string{"", "  Current bucket access is unavailable. Press r to retry."}
-		p.hints = permitted([]gatedHint{{keyHint{"r", "retry"}, capNone}, hintFor(screenIDUserAccess, "K"), hintFor(screenIDUserAccess, "esc"), commandsHint}, m.record, "", "")
-		return p.render(width, height)
-	}
-	if m.customisedPolicy() {
-		p.hints = screenHints(screenIDUserAccess, m.record, "", "", "K", "/", "esc")
-	}
-	indices := m.accessIndices()
-	p.right = plural(len(m.detailAccess), "bucket")
-	p.lines = m.accessHead(inner)
-	if len(indices) == 0 {
-		p.lines = append(p.lines, "", "  No matching bucket access. Press a to add access.")
-		return p.render(width, height)
-	}
-	nameWidth := 24
-	for _, i := range indices {
-		nameWidth = max(nameWidth, ansi.StringWidth(clean(m.detailAccess[i].Bucket))+2)
-	}
-	nameWidth = max(10, min(nameWidth, inner-2-2-26))
-	p.lines = append(p.lines, tableHeader("  "+pad("BUCKET", nameWidth)+"  PERMISSION", inner)...)
-	start, end := m.accessList.window(len(indices), m.accessRows())
-	for row := start; row < end; row++ {
-		a := m.detailAccess[indices[row]]
-		cells := pad(middleTruncate(clean(a.Bucket), nameWidth), nameWidth) + "  " + permissionLabel(a.Permission)
-		if row == m.accessList.cursor {
-			p.lines = append(p.lines, cursorRow(cells, inner))
-			continue
-		}
-		p.lines = append(p.lines, "  "+cells)
-	}
-	return p.render(width, height)
 }
 
 // detailExtra is the status or failure under a user's access or keys

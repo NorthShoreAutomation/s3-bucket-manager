@@ -171,14 +171,14 @@ func TestVimKeysMoveOpenAndGoBack(t *testing.T) {
 		t.Fatalf("j wrapped to %d", u.list.cursor)
 	}
 	u, _ = u.update(key("l"))
-	if usersModeOf(u) != usersDetail || u.detailUser != "alice" {
+	if usersModeOf(u) != usersDetail || u.detail.user != "alice" {
 		t.Fatal("l did not open the user")
 	}
-	u.detailLoading = false
-	u.detailAccess = []model.BucketAccess{{Bucket: "a", Permission: model.PermRead}, {Bucket: "b", Permission: model.PermRead}}
+	u.detail.loading = false
+	u.detail.items = []model.BucketAccess{{Bucket: "a", Permission: model.PermRead}, {Bucket: "b", Permission: model.PermRead}}
 	u, _ = u.update(key("k"))
-	if u.accessList.cursor != 1 {
-		t.Fatalf("k in user access went to %d", u.accessList.cursor)
+	if u.detail.cursor != 1 {
+		t.Fatalf("k in user access went to %d", u.detail.cursor)
 	}
 	u, _ = u.update(key("K"))
 	if usersModeOf(u) != usersKeys {
@@ -289,7 +289,7 @@ func TestUsersListKeepsItsScrollUntilTheCursorLeavesTheView(t *testing.T) {
 	m.width, m.height = 80, 16
 	for i := 0; i < 50; i++ {
 		m.items = append(m.items, userItem{name: fmt.Sprintf("user-%02d", i)})
-		m.detailAccess = append(m.detailAccess, model.BucketAccess{Bucket: fmt.Sprintf("user-%02d", i), Permission: model.PermRead})
+		m.detail.items = append(m.detail.items, model.BucketAccess{Bucket: fmt.Sprintf("user-%02d", i), Permission: model.PermRead})
 	}
 	m, _ = m.update(key("end"))
 	first := firstListedUser(t, m.view())
@@ -307,7 +307,7 @@ func TestUsersListKeepsItsScrollUntilTheCursorLeavesTheView(t *testing.T) {
 
 	// The access list scrolls the same way.
 	setUsersMode(&m, usersDetail)
-	m.detailUser, m.detailKnown = "alice", true
+	m.detail.user, m.detail.known = "alice", true
 	m, _ = m.update(key("end"))
 	first = firstListedUser(t, m.view())
 	m, _ = m.update(key("k"))

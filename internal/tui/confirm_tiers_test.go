@@ -216,7 +216,7 @@ func TestUserConfirmationTiers(t *testing.T) {
 	keys := func(status string) usersModel {
 		k := newUsersModel(&awsClient.Client{})
 		setUsersMode(&k, usersKeys)
-		k.detailUser = "alice"
+		k.detail.user = "alice"
 		k.keys.known = true
 		k.keys.items = []model.AccessKey{{AccessKeyID: "AKIAEXAMPLE0001", Status: status}}
 		k, _ = k.update(key("t"))
@@ -247,7 +247,7 @@ func TestUserConfirmationTiers(t *testing.T) {
 func TestGrantingIsAReviewAndChangingNeedsYes(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{})
 	setUsersMode(&m, usersDetailReview)
-	m.detailUser = "alice"
+	m.detail.user = "alice"
 	editUsersDraft(&m, func(d *usersDraft) { d.action, d.bucket, d.permission = editAdd, "files", model.PermRead })
 	if !strings.Contains(ansi.Strip(m.view()), "Enter grant access") {
 		t.Fatalf("grant dialog:\n%s", ansi.Strip(m.view()))

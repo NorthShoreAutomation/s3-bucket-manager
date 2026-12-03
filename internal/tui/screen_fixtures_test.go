@@ -32,8 +32,8 @@ func screenFixture(width, height int) App {
 	a.buckets.nameInput.SetValue("new-example-bucket")
 	a.buckets.confirm.field.input.SetValue("example-bucket")
 	a.buckets.open.accessCursor = 1
-	a.users.detailUser = "sample-user"
-	a.users.detailKnown = true
+	a.users.detail.user = "sample-user"
+	a.users.detail.known = true
 	a.users.keys.known = true
 	a.users.keys.items = []model.AccessKey{{AccessKeyID: "EXAMPLE_KEY_ID", Status: "Inactive", CreateDate: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}}
 	a.users.keys.target = a.users.keys.items[0]
@@ -45,7 +45,7 @@ func screenFixture(width, height int) App {
 	for i := 0; i < 50; i++ {
 		name := fmt.Sprintf("sample-%02d-資料", i)
 		a.users.items = append(a.users.items, userItem{name: name, keyCount: 1, keyCountKnown: true, created: "2026-01-02"})
-		a.users.detailAccess = append(a.users.detailAccess, model.BucketAccess{Bucket: name, Permission: model.PermRead})
+		a.users.detail.items = append(a.users.detail.items, model.BucketAccess{Bucket: name, Permission: model.PermRead})
 		a.buckets.assign.users = append(a.buckets.assign.users, userItem{name: name, created: "2026-01-02"})
 		a.buckets.open.users = append(a.buckets.open.users, bucketUserItem{username: name, permission: model.PermRead})
 		files = append(files, awsClient.BrowseItem{Name: name + ".txt", Key: a.buckets.files.prefix + name + ".txt", Size: 1024})

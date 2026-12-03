@@ -96,7 +96,7 @@ func (k keyManager) dialogBody() string {
 }
 
 func (m usersModel) loadKeys() (usersModel, tea.Cmd) {
-	cmd := m.keys.start(m, m.detailUser)
+	cmd := m.keys.start(m, m.detail.user)
 	return m, cmd
 }
 
@@ -173,7 +173,7 @@ func (c keyChange) update(m *usersModel, msg tea.KeyMsg) (usersPopup, tea.Cmd) {
 		return c, typed
 	}
 	ctx, id := m.mutation.start()
-	client, username, action, keyID := m.client, m.detailUser, m.keys.action, m.keys.target.AccessKeyID
+	client, username, action, keyID := m.client, m.detail.user, m.keys.action, m.keys.target.AccessKeyID
 	return c, func() tea.Msg {
 		if action == keyCreate {
 			key, err := client.RotateAccessKey(ctx, username)

@@ -297,7 +297,7 @@ func TestUsersKeymap(t *testing.T) {
 	}
 	m.list.cursor = 0
 	m, _ = m.update(key("K"))
-	if usersModeOf(m) != usersKeys || m.detailUser != "alice" {
+	if usersModeOf(m) != usersKeys || m.detail.user != "alice" {
 		t.Fatal("K did not open access keys")
 	}
 	m.keys.loading = false
@@ -331,10 +331,10 @@ func TestUsersAssignOpensPickerAfterAccessLoads(t *testing.T) {
 	m.loading = false
 	m.items = []userItem{{name: "alice"}}
 	m, cmd := m.update(key("a"))
-	if cmd == nil || usersModeOf(m) != usersDetail || !m.assignAfterLoad {
+	if cmd == nil || usersModeOf(m) != usersDetail || !m.detail.assignAfterLoad {
 		t.Fatal("a did not load the user's access first")
 	}
-	m, _ = m.update(usersResultMsg{id: uint64(m.accessLoad), kind: "access", username: "alice", access: []model.BucketAccess{{Bucket: "b", Permission: model.PermRead}}})
+	m, _ = m.update(usersResultMsg{id: uint64(m.detail.load), kind: "access", username: "alice", access: []model.BucketAccess{{Bucket: "b", Permission: model.PermRead}}})
 	if usersModeOf(m) != usersDetailPickBucket || draftOf(m).action != editAdd {
 		t.Fatalf("picker did not open after access loaded: mode=%v", usersModeOf(m))
 	}

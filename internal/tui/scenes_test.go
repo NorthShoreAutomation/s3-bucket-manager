@@ -126,7 +126,7 @@ var layoutScenes = []layoutScene{
 	{"confirm-review-grant", func(a *App) {
 		a.screen = screenUsers
 		setUsersMode(&a.users, usersDetailReview)
-		a.users.detailUser = "reviewer"
+		a.users.detail.user = "reviewer"
 		editUsersDraft(&a.users, func(d *usersDraft) { d.action, d.bucket, d.permission = editAdd, "app-logs", model.PermRead })
 		a.users.confirmField.start()
 	}},
@@ -295,15 +295,15 @@ func accessReadableScene(a *App) {
 func userAccessScene(a *App) {
 	a.screen = screenUsers
 	setUsersMode(&a.users, usersDetail)
-	a.users.detailUser = "demo-uploader"
-	a.users.detailKnown = true
-	a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}, {Bucket: "app-logs", Permission: model.PermRead}}
+	a.users.detail.user = "demo-uploader"
+	a.users.detail.known = true
+	a.users.detail.items = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}, {Bucket: "app-logs", Permission: model.PermRead}}
 }
 
 func setupUserKeys(a *App) {
 	a.screen = screenUsers
 	setUsersMode(&a.users, usersKeys)
-	a.users.detailUser = "demo-uploader"
+	a.users.detail.user = "demo-uploader"
 	a.users.keys.known = true
 	a.users.keys.items = []model.AccessKey{{AccessKeyID: "EXAMPLEKEYID0001", Status: "Active", CreateDate: time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)}, {AccessKeyID: "EXAMPLEKEYID0002", Status: "Inactive", CreateDate: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}}
 }
@@ -398,9 +398,9 @@ func addAccessScene(a *App) {
 	a.users.loading = false
 	a.users.items = []userItem{{name: "demo-uploader", keyCount: 1, keyCountKnown: true, created: "2026-06-30"}}
 	setUsersMode(&a.users, usersDetail)
-	a.users.detailUser = "demo-uploader"
-	a.users.detailKnown = true
-	a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}}
+	a.users.detail.user = "demo-uploader"
+	a.users.detail.known = true
+	a.users.detail.items = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}}
 	step(a, key("a"))
 	step(a, usersResultMsg{id: pickerRequest(a.users), kind: "buckets", username: "demo-uploader", buckets: []bucketItem{{name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
 }
