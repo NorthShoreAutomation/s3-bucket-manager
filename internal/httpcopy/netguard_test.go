@@ -245,3 +245,30 @@ func TestAllowPrivateNetworkOverridesEmbeddedIPv4Ranges(t *testing.T) {
 		}
 	}
 }
+
+// A redirect must not tell the next host where it came from: Go copies
+// the previous URL, query included, into Referer, and a signed download
+// URL carries its signature there. The first request sends none either.
+func TestRedirectSendsNoReferer(t *testing.T) {
+	var gotFirst, gotSecond []string
+	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotSecond = append(gotSecond, r.Header.Get("Referer"))
+		_, _ = w.Write([]byte("data"))
+	}))
+	defer second.Close()
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotFirst = append(gotFirst, r.Header.Get("Referer"))
+		http.Redirect(w, r, second.URL+"/file.bin", http.StatusFound)
+	}))
+	defer first.Close()
+	client := guardedClient(netPolicy{allowAddr: allowOnly(first, second)})
+	if _, err := Resolve(context.Background(), Options{URL: first.URL + "/f?X-Amz-Signature=SECRET", Key: "k", HTTPClient: client}); err != nil {
+		t.Fatal(err)
+	}
+	if len(gotFirst) != 1 || gotFirst[0] != "" {
+		t.Errorf("first request Referer = %q, want none", gotFirst)
+	}
+	if len(gotSecond) != 1 || gotSecond[0] != "" {
+		t.Errorf("redirected request Referer = %q, want none", gotSecond)
+	}
+}

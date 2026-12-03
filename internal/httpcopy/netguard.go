@@ -208,7 +208,12 @@ func canonicalHostPort(u *url.URL) string {
 // checkRedirect allows at most maxRedirects redirects, only to HTTP or
 // HTTPS, and never from HTTPS back to HTTP. Each new connection is checked
 // by the dialer as well.
+//
+// It also removes Referer, which net/http sets to the previous URL, query
+// included, just before calling it: a signed download URL would otherwise
+// be sent to whatever host it redirects to.
 func checkRedirect(req *http.Request, via []*http.Request) error {
+	req.Header.Del("Referer")
 	if len(via) > maxRedirects {
 		return fmt.Errorf("source stopped after %d redirects", maxRedirects)
 	}
