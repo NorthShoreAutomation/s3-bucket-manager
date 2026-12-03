@@ -1033,7 +1033,6 @@ func (m bucketsModel) updateConfirmDeleteNonEmpty(msg tea.KeyMsg) (bucketsModel,
 
 // --- Detail view updates ---
 
-// cursorSection returns which section the detail cursor is currently in.
 // accessSection is a part of the Access tab's list.
 type accessSection string
 
