@@ -307,11 +307,6 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case usersResultMsg:
 		return m.applyResult(msg)
-	case operationDoneMsg:
-		m.setMessage(msg.message)
-		m.popup = nil
-		m.mode = usersList
-		return m.loadUsers()
 	case tea.KeyMsg:
 		if m.errView != nil {
 			if m.errView.update(msg) {
