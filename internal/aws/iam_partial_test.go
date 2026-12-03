@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -595,18 +596,35 @@ func TestRefreshManagedPoliciesAddsSelfReadKeepingAccess(t *testing.T) {
 	}
 }
 
-func TestRefreshManagedPoliciesStopsAtFirstFailure(t *testing.T) {
+func TestRefreshManagedPoliciesContinuesPastFailure(t *testing.T) {
 	m := newRefreshIAM()
 	m.putErrOn = "s3m-b"
 	res, err := (&Client{IAM: m}).RefreshManagedPolicies(context.Background())
-	if res.Updated != 1 || err == nil {
-		t.Fatalf("updated %d, err %v; want 1 and an error", res.Updated, err)
+	if res.Updated != 2 || err == nil {
+		t.Fatalf("updated %d, err %v; want 2 and an error", res.Updated, err)
+	}
+	if !reflect.DeepEqual(res.Skipped, []string{"s3m-b"}) {
+		t.Fatalf("Skipped = %v, want [s3m-b]", res.Skipped)
 	}
 	if !strings.Contains(err.Error(), `"s3m-b"`) || Explain(err).Kind != KindDenied {
 		t.Fatalf("error must name the user and stay classified: %v", err)
 	}
-	if !reflect.DeepEqual(m.puts, []string{"s3m-a"}) {
-		t.Fatalf("must stop after the failure, puts = %v", m.puts)
+	sort.Strings(m.puts)
+	if !reflect.DeepEqual(m.puts, []string{"s3m-a", "s3m-c"}) {
+		t.Fatalf("users after the failure must still be refreshed, puts = %v", m.puts)
+	}
+}
+
+func TestRefreshManagedPoliciesContinuesPastUnreadablePolicy(t *testing.T) {
+	m := newRefreshIAM()
+	m.policies["s3m-a"] = "%zz" // not URL-decodable
+	m.putErrOn = "s3m-c"
+	res, err := (&Client{IAM: m}).RefreshManagedPolicies(context.Background())
+	if res.Updated != 1 || err == nil || !reflect.DeepEqual(res.Skipped, []string{"s3m-a", "s3m-c"}) {
+		t.Fatalf("res %+v, err %v; want s3m-b updated and s3m-a, s3m-c skipped", res, err)
+	}
+	if !strings.Contains(err.Error(), `"s3m-a"`) || !strings.Contains(err.Error(), `"s3m-c"`) {
+		t.Fatalf("error must name every skipped user: %v", err)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
@@ -644,18 +645,30 @@ type RefreshResult struct {
 	// SelfReadOmitted names users whose rewritten policy left out the
 	// self-read statement to fit IAM's size limit (see SelfReadOmittedNote).
 	SelfReadOmitted []string
+	// Skipped names users whose policy could not be read or rewritten; the
+	// error returned with the result says why.
+	Skipped []string
 }
 
 // RefreshManagedPolicies rewrites every managed user's s3m policy with its
 // current access unchanged, which adds the current self-read statement. Users
 // without an s3m policy are skipped. Users with a customised policy are skipped
-// and listed in the result; the others are still refreshed. It stops at the
-// first other failure and reports how many users were updated before it.
+// and listed in the result; the others are still refreshed. A user whose
+// policy cannot be read or written is skipped too and the refresh goes on,
+// because each user is independent; the error then names every skipped user
+// and wraps the first failure, so it is still classified.
 func (c *Client) RefreshManagedPolicies(ctx context.Context) (RefreshResult, error) {
 	var res RefreshResult
 	users, err := c.listManagedUsers(ctx, false)
 	if err != nil {
 		return res, fmt.Errorf("could not list managed users: %w", err)
+	}
+	var first error
+	skip := func(name string, err error) {
+		res.Skipped = append(res.Skipped, name)
+		if first == nil {
+			first = err
+		}
 	}
 	for _, u := range users {
 		accesses, found, err := c.readBucketAccess(ctx, u.Name)
@@ -664,19 +677,49 @@ func (c *Client) RefreshManagedPolicies(ctx context.Context) (RefreshResult, err
 			continue
 		}
 		if err != nil {
-			return res, fmt.Errorf("refresh stopped at user %q after %d updated: %w", u.Name, res.Updated, err)
+			skip(u.Name, err)
+			continue
 		}
 		if !found || len(accesses) == 0 {
 			continue
 		}
 		written, err := c.writeBucketAccess(ctx, u.Name, accesses)
 		if err != nil {
-			return res, fmt.Errorf("refresh stopped at user %q after %d updated: %w", u.Name, res.Updated, err)
+			skip(u.Name, err)
+			continue
 		}
 		if written.SelfReadOmitted {
 			res.SelfReadOmitted = append(res.SelfReadOmitted, u.Name)
 		}
 		res.Updated++
 	}
-	return res, nil
+	if first == nil {
+		return res, nil
+	}
+	return res, fmt.Errorf("refresh skipped %s (%s) and updated %d: %w",
+		plural(len(res.Skipped), "user"), quotedNames(res.Skipped, 5), res.Updated, first)
+}
+
+// quotedNames lists up to limit names, quoted, and counts the rest.
+func quotedNames(names []string, limit int) string {
+	shown := names
+	if len(shown) > limit {
+		shown = shown[:limit]
+	}
+	quoted := make([]string, len(shown))
+	for i, n := range shown {
+		quoted[i] = strconv.Quote(n)
+	}
+	text := strings.Join(quoted, ", ")
+	if more := len(names) - len(shown); more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+	return text
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }

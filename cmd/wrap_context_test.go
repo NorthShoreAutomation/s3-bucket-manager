@@ -66,8 +66,9 @@ func TestCLIUserDeleteSaysTheUserStillExists(t *testing.T) {
 func TestCLIMessageKeepsRefreshProgress(t *testing.T) {
 	denied := &smithy.OperationError{ServiceID: "IAM", OperationName: "PutUserPolicy",
 		Err: &smithy.GenericAPIError{Code: "AccessDenied", Message: "denied"}}
-	got := cliMessage(fmt.Errorf("refresh stopped at user %q after %d updated: %w", "bob", 2, denied))
-	if !strings.Contains(got, `refresh stopped at user "bob" after 2 updated`) || !strings.Contains(got, "iam:PutUserPolicy") {
+	cause := fmt.Errorf("could not set policy for user %q: %w", "bob", denied)
+	got := cliMessage(fmt.Errorf("refresh skipped %s (%s) and updated %d: %w", "1 user", `"bob"`, 2, cause))
+	if !strings.Contains(got, `refresh skipped 1 user ("bob") and updated 2`) || !strings.Contains(got, "iam:PutUserPolicy") {
 		t.Fatalf("refresh progress lost: %q", got)
 	}
 	if strings.Contains(got, "operation error") {
