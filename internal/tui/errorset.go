@@ -7,7 +7,9 @@ import "errors"
 type errKind uint8
 
 const (
-	// errOther is a failure reported without a kind; every view shows it.
+	// errOther is the zero value: the kind of a bucketErrorMsg sent
+	// without one. It is never a "not found" answer; every bucket view
+	// shows it.
 	errOther errKind = iota
 
 	// Bucket list.
@@ -68,22 +70,16 @@ func (s *errorSet) clear(kinds ...errKind) {
 	}
 }
 
-// latest returns the most recent error among kinds and its kind.
-func (s errorSet) latest(kinds ...errKind) (errKind, error) {
+// get returns the most recent error among kinds, or nil.
+func (s errorSet) get(kinds ...errKind) error {
 	for i := len(s) - 1; i >= 0; i-- {
 		for _, kind := range kinds {
 			if s[i].kind == kind {
-				return kind, s[i].err
+				return s[i].err
 			}
 		}
 	}
-	return errOther, nil
-}
-
-// get returns the most recent error among kinds, or nil.
-func (s errorSet) get(kinds ...errKind) error {
-	_, err := s.latest(kinds...)
-	return err
+	return nil
 }
 
 // last returns the most recent error of any kind, or nil.
