@@ -1121,11 +1121,6 @@ func (m bucketsModel) accessPanel(width int) panel {
 }
 
 // viewAccess renders the Access tab.
-func (m bucketsModel) viewAccess() string {
-	width, height := m.size()
-	return m.accessPanel(width).render(width, height)
-}
-
 func (m bucketsModel) viewAccessDialog() string {
 	width, height := m.size()
 	base := m

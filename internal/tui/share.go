@@ -313,9 +313,6 @@ func (m shareModel) close() (shareModel, tea.Cmd) {
 	return m, func() tea.Msg { return shareClosedMsg{} }
 }
 
-// View is the share popup on its own, for a body width x height.
-func (m shareModel) View(width, height int) string { return m.frame(width, height).box(width, height) }
-
 // frame is the share popup: the expiry choice, the review, then the link
 // with c to copy.
 func (m shareModel) frame(width, height int) popupFrame {

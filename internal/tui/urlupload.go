@@ -416,15 +416,6 @@ func (m urlUploadModel) updateProgress(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 	return m, nil
 }
 
-// View is the URL upload popup on its own, for a body width x height.
-func (m urlUploadModel) View() string {
-	width := m.width
-	if width <= 0 {
-		width = 80
-	}
-	return m.frame(width, 24).box(width, 24)
-}
-
 // frame is the upload-from-URL popup: the URL, then the review of the
 // destination, then the progress, all in one medium popup.
 func (m urlUploadModel) frame(width, _ int) popupFrame {

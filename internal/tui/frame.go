@@ -299,15 +299,6 @@ func (p panel) renderHints(hints []keyHint) string {
 	return strings.Join(parts, p.border().Render("─"))
 }
 
-// plainHints is the hint text without styles, for tests and fallbacks.
-func plainHints(hints []keyHint) string {
-	parts := make([]string, len(hints))
-	for i, h := range hints {
-		parts[i] = h.key + " " + h.label
-	}
-	return strings.Join(parts, " · ")
-}
-
 // joinColumns places rendered blocks side by side. Each block must already
 // have the same number of lines and a fixed width per block.
 func joinColumns(blocks ...string) string {
