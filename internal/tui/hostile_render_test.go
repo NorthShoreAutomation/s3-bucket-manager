@@ -120,7 +120,7 @@ func hostilize(a *App) {
 		u.keys.items[i].UserName = hostile("user")
 		u.keys.items[i].Status = hostile("Active")
 	}
-	u.keys.target.AccessKeyID = hostile("key")
+	editKeyChange(u, func(c *keyChange) { c.target.AccessKeyID = hostile("key") })
 	u.message = hostile("users message")
 	u.detailMessage = hostile("users detail")
 	if a.profiles != nil {

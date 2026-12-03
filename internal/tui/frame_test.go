@@ -304,14 +304,14 @@ func TestUsersKeymap(t *testing.T) {
 	m.keys.known = true
 	m.keys.items = []model.AccessKey{{AccessKeyID: "key-1", Status: "Active"}}
 	m, _ = m.update(key("t"))
-	if usersModeOf(m) != usersKeyReview || m.keys.action != "deactivate" {
-		t.Fatalf("t on an active key: mode=%v action=%q", usersModeOf(m), m.keys.action)
+	if usersModeOf(m) != usersKeyReview || keyChangeOf(m).action != keyDeactivate {
+		t.Fatalf("t on an active key: mode=%v action=%q", usersModeOf(m), keyChangeOf(m).action)
 	}
 	setUsersMode(&m, usersKeys)
 	m.keys.items[0].Status = "Inactive"
 	m, _ = m.update(key("t"))
-	if m.keys.action != "activate" {
-		t.Fatalf("t on an inactive key: action=%q", m.keys.action)
+	if keyChangeOf(m).action != keyActivate {
+		t.Fatalf("t on an inactive key: action=%q", keyChangeOf(m).action)
 	}
 	m = newUsersModel(nil)
 	m.list.loading = false

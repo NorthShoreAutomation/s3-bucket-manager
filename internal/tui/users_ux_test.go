@@ -161,7 +161,7 @@ func TestUserKeyReviewKeepsActionsVisibleAndScrolls(t *testing.T) {
 	m := newUsersModel(nil)
 	setUsersMode(&m, usersKeyReview)
 	m.detail.user = "alice"
-	m.keys.action = "create"
+	editKeyChange(&m, func(c *keyChange) { c.action = keyCreate })
 	m.width = 60
 	m.height = 12
 	view := m.view()
@@ -288,8 +288,9 @@ func TestKeyDeletionRechecksInactiveStatusBeforeDelete(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{IAM: service})
 	setUsersMode(&m, usersKeyDelete)
 	m.detail.user = "alice"
-	m.keys.action = "delete"
-	m.keys.target = model.AccessKey{AccessKeyID: "selected", Status: "Inactive"}
+	editKeyChange(&m, func(c *keyChange) {
+		c.action, c.target = keyDelete, model.AccessKey{AccessKeyID: "selected", Status: "Inactive"}
+	})
 	m.confirmField.input.SetValue("cted")
 	m, cmd := m.update(key("enter"))
 	m, _ = m.update(cmd())

@@ -36,8 +36,6 @@ func screenFixture(width, height int) App {
 	a.users.detail.known = true
 	a.users.keys.known = true
 	a.users.keys.items = []model.AccessKey{{AccessKeyID: "EXAMPLE_KEY_ID", Status: "Inactive", CreateDate: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}}
-	a.users.keys.target = a.users.keys.items[0]
-	a.users.keys.action = "deactivate"
 	a.users.creds = newCredentials("sample-user", "EXAMPLE_KEY_ID", "sample-secret-not-a-credential")
 	a.users.creds.savePath = "/example/credentials/sample-user-EXAMPLE_KEY_ID-credentials.json"
 	a.users.creds.pathInput.SetValue(a.users.creds.savePath)
@@ -105,7 +103,7 @@ func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
 				a := screenFixture(size[0], size[1])
 				setFixtureUsersMode(&a, c.mode)
 				if c.mode == usersKeyDelete {
-					a.users.keys.action = "delete"
+					editKeyChange(&a.users, func(c *keyChange) { c.action = keyDelete })
 					a.users.confirmField.input.SetValue("E_ID")
 				}
 				view := a.View()

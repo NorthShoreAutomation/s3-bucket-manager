@@ -34,7 +34,7 @@ var wizardModes = map[wizardStep]usersMode{stepName: usersCreate, stepBucket: us
 func usersModeOf(m usersModel) usersMode {
 	switch p := m.popup.(type) {
 	case keyChange:
-		if m.keys.action == keyDelete {
+		if p.action == keyDelete {
 			return usersKeyDelete
 		}
 		return usersKeyReview
@@ -61,6 +61,7 @@ func usersModeOf(m usersModel) usersMode {
 // setUsersMode puts m at mode, opening the dialog it names over its
 // screen.
 func setUsersMode(m *usersModel, mode usersMode) {
+	change, _ := m.popup.(keyChange)
 	m.popup = nil
 	for step, at := range wizardModes {
 		if mode == at {
@@ -73,13 +74,18 @@ func setUsersMode(m *usersModel, mode usersMode) {
 	}
 	switch mode {
 	case usersKeyReview, usersKeyDelete:
+		// The change already open stays; otherwise it is to the key
+		// under the cursor.
 		m.mode = usersKeys
-		if mode == usersKeyDelete {
-			m.keys.action = keyDelete
-		} else if m.keys.action == keyDelete {
-			m.keys.action = keyDeactivate
+		if change.target == (model.AccessKey{}) && m.keys.cursor < len(m.keys.items) {
+			change.target = m.keys.items[m.keys.cursor]
 		}
-		m.popup = keyChange{}
+		if mode == usersKeyDelete {
+			change.action = keyDelete
+		} else if change.action == keyDelete || change.action == "" {
+			change.action = keyDeactivate
+		}
+		m.popup = keyChange{action: change.action, target: change.target}
 	case usersDetailPickBucket:
 		m.mode = usersDetail
 		m.popup = accessEdit{action: editAdd, step: editPickBucket}
@@ -146,6 +152,20 @@ func editUsersDraft(m *usersModel, edit func(d *usersDraft)) {
 	case deleteUser:
 		p.user = d.deleteUser
 		m.popup = p
+	}
+}
+
+// keyChangeOf is the open key change.
+func keyChangeOf(m usersModel) keyChange {
+	c, _ := m.popup.(keyChange)
+	return c
+}
+
+// editKeyChange changes the open key change.
+func editKeyChange(m *usersModel, edit func(c *keyChange)) {
+	if c, ok := m.popup.(keyChange); ok {
+		edit(&c)
+		m.popup = c
 	}
 }
 
