@@ -94,17 +94,17 @@ func Explain(err error) *Failure // nil for nil
 
 ### TUI presentation
 
-- **Plain error lines.** Every raw surface (`statusText`, `bucketUsersError`, transfer review, share, URL upload, users messages) shows `Message(err)`. `e` opens the full raw error in the existing `inspectText` dialog.
+- **Plain error lines.** Every raw surface (`statusText`, `bucketUsersError`, transfer review, share, URL upload, users messages) shows `Message(err)`. `!` (or `ctrl+o`, which also works while a text field has focus and `!` is typed) opens the error details: a centred overlay, red (amber for throttling and preconditions), with WHAT HAPPENED, WHY, WHAT YOU CAN DO (per kind, naming keys, never CLI flags), TECHNICAL (service, operation, action, resource, code and HTTP status, request and host IDs; empty rows left out) and FULL MESSAGE. It scrolls, and `c` copies a plain-text version for a ticket. Identifiers appear only there. `e` only ever edits; `E` is not bound.
   - Errors are tracked per kind, so the policy error no longer sticks on every tab.
   - The user picker renders its load error.
   - A failed listing shows the error, not "This folder is empty" or "No buckets found".
   - The bucket list's denied state suggests opening a bucket by name with `o`. No TUI screen suggests CLI flags (`--bucket`, `s3m …`); the CLI's own hints are unchanged.
 - **Permission notices: the one exception to "no boxes inside boxes".** A denial is drawn as a small rounded box in the error colour, titled in its border (`╭─┤ Not permitted ├──╮`), wrapped (never truncated) to the width of the section it sits in, with one column of padding. Line 1 says what can't be done (`errorLine`/`Message`), line 2 the IAM action or reason (`Failure.Action`/`Reason`), and an optional line 3 what it means for the user. Placement:
-  - Where content is missing because of a denial, the notice replaces that content: the Files table (with "Press r to retry" under it), the bucket list (with "Press o to open a bucket by name"), the Users list, Access's MANAGED USERS body, a notice at the top of Access's PUBLIC ACCESS (rows still show `○ Unknown`), and Details' STORAGE body. Created gets a small notice only when it is the only missing field.
-  - An action that just failed with a denial puts the notice just above the bottom border, in place of the status line. It clears on the next key (not the details key); `e` details still work. Non-denial errors stay one red status line.
+  - Where content is missing because of a denial, the notice replaces that content: the Files table (with "Press r to retry" under it), the bucket list (with an accent "Open a bucket" call-to-action box under it: `Press  o  to open a bucket by name`, a dim generic example, and `Press  p  to switch profile` when another profile exists), the Users list, Access's MANAGED USERS body, a notice at the top of Access's PUBLIC ACCESS (rows still show `○ Unknown`), and Details' STORAGE body. Created gets a small notice only when it is the only missing field.
+  - An action that just failed with a denial puts the notice just above the bottom border, in place of the status line. It clears on the next key (not the details key). A notice whose error has details shows `! details` in its own bottom border (the key bold red); a notice with no underlying error has a plain border. Non-denial errors stay one red status line, ending in a dim `! details`.
   - Dialogs (share, upload review, open by name, profile switch, confirmations) show their denial inside the dialog; the screen behind does not repeat it.
   - A failure is reported in one place only.
-- **Partial-state failures open a modal popup.** A partial user creation or deletion, a partial bucket creation, a folder or selection delete that stopped after removing objects, a bucket deletion that stopped after emptying some of it, a public-access change whose rollback failed (settings left loosened), and credentials rejected after the session has already worked. The popup is centred with a red border and a title such as "Deletion stopped partway"; its body says what was done, what wasn't, and what to do next; its hints are `Enter ok · e details`. Other keys are ignored until it is dismissed, and the error is not also shown as a status line or notice. After dismissal the screen refreshes as before.
+- **Partial-state failures open a modal popup.** A partial user creation or deletion, a partial bucket creation, a folder or selection delete that stopped after removing objects, a bucket deletion that stopped after emptying some of it, a public-access change whose rollback failed (settings left loosened), and credentials rejected after the session has already worked. The popup is centred with a red border and a title such as "Deletion stopped partway"; its body says what was done, what wasn't, and what to do next; its hints are `Enter ok · ! details`. Other keys are ignored until it is dismissed, and the error is not also shown as a status line or notice. After dismissal the screen refreshes as before.
 - **Session access record** (`internal/tui/access.go`). One `*sessionAccess` on `App`, shared by pointer with sub-models and written only in `Update`, like the existing request counters.
   - Key: `{bucket, prefix, capability}`. An empty bucket means account-level; an empty prefix means bucket-wide.
   - Entry: `{state: unknown|allowed|denied, source: policy|probe|deduced|observed, reason, at}`.
@@ -121,7 +121,7 @@ func Explain(err error) *Failure // nil for nil
      - At startup, s3m resolves its own user name from `GetCallerIdentity` (an `:user/<name>` ARN only; skip roles and federated users), reads `s3m-bucket-access`, and maps its statements back to permission levels. Parsing is strict: a statement counts only if it is exactly what s3m writes (Allow, Sid `s3m<N>`, one level's exact action set, the bucket and `bucket/*` ARNs, nothing else). Any other statement makes the policy customised: s3m shows the s3m grants with "customised policy — edit in IAM", makes no claims from it, and never rewrites it.
      - This is authoritative for allowed actions only. A bucket policy, SCP or permissions boundary can still deny, so a later observed denial still wins for that action.
      - Existing managed users get the statement whenever their access is next applied. The Users screen offers "Refresh s3m policies" (`R`), which re-applies every managed user's current access unchanged. It goes through the normal review and confirm flow.
-  2. **Safe probes**, run when a folder opens. Results are cached per `{bucket, prefix}` for the session and re-run on `r`. All were verified live on 2026-12-02 against versioned and unversioned buckets, with read-only, write-only and full keys; none wrote an object or a delete marker.
+  2. **Safe probes and eager checks.** s3m checks before the user tries, in the background: opening a bucket checks its root; resting on a folder in Files for about 300 ms checks that folder (its listing with `MaxKeys` 50 and URL encoding, then the probes below); the bucket list checks list access for each bucket with one `ListObjectsV2` (`MaxKeys=1`, `EncodingType=url`). At most 4 checks run at once, each `{bucket, prefix, capability}` at most once per session; `r` checks again. Checks are off with `--no-probe`, a custom endpoint and after a probe anomaly; a profile switch cancels waiting checks and drops late answers. A pending check shows `checking…`; a check that can't run says why ("No file here to test — known after the first download", "Can't test without writing — known after first use"). A HEAD on a random missing key does not prove `GetObject` (verified 2026-12-02), so there is no such probe. Results are cached per `{bucket, prefix}` for the session and re-run on `r`. All were verified live on 2026-12-02 against versioned and unversioned buckets, with read-only, write-only and full keys; none wrote an object or a delete marker.
      - **List files:** the folder listing itself.
      - **Download and Share link:** `HeadObject` on the first listed file in the folder. 200 → allowed; 403/`Forbidden` → denied. With no file listed, the state stays unknown.
      - **Upload and New folder:** `PutObject` with `If-Match: "00000000000000000000000000000000"` (an impossible ETag), an empty body, on a random non-existent key under the current prefix (`.s3m-probe-<16 hex>`). `If-Match` never creates an object. `NoSuchKey`/404/412 → allowed; 403/`AccessDenied`/`Forbidden` → denied. Verified: a full key gets `NoSuchKey`; a read-only key gets AccessDenied.
@@ -130,7 +130,7 @@ func Explain(err error) *Failure // nil for nil
        - Do not use `If-None-Match: *` on a listed key for this probe: if the object is deleted between the listing and the probe, S3 stores an empty object.
      - **Delete:** `DeleteObject` with `If-Match: "00000000000000000000000000000000"` on a random non-existent key under the current prefix (`.s3m-probe-<random>`). `NoSuchKey`/404/412 → allowed; 403 → denied. Verified to create no delete marker on a versioned bucket with a full key.
        - Unverified: a key with `s3:DeleteObject` but without `s3:GetObject`. If the response is AccessDenied there, it would be a false denial. Mitigation: if Download is denied, report Delete as unknown rather than denied.
-     - Probes run only after the listing succeeds, at most one request per capability per folder. They must never run on bucket-list screens or for a bucket the user hasn't opened.
+     - Probes run only after the listing succeeds, at most one request per capability per folder. The bucket list sends only the list check, never an object probe.
      - A successful upload or delete probe means the server ignored `If-Match`. The result is unknown, s3m deletes what the probe may have stored (the probe object, by version if one is returned, or the delete marker), and probes stay off for the rest of the session.
      - Probes are off when a custom endpoint is configured (`AWS_ENDPOINT_URL`, `AWS_ENDPOINT_URL_S3`, or `endpoint_url` in the profile) and with `--no-probe`.
   3. **Deduced.**
@@ -155,10 +155,13 @@ func Explain(err error) *Failure // nil for nil
   - Existing managed keys need their policy refreshed once to gain self-read. Until then, sources 2 and 3 apply.
 
 - **Showing it: every screen shows what you can do there.**
-  - **Header:** the access summary for the current scope. Examples:
-    - `Access: Read + Write · demo-media-archive` (from the own-policy source)
-    - `Access: limited` (some denials known)
-    - `Access: full` (nothing denied after probes)
+  - **Top bar:** `s3m` (bold accent, with a dim `dev` tag on development builds) on the left; the bucket is not repeated there, because the panel's `s3://` line shows it. On the right: the identity (bold, never truncated), then the access summary for the current scope, then the dim profile. Inside a bucket the summary describes this bucket: the level plus what is missing, e.g. `Read + Write (no delete)`, `Read (no upload)`; green when everything granted works, blue for read-only, amber when something granted is denied or nothing is known allowed, `checking…` while checks run. Outside a bucket it describes the key: `12 buckets · admin`, `1 bucket · no admin`, or amber `can't list buckets`. The words carry the meaning without colour; the profile goes first when space runs short, then the summary.
+  - **Dots:** green `●` allowed, red `●` not permitted (only), amber `◉ Public`, grey `○ Inactive`; pending is `checking…` text with no dot. The Commands panel ends with the legend `● allowed  ● not permitted  ◉ public  ○ inactive`, and the narrow Info panel adds `yes`/`no`/`?` by each dot.
+  - **Location:** Files, Access and Details open with a padding row, the `s3://` path indented to the NAME column (`s3://` and separators dim, the last segment bold accent, no trailing slash, middle-truncated keeping the bucket and the last segments), and a blank row. Small heights drop the padding, then the blank row, never the path.
+  - **Tables:** every column header is bold over a thin dim rule. Files rows have a fixed gutter: `▸ ` for the cursor, `✓ ` for a row marked with Space; marked rows are tinted, and the border says `N selected ─ x delete selected ─ Esc clear`.
+  - **Info panel** shows only when there is something to describe: hidden while the bucket list is empty or denied and while a folder listing is denied.
+  - **Profile dialog:** every profile is resolved in parallel when it opens (4 at a time, 5 s each, cached for the session, `r` checks again): identity, type (IAM user, role, SSO, process), region, whether it can list buckets, or a plain failure reason (SSO session expired, invalid key, needs MFA). Never the account ID. `credential_process` profiles check only when selected. Type and region come from the SDK's shared-config loading; s3m never reads key values.
+  - **Confirmations, in three tiers, one rule:** what can't be undone needs the name typed exactly (file, folder, `delete N items` for a selection, bucket, IAM user, the access key's last 4 characters); what breaks access but is reversible needs `yes` in any case (deactivate key, remove a user's access, change an existing grant, make public or private, overwrite on upload or download); safe actions need a review and Enter (create, activate key, a new grant, upload with no overwrite). Refresh s3m policies stays `REFRESH`. Buttons name the action (`Enter: Delete`), with `Esc: Cancel`. The CLI's `user delete` and `bucket delete` ask for the name (`--yes` skips).
   - **Footer:** generated per screen from an action table (`key, label, capability, screens, priority`).
     - It shows actions that are allowed or unknown, in priority order, fitted to the terminal width.
     - Known-denied actions are left out of the footer.
@@ -167,14 +170,14 @@ func Explain(err error) *Failure // nil for nil
   - **`m` opens a real "Commands" menu** for the current screen.
     - It lists every action that exists on this screen with its key and state:
       - available
-      - not checked yet
+      - checking… (a check is on its way) or unknown
       - not permitted (with the reason, e.g. `s3:DeleteObject`, or the policy level `Read only`, and where it was learned)
     - Unavailable rows are greyed out.
     - Choosing an available row runs it.
     - The menu is the single place that shows the full extent of what's possible on that screen.
     - `?` stays the general key help.
   - **Enter on a file** opens a small file panel with the file name, size and modified date, and the available file actions (Download, Share link, Delete, Full path), each with its key. Previously Enter on a file did nothing.
-  - **Details tab:** "Your access" lists every bucket capability with its state and source, e.g. `Upload — allowed (policy: Read + Write)`, `Delete — not permitted (probe, 14:02)`. A footnote explains "not checked yet".
+  - **Details tab:** "Your access" lists every bucket capability with its state and source, e.g. `Upload — allowed (policy: Read + Write)`, `Delete — not permitted (probe, 14:02)`. An unknown row says why it can't be checked yet, or `checking…`.
   - **Access tab:**
     - Unreadable policy → grant rows "Unknown", and the edit hint is removed.
     - IAM denied → the add and remove user hints are removed.
@@ -202,9 +205,12 @@ func Explain(err error) *Failure // nil for nil
 Mockups (managed Read + Write key, 80 columns):
 
 ```
-s3m  Profile: dev-profile  Region: us-west-2  Access: Read + Write · demo-media-archive
-demo-media-archive  [Files]  Access  Details
-Location: s3://demo-media-archive/clients/acme/
+s3m                                   demo-uploader · Read + Write · profile dev-profile
+╭─┤ Files ├─ Access ─ Details ─────────────────────────────────────────── 4 items ─╮
+│                                                                                  │
+│     s3://demo-media-archive/clients/acme                                         │
+│                                                                                  │
+│     NAME                                                SIZE  MODIFIED         │
 Enter: Open  g: Download  s: Share  p: Upload  /: Filter  Space: Select  m: More
 ```
 
@@ -231,7 +237,6 @@ Your access with these credentials
   Delete               not permitted   (policy: Read + Write)
   Public access        not permitted   (bucket policy not readable)
   Managed users        not permitted   (iam:ListUsers)
-"Not checked yet" means s3m learns it the first time you try.
 ```
 
 ## Testing
