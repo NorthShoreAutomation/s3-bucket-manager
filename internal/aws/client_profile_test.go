@@ -3,12 +3,10 @@ package aws
 import (
 	"context"
 	"testing"
-
-	"github.com/aws/aws-sdk-go-v2/config"
 )
 
-// TestResolvedProfileMatchesTheSDK pins resolvedProfile to the profile the
-// SDK actually loads: --profile, then AWS_PROFILE, then AWS_DEFAULT_PROFILE,
+// TestResolvedProfileMatchesTheSDK pins the client's Profile to the profile
+// the SDK actually loads: --profile, then AWS_PROFILE, then AWS_DEFAULT_PROFILE,
 // then default. Each profile has its own region, so the loaded region shows
 // which profile the SDK used.
 func TestResolvedProfileMatchesTheSDK(t *testing.T) {
@@ -37,20 +35,12 @@ region = eu-west-3
 	} {
 		t.Setenv("AWS_PROFILE", tc.profileEnv)
 		t.Setenv("AWS_DEFAULT_PROFILE", tc.defaultEnv)
-		got := resolvedProfile(tc.flag)
-		if got != tc.want {
-			t.Fatalf("%+v: resolvedProfile = %q, want %q", tc, got, tc.want)
-		}
-		var opts []func(*config.LoadOptions) error
-		if tc.flag != "" {
-			opts = append(opts, config.WithSharedConfigProfile(tc.flag))
-		}
-		cfg, err := config.LoadDefaultConfig(context.Background(), opts...)
+		c, _, err := configuredClient(context.Background(), tc.flag, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.Region != regions[got] {
-			t.Fatalf("%+v: the SDK loaded region %q, which is not profile %q's", tc, cfg.Region, got)
+		if c.Profile != tc.want || c.Region != regions[tc.want] {
+			t.Fatalf("%+v: client says profile %q with region %q, want %q", tc, c.Profile, c.Region, tc.want)
 		}
 	}
 }
@@ -86,5 +76,29 @@ func TestClientRecordsTheProfileFromAWSProfile(t *testing.T) {
 	}
 	if c, _, _ := configuredClient(context.Background(), "legacy", ""); c.Profile != "legacy" {
 		t.Fatalf("--profile must win over AWS_PROFILE: %q", c.Profile)
+	}
+}
+
+// The SDK ignores an AWS_DEFAULT_PROFILE that names no section (only
+// AWS_PROFILE and --profile must exist), and then loads no profile at all.
+func TestMissingAWSDefaultProfileIsLabelledDefault(t *testing.T) {
+	profileConfig(t)
+	t.Setenv("AWS_DEFAULT_PROFILE", "gone")
+	c, _, err := configuredClient(context.Background(), "", "")
+	if err != nil {
+		t.Fatalf("the SDK accepts a missing AWS_DEFAULT_PROFILE: %v", err)
+	}
+	if c.Profile != "default" {
+		t.Fatalf("Profile = %q, want default", c.Profile)
+	}
+
+	t.Setenv("AWS_DEFAULT_PROFILE", "legacy")
+	if c, _, _ := configuredClient(context.Background(), "", ""); c.Profile != "legacy" || c.Region != "eu-west-3" {
+		t.Fatalf("an existing AWS_DEFAULT_PROFILE is used: %q, %q", c.Profile, c.Region)
+	}
+
+	t.Setenv("AWS_PROFILE", "gone")
+	if _, _, err := configuredClient(context.Background(), "", ""); err == nil {
+		t.Fatal("a missing AWS_PROFILE is an error, as in the SDK")
 	}
 }

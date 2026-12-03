@@ -114,19 +114,21 @@ func configuredClient(ctx context.Context, profile, region string) (*Client, aws
 		STS:         sts.NewFromConfig(cfg),
 		CloudWatch:  cloudwatch.NewFromConfig(cfg),
 		Region:      cfg.Region,
-		Profile:     resolvedProfile(profile),
+		Profile:     loadedProfile(cfg),
 		PresignS3:   s3.NewPresignClient(s3Client),
 		Credentials: cfg.Credentials,
 	}, cfg, nil
 }
 
-// resolvedProfile is the shared-config profile the SDK loads for the
-// --profile value: the flag, then AWS_PROFILE, then AWS_DEFAULT_PROFILE, then
-// "default".
-func resolvedProfile(profile string) string {
-	for _, name := range []string{profile, os.Getenv("AWS_PROFILE"), os.Getenv("AWS_DEFAULT_PROFILE")} {
-		if name != "" {
-			return name
+// loadedProfile is the shared-config profile the SDK loaded into cfg, or
+// "default" when it loaded none. The SDK takes --profile, then AWS_PROFILE,
+// then AWS_DEFAULT_PROFILE, then default; a missing section is an error for
+// the first two and is silently skipped for the others, so the name is read
+// from what the SDK loaded rather than from the environment.
+func loadedProfile(cfg aws.Config) string {
+	for _, src := range cfg.ConfigSources {
+		if shared, ok := src.(config.SharedConfig); ok && shared.Profile != "" {
+			return shared.Profile
 		}
 	}
 	return "default"
