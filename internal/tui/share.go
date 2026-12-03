@@ -68,6 +68,8 @@ type shareModel struct {
 	downloadDenied bool
 	request        uint64
 	cancel         context.CancelFunc
+	// discard asks before Esc drops a typed custom duration.
+	discard discardPrompt
 }
 
 func newShare(client *awsClient.Client, bucket, key, region string) shareModel {
@@ -169,11 +171,16 @@ func (m shareModel) updateKey(key tea.KeyMsg) (shareModel, tea.Cmd) {
 			m.errText, m.err = "", nil
 		}
 	case shareCustom:
+		if handled, discard := m.discard.key(pressed, m.customInput.Value() != ""); handled {
+			if discard {
+				m.customInput.Blur()
+				m.customInput.SetValue("")
+				m.stage = shareChoose
+				m.errText, m.err = "", nil
+			}
+			return m, nil
+		}
 		switch pressed {
-		case "esc":
-			m.customInput.Blur()
-			m.stage = shareChoose
-			m.errText, m.err = "", nil
 		case "enter":
 			duration, err := awsClient.ParsePresignedDuration(m.customInput.Value())
 			if err != nil {
@@ -328,38 +335,47 @@ func (m shareModel) close() (shareModel, tea.Cmd) {
 	return m, func() tea.Msg { return shareClosedMsg{} }
 }
 
-func (m shareModel) View(width, height int) string {
+// View is the share popup on its own, for a body width x height.
+func (m shareModel) View(width, height int) string { return m.frame(width, height).box(width, height) }
+
+// frame is the share popup: the expiry choice, the review, then the link
+// with c to copy.
+func (m shareModel) frame(width, height int) popupFrame {
+	inner := popupInner(popupMedium, width)
 	path := clean("s3://" + m.bucket + "/" + m.key)
 	copyStatus := clean(m.copyStatus)
-	var body, footer string
+	f := popupFrame{title: "Share link", size: popupMedium, keepLast: true, cursor: -1}
+	var body string
 	switch m.stage {
 	case shareChoose:
 		choices := []string{"1 hour", "24 hours", "7 days", "Custom"}
 		var lines []string
 		for i, choice := range choices {
-			marker := "  "
 			if i == m.choice {
-				marker = "> "
+				lines = append(lines, rowSelectedStyle.Render(pad("> "+choice, inner)))
+				continue
 			}
-			lines = append(lines, marker+choice)
+			lines = append(lines, "  "+choice)
 		}
 		body = "File: " + path + "\n\nChoose how long the link should work:\n" + strings.Join(lines, "\n")
-		footer = "Up/Down: Choose  Enter: Review  Esc: Cancel"
+		f.hints = []keyHint{{"↑/↓", "choose"}, {"Enter", "review"}, {"Esc", "cancel"}}
 	case shareCustom:
 		body = "File: " + path + "\n\nDuration: " + m.customInput.View() + "\nUse a whole number of minutes, hours, or days. Range: 1m to 7d."
-		footer = "Enter: Review  Esc: Duration choices"
+		f.hints = []keyHint{{"Enter", "review"}, {"Esc", "duration choices"}}
 	case shareReview:
 		body = "File: " + path + "\nDuration: " + describeShareDuration(m.duration) + "\n\nGenerate and copy a temporary download link?\nAnyone with the link may download while it works.\nExisting public access stays as it is."
-		footer = "Enter: Generate and copy  Esc: Duration choices"
+		f.hints = []keyHint{{"Enter", "generate and copy"}, {"↑/↓", "scroll"}, {"Esc", "duration choices"}}
+		f.offset = m.bodyOffset
 	case sharePreparing:
 		body = "File: " + path + "\n\nChecking signing credentials and session lifetime..."
-		footer = "Esc: Cancel and close"
+		f.hints = []keyHint{{"Esc", "cancel and close"}}
 	case shareShorter:
 		body = "File: " + path + "\nRequested: " + describeShareDuration(m.duration) + "\nAvailable session time: " + describeShareDuration(m.plan.AvailableDuration) + "\nCredential expiry: " + formatShareTime(m.plan.KnownCredentialExpiry) + "\n\nUse available session time or cancel?"
-		footer = "Enter: Use available session time  Esc: Cancel"
+		f.hints = []keyHint{{"Enter", "use available session time"}, {"↑/↓", "scroll"}, {"Esc", "cancel"}}
+		f.offset = m.bodyOffset
 	case shareGenerating:
 		body = "File: " + path + "\n\nGenerating a temporary download link..."
-		footer = "Esc: Cancel and close"
+		f.hints = []keyHint{{"Esc", "cancel and close"}}
 	case shareResult:
 		body = "File: " + path + "\nLink lifetime: " + describeShareDuration(m.result.EffectiveDuration) + "\nEnds no later than: " + formatShareTime(m.result.ExpiresAt) + "\n\n" + copyStatus
 		if m.result.SessionExpiryUnknown {
@@ -370,50 +386,31 @@ func (m shareModel) View(width, height int) string {
 		if time.Now().After(m.result.ExpiresAt) {
 			body += "\nLink expired. Generate a new link."
 		}
-		footer = "c: Copy again  s: Show link  d: New duration  g: Generate new  Esc: Close"
+		f.hints = []keyHint{{"c", "copy again"}, {"s", "show link"}, {"d", "new duration"}, {"g", "generate new"}, {"Esc", "close"}}
+		f.offset = m.bodyOffset
 	case shareLink:
-		lines := strings.Split(wrapText(clean(m.result.URL), max(1, width-2)), "\n")
-		visible := max(1, height-7)
-		start := min(m.linkOffset, max(0, len(lines)-visible))
-		end := min(len(lines), start+visible)
-		body = "Full link. Join wrapped lines when copying manually:\n" + strings.Join(lines[start:end], "\n") + "\n" + copyStatus
-		footer = "Up/Down/PgUp/PgDn: Scroll  c: Copy again  Esc: Back"
+		body = "Full link. Join wrapped lines when copying manually:\n" + clean(m.result.URL) + "\n" + copyStatus
+		f.hints = []keyHint{{"c", "copy"}, {"↑/↓", "scroll"}, {"Esc", "back"}}
+		f.offset = m.linkOffset
 	}
 	if m.downloadDenied && m.stage != shareLink {
-		body = shareDeniedWarning + "\n\n" + body
+		body = warningStyle.Render(shareDeniedWarning) + "\n\n" + body
 	}
 	if m.errText != "" && isDenial(m.err) {
-		body = noticeBoxHint(noticeTitle, denialLines(m.err, ""), innerWidth(width), m.detailsKey()) + "\n\n" + body
+		body = noticeBoxHint(noticeTitle, denialLines(m.err, ""), inner, m.detailsKey()) + "\n\n" + body
 	} else if m.errText != "" {
-		line := "Error: " + m.errText
+		line := errorStyle.Render(truncate("Error: "+clean(m.errText), max(1, inner-10)))
 		if m.err != nil {
 			line += detailsHint(m.detailsKey())
 		}
 		body = line + "\n\n" + body
 	}
-	if m.stage == shareReview || m.stage == shareShorter || m.stage == shareResult {
-		lines := strings.Split(wrapText(body, innerWidth(width)), "\n")
-		visible := max(1, height-4)
-		start := min(m.bodyOffset, max(0, len(lines)-visible))
-		body = strings.Join(lines[start:min(len(lines), start+visible)], "\n")
+	if m.discard.asking {
+		f.status = m.discard.status()
+		f.hints = discardHints
 	}
-	if width < 80 {
-		switch m.stage {
-		case shareReview:
-			footer = "Enter: Generate  Up/Down: Scroll  Esc: Back"
-		case shareShorter:
-			footer = "Enter: Use session time  Up/Down: Scroll  Esc: Cancel"
-		case shareResult:
-			footer = "c: Copy  s: Show  d: Duration  g: New  Esc: Close"
-		case shareLink:
-			footer = "Up/Down: Scroll  c: Copy  Esc: Back"
-		}
-	}
-	if m.stage == shareLink {
-		// No side borders here, so the wrapped link copies cleanly.
-		return renderUnboxed("Temporary download link", body, footer, width, height)
-	}
-	return renderPanel("Temporary download link", body, footer, width, height)
+	f.body = body
+	return f
 }
 
 func describeShareDuration(duration time.Duration) string {

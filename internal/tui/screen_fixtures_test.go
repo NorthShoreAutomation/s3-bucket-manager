@@ -270,7 +270,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
 				plain := ansi.Strip(view)
-				if !strings.Contains(plain, "Esc:") {
+				if !strings.Contains(plain, "Esc ") {
 					t.Fatalf("share screen has no exit action:\n%s", plain)
 				}
 				if stage == shareChoose && !strings.Contains(plain, "> Custom") {

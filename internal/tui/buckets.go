@@ -81,42 +81,45 @@ type bucketsModel struct {
 	inspectText          string
 	errView              *errorDetailsView // the open error details (inspectText is set too)
 	inspectTitle         string
-	browseRequests       *atomic.Uint64
-	prefixRequests       *atomic.Uint64
-	listRequests         *atomic.Uint64
-	userRequests         *atomic.Uint64
-	metadataRequests     *atomic.Uint64
-	access               *sessionAccess // shared with App; written only in Update
-	checks               *checker       // eager checks of this session
-	focusRequests        *atomic.Uint64 // the latest folder-focus pause
-	parentPositions      map[string]browsePosition
-	pendingBrowseKey     string
-	pendingDelete        []awsClient.BrowseItem
-	mutationPending      bool
-	cancelling           bool
-	quitAfterCancel      bool
-	accessOffset         int
-	share                *shareModel
-	transferReview       *transferReview
-	deleteBucket         bucketItem
-	userPickerSource     []userItem
-	userPickerFilter     userFilter
-	userPickerOffset     int
-	dialogOffset         int
-	client               *awsClient.Client
-	items                []bucketItem
-	cursor               int
-	offset               int // first visible row for scrolling
-	loading              bool
-	width                int
-	height               int
-	mode                 bucketsMode
-	nameInput            textinput.Model
-	confirmField         confirmField // the typed text of the open confirmation
-	message              string
-	spinner              spinner.Model
-	deleteProgress       string // shown during bucket emptying
-	deleteRemoved        int64  // objects removed so far by the running bulk delete
+	// inspectPath is the raw path the i popup shows, for c to copy;
+	// inspectNote says whether it was copied.
+	inspectPath, inspectNote string
+	browseRequests           *atomic.Uint64
+	prefixRequests           *atomic.Uint64
+	listRequests             *atomic.Uint64
+	userRequests             *atomic.Uint64
+	metadataRequests         *atomic.Uint64
+	access                   *sessionAccess // shared with App; written only in Update
+	checks                   *checker       // eager checks of this session
+	focusRequests            *atomic.Uint64 // the latest folder-focus pause
+	parentPositions          map[string]browsePosition
+	pendingBrowseKey         string
+	pendingDelete            []awsClient.BrowseItem
+	mutationPending          bool
+	cancelling               bool
+	quitAfterCancel          bool
+	accessOffset             int
+	share                    *shareModel
+	transferReview           *transferReview
+	deleteBucket             bucketItem
+	userPickerSource         []userItem
+	userPickerFilter         userFilter
+	userPickerOffset         int
+	dialogOffset             int
+	client                   *awsClient.Client
+	items                    []bucketItem
+	cursor                   int
+	offset                   int // first visible row for scrolling
+	loading                  bool
+	width                    int
+	height                   int
+	mode                     bucketsMode
+	nameInput                textinput.Model
+	confirmField             confirmField // the typed text of the open confirmation
+	message                  string
+	spinner                  spinner.Model
+	deleteProgress           string // shown during bucket emptying
+	deleteRemoved            int64  // objects removed so far by the running bulk delete
 
 	// Detail view fields
 	detailCursor   int             // cursor position in detail view (0 = bucket row, 1+ = users, then prefixes)
@@ -315,13 +318,19 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 	}
 	if key, ok := msg.(tea.KeyMsg); ok && m.inspectText != "" {
 		switch key.String() {
-		case "esc":
-			m.inspectText = ""
-			m.inspectTitle = ""
+		case "esc", "enter", "q":
+			m.inspectText, m.inspectTitle, m.inspectPath, m.inspectNote = "", "", "", ""
 			m.dialogOffset = 0
-		case "up", "pgup":
+		case "c":
+			if m.inspectPath != "" {
+				m.inspectNote = "Path copied."
+				if err := m.copy(m.inspectPath); err != nil {
+					m.inspectNote = "Couldn't copy; select the path above."
+				}
+			}
+		case "up", "k", "pgup":
 			m.dialogOffset = max(0, m.dialogOffset-1)
-		case "down", "pgdown":
+		case "down", "j", "pgdown":
 			m.dialogOffset++
 		}
 		return m, nil
@@ -1639,8 +1648,10 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	switch msg.String() {
 	case "i":
 		if m.browseCursor >= 0 && m.browseCursor < len(m.browseItems) {
-			m.inspectTitle = "File details"
-			m.inspectText = "Full object path\n" + clean("s3://"+m.currentBucketName()+"/"+m.browseItems[m.browseCursor].Key)
+			m.inspectTitle = "Full path"
+			m.inspectPath = "s3://" + m.currentBucketName() + "/" + m.browseItems[m.browseCursor].Key
+			m.inspectText = "Full object path\n" + clean(m.inspectPath)
+			m.inspectNote = ""
 			m.dialogOffset = 0
 		}
 	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
@@ -1862,17 +1873,22 @@ func (m bucketsModel) updateFilePanel(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		return m.updateBrowse(msg)
 	case "i":
 		path := "s3://" + m.currentBucketName() + "/" + item.Key
-		copyText := m.copyText
-		if copyText == nil {
-			copyText = clipboard.WriteAll
-		}
-		if err := copyText(path); err != nil {
+		if err := m.copy(path); err != nil {
 			m.filePanelNote = "Couldn't copy; the full path is shown above."
 		} else {
 			m.filePanelNote = "Path copied."
 		}
 	}
 	return m, nil
+}
+
+// copy writes text to the clipboard (m.copyText in tests).
+func (m bucketsModel) copy(text string) error {
+	copyText := m.copyText
+	if copyText == nil {
+		copyText = clipboard.WriteAll
+	}
+	return copyText(text)
 }
 
 func (m bucketsModel) selectedBrowseCounts() (files, folders int) {

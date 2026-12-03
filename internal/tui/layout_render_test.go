@@ -246,6 +246,8 @@ var layoutScenes = []layoutScene{
 		a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}, {Bucket: "app-logs", Permission: model.PermRead}}
 	}},
 	{"user-keys", setupUserKeys},
+	{"popup-share", func(a *App) { step(a, key("s")) }},
+	{"popup-path", func(a *App) { step(a, key("i")) }},
 }
 
 func setupBucketsList(a *App) {
@@ -335,7 +337,7 @@ func TestLayoutANSIRenders(t *testing.T) {
 		t.Fatal(err)
 	}
 	forceColour(t)
-	for _, name := range []string{"files", "files-marked"} {
+	for _, name := range []string{"files", "files-marked", "popup-share"} {
 		a := layoutApp(100, 30)
 		layoutSceneNamed(t, name).setup(&a)
 		if err := os.WriteFile(filepath.Join(dir, name+"-100x30.ansi"), []byte(a.View()+"\n"), 0o644); err != nil {

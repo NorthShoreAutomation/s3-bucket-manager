@@ -137,7 +137,8 @@ func TestShareWarnsWhenDownloadIsDenied(t *testing.T) {
 	if a.buckets.share == nil {
 		t.Fatal("share did not open")
 	}
-	if plain := strings.Join(strings.Fields(ansi.Strip(a.View())), " "); !strings.Contains(plain, "These credentials can't download here, so a link they sign won't work.") {
+	// The warning is inside the share popup.
+	if plain := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(a.buckets.share.View(100, 29)), "│", "")), " "); !strings.Contains(plain, "These credentials can't download here, so a link they sign won't work.") {
 		t.Fatalf("share dialog has no warning:\n%s", ansi.Strip(a.View()))
 	}
 }

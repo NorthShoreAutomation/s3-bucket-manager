@@ -76,11 +76,9 @@ func (m bucketsModel) view() string {
 		return m.errView.render(base.view(), width, height)
 	}
 	if m.inspectText != "" {
-		title := m.inspectTitle
-		if title == "" {
-			title = "File details"
-		}
-		return renderScrollablePanel(title, m.inspectText, "Up/Down: Scroll  Esc: Back", width, height, m.dialogOffset)
+		base := m
+		base.inspectText = ""
+		return m.inspectFrame().render(base.view(), width, height)
 	}
 	switch m.mode {
 	case bucketsList:
@@ -422,56 +420,74 @@ func (m bucketsModel) viewDetail() string {
 	if m.cursor < 0 || m.cursor >= len(m.items) {
 		return renderPanel("Bucket", "No bucket selected. Esc: Back", "", width, height)
 	}
-	b := m.items[m.cursor]
-	if m.transferReview != nil {
+	// Tasks open as popups over the screen they started from.
+	switch {
+	case m.transferReview != nil:
 		return m.viewTransferReview()
-	}
-	if m.share != nil {
-		return m.share.View(width, height)
-	}
-	if m.urlUpload != nil {
+	case m.share != nil:
+		return m.share.frame(width, height).render(m.detailScreen(), width, height)
+	case m.urlUpload != nil:
 		return renderPanel("Upload from URL", m.urlUpload.View(), "", width, height)
-	}
-	if m.showFilePicker {
-		return renderPanel(clean("Upload to s3://"+b.name+"/"+m.browsePrefix), m.filePicker.view(innerWidth(width)), "", width, height)
+	case m.showFilePicker:
+		return renderPanel(clean("Upload to s3://"+m.items[m.cursor].name+"/"+m.browsePrefix), m.filePicker.view(innerWidth(width)), "", width, height)
 	}
 	if m.mode != bucketDetail {
 		return m.viewDetailDialog()
 	}
-	tabsPanel := panel{tabs: detailTabs, active: m.detailTab}
-	if m.transferSnap != nil {
+	out := m.detailScreen()
+	switch {
+	case m.transferSnap != nil:
+		tabsPanel := panel{tabs: detailTabs, active: m.detailTab}
 		tabsPanel.lines = strings.Split(strings.TrimRight(m.renderTransferProgress(), "\n"), "\n")
 		tabsPanel.status = m.statusText()
 		tabsPanel.footer = "Esc / Ctrl+C: Cancel and wait"
 		return tabsPanel.render(width, height)
-	}
-	if m.bulkDeleting {
-		tabsPanel.lines = []string{"  " + clean(m.deleteProgress)}
-		tabsPanel.status = m.statusText()
-		tabsPanel.footer = "Esc / Ctrl+C: Cancel and wait"
-		return tabsPanel.render(width, height)
-	}
-	var out string
-	switch m.detailTab {
-	case 1:
-		out = m.accessPanel(width).render(width, height)
-	case 2:
-		out = m.detailsPanel(width).render(width, height)
-	default:
-		if m.filesShowInfo() {
-			info := infoWidth(width)
-			out = joinColumns(m.filesPanel(width-info).render(width-info, height), m.fileInfoPanel(info).render(info, height))
-		} else {
-			out = m.filesPanel(width).render(width, height)
-		}
-	}
-	switch {
 	case m.filePanel != nil:
 		return m.viewFilePanel(out)
 	case m.uploadChooser:
 		return m.viewUploadChooser(out)
 	}
 	return out
+}
+
+// detailScreen is the open bucket's tab, the page under its popups.
+func (m bucketsModel) detailScreen() string {
+	width, height := m.size()
+	if m.bulkDeleting {
+		tabsPanel := panel{tabs: detailTabs, active: m.detailTab}
+		tabsPanel.lines = []string{"  " + clean(m.deleteProgress)}
+		tabsPanel.status = m.statusText()
+		tabsPanel.footer = "Esc / Ctrl+C: Cancel and wait"
+		return tabsPanel.render(width, height)
+	}
+	switch m.detailTab {
+	case 1:
+		return m.accessPanel(width).render(width, height)
+	case 2:
+		return m.detailsPanel(width).render(width, height)
+	}
+	if m.filesShowInfo() {
+		info := infoWidth(width)
+		return joinColumns(m.filesPanel(width-info).render(width-info, height), m.fileInfoPanel(info).render(info, height))
+	}
+	return m.filesPanel(width).render(width, height)
+}
+
+// inspectFrame is the i popup: the full s3:// path, with c to copy it.
+func (m bucketsModel) inspectFrame() popupFrame {
+	title := m.inspectTitle
+	if title == "" {
+		title = "File details"
+	}
+	body := m.inspectText
+	if m.inspectNote != "" {
+		body += "\n\n" + successStyle.Render(m.inspectNote)
+	}
+	hints := []keyHint{{"Esc", "close"}}
+	if m.inspectPath != "" {
+		hints = []keyHint{{"c", "copy"}, {"Esc", "close"}}
+	}
+	return popupFrame{title: title, size: popupSmall, body: body, hints: hints, keepLast: true, offset: m.dialogOffset, cursor: -1}
 }
 
 func (m bucketsModel) viewDetailDialog() string {

@@ -362,7 +362,43 @@ func (f popupFrame) bodyLines(inner int) []string {
 	if f.lines != nil {
 		return f.lines
 	}
-	return strings.Split(strings.TrimRight(wrapText(f.body, inner), "\n"), "\n")
+	return strings.Split(strings.TrimRight(wrapPopupText(f.body, inner), "\n"), "\n")
+}
+
+// wrapPopupText wraps at spaces only, so a path or a name with hyphens
+// stays whole where it can, and breaks a word longer than width.
+func wrapPopupText(s string, width int) string {
+	width = max(1, width)
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		if ansi.StringWidth(line) <= width {
+			out = append(out, line)
+			continue
+		}
+		cur := ""
+		for i, word := range strings.Split(line, " ") {
+			candidate := word
+			if i > 0 {
+				candidate = cur + " " + word
+			}
+			switch {
+			case ansi.StringWidth(candidate) <= width:
+				cur = candidate
+			case strings.TrimSpace(ansi.Strip(cur)) != "":
+				out = append(out, strings.TrimRight(cur, " "))
+				cur = word
+			default:
+				cur = candidate
+			}
+			if ansi.StringWidth(cur) > width {
+				parts := strings.Split(ansi.Hardwrap(cur, width, true), "\n")
+				out = append(out, parts[:len(parts)-1]...)
+				cur = parts[len(parts)-1]
+			}
+		}
+		out = append(out, cur)
+	}
+	return strings.Join(out, "\n")
 }
 
 // bodyRows is how many body lines show in a popup of size at its tallest,
