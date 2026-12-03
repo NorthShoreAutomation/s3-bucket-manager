@@ -1,10 +1,14 @@
 package tui
 
 import (
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -97,4 +101,44 @@ func hasRow(text, label, value string) bool {
 func lastLine(view string) string {
 	lines := strings.Split(ansi.Strip(view), "\n")
 	return lines[len(lines)-1]
+}
+
+// awaitN waits for n signals on started, failing the test after a second.
+// Concurrency tests use it as a barrier instead of sleeping.
+func awaitN(t *testing.T, started <-chan struct{}, n int) {
+	t.Helper()
+	for i := range n {
+		select {
+		case <-started:
+		case <-time.After(time.Second):
+			t.Fatalf("only %d of %d workers started", i, n)
+		}
+	}
+}
+
+// isTick reports whether msg is a spinner tick or a text-input cursor
+// message: they re-arm themselves, so feeding them back never ends. The
+// cursor's types are unexported, so they are matched by package.
+func isTick(msg tea.Msg) bool {
+	if _, ok := msg.(spinner.TickMsg); ok {
+		return true
+	}
+	t := reflect.TypeOf(msg)
+	if t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t != nil && (t.PkgPath() == "github.com/charmbracelet/bubbles/cursor" || t.PkgPath() == "github.com/charmbracelet/bubbles/textinput")
+}
+
+func TestIsTickMatchesOnlySelfRearmingMessages(t *testing.T) {
+	for _, msg := range []tea.Msg{spinner.New().Tick(), textinput.Blink()} {
+		if !isTick(msg) {
+			t.Errorf("%T is not treated as a tick", msg)
+		}
+	}
+	for _, msg := range []tea.Msg{transferTickMsg{}, key("enter"), nil} {
+		if isTick(msg) {
+			t.Errorf("%T is treated as a tick", msg)
+		}
+	}
 }

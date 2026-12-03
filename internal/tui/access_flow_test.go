@@ -198,7 +198,7 @@ func (a *accessApp) feed(cmd tea.Cmd) {
 		case tea.BatchMsg:
 			continue
 		}
-		if kind := fmt.Sprintf("%T", unstamp(queue[i])); kind == "spinner.TickMsg" || strings.Contains(kind, "textinput") || strings.Contains(kind, "cursor") {
+		if isTick(unstamp(queue[i])) {
 			continue
 		}
 		queue = append(queue, drain(a.step(queue[i]))...)

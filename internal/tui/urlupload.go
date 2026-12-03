@@ -395,7 +395,7 @@ func (m urlUploadModel) startUpload() (urlUploadModel, tea.Cmd) {
 		}
 		return urlUploadDoneMsg{ID: id, Key: key, Bytes: bytes}
 	}
-	return m, tea.Batch(m.spinner.Tick, run, tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg { return urlUploadProgressTickMsg{} }))
+	return m, tea.Batch(m.spinner.Tick, run, tea.Tick(progressTickInterval, func(time.Time) tea.Msg { return urlUploadProgressTickMsg{} }))
 }
 
 func (m urlUploadModel) updateProgress(msg tea.Msg) (urlUploadModel, tea.Cmd) {
@@ -447,13 +447,13 @@ func (m urlUploadModel) updateProgress(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 				barCmd = m.bar.SetPercent(pct)
 			}
 
-			nextTick := tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg {
+			nextTick := tea.Tick(progressTickInterval, func(time.Time) tea.Msg {
 				return urlUploadProgressTickMsg{}
 			})
 			return m, tea.Batch(barCmd, nextTick)
 		}
 
-		nextTick := tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg {
+		nextTick := tea.Tick(progressTickInterval, func(time.Time) tea.Msg {
 			return urlUploadProgressTickMsg{}
 		})
 		return m, nextTick

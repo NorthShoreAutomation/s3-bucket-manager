@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -129,12 +128,14 @@ func TestProfileChecksRunAtMostFourAtOnce(t *testing.T) {
 	running, peak := 0, 0
 	release := make(chan struct{})
 	names := []string{"p1", "p2", "p3", "p4", "p5", "p6", "p7", "work"}
+	started := make(chan struct{}, len(names))
 	a.app.listProfiles = func() ([]string, error) { return names, nil }
 	a.app.newClient = func(context.Context, string, string) (*awsClient.Client, error) {
 		mu.Lock()
 		running++
 		peak = max(peak, running)
 		mu.Unlock()
+		started <- struct{}{}
 		<-release
 		mu.Lock()
 		running--
@@ -152,7 +153,7 @@ func TestProfileChecksRunAtMostFourAtOnce(t *testing.T) {
 		wg.Add(1)
 		go func(c tea.Cmd) { defer wg.Done(); c() }(c)
 	}
-	time.Sleep(50 * time.Millisecond)
+	awaitN(t, started, 4) // four sign-ins hold their slots
 	close(release)
 	wg.Wait()
 	if peak != 4 {

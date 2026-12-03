@@ -195,10 +195,12 @@ func TestCheckerRunsAtMostFourAtOnce(t *testing.T) {
 	c := newChecker()
 	var running, peak atomic.Int32
 	release := make(chan struct{})
+	started := make(chan struct{}, 10)
 	var wg sync.WaitGroup
 	for i := 0; i < 10; i++ {
 		cmd := c.run(func(context.Context) tea.Msg {
 			n := running.Add(1)
+			started <- struct{}{}
 			for {
 				p := peak.Load()
 				if n <= p || peak.CompareAndSwap(p, n) {
@@ -212,7 +214,7 @@ func TestCheckerRunsAtMostFourAtOnce(t *testing.T) {
 		wg.Add(1)
 		go func() { defer wg.Done(); cmd() }()
 	}
-	time.Sleep(50 * time.Millisecond)
+	awaitN(t, started, checkConcurrency) // the first four hold their slots
 	close(release)
 	wg.Wait()
 	if p := peak.Load(); p != checkConcurrency || checkConcurrency != 4 {
@@ -223,10 +225,11 @@ func TestCheckerRunsAtMostFourAtOnce(t *testing.T) {
 func TestProfileSwitchCancelsWaitingChecks(t *testing.T) {
 	c := newChecker()
 	block := make(chan struct{})
+	started := make(chan struct{}, checkConcurrency)
 	for i := 0; i < checkConcurrency; i++ {
-		go c.run(func(context.Context) tea.Msg { <-block; return nil })()
+		go c.run(func(context.Context) tea.Msg { started <- struct{}{}; <-block; return nil })()
 	}
-	time.Sleep(20 * time.Millisecond)
+	awaitN(t, started, checkConcurrency) // every slot is taken
 	ran := false
 	waiting := c.run(func(context.Context) tea.Msg { ran = true; return probeResultMsg{} })
 	done := make(chan tea.Msg)
