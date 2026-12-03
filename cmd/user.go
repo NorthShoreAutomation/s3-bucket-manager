@@ -13,6 +13,7 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
+	"github.com/dcorbell/s3m/internal/safetext"
 	"github.com/dcorbell/s3m/internal/secretfile"
 )
 
@@ -41,7 +42,7 @@ func writeUserList(out, warnings io.Writer, users []model.User, listErr error, a
 		return listErr
 	}
 	if listErr != nil {
-		fmt.Fprintf(warnings, "Warning: user metadata is incomplete: %v\n", listErr)
+		fmt.Fprintf(warnings, "Warning: user metadata is incomplete: %s\n", safetext.Clean(listErr.Error()))
 	}
 	if asJSON {
 		enc := json.NewEncoder(out)
@@ -59,7 +60,7 @@ func writeUserList(out, warnings io.Writer, users []model.User, listErr error, a
 		if u.KeyCountKnown {
 			count = fmt.Sprint(u.KeyCount)
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\n", u.Name, count, u.CreateDate.Format("2006-01-02"))
+		fmt.Fprintf(w, "%s\t%s\t%s\n", safetext.Clean(u.Name), count, u.CreateDate.Format("2006-01-02"))
 	}
 	return w.Flush()
 }
@@ -120,7 +121,7 @@ var userCreateCmd = &cobra.Command{
 
 		fmt.Println("User created successfully!")
 		fmt.Println()
-		fmt.Printf("  Username:       %s\n", key.UserName)
+		fmt.Printf("  Username:       %s\n", safetext.Clean(key.UserName))
 		fmt.Printf("  Access Key ID:  %s\n", key.AccessKeyID)
 		fmt.Printf("  Secret Key:     %s\n", key.SecretAccessKey)
 		fmt.Printf("  Buckets:        %s\n", strings.Join(buckets, ", "))
@@ -167,7 +168,7 @@ func saveCredentials(out io.Writer, username, keyID, secret string) error {
 	if err := secretfile.SaveCredentials(path, username, keyID, secret); err != nil {
 		return fmt.Errorf("Could not save credentials to %s: %w", path, err)
 	}
-	fmt.Fprintf(out, "Credentials saved to %s\n", path)
+	fmt.Fprintf(out, "Credentials saved to %s\n", safetext.Clean(path))
 	return nil
 }
 

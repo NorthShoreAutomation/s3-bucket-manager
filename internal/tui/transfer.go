@@ -57,7 +57,9 @@ func (m bucketsModel) checkUploadDestination() tea.Cmd {
 }
 
 func (m bucketsModel) prepareDownload(item awsClient.BrowseItem) (bucketsModel, tea.Cmd) {
-	destination, err := filepath.Abs(filepath.Base(item.Key))
+	// The suggested local name shows any control or direction characters
+	// in the key as visible escapes, so the file cannot hide its real name.
+	destination, err := filepath.Abs(clean(filepath.Base(item.Key)))
 	if err != nil {
 		m.setError("transfer", err)
 		return m, nil
@@ -203,9 +205,9 @@ func (m bucketsModel) viewTransferReview() string {
 	}
 	body := "Destination: " + destination + "\n"
 	if r.upload {
-		body += "Source: " + r.source + "\nBucket: " + m.currentBucketName() + "\n"
+		body += "Source: " + clean(r.source) + "\nBucket: " + clean(m.currentBucketName()) + "\n"
 	} else {
-		body += "Source: s3://" + m.currentBucketName() + "/" + r.key + "\n"
+		body += "Source: " + clean("s3://"+m.currentBucketName()+"/"+r.key) + "\n"
 	}
 	if r.err != nil && isDenial(r.err) {
 		body += noticeBox(noticeTitle, append(denialLines(r.err, ""), "Use r to edit and retry.   "+m.detailsKey()+": Details"), innerWidth(m.width))
@@ -229,7 +231,7 @@ func (m bucketsModel) viewTransferReview() string {
 
 // unverifiableNotice explains an upload whose destination could not be checked.
 func unverifiableNotice(denial string) string {
-	return "Can't check whether the destination exists.\n" + denial + "\nUpload will fail rather than overwrite an existing object."
+	return "Can't check whether the destination exists.\n" + clean(denial) + "\nUpload will fail rather than overwrite an existing object."
 }
 
 // uploadFailureText describes an upload failure. When the destination was

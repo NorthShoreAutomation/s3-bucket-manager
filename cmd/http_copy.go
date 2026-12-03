@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -13,12 +14,16 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/httpcopy"
+	"github.com/dcorbell/s3m/internal/httpresolve"
+	"github.com/dcorbell/s3m/internal/safetext"
 )
 
 var (
 	httpCopyPartSize    string
 	httpCopyConcurrency int
 	httpCopyOverwrite   bool
+	// httpCopyAllowPrivate permits loopback, private and link-local sources.
+	httpCopyAllowPrivate bool
 )
 
 var httpCopyCmd = &cobra.Command{
@@ -35,9 +40,16 @@ The --part-size flag accepts human-readable sizes such as 128MiB, 64MB, 1GiB,
 or a plain integer (bytes). MB and MiB are treated as equivalent binary units
 (1 MiB = 1 048 576 bytes) for simplicity, since S3 documentation conflates them.
 
-An existing object is never replaced unless --overwrite is given. With
+An existing object is never replaced unless --overwrite is given.
+--overwrite needs an explicit destination key (no trailing slash). With
 --overwrite the object is replaced only if it has not changed since it was
-checked; if the check itself is denied, it is replaced unconditionally.`,
+checked; if the check itself is denied, it is replaced unconditionally.
+
+Sources on loopback, private, link-local and other internal addresses
+(including the cloud metadata service) are refused, also after a redirect.
+Use --allow-private-network for a trusted internal source. With an HTTP
+proxy, s3m checks the source's resolved address before the request; the
+proxy resolves it again, so that check is best effort.`,
 	Args: cobra.ExactArgs(2),
 	RunE: runHTTPCopy,
 }
@@ -138,6 +150,12 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	// With a trailing slash the server's file name picks the key, so
+	// --overwrite would let the server choose which object to replace.
+	if httpCopyOverwrite && (key == "" || strings.HasSuffix(key, "/")) {
+		return fmt.Errorf("--overwrite needs an explicit destination key, e.g. s3://%s/%sname.ext", bucket, key)
+	}
+
 	if httpCopyConcurrency < 0 {
 		return fmt.Errorf("--concurrency must be 0 or greater, got %d", httpCopyConcurrency)
 	}
@@ -170,7 +188,7 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 		if p.Phase == "done" {
 			elapsed := now.Sub(startTime)
 			fmt.Fprintf(stderr, "\r\033[K[done] %s  %s  elapsed %s\n",
-				p.Filename,
+				safetext.Clean(p.Filename),
 				formatBytes(p.BytesDone),
 				formatDuration(elapsed),
 			)
@@ -180,7 +198,7 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 
 		if p.Phase == "resolving" {
 			if p.ResolvedURL != "" {
-				fmt.Fprintf(stderr, "\r\033[K[resolving] %s\n", p.ResolvedURL)
+				fmt.Fprintf(stderr, "\r\033[K[resolving] %s\n", httpresolve.RedactURL(p.ResolvedURL))
 			}
 			return
 		}
@@ -211,6 +229,7 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 		if filename == "" {
 			filename = key
 		}
+		filename = safetext.Clean(filename)
 
 		if p.BytesTotal < 0 {
 			// Content-Length unknown — no percent or ETA.
@@ -254,10 +273,13 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 		Concurrency: httpCopyConcurrency,
 		Progress:    progress,
 		Conditional: true, // nil Condition: If-None-Match: *
+		// Off by default: a URL from someone else must not reach internal
+		// services or the instance metadata service.
+		AllowPrivateNetwork: httpCopyAllowPrivate,
 	}
 	if httpCopyOverwrite {
 		if err := prepareOverwrite(ctx, client, &opts, stderr); err != nil {
-			return err
+			return httpCopyError(bucket, opts.Key, err)
 		}
 	}
 
@@ -269,28 +291,23 @@ func runHTTPCopy(cmd *cobra.Command, args []string) error {
 		return httpCopyError(bucket, finalKey, err)
 	}
 
-	fmt.Fprintf(cmd.OutOrStdout(), "Uploaded to s3://%s/%s\n", bucket, finalKey)
+	fmt.Fprintf(cmd.OutOrStdout(), "Uploaded to %s\n", safetext.Clean("s3://"+bucket+"/"+finalKey))
 	return nil
 }
 
 // prepareOverwrite makes the upload replace only the object it saw. When the
 // destination cannot be read, the user asked to overwrite, so it warns and
 // uploads unconditionally.
+//
+// opts.Key is always explicit here: runHTTPCopy refuses --overwrite with a
+// trailing-slash destination.
 func prepareOverwrite(ctx context.Context, client *awsClient.Client, opts *httpcopy.Options, warnings io.Writer) error {
-	if opts.Key == "" || strings.HasSuffix(opts.Key, "/") {
-		// The file name comes from the source; learn it before checking.
-		resolved, err := httpcopy.Resolve(ctx, *opts)
-		if err != nil {
-			return err
-		}
-		opts.URL, opts.Key = resolved.URL, resolved.Key
-	}
 	condition, err := client.ObjectWriteCondition(ctx, opts.Bucket, opts.Key, opts.Region)
 	switch {
 	case err == nil:
 		opts.Condition = condition // nil when absent: If-None-Match: *
 	case awsClient.Explain(err).Kind == awsClient.KindDenied:
-		fmt.Fprintf(warnings, "Warning: cannot read s3://%s/%s to check it; replacing it without a change check.\n", opts.Bucket, opts.Key)
+		fmt.Fprintf(warnings, "Warning: cannot read %s to check it; replacing it without a change check.\n", safetext.Clean("s3://"+opts.Bucket+"/"+opts.Key))
 		opts.Conditional = false
 	default:
 		return err
@@ -298,8 +315,11 @@ func prepareOverwrite(ctx context.Context, client *awsClient.Client, opts *httpc
 	return nil
 }
 
-// httpCopyError explains a refused conditional write.
+// httpCopyError explains a refused conditional write or source address.
 func httpCopyError(bucket, key string, err error) error {
+	if errors.Is(err, httpcopy.ErrPrivateNetwork) {
+		return &cliError{msg: err.Error(), hint: "Use --allow-private-network if this is a trusted internal source.", err: err}
+	}
 	if awsClient.Explain(err).Kind != awsClient.KindPrecondition {
 		return err
 	}
@@ -313,6 +333,8 @@ func httpCopyError(bucket, key string, err error) error {
 func init() {
 	httpCopyCmd.Flags().BoolVar(&httpCopyOverwrite, "overwrite", false,
 		"Replace an existing object (only if it does not change during the copy)")
+	httpCopyCmd.Flags().BoolVar(&httpCopyAllowPrivate, "allow-private-network", false,
+		"Allow sources on loopback, private and link-local addresses (trusted internal sources only)")
 	httpCopyCmd.Flags().StringVar(&httpCopyPartSize, "part-size", "0",
 		`Multipart upload part size, e.g. 128MiB, 64MB, 1GiB, or bytes (0 = auto)`)
 	httpCopyCmd.Flags().IntVar(&httpCopyConcurrency, "concurrency", 0,

@@ -240,7 +240,7 @@ func (d profileDialog) render(base string, width, height int) string {
 	}
 	nameWidth := 8
 	for _, n := range d.names {
-		nameWidth = max(nameWidth, ansi.StringWidth(n))
+		nameWidth = max(nameWidth, ansi.StringWidth(clean(n)))
 	}
 	nameWidth = min(nameWidth, inner/2)
 	var lines []string
@@ -259,13 +259,13 @@ func (d profileDialog) render(base string, width, height int) string {
 			plainNote = "can't sign in — " + errorLine(o.err)
 			note = dimStyle.Render(truncate(plainNote, max(4, inner-nameWidth-6)))
 		default:
-			note, plainNote = o.identity, o.identity
+			note, plainNote = clean(o.identity), clean(o.identity)
 		}
 		if name == d.current {
 			plainNote += "  (current)"
 			note += dimStyle.Render("  (current)")
 		}
-		label := pad(middleTruncate(name, nameWidth), nameWidth)
+		label := pad(middleTruncate(clean(name), nameWidth), nameWidth)
 		if i == d.cursor {
 			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+label+"  "+truncate(plainNote, max(4, inner-nameWidth-4)), inner)))
 			continue
@@ -274,7 +274,7 @@ func (d profileDialog) render(base string, width, height int) string {
 	}
 	switch {
 	case d.switching != "":
-		p.status = "Signing in to " + d.switching + "…"
+		p.status = "Signing in to " + clean(d.switching) + "…"
 	case d.err != nil && isDenial(d.err):
 		lines = append(lines, "")
 		lines = append(lines, noticeLines(noticeTitle, append(denialLines(d.err, "You're still on the current profile."), "e: Details"), inner)...)

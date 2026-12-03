@@ -13,6 +13,7 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
+	"github.com/dcorbell/s3m/internal/safetext"
 )
 
 var accessCmd = &cobra.Command{
@@ -77,7 +78,7 @@ func writePrefixAccess(out, warnings io.Writer, accesses []model.PrefixAccess, e
 				access = "PUBLIC"
 			}
 		}
-		fmt.Fprintf(w, "%s\t%s\n", a.Prefix, access)
+		fmt.Fprintf(w, "%s\t%s\n", safetext.Clean(a.Prefix), access)
 	}
 	return w.Flush()
 }
@@ -114,6 +115,7 @@ var accessSetCmd = &cobra.Command{
 		if prefix != "" {
 			target = bucket + "/" + prefix
 		}
+		shown := safetext.Clean(target)
 		if accessPublic {
 			if err := awsClient.ValidatePublicPrefix(prefix); err != nil {
 				return err
@@ -131,7 +133,7 @@ var accessSetCmd = &cobra.Command{
 		}
 
 		if accessPublic && !accessYes {
-			fmt.Fprintf(out, "Make %s PUBLIC? Anyone on the internet will be able to read its contents. [y/N]: ", target)
+			fmt.Fprintf(out, "Make %s PUBLIC? Anyone on the internet will be able to read its contents. [y/N]: ", shown)
 			var confirm string
 			_, _ = fmt.Fscanln(cmd.InOrStdin(), &confirm)
 			if confirm != "y" && confirm != "Y" {
@@ -147,7 +149,7 @@ var accessSetCmd = &cobra.Command{
 			if jsonOut {
 				return json.NewEncoder(out).Encode(map[string]string{"target": target, "access": "public"})
 			}
-			fmt.Fprintf(out, "Set %s to PUBLIC\n", target)
+			fmt.Fprintf(out, "Set %s to PUBLIC\n", shown)
 			return nil
 		}
 
@@ -165,6 +167,7 @@ func writePrivateResult(out io.Writer, target string, removed, asJSON bool) erro
 	if asJSON {
 		return json.NewEncoder(out).Encode(map[string]any{"target": target, "access": "private", "changed": removed})
 	}
+	target = safetext.Clean(target)
 	if removed {
 		_, err := fmt.Fprintf(out, "Removed public grant for %s\n", target)
 		return err

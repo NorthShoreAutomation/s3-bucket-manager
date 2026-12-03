@@ -25,6 +25,12 @@ type credentialsModel struct {
 	returnKeys  bool
 }
 
+// copiedSecretNote follows a copied secret key or presigned link. The
+// clipboard is not cleared afterwards: s3m can't tell whether it still
+// holds the secret, and clearing it could discard something the user
+// copied since.
+const copiedSecretNote = "Copied. Clipboard managers may keep a history."
+
 func newCredentials(username, keyID, secret string) credentialsModel {
 	input := textinput.New()
 	input.CharLimit = 4096

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/httpcopy"
 )
 
 // writeOnlyS3 models a drop-box key: HeadObject is denied (403 Forbidden, as
@@ -185,6 +187,8 @@ func urlUploadToReview(t *testing.T, stub *writeOnlyS3) urlUploadModel {
 	}))
 	t.Cleanup(server.Close)
 	m := newURLUpload(&awsClient.Client{S3: stub}, "bucket", "", "")
+	// The test server is on loopback, which the real client refuses.
+	m.httpClient = server.Client()
 	m.urlInput.SetValue(server.URL + "/file")
 	m.keyInput.SetValue("dest.txt")
 	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -252,3 +256,61 @@ func TestURLUploadUnverifiableDestinationExistsFailsWithoutOverwrite(t *testing.
 		t.Fatalf("refusal not explained: phase=%d error=%q", m.phase, m.inputError)
 	}
 }
+
+// The TUI has no --allow-private-network: a URL on a loopback, private or
+// link-local address is always refused.
+func TestURLUploadRefusesPrivateAddress(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("body"))
+	}))
+	t.Cleanup(server.Close)
+	stub := &writeOnlyS3{}
+	m := newURLUpload(&awsClient.Client{S3: stub}, "bucket", "", "")
+	m.urlInput.SetValue(server.URL + "/file")
+	m.keyInput.SetValue("dest.txt")
+	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	msg := runUntil(t, cmd, func(msg tea.Msg) bool {
+		switch msg.(type) {
+		case urlUploadResolvedMsg, urlUploadResolveFailedMsg:
+			return true
+		}
+		return false
+	})
+	failed, ok := msg.(urlUploadResolveFailedMsg)
+	if !ok || !errors.Is(failed.err, httpcopy.ErrPrivateNetwork) {
+		t.Fatalf("loopback source was not refused: %#v", msg)
+	}
+	m, _ = m.Update(msg)
+	if !strings.Contains(m.inputError, "private, loopback or link-local") || strings.Contains(m.inputError, "--allow") {
+		t.Fatalf("message: %q", m.inputError)
+	}
+}
+
+// A failed URL upload names neither the link's query nor its user info,
+// in the status line or the details view.
+func TestURLUploadErrorRedactsURL(t *testing.T) {
+	for _, raw := range []string{"https://user:pass@example.com/f?X-Amz-Signature=SECRET", "https://wetransfer.com/downloads/HASHSECRET", "https://exa mple.com/?X-Amz-Signature=SECRET"} {
+		m := newURLUpload(&awsClient.Client{S3: &writeOnlyS3{}}, "bucket", "", "")
+		m.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return nil, errors.New("network unavailable")
+		})}
+		m.urlInput.SetValue(raw)
+		m.keyInput.SetValue("dest.txt")
+		m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		msg := runUntil(t, cmd, func(msg tea.Msg) bool {
+			_, failed := msg.(urlUploadResolveFailedMsg)
+			return failed
+		})
+		m, _ = m.Update(msg)
+		// The URL field itself keeps what the user pasted, so it can be edited.
+		for _, text := range []string{m.inputError, errorDetails(m.inputErr)} {
+			if strings.Contains(text, "SECRET") || strings.Contains(text, "pass") {
+				t.Fatalf("%s: URL secret shown: %q", raw, text)
+			}
+		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

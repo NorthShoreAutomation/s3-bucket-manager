@@ -1,0 +1,160 @@
+package httpcopy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+// allowOnly permits the given test servers and applies the normal rules to
+// every other address.
+func allowOnly(servers ...*httptest.Server) func(netip.AddrPort) bool {
+	return func(a netip.AddrPort) bool {
+		for _, s := range servers {
+			u, _ := url.Parse(s.URL)
+			if a.String() == u.Host {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+func okServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("data")) }))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func redirectServer(t *testing.T, target string) *httptest.Server {
+	t.Helper()
+	s := httptest.NewServer(http.RedirectHandler(target, http.StatusFound))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func TestBlockedAddresses(t *testing.T) {
+	for _, a := range []string{"127.0.0.1", "127.9.9.9", "::1", "0.0.0.0", "::", "10.0.0.1", "172.16.0.1", "192.168.1.1",
+		"169.254.169.254", "fe80::1", "100.64.0.1", "100.127.255.254", "fc00::1", "fd00:ec2::254", "224.0.0.1", "ff02::1",
+		"::ffff:127.0.0.1", "::ffff:169.254.169.254", "::ffff:10.0.0.1", "64:ff9b::a9fe:a9fe", "255.255.255.255"} {
+		if !blockedAddr(netip.MustParseAddr(a)) {
+			t.Errorf("%s should be blocked", a)
+		}
+	}
+	for _, a := range []string{"93.184.216.34", "8.8.8.8", "100.128.0.1", "2606:4700::1111", "64:ff9b::808:808"} {
+		if blockedAddr(netip.MustParseAddr(a)) {
+			t.Errorf("%s should be allowed", a)
+		}
+	}
+}
+
+func TestDirectPrivateURLIsRefused(t *testing.T) {
+	s := okServer(t)
+	_, err := Resolve(context.Background(), Options{URL: s.URL + "/f", Key: "k"})
+	if !errors.Is(err, ErrPrivateNetwork) {
+		t.Fatalf("err = %v, want ErrPrivateNetwork", err)
+	}
+	_, err = Resolve(context.Background(), Options{URL: s.URL + "/f", Key: "k", AllowPrivateNetwork: true})
+	if err != nil {
+		t.Fatalf("AllowPrivateNetwork: %v", err)
+	}
+}
+
+func TestRedirectToPrivateAddressIsRefused(t *testing.T) {
+	for _, target := range []string{"http://127.0.0.1:1/latest", "http://169.254.169.254/latest/meta-data/", "http://[::1]:1/", "http://10.0.0.1/", "http://[fd00:ec2::254]/"} {
+		t.Run(target, func(t *testing.T) {
+			s := redirectServer(t, target)
+			client := guardedClient(netPolicy{allowAddr: allowOnly(s)})
+			_, err := Resolve(context.Background(), Options{URL: s.URL + "/f", Key: "k", HTTPClient: client})
+			if !errors.Is(err, ErrPrivateNetwork) {
+				t.Fatalf("err = %v, want ErrPrivateNetwork", err)
+			}
+		})
+	}
+}
+
+func TestRedirectLimits(t *testing.T) {
+	t.Run("more than five", func(t *testing.T) {
+		var s *httptest.Server
+		hops := 0
+		s = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hops++
+			http.Redirect(w, r, fmt.Sprintf("%s/hop%d", s.URL, hops), http.StatusFound)
+		}))
+		defer s.Close()
+		client := guardedClient(netPolicy{allowAddr: allowOnly(s)})
+		_, err := Resolve(context.Background(), Options{URL: s.URL + "/start", Key: "k", HTTPClient: client})
+		if err == nil || !strings.Contains(err.Error(), "redirect") {
+			t.Fatalf("err = %v, want a redirect limit error", err)
+		}
+		if hops != 6 {
+			t.Fatalf("followed %d requests, want 6 (5 redirects)", hops)
+		}
+	})
+	t.Run("five is fine", func(t *testing.T) {
+		var s *httptest.Server
+		hops := 0
+		s = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if hops == 5 {
+				_, _ = w.Write([]byte("data"))
+				return
+			}
+			hops++
+			http.Redirect(w, r, fmt.Sprintf("%s/hop%d", s.URL, hops), http.StatusFound)
+		}))
+		defer s.Close()
+		client := guardedClient(netPolicy{allowAddr: allowOnly(s)})
+		if _, err := Resolve(context.Background(), Options{URL: s.URL + "/start", Key: "k", HTTPClient: client}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("https to http", func(t *testing.T) {
+		plain := okServer(t)
+		tlsServer := httptest.NewTLSServer(http.RedirectHandler(plain.URL+"/f", http.StatusFound))
+		defer tlsServer.Close()
+		client := guardedClient(netPolicy{allowAddr: allowOnly(plain, tlsServer)})
+		client.Transport.(*guardTransport).base.TLSClientConfig = tlsServer.Client().Transport.(*http.Transport).TLSClientConfig
+		_, err := Resolve(context.Background(), Options{URL: tlsServer.URL + "/f", Key: "k", HTTPClient: client})
+		if err == nil || !strings.Contains(err.Error(), "HTTPS to HTTP") {
+			t.Fatalf("err = %v, want a downgrade error", err)
+		}
+	})
+	t.Run("other scheme", func(t *testing.T) {
+		s := redirectServer(t, "file:///etc/passwd")
+		client := guardedClient(netPolicy{allowAddr: allowOnly(s)})
+		_, err := Resolve(context.Background(), Options{URL: s.URL + "/f", Key: "k", HTTPClient: client})
+		if err == nil || !strings.Contains(err.Error(), "HTTP or HTTPS") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+}
+
+// With a proxy, the dialer only sees the proxy's address, so the
+// destination is resolved and checked before the request is sent.
+func TestProxiedRequestChecksDestination(t *testing.T) {
+	proxyHit := false
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		proxyHit = true
+		_, _ = w.Write([]byte("data"))
+	}))
+	defer proxy.Close()
+	proxyURL, _ := url.Parse(proxy.URL)
+	client := guardedClient(netPolicy{proxy: func(*http.Request) (*url.URL, error) { return proxyURL, nil }})
+	_, err := Resolve(context.Background(), Options{URL: "http://169.254.169.254/latest/meta-data/", Key: "k", HTTPClient: client})
+	if !errors.Is(err, ErrPrivateNetwork) || proxyHit {
+		t.Fatalf("err = %v, proxy reached = %v", err, proxyHit)
+	}
+	// A public destination goes through the proxy, which is itself on a
+	// private address.
+	client = guardedClient(netPolicy{proxy: func(*http.Request) (*url.URL, error) { return proxyURL, nil }})
+	if _, err := Resolve(context.Background(), Options{URL: "http://93.184.216.34/f", Key: "k", HTTPClient: client}); err != nil || !proxyHit {
+		t.Fatalf("public destination via proxy: err = %v, proxy reached = %v", err, proxyHit)
+	}
+}

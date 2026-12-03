@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -92,6 +93,10 @@ type urlUploadModel struct {
 	bucket     string
 	region     string
 	prefix     string // current S3 prefix (used to build the default key suffix)
+	// httpClient is nil in use: httpcopy's client, which always refuses
+	// private, loopback and link-local sources. Tests set it to reach
+	// their loopback servers.
+	httpClient *http.Client
 
 	// UI state
 	phase       urlUploadPhase
@@ -271,10 +276,10 @@ func (m urlUploadModel) updateInput(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 			m.phase = urlUploadPhaseResolve
 			m.inputError, m.inputErr = "", nil
 			m.cancelling = false
-			uploader, bucket, region, id := m.aws, m.bucket, m.region, m.id
+			uploader, bucket, region, id, httpClient := m.aws, m.bucket, m.region, m.id, m.httpClient
 			return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
 				defer cancel()
-				resolved, err := httpcopy.Resolve(ctx, httpcopy.Options{URL: rawURL, Key: key})
+				resolved, err := httpcopy.Resolve(ctx, httpcopy.Options{URL: rawURL, Key: key, HTTPClient: httpClient})
 				if err != nil {
 					return urlUploadResolveFailedMsg{ID: id, err: err}
 				}
@@ -329,10 +334,10 @@ func (m urlUploadModel) startUpload() (urlUploadModel, tea.Cmd) {
 	m.phase = urlUploadPhaseProgress
 	m.lastTime = time.Now()
 	m.cancelling = false
-	uploader, bucket, region, id, resolved, condition := m.aws, m.bucket, m.region, m.id, m.resolved, m.condition
+	uploader, bucket, region, id, resolved, condition, httpClient := m.aws, m.bucket, m.region, m.id, m.resolved, m.condition, m.httpClient
 	run := func() tea.Msg {
 		defer cancel()
-		key, err := httpcopy.Run(ctx, uploader, httpcopy.Options{URL: resolved.URL, Bucket: bucket, Key: resolved.Key, Region: region, Conditional: true, Condition: condition, Progress: func(p httpcopy.Progress) {
+		key, err := httpcopy.Run(ctx, uploader, httpcopy.Options{URL: resolved.URL, Bucket: bucket, Key: resolved.Key, Region: region, Conditional: true, Condition: condition, HTTPClient: httpClient, Progress: func(p httpcopy.Progress) {
 			shared.ptr.Store(&progressSnapshot{done: p.BytesDone, total: p.BytesTotal, phase: p.Phase, key: p.Filename})
 		}})
 		if err != nil {
@@ -429,7 +434,7 @@ func (m urlUploadModel) View() string {
 		}
 		return screenTitleStyle.Render("Upload from URL") + "\n" + m.spinner.View() + " " + label + "\n" + helpStyle.Render("[esc] Cancel")
 	case urlUploadPhaseReview:
-		s := screenTitleStyle.Render("Review upload") + "\n" + truncate("Destination: s3://"+m.bucket+"/"+m.resolved.Key, m.viewWidth()) + "\n"
+		s := screenTitleStyle.Render("Review upload") + "\n" + truncate("Destination: "+clean("s3://"+m.bucket+"/"+m.resolved.Key), m.viewWidth()) + "\n"
 		if m.resolved.BytesTotal >= 0 {
 			s += "Size: " + formatSize(m.resolved.BytesTotal) + "\n"
 		}
@@ -449,14 +454,14 @@ func (m urlUploadModel) viewInput() string {
 	m.urlInput.Width = max(8, m.viewWidth()-4)
 	m.keyInput.Width = max(8, m.viewWidth()-4)
 	s := screenTitleStyle.Render("Upload from URL") + "\n"
-	s += truncate("Destination: s3://"+m.bucket+"/"+m.prefix, m.viewWidth()) + "\n"
+	s += truncate("Destination: "+clean("s3://"+m.bucket+"/"+m.prefix), m.viewWidth()) + "\n"
 	s += "URL:\n" + m.urlInput.View() + "\n"
 	s += "Destination filename or path (optional):\n" + m.keyInput.View() + "\n"
-	if m.inputError != "" {
+	if inputError := clean(m.inputError); inputError != "" {
 		if m.inputErr != nil {
-			s += errorStyle.Render(truncate(m.inputError, max(10, m.viewWidth()-17))) + helpStyle.Render("  ctrl+o: Details") + "\n"
+			s += errorStyle.Render(truncate(inputError, max(10, m.viewWidth()-17))) + helpStyle.Render("  ctrl+o: Details") + "\n"
 		} else {
-			s += errorStyle.Render(truncate(m.inputError, m.viewWidth())) + "\n"
+			s += errorStyle.Render(truncate(inputError, m.viewWidth())) + "\n"
 		}
 	}
 	s += helpStyle.Render("enter: review destination  tab: next field  esc: cancel")
@@ -473,10 +478,7 @@ func (m urlUploadModel) viewProgress() string {
 		key = snap.key
 	}
 
-	dest := fmt.Sprintf("s3://%s/", m.bucket)
-	if key != "" {
-		dest = fmt.Sprintf("s3://%s/%s", m.bucket, key)
-	}
+	dest := clean("s3://" + m.bucket + "/" + key)
 
 	s := breadcrumbStyle.Render(truncate(dest, m.viewWidth())) + "\n"
 	title := "Uploading..."

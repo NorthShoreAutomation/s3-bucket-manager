@@ -12,6 +12,7 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
+	"github.com/dcorbell/s3m/internal/safetext"
 )
 
 var bucketCmd = &cobra.Command{
@@ -77,7 +78,7 @@ func writeBucketList(out io.Writer, rows []bucketListEntry, asJSON bool) error {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "NAME\tREGION\tPUBLIC SETTINGS\tCREATED")
 	for _, b := range rows {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", b.Name, b.Region, b.PublicSettings, b.CreationDate.Format("2006-01-02"))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", safetext.Clean(b.Name), safetext.Clean(b.Region), b.PublicSettings, b.CreationDate.Format("2006-01-02"))
 	}
 	return w.Flush()
 }

@@ -175,7 +175,7 @@ func TestResolveDirectLink_rejectsMalformedPath(t *testing.T) {
 
 func TestResolveDirectLink_apiNon200(t *testing.T) {
 	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		return makeResponse(http.StatusBadRequest, "boom"), nil
+		return makeResponse(http.StatusBadRequest, "boom\x1b]52;c;ZXZpbA==\x07"), nil
 	})
 
 	_, _, err := ResolveDirectLink(
@@ -189,8 +189,9 @@ func TestResolveDirectLink_apiNon200(t *testing.T) {
 	if !strings.Contains(err.Error(), "400") {
 		t.Errorf("error %q does not contain status 400", err.Error())
 	}
-	if !strings.Contains(err.Error(), "boom") {
-		t.Errorf("error %q does not contain body preview", err.Error())
+	// The API's body is never shown: it can carry terminal escapes.
+	if strings.Contains(err.Error(), "boom") || strings.Contains(err.Error(), "\x1b") {
+		t.Errorf("error %q contains the response body", err.Error())
 	}
 }
 
@@ -206,5 +207,32 @@ func TestResolveDirectLink_emptyDirectLink(t *testing.T) {
 	)
 	if err == nil {
 		t.Fatal("expected error when direct_link is empty, got nil")
+	}
+}
+
+// The API's direct_link is fetched next, so it must be an https URL with a
+// host; the fetching client applies the private-address rules.
+func TestResolveDirectLink_rejectsUnsafeDirectLink(t *testing.T) {
+	for _, link := range []string{"http://download.example/abc", "file:///etc/passwd", "https:///nohost", "gopher://x/", "https://user:pw@download.example/abc", "not a url\x7f"} {
+		t.Run(link, func(t *testing.T) {
+			rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				body, _ := json.Marshal(map[string]string{"direct_link": link})
+				return makeResponse(http.StatusOK, string(body)), nil
+			})
+			_, _, err := ResolveDirectLink(context.Background(), clientWithTransport(rt), "https://wetransfer.com/downloads/TID/HASH")
+			if err == nil || !strings.Contains(err.Error(), "direct link") {
+				t.Fatalf("err = %v, want a direct link error", err)
+			}
+		})
+	}
+}
+
+func TestResolveDirectLink_boundsResponse(t *testing.T) {
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return makeResponse(http.StatusOK, `{"direct_link":"https://download.example/abc","pad":"`+strings.Repeat("x", 2<<20)+`"}`), nil
+	})
+	_, _, err := ResolveDirectLink(context.Background(), clientWithTransport(rt), "https://wetransfer.com/downloads/TID/HASH")
+	if err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("err = %v, want a size error", err)
 	}
 }

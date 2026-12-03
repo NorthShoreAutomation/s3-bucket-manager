@@ -62,7 +62,7 @@ func TestCallerIdentityName(t *testing.T) {
 		"arn:aws:sts::111122223333:assumed-role/Admin/session-name": "Admin",
 		"arn:aws:sts::111122223333:federated-user/bob":              "bob",
 		"arn:aws:iam::111122223333:root":                            "root",
-		"arn:aws:iam::111122223333:user/evil\x1b[2J":                "evil[2J",
+		"arn:aws:iam::111122223333:user/evil\x1b[2J":                `evil\x1b[2J`, // shown as a visible escape
 		"": "",
 	} {
 		if got := callerIdentityName(arn); got != want {

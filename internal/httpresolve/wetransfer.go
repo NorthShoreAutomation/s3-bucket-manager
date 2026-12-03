@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,10 @@ import (
 	"strings"
 	"time"
 )
+
+// maxAPIResponse bounds the WeTransfer API answer, which is a small JSON
+// object.
+const maxAPIResponse = 1 << 20
 
 const (
 	wtUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:102.0) Gecko/20100101 Firefox/102.0"
@@ -65,21 +70,21 @@ func ResolveDirectLink(ctx context.Context, client *http.Client, shareURL string
 func parseWeTransferURL(rawURL string) (transferID, secHash, recipientID string, err error) {
 	parsed, parseErr := url.Parse(rawURL)
 	if parseErr != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", rawURL)
+		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", RedactURL(rawURL))
 	}
 
 	if !isWeTransferHost(parsed.Host) {
-		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", rawURL)
+		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", RedactURL(rawURL))
 	}
 
 	segments := strings.Split(strings.TrimPrefix(parsed.Path, "/"), "/")
 	if len(segments) < 3 || segments[0] != "downloads" {
-		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", rawURL)
+		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", RedactURL(rawURL))
 	}
 
 	transferID = segments[1]
 	if transferID == "" {
-		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", rawURL)
+		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", RedactURL(rawURL))
 	}
 
 	switch {
@@ -89,11 +94,11 @@ func parseWeTransferURL(rawURL string) (transferID, secHash, recipientID string,
 		recipientID = segments[2]
 		secHash = segments[3]
 	default:
-		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", rawURL)
+		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", RedactURL(rawURL))
 	}
 
 	if secHash == "" {
-		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", rawURL)
+		return "", "", "", fmt.Errorf("not a wetransfer share URL: %s", RedactURL(rawURL))
 	}
 
 	return transferID, secHash, recipientID, nil
@@ -146,7 +151,7 @@ func postDownload(ctx context.Context, client *http.Client, transferID, secHash,
 	apiURL := fmt.Sprintf(wtAPIURL, transferID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return "", fmt.Errorf("could not build download request: %w", err)
+		return "", fmt.Errorf("could not build download request: %w", withoutURL(err))
 	}
 	req.Header.Set("User-Agent", wtUserAgent)
 	req.Header.Set("Content-Type", "application/json")
@@ -158,21 +163,21 @@ func postDownload(ctx context.Context, client *http.Client, transferID, secHash,
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("download request to wetransfer failed: %w", err)
+		return "", fmt.Errorf("download request to wetransfer failed: %w", withoutURL(err))
 	}
 	defer resp.Body.Close()
 
-	respBody, readErr := io.ReadAll(resp.Body)
+	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxAPIResponse+1))
 	if readErr != nil {
 		return "", fmt.Errorf("could not read wetransfer download response: %w", readErr)
 	}
+	if len(respBody) > maxAPIResponse {
+		return "", errors.New("wetransfer download response is too large")
+	}
 
 	if resp.StatusCode != http.StatusOK {
-		preview := respBody
-		if len(preview) > 256 {
-			preview = preview[:256]
-		}
-		return "", fmt.Errorf("wetransfer download API returned status %d: %s", resp.StatusCode, preview)
+		// The body is not shown: it can carry terminal escape sequences.
+		return "", fmt.Errorf("wetransfer download API returned status %d", resp.StatusCode)
 	}
 
 	var dlResp downloadResponse
@@ -183,8 +188,34 @@ func postDownload(ctx context.Context, client *http.Client, transferID, secHash,
 	if dlResp.DirectLink == "" {
 		return "", fmt.Errorf("wetransfer download response contained no direct_link")
 	}
+	if err := checkDirectLink(dlResp.DirectLink); err != nil {
+		return "", err
+	}
 
 	return dlResp.DirectLink, nil
+}
+
+// checkDirectLink accepts only an https URL with a host and no user info.
+// The host is not allow-listed: WeTransfer serves files from CDN hosts that
+// change. The client that fetches the link refuses private, loopback and
+// link-local addresses, which keeps a hostile API answer from reaching
+// internal services.
+func checkDirectLink(link string) error {
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Hostname() == "" || u.User != nil {
+		return errors.New("wetransfer returned a direct link that is not a plain https URL")
+	}
+	return nil
+}
+
+// withoutURL drops the URL that net/http puts in its errors, keeping the
+// cause.
+func withoutURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
 }
 
 // originFromShareURL returns scheme://host for the share URL, or "" if parsing fails.

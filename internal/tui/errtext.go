@@ -30,18 +30,23 @@ type summarized interface{ Summary() string }
 // s3m's own typed errors keep their summary (step, completed parts) with the
 // plain message of their cause. It never includes request IDs, host IDs,
 // ARNs or account IDs.
-func errorLine(err error) string {
+//
+// Error text can quote object keys and server messages, so the line is
+// passed through clean.
+func errorLine(err error) string { return clean(plainErrorLine(err)) }
+
+func plainErrorLine(err error) string {
 	if err == nil {
 		return ""
 	}
 	var annotated *annotatedError
 	if errors.As(err, &annotated) {
-		return annotated.prefix + errorLine(annotated.err) + annotated.suffix
+		return annotated.prefix + plainErrorLine(annotated.err) + annotated.suffix
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		var parts []string
 		for _, e := range joined.Unwrap() {
-			if line := errorLine(e); line != "" {
+			if line := plainErrorLine(e); line != "" {
 				parts = append(parts, line)
 			}
 		}
@@ -54,17 +59,17 @@ func errorLine(err error) string {
 			completed = strings.Join(deletion.Completed, ", ")
 		}
 		return scrub(fmt.Sprintf("Deleting user %q stopped at %s: %s Completed: %s. The user still exists.",
-			deletion.Username, deletion.Step, sentence(errorLine(deletion.Err)), completed))
+			deletion.Username, deletion.Step, sentence(plainErrorLine(deletion.Err)), completed))
 	}
 	var creation *awsClient.PartialUserCreationError
 	if errors.As(err, &creation) {
 		return scrub(fmt.Sprintf("User %q was created; %s failed: %s Review it in IAM before retrying.",
-			creation.Username, creation.Step, sentence(errorLine(creation.Err))))
+			creation.Username, creation.Step, sentence(plainErrorLine(creation.Err))))
 	}
 	var bucket *awsClient.PartialBucketCreationError
 	if errors.As(err, &bucket) {
 		return scrub(fmt.Sprintf("Bucket %q was created but public access setup failed: %s Inspect it before retrying.",
-			bucket.Bucket, sentence(errorLine(bucket.Err))))
+			bucket.Bucket, sentence(plainErrorLine(bucket.Err))))
 	}
 	var summary summarized
 	if errors.As(err, &summary) {
@@ -119,7 +124,7 @@ func errorDetails(err error) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("Summary\n" + errorLine(err) + "\n\nFull error\n" + err.Error() + "\n")
+	b.WriteString("Summary\n" + errorLine(err) + "\n\nFull error\n" + clean(err.Error()) + "\n")
 	if isAWSError(err) {
 		f := awsClient.Explain(err)
 		b.WriteString("\nClassification\n")
@@ -131,7 +136,7 @@ func errorDetails(err error) string {
 			if value == "" {
 				value = "-"
 			}
-			b.WriteString(field[0] + ": " + value + "\n")
+			b.WriteString(field[0] + ": " + clean(value) + "\n")
 		}
 	}
 	b.WriteString("\nError chain\n")

@@ -22,6 +22,7 @@ import (
 
 	"github.com/dcorbell/s3m/internal/httpresolve"
 	"github.com/dcorbell/s3m/internal/progress"
+	"github.com/dcorbell/s3m/internal/safetext"
 )
 
 // Progress is a snapshot of the copy operation delivered to Options.Progress.
@@ -43,9 +44,16 @@ type Options struct {
 	PartSize    int64          // bytes; 0 => auto-computed from Content-Length
 	Concurrency int            // 0 => uploader default
 	Progress    func(Progress) // nil-safe; called on state changes and data reads
-	HTTPClient  *http.Client   // nil => internal long-timeout client
-	Conditional bool           // require conditional destination protection
-	Condition   *string        // nil requires absence; otherwise reviewed ETag
+	HTTPClient  *http.Client   // nil => internal client that refuses private addresses
+	// AllowPrivateNetwork lets the internal client connect to loopback,
+	// private and link-local addresses, for trusted internal sources.
+	AllowPrivateNetwork bool
+	Conditional         bool    // require conditional destination protection
+	Condition           *string // nil requires absence; otherwise reviewed ETag
+
+	// idleTimeout is how long a read may wait for source data before the
+	// copy is stopped; 0 means defaultIdleTimeout. Tests shorten it.
+	idleTimeout time.Duration
 }
 
 // Uploader is the interface satisfied by *aws.Client.  Declaring it here keeps
@@ -77,17 +85,9 @@ func Resolve(ctx context.Context, opt Options) (Resolved, error) {
 	return Resolved{URL: directURL, Key: key, BytesTotal: resp.ContentLength}, nil
 }
 
-// defaultClient returns an http.Client suited for large file transfers.
-// No global timeout is set because 700 GB can take many hours; the transport
-// sets short per-connection deadlines to detect stalled connections.
-func defaultClient() *http.Client {
-	return &http.Client{
-		Timeout: 0, // no deadline - large files can take hours
-		Transport: &http.Transport{
-			ResponseHeaderTimeout: 30 * time.Second,
-			IdleConnTimeout:       90 * time.Second,
-		},
-	}
+// defaultClient returns the client for opt's source: see guardedClient.
+func defaultClient(opt Options) *http.Client {
+	return guardedClient(netPolicy{allowPrivate: opt.AllowPrivateNetwork})
 }
 
 // Run resolves opt.URL, streams the response body to S3 via up, and returns
@@ -110,11 +110,20 @@ func Run(ctx context.Context, up Uploader, opt Options) (key string, err error) 
 			opt.Progress(p)
 		}
 	}
-	resp, _, key, err := prepare(ctx, opt)
+	// The source request has its own context so a stalled read can be
+	// cancelled without cancelling the S3 upload's cleanup.
+	srcCtx, cancelSource := context.WithCancel(ctx)
+	defer cancelSource()
+	resp, _, key, err := prepare(srcCtx, opt)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close() //nolint:errcheck
+	idle := opt.idleTimeout
+	if idle <= 0 {
+		idle = defaultIdleTimeout
+	}
+	body := &idleReader{r: resp.Body, idle: idle, abort: cancelSource}
 
 	// Compute part size.
 	partSize := opt.PartSize
@@ -140,7 +149,7 @@ func Run(ctx context.Context, up Uploader, opt Options) (key string, err error) 
 			})
 		}
 	}
-	cr := progress.NewReader(resp.Body, onRead)
+	cr := progress.NewReader(body, onRead)
 
 	var uploadErr error
 	if opt.Conditional {
@@ -171,12 +180,17 @@ func Run(ctx context.Context, up Uploader, opt Options) (key string, err error) 
 func prepare(ctx context.Context, opt Options) (*http.Response, string, string, error) {
 	client := opt.HTTPClient
 	if client == nil {
-		client = defaultClient()
+		client = defaultClient(opt)
 	}
 	directURL := opt.URL
 	fallback := ""
 	parsed, err := url.Parse(opt.URL)
 	if err != nil {
+		// url.Parse quotes the whole URL in its error; keep only the cause.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
 		return nil, "", "", fmt.Errorf("could not parse source URL: %w", err)
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
@@ -196,10 +210,19 @@ func prepare(ctx context.Context, opt Options) (*http.Response, string, string, 
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, directURL, nil)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("could not build source request: %w", err)
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+		return nil, "", "", fmt.Errorf("could not build source request for %s: %w", httpresolve.RedactURL(directURL), err)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		// A refused address is reported on its own, without the dial noise.
+		var private *privateAddrError
+		if errors.As(err, &private) {
+			return nil, "", "", private
+		}
 		var requestErr *url.Error
 		if errors.As(err, &requestErr) {
 			err = requestErr.Err
@@ -207,12 +230,16 @@ func prepare(ctx context.Context, opt Options) (*http.Response, string, string, 
 		return nil, "", "", fmt.Errorf("could not fetch source: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		preview := make([]byte, 512)
-		n, _ := io.ReadFull(resp.Body, preview)
+		// The body is the server's text: it is not shown, because it can
+		// be large and can carry terminal escape sequences.
 		resp.Body.Close()
-		return nil, "", "", fmt.Errorf("download request returned status %d: %s", resp.StatusCode, preview[:n])
+		return nil, "", "", statusError(resp)
 	}
-	key := deriveKey(opt.Key, resp.Header.Get("Content-Disposition"), fallback, directURL)
+	key, err := deriveKey(opt.Key, resp.Header.Get("Content-Disposition"), fallback, directURL)
+	if err != nil {
+		resp.Body.Close()
+		return nil, "", "", err
+	}
 	if key == "" || strings.HasSuffix(key, "/") {
 		resp.Body.Close()
 		return nil, "", "", fmt.Errorf("source has no filename; enter a destination filename")
@@ -221,6 +248,29 @@ func prepare(ctx context.Context, opt Options) (*http.Response, string, string, 
 		opt.Progress(Progress{Phase: "resolving", ResolvedURL: directURL, Filename: key, BytesTotal: resp.ContentLength})
 	}
 	return resp, directURL, key, nil
+}
+
+// statusError describes a non-2xx source response by its status code and
+// content type only.
+func statusError(resp *http.Response) error {
+	msg := fmt.Sprintf("source returned HTTP %d", resp.StatusCode)
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		if mediaType, _, err := mime.ParseMediaType(ct); err == nil {
+			msg += " (" + safetext.Clean(mediaType) + ")"
+		}
+	}
+	return errors.New(msg)
+}
+
+// ErrUnsafeSourceName is returned when the file name the source supplies
+// contains control or text-direction characters. Such a name would become
+// the object key, so it is refused rather than altered.
+var ErrUnsafeSourceName = errors.New("the source's file name contains control or text-direction characters; give an explicit destination key")
+
+// unsafeName reports whether name holds a rune that could drive a
+// terminal or disguise the name, or invalid UTF-8.
+func unsafeName(name string) bool {
+	return safetext.Clean(name) != name
 }
 
 // deriveKey computes the final S3 key from the caller's opt.Key, the
@@ -233,11 +283,12 @@ func prepare(ctx context.Context, opt Options) (*http.Response, string, string, 
 //  3. Last path segment of the direct URL.
 //
 // The base is then appended to the opt.Key prefix and the result is sanitized
-// by stripping any leading "/".
-func deriveKey(optKey, contentDisposition, resolverFilename, directURL string) string {
+// by stripping any leading "/". A derived name holding a control or
+// text-direction character is refused with ErrUnsafeSourceName.
+func deriveKey(optKey, contentDisposition, resolverFilename, directURL string) (string, error) {
 	// Verbatim key: non-empty and does not end with "/".
 	if optKey != "" && !strings.HasSuffix(optKey, "/") {
-		return optKey
+		return optKey, nil
 	}
 
 	base := filenameFromContentDisposition(contentDisposition)
@@ -248,8 +299,11 @@ func deriveKey(optKey, contentDisposition, resolverFilename, directURL string) s
 		base = lastPathSegment(directURL)
 	}
 
+	if unsafeName(base) {
+		return "", ErrUnsafeSourceName
+	}
 	result := optKey + base
-	return strings.TrimPrefix(result, "/")
+	return strings.TrimPrefix(result, "/"), nil
 }
 
 // filenameFromContentDisposition parses a Content-Disposition header value and
