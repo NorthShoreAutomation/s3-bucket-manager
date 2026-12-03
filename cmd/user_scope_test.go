@@ -107,7 +107,7 @@ func TestCLIBucketNamesAreValidatedBeforeConnecting(t *testing.T) {
 		{"bucket", "create", "xn--reserved"},
 	} {
 		code, _, stderr := runCmd(t, cliRun{}, args...)
-		if code == 0 || !(strings.Contains(stderr, "lowercase") || strings.Contains(stderr, "reserved")) {
+		if code == 0 || (!strings.Contains(stderr, "lowercase") && !strings.Contains(stderr, "reserved")) {
 			t.Fatalf("%v: exit %d\n%s", args, code, stderr)
 		}
 	}
