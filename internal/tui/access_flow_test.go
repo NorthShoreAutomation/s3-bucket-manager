@@ -811,3 +811,20 @@ func TestRefreshErrorRecordsADenialOnlyForTheWrite(t *testing.T) {
 		})
 	}
 }
+
+// With a Read s3m policy, Download is granted, so the folder's Download
+// probe is skipped. That grant now counts as the Upload probe's read
+// prerequisite, so a folder whose upload is allowed is still probed even
+// when the bucket root's Upload probe was denied. Review: #111-5.
+func TestPolicyReadGrantLetsTheFolderUploadProbeRun(t *testing.T) {
+	s := newAccessS3()
+	a := newAccessApp(t, s, nil)
+	a.app.access.recordPolicy([]model.BucketAccess{{Bucket: "bucket-a", Permission: model.PermRead}})
+	a.app.access.record("bucket-a", "", capUpload, stateDenied, sourceProbe, "")
+	a.feed(a.app.buckets.checkFolder(bucketItem{name: "bucket-a", region: "us-west-2"}, "x/", true, "x/report.pdf"))
+	heads, puts, _ := s.counts()
+	if heads != 0 || puts != 1 {
+		t.Fatalf("probes in x/: %d head, %d put; want only the Upload probe", heads, puts)
+	}
+	assertState(t, a.app.access, "bucket-a", "x/", capUpload, stateAllowed, sourceProbe)
+}

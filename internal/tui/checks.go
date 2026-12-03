@@ -169,7 +169,7 @@ func (m bucketsModel) probeFolder(bucket bucketItem, prefix string, items []awsC
 // record or from the Download probe just sent: its If-Match request needs
 // read permission, so a write-only key would be denied falsely. Otherwise
 // Upload stays unknown and is learned on first use. Only a Download result
-// for this exact folder counts.
+// for this exact folder counts, or a Download the s3m policy grants.
 func (m bucketsModel) checkFolder(bucket bucketItem, prefix string, listed bool, file string) tea.Cmd {
 	if !m.checksEnabled() || m.access == nil {
 		return nil
@@ -183,6 +183,9 @@ func (m bucketsModel) checkFolder(bucket bucketItem, prefix string, listed bool,
 	// Only a Download result for this exact folder counts: a bucket-level
 	// result could hide a prefix-scoped denial and cause a false Upload denial.
 	downloadKnown := m.access.exact(bucket.name, prefix, capDownload).state
+	// A Download the s3m policy grants counts too: the policy grants it
+	// bucket-wide, and its probe is skipped, so no folder result follows.
+	downloadOK := downloadKnown == stateAllowed || byPolicy(capDownload)
 	runList := !listed && m.access.claim(bucket.name, prefix, capListFiles)
 	if !listed && !runList {
 		// Listed before: a later listing of the folder runs its probes.
@@ -191,7 +194,7 @@ func (m bucketsModel) checkFolder(bucket bucketItem, prefix string, listed bool,
 	wantDownload := !byPolicy(capDownload) && !m.access.isClaimed(bucket.name, prefix, capDownload)
 	runDownload := wantDownload && (file != "" || !listed)
 	wantUpload := !byPolicy(capUpload) && !m.access.isClaimed(bucket.name, prefix, capUpload)
-	runUpload := wantUpload && (runDownload || downloadKnown == stateAllowed)
+	runUpload := wantUpload && (runDownload || downloadOK)
 	runDelete := !byPolicy(capDelete) && !m.access.isClaimed(bucket.name, prefix, capDelete)
 	// Say now why a check that can't run is impossible.
 	if listed && wantDownload && file == "" && downloadKnown == stateUnknown {
@@ -235,7 +238,7 @@ func (m bucketsModel) checkFolder(bucket bucketItem, prefix string, listed bool,
 			}
 			file = found
 		}
-		downloadAllowed := downloadKnown == stateAllowed
+		downloadAllowed := downloadOK
 		if runDownload && file == "" {
 			result.noFile = true
 		}
