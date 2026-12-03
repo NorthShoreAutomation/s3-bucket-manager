@@ -34,8 +34,12 @@ type task struct {
 	cancel     context.CancelFunc
 }
 
-// start begins the task and returns its context and id.
+// start begins the task and returns its context and id. A task still
+// running is cancelled first, so its result is never current.
 func (t *task) start() (context.Context, uint64) {
+	if t.cancel != nil {
+		t.cancel()
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	*t = task{id: newRequestID(), running: true, cancel: cancel}
 	return ctx, t.id
