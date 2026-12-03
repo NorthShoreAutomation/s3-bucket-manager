@@ -6,8 +6,6 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
-
-	"github.com/dcorbell/s3m/internal/model"
 )
 
 func TestEachDotHasOneMeaning(t *testing.T) {
@@ -23,12 +21,7 @@ func TestEachDotHasOneMeaning(t *testing.T) {
 	}
 
 	// A public prefix is amber ◉ Public, never a red dot.
-	a := layoutApp(100, 30)
-	a.buckets.items[0].policyKnown = true
-	a.buckets.prefixes[1].isPublic = true
-	a.buckets.clearError("users")
-	a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermReadWrite}}
-	step(&a, key("tab"))
+	a := sceneApp(t, "access-readable-users", 100, 30)
 	view := a.View()
 	for _, line := range strings.Split(view, "\n") {
 		plain := ansi.Strip(line)
@@ -40,8 +33,7 @@ func TestEachDotHasOneMeaning(t *testing.T) {
 	}
 
 	// An inactive key is grey ○ Inactive.
-	a = layoutApp(100, 30)
-	layoutSceneNamed(t, "user-keys").setup(&a)
+	a = sceneApp(t, "user-keys", 100, 30)
 	if !strings.Contains(ansi.Strip(a.View()), "○ Inactive") {
 		t.Fatalf("inactive key:\n%s", ansi.Strip(a.View()))
 	}
@@ -65,15 +57,4 @@ func TestNarrowInfoPanelShowsAWordByEachDot(t *testing.T) {
 			t.Fatalf("narrow access rows missing %q:\n%s", want, plain)
 		}
 	}
-}
-
-func layoutSceneNamed(t *testing.T, name string) layoutScene {
-	t.Helper()
-	for _, s := range layoutScenes {
-		if s.name == name {
-			return s
-		}
-	}
-	t.Fatalf("no scene %q", name)
-	return layoutScene{}
 }

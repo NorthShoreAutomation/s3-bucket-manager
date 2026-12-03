@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -136,29 +135,6 @@ func TestPathPopupShowsAndCopiesThePath(t *testing.T) {
 	}
 }
 
-// transferScene starts an upload review of a local file over Files and,
-// with exists, reports that the destination already exists.
-func transferScene(a *App, exists bool) {
-	next, _ := a.buckets.prepareLocalUpload("/home/editor/renders/2026-11-2_ACM_v1.zip")
-	a.buckets = next
-	var etag *string
-	if exists {
-		tag := "\"etag\""
-		etag = &tag
-	}
-	step(a, transferCheckedMsg{id: a.buckets.transferReview.id, condition: etag})
-}
-
-// progressScene shows an upload part way through.
-func progressScene(a *App, done int64) {
-	snap := &atomic.Pointer[progress.Snapshot]{}
-	snap.Store(&progress.Snapshot{Done: done, Total: 56728371})
-	a.buckets.transferSnap = snap
-	a.buckets.transferLabel = "Uploading 2026-11-2_ACM_v1.zip"
-	a.buckets.transferRate = 4.2 * 1024 * 1024
-	a.buckets.transferCancel = func() {}
-}
-
 func TestTransferReviewOpensOverFilesAndOverwriteNeedsYes(t *testing.T) {
 	a := layoutApp(100, 30)
 	transferScene(&a, true)
@@ -239,34 +215,6 @@ func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 	}
 }
 
-// urlScene opens upload from URL over Files and types a URL.
-func urlScene(a *App, url string) {
-	step(a, key("u"))
-	step(a, key("tab"))
-	step(a, key("enter"))
-	for _, r := range url {
-		step(a, key(string(r)))
-	}
-}
-
-// urlReviewScene moves the URL upload on to its review, as a resolved
-// source would.
-func urlReviewScene(a *App) {
-	urlScene(a, "https://media.example.com/exports/2026-11-2_ACM_v1.zip")
-	tag := "\"etag\""
-	step(a, urlUploadResolvedMsg{ID: a.buckets.urlUpload.id, resolved: httpcopy.Resolved{URL: "https://media.example.com/exports/2026-11-2_ACM_v1.zip", Key: "clients/acme/2026-11-2_ACM_v1.zip", BytesTotal: 56728371}, condition: &tag})
-}
-
-// pickerScene opens the local file picker with sample files.
-func pickerScene(a *App) {
-	a.buckets.showFilePicker = true
-	fp := filePickerModel{path: "/home/editor/renders/acme", width: a.width, height: a.height - 1}
-	fp.items = []localFileItem{{name: "drafts", isDir: true}, {name: "2026-11-2_ACM_v1.zip", size: 56728371}, {name: "ACME-spot-final-30s.mov", size: 912 * 1024 * 1024}, {name: "notes.txt", size: 912}}
-	fp.allItems = append([]localFileItem(nil), fp.items...)
-	fp.cursor = 1
-	a.buckets.filePicker = fp
-}
-
 func TestURLUploadIsOnePopupFromURLToReview(t *testing.T) {
 	a := layoutApp(100, 30)
 	urlScene(&a, "https://media.example.com/a.zip")
@@ -333,27 +281,6 @@ func TestFilePickerIsALargePopupOverTheDestination(t *testing.T) {
 	if w != 80 {
 		t.Fatalf("picker is %d wide, want 80", w)
 	}
-}
-
-// assignScene opens Assign user on the Access tab with three users listed.
-func assignScene(a *App) {
-	a.buckets.clearError("users")
-	step(a, key("tab"))
-	step(a, key("a"))
-	step(a, userPickerLoadedMsg{bucket: "demo-media-archive", items: []userItem{{name: "demo-uploader"}, {name: "reviewer"}, {name: "render-farm"}}})
-}
-
-// addAccessScene opens Add bucket access for a user with buckets listed.
-func addAccessScene(a *App) {
-	a.screen = screenUsers
-	a.users.loading = false
-	a.users.items = []userItem{{name: "demo-uploader", keyCount: 1, keyCountKnown: true, created: "2026-06-30"}}
-	a.users.mode = usersDetail
-	a.users.detailUser = "demo-uploader"
-	a.users.detailKnown = true
-	a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}}
-	step(a, key("a"))
-	step(a, usersResultMsg{id: a.users.pickerRequest, kind: "buckets", username: "demo-uploader", buckets: []bucketItem{{name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
 }
 
 func TestAssignUserIsAListThenPermissionInOnePopup(t *testing.T) {
@@ -424,39 +351,6 @@ func TestAddBucketAccessIsAListThenPermissionInOnePopup(t *testing.T) {
 	if a.users.mode != usersDetail {
 		t.Fatal("Esc on step 1 closes the popup")
 	}
-}
-
-// usersListScene is the users list with two managed users.
-func usersListScene(a *App) {
-	a.screen = screenUsers
-	a.users.loading = false
-	a.users.items = []userItem{{name: "demo-uploader", keyCount: 1, keyCountKnown: true, created: "2026-06-30"}, {name: "reviewer", keyCount: 2, keyCountKnown: true, created: "2026-07-14"}}
-}
-
-// newUserScene runs the New user wizard to step n.
-func newUserScene(a *App, n int) {
-	usersListScene(a)
-	step(a, key("c"))
-	if n == 1 {
-		for _, r := range "editor-jo" {
-			step(a, key(string(r)))
-		}
-		return
-	}
-	for _, r := range "editor-jo" {
-		step(a, key(string(r)))
-	}
-	step(a, key("enter"))
-	step(a, usersResultMsg{id: a.users.pickerRequest, kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive", region: "us-west-2"}, {name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
-	if n == 2 {
-		return
-	}
-	step(a, key("j"))
-	step(a, key("enter"))
-	if n == 3 {
-		return
-	}
-	step(a, key("2"))
 }
 
 func TestNewUserIsOnePopupOfFourSteps(t *testing.T) {
@@ -545,14 +439,6 @@ func TestNewUserEscOnStepOneAsksWhenANameWasTyped(t *testing.T) {
 	if a.users.mode != usersList {
 		t.Fatal("Esc on an empty name cancels at once")
 	}
-}
-
-// credentialsScene shows a new user's credentials over the users list.
-func credentialsScene(a *App) {
-	usersListScene(a)
-	step(a, credentialsMsg{username: "editor-jo", accessKeyID: "EXAMPLEKEYID0003", secretKey: "sample-secret-not-a-credential"})
-	a.users.creds.savePath = "/home/editor/.s3m/credentials/editor-jo-EXAMPLEKEYID0003.json"
-	a.users.creds.pathInput.SetValue(a.users.creds.savePath)
 }
 
 func TestCredentialsPopupClosesOnlyWithEnter(t *testing.T) {

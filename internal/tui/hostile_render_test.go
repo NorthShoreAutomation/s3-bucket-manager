@@ -157,9 +157,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				assertNoHostileRunes(t, a.render())
 			})
 		}
-		for _, mode := range []usersMode{usersList, usersCreate, usersCreateBuckets, usersCreatePerm, usersCreateReview, usersConfirmDelete,
-			usersShowCreds, usersDetail, usersDetailPickBucket, usersDetailPickPerm, usersDetailConfirmRemove, usersDetailReview,
-			usersKeys, usersKeyReview, usersKeyDelete, usersRefreshPolicies} {
+		for _, mode := range allUsersModes() {
 			t.Run(fmt.Sprintf("%dx%d/users-%d", size[0], size[1], mode), func(t *testing.T) {
 				a := screenFixture(size[0], size[1])
 				a.screen = screenUsers
@@ -169,9 +167,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				assertNoHostileRunes(t, a.render())
 			})
 		}
-		for _, mode := range []bucketsMode{bucketsList, bucketsCreate, bucketsConfirmDeleteNonEmpty,
-			bucketDetail, bucketDetailAddPrefix, bucketDetailAddFolder, bucketDetailConfirm, bucketDetailDeleteFolder,
-			bucketDetailDeleteSelection, bucketDetailPickUser, bucketDetailPickPerm, bucketDetailConfirmRemoveUser, bucketsOpenByName} {
+		for _, mode := range allBucketModes() {
 			for tab := 0; tab < 3; tab++ {
 				t.Run(fmt.Sprintf("%dx%d/buckets-%d-%d", size[0], size[1], mode, tab), func(t *testing.T) {
 					a := screenFixture(size[0], size[1])

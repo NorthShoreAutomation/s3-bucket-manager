@@ -108,8 +108,7 @@ func TestLocationLineSanitisesAndStylesSegments(t *testing.T) {
 
 func TestEveryTableHeaderHasARule(t *testing.T) {
 	for _, scene := range []string{"files", "buckets-list", "users-list", "user-access", "user-keys"} {
-		a := layoutApp(100, 30)
-		layoutSceneNamed(t, scene).setup(&a)
+		a := sceneApp(t, scene, 100, 30)
 		body := panelBody(a.View())
 		found := false
 		for i, line := range body[:len(body)-1] {
@@ -163,17 +162,10 @@ func TestTheLastRowIsReachableAtSmallHeights(t *testing.T) {
 	}
 }
 
-// markedApp is the files scene with the folder and the zip marked.
-func markedApp(width int) App {
-	a := layoutApp(width, 30)
-	a.buckets.browseSelected = map[string]bool{"clients/acme/archive/": true, "clients/acme/2026-11-2_ACM_v1.zip": true, "clients/acme/notes.txt": true}
-	return a
-}
-
 func TestMarkedRowsKeepTheColumnsAligned(t *testing.T) {
 	for _, width := range []int{60, 100, 160} {
 		for cursor := 0; cursor < 4; cursor++ {
-			a := markedApp(width)
+			a := sceneApp(t, "files-marked", width, 30)
 			a.buckets.browseCursor = cursor
 			view := a.View()
 			for _, line := range strings.Split(view, "\n") {
@@ -224,7 +216,7 @@ func TestMarkedRowsHaveTheirOwnTint(t *testing.T) {
 	if markedRowStyle.GetBackground() == rowSelectedStyle.GetBackground() {
 		t.Fatal("marked and cursor rows share a background")
 	}
-	a := markedApp(100)
+	a := sceneApp(t, "files-marked", 100, 30)
 	a.buckets.browseCursor = 1 // the zip: marked and under the cursor
 	view := a.View()
 	var cursorRow, markedRow string
@@ -262,7 +254,7 @@ func TestMarkedRowsInAscii(t *testing.T) {
 	old := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.Ascii)
 	defer lipgloss.SetColorProfile(old)
-	a := markedApp(100)
+	a := sceneApp(t, "files-marked", 100, 30)
 	a.buckets.browseCursor = 2
 	view := a.View()
 	if strings.Count(view, "✓") != 3 || strings.Contains(ansi.Strip(view), "●") {
@@ -274,7 +266,7 @@ func TestMarkedRowsInAscii(t *testing.T) {
 }
 
 func TestEscClearsTheSelectionFirst(t *testing.T) {
-	a := markedApp(100)
+	a := sceneApp(t, "files-marked", 100, 30)
 	step(&a, key("esc"))
 	if len(a.buckets.browseSelected) != 0 || a.buckets.browsePrefix != "clients/acme/" {
 		t.Fatalf("Esc: selection %d, prefix %q", len(a.buckets.browseSelected), a.buckets.browsePrefix)

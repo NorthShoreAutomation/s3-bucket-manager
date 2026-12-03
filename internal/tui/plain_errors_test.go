@@ -68,29 +68,18 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		a.access.RecordPolicy([]model.BucketAccess{{Bucket: "example-bucket", Permission: model.PermReadWrite}})
 		return a
 	}
-	bucketCases := []struct {
-		mode bucketsMode
-		tab  int
-	}{
-		{bucketsList, 0}, {bucketsCreate, 0}, {bucketsConfirmDeleteNonEmpty, 0},
-		{bucketDetail, 0}, {bucketDetail, 1}, {bucketDetail, 2},
-		{bucketDetailAddPrefix, 0}, {bucketDetailAddFolder, 0}, {bucketDetailConfirm, 0}, {bucketDetailConfirm, 1},
-		{bucketDetailDeleteFolder, 0}, {bucketDetailDeleteSelection, 0}, {bucketDetailPickUser, 1},
-		{bucketDetailPickPerm, 1}, {bucketDetailConfirmRemoveUser, 1}, {bucketsOpenByName, 0},
-	}
-	userModes := []usersMode{usersList, usersCreate, usersCreateBuckets, usersCreatePerm, usersCreateReview, usersConfirmDelete,
-		usersShowCreds, usersDetail, usersDetailPickBucket, usersDetailPickPerm, usersDetailConfirmRemove, usersDetailReview,
-		usersKeys, usersKeyReview, usersKeyDelete, usersRefreshPolicies}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 15}} {
-		for _, c := range bucketCases {
-			t.Run(fmt.Sprintf("%dx%d/bucket-mode-%d/tab-%d", size[0], size[1], c.mode, c.tab), func(t *testing.T) {
-				a := withErrors(screenFixture(size[0], size[1]))
-				a.buckets.mode = c.mode
-				a.buckets.detailTab = c.tab
-				view := a.View()
-				assertFixtureBounds(t, view, size[0], size[1])
-				assertNoRawIdentifiers(t, view)
-			})
+		for _, mode := range allBucketModes() {
+			for tab := range 3 {
+				t.Run(fmt.Sprintf("%dx%d/bucket-mode-%d/tab-%d", size[0], size[1], mode, tab), func(t *testing.T) {
+					a := withErrors(screenFixture(size[0], size[1]))
+					a.buckets.mode = mode
+					a.buckets.detailTab = tab
+					view := a.View()
+					assertFixtureBounds(t, view, size[0], size[1])
+					assertNoRawIdentifiers(t, view)
+				})
+			}
 		}
 		t.Run(fmt.Sprintf("%dx%d/bucket-list-without-listing", size[0], size[1]), func(t *testing.T) {
 			a := withErrors(screenFixture(size[0], size[1]))
@@ -163,7 +152,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 			a.buckets.browseItems = nil
 			assertNoRawIdentifiers(t, a.View())
 		})
-		for _, mode := range userModes {
+		for _, mode := range allUsersModes() {
 			t.Run(fmt.Sprintf("%dx%d/user-mode-%d", size[0], size[1], mode), func(t *testing.T) {
 				a := withErrors(screenFixture(size[0], size[1]))
 				a.screen = screenUsers

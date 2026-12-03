@@ -89,8 +89,7 @@ func TestBangIsTypedIntoFocusedFields(t *testing.T) {
 		t.Fatal("ctrl+o did not open details from the dialog")
 	}
 	// The users filter.
-	u := layoutApp(100, 30)
-	layoutSceneNamed(t, "users-list").setup(&u)
+	u := sceneApp(t, "users-list", 100, 30)
 	u.users.items = append(u.users.items, userItem{name: "x"})
 	u.users.setMessageError("", awstest.Denied("IAM", "DeleteUser", "iam:DeleteUser"))
 	step(&u, key("/"))
@@ -101,8 +100,7 @@ func TestBangIsTypedIntoFocusedFields(t *testing.T) {
 }
 
 func TestEStillEditsOnAccessAndUsers(t *testing.T) {
-	a := layoutApp(100, 30)
-	layoutSceneNamed(t, "user-access").setup(&a)
+	a := sceneApp(t, "user-access", 100, 30)
 	a.users.detailError, a.users.detailErr = true, awstest.Denied("IAM", "GetUserPolicy", "iam:GetUserPolicy")
 	a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}}
 	step(&a, key("e"))

@@ -82,11 +82,7 @@ func TestCommandsShowThreeStatesAndEnterOnDeniedDoesNotRun(t *testing.T) {
 }
 
 func TestAccessTabHidesUserHintsWhenIAMIsDenied(t *testing.T) {
-	a := layoutApp(160, 30)
-	a.buckets.items[0].policyKnown = true
-	a.buckets.clearError("users")
-	a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermReadWrite}}
-	step(&a, key("tab"))
+	a := sceneApp(t, "access-readable-users", 160, 30)
 	if hints := bottomBorder(a); !strings.Contains(hints, "a add user") || !strings.Contains(hints, "x remove") {
 		t.Fatalf("hints = %q", hints)
 	}

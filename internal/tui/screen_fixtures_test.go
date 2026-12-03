@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -79,15 +80,21 @@ func assertFixtureBounds(t *testing.T, view string, width, height int) {
 }
 
 func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
-	cases := []struct {
+	type modeCase struct {
 		mode   usersMode
 		action string
-	}{
+	}
+	cases := []modeCase{
 		{usersList, "Enter open"}, {usersCreate, "New username:"}, {usersCreateBuckets, "Enter select"},
 		{usersCreatePerm, "1/2/3 choose"}, {usersCreateReview, "Create user"}, {usersConfirmDelete, "Delete user"},
 		{usersShowCreds, "Enter done"}, {usersDetail, "e edit"}, {usersDetailPickBucket, "Enter select"},
 		{usersDetailPickPerm, "1/2/3: choose"}, {usersDetailConfirmRemove, "Enter: Remove access"}, {usersDetailReview, "Enter: Change access"},
 		{usersKeys, "c create key"}, {usersKeyReview, "Enter: Deactivate key"}, {usersKeyDelete, "Enter: Delete key"}, {usersRefreshPolicies, "Enter: Refresh"},
+	}
+	for _, mode := range allUsersModes() {
+		if !slices.ContainsFunc(cases, func(c modeCase) bool { return c.mode == mode }) {
+			t.Errorf("no case for users mode %d", mode)
+		}
 	}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 15}} {
 		for _, c := range cases {
@@ -113,11 +120,12 @@ func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
 }
 
 func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
-	cases := []struct {
+	type modeCase struct {
 		mode   bucketsMode
 		tab    int
 		action string
-	}{
+	}
+	cases := []modeCase{
 		{bucketsList, 0, "Enter open"}, {bucketsCreate, 0, "Enter: Continue"},
 		{bucketsConfirmDeleteNonEmpty, 0, "Enter: Delete bucket"},
 		{bucketDetail, 0, "d download"}, {bucketDetail, 1, "Tab details"}, {bucketDetail, 2, "Tab files"},
@@ -126,6 +134,11 @@ func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
 		{bucketDetailDeleteSelection, 0, "Enter: Delete"}, {bucketDetailPickUser, 0, "Enter select"},
 		{bucketDetailPickPerm, 0, "Press 1, 2, or 3"}, {bucketDetailConfirmRemoveUser, 1, "Enter: Remove access"},
 		{bucketsOpenByName, 0, "Enter open"},
+	}
+	for _, mode := range allBucketModes() {
+		if !slices.ContainsFunc(cases, func(c modeCase) bool { return c.mode == mode }) {
+			t.Errorf("no case for bucket mode %d", mode)
+		}
 	}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 15}} {
 		for _, c := range cases {
