@@ -40,6 +40,9 @@ type (
 		// the terminal Bubble Tea owns. It runs only when the user switches
 		// to it with Enter.
 		deferred bool
+		// active marks a deferred profile that is the one in use: it is
+		// not re-checked from the dialog, and there is nothing to switch to.
+		active bool
 	}
 )
 
@@ -189,6 +192,7 @@ func (a *App) resolveProfile(profile string) tea.Cmd {
 			// have expired. The active row keeps what the client knows.
 			out.deferred = true
 			if current != nil {
+				out.active = true
 				out.identity = callerIdentityName(current.CallerARN)
 				if out.info.Kind == "" {
 					out.info.Kind = callerKind(current.CallerARN)
@@ -432,6 +436,8 @@ func profileDetail(o profileOutcome, known bool) (plain, styled string) {
 	add(clean(o.info.Kind), dimStyle.Render)
 	add(clean(o.info.Region), dimStyle.Render)
 	switch {
+	case o.active:
+		add("active, not re-checked here", dimStyle.Render)
 	case o.deferred:
 		add("checks when you switch", dimStyle.Render)
 	case o.err != nil:

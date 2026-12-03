@@ -372,7 +372,10 @@ func TestActiveCredentialProcessProfileIsNotRechecked(t *testing.T) {
 	if s.lists != 0 {
 		t.Fatalf("the dialog sent %d ListBuckets with the active credential_process profile", s.lists)
 	}
-	if view := a.view(); !strings.Contains(view, "restricted · process · us-east-1 · checks when you switch") {
+	// You can't switch to the active profile, so its row doesn't say
+	// "checks when you switch". Review: round 3, item 3.
+	view := a.view()
+	if !strings.Contains(view, "restricted · process · us-east-1 · active, not re-checked here") || strings.Contains(view, "checks when you switch") {
 		t.Fatalf("active profile row:\n%s", view)
 	}
 }
