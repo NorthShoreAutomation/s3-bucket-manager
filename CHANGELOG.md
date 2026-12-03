@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Changed
-- AWS SDK for Go v2 modules updated to v1.49.0 (config v1.33.26, credentials v1.21.7, s3 v1.117.1, s3/manager v1.23.34, iam v1.69.0, sts v1.54.0, cloudwatch v1.77.1), smithy-go to v1.28.13, and golang.org/x/sys to v0.50.0 (fixes GO-2026-5024 on Windows).
+- AWS SDK for Go v2 modules updated to v1.49.0 (config v1.33.26, credentials v1.21.7, s3 v1.117.1, s3/manager v1.23.34, iam v1.69.0, sts v1.54.0, cloudwatch v1.77.1), smithy-go to v1.28.13, golang.org/x/sys to v0.50.0 (fixes GO-2026-5024 on Windows), and golang.org/x/text to v0.44.0 (fixes GO-2026-6629 and GO-2026-5970).
 
 ## [1.0.0] - 2026-12-03
 ### Added
