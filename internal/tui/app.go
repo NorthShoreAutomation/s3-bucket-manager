@@ -610,6 +610,9 @@ type bucketAccessUpdatedMsg struct {
 	message string
 	note    string // the self-read note, when the new policy left it out
 	users   []model.UserPermission
+	// removed, if set, is the user whose access was removed: the users
+	// with access are then the current ones without them, and users is nil.
+	removed string
 	task    uint64
 }
 

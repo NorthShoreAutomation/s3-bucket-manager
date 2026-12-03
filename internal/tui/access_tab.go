@@ -152,7 +152,18 @@ func (m bucketsModel) updateAccessMsg(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		if msg.bucket != m.currentBucketName() {
 			return m, nil
 		}
-		m.setBucketUsers(userPermsToItems(msg.users))
+		users := userPermsToItems(msg.users)
+		if msg.removed != "" {
+			// From the users as they are now, not as they were when the
+			// dialog opened: a reload may have landed since.
+			users = make([]bucketUserItem, 0, len(m.open.users))
+			for _, u := range m.open.users {
+				if u.username != msg.removed {
+					users = append(users, u)
+				}
+			}
+		}
+		m.setBucketUsers(users)
 		m.errs.clear(errAccess, errPicker, errUsers, errOther)
 		m.setDetailMessage(msg.message)
 		m.accessNote, m.accessNoteErr = msg.note, nil
@@ -337,12 +348,6 @@ func (m *bucketsModel) askRemoveUser() tea.Cmd {
 		return nil
 	}
 	bucket, username, client := m.open.bucket, m.open.users[idx].username, m.client
-	remaining := make([]model.UserPermission, 0, len(m.open.users)-1)
-	for _, item := range m.open.users {
-		if item.username != username {
-			remaining = append(remaining, model.UserPermission{Username: item.username, Permission: item.permission})
-		}
-	}
 	spec := confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: []string{
 		"Remove " + m.open.users[idx].label() + "'s access to " + clean("s3://"+bucket.name) + "?",
 		"They can be given access again later."}}
@@ -366,7 +371,7 @@ func (m *bucketsModel) askRemoveUser() tea.Cmd {
 		if written.SelfReadOmitted {
 			note = selfReadNote(username)
 		}
-		return bucketAccessUpdatedMsg{bucket: bucket.name, message: fmt.Sprintf("Removed %s access to %s", username, bucket.name), users: remaining, note: note}
+		return bucketAccessUpdatedMsg{bucket: bucket.name, message: fmt.Sprintf("Removed %s access to %s", username, bucket.name), removed: username, note: note}
 	})
 }
 
