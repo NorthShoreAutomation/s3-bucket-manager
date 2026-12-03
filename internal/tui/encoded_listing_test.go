@@ -22,7 +22,7 @@ func (encodedS3) ListObjectsV2(_ context.Context, in *s3.ListObjectsV2Input, _ .
 	if in.EncodingType != s3types.EncodingTypeUrl {
 		return nil, &s3types.NoSuchKey{Message: aws.String("deserialization failed")}
 	}
-	return &s3.ListObjectsV2Output{Contents: []s3types.Object{{Key: aws.String("evil%1B%5B2Jname.txt"), Size: aws.Int64(3)}}}, nil
+	return &s3.ListObjectsV2Output{EncodingType: s3types.EncodingTypeUrl, Contents: []s3types.Object{{Key: aws.String("evil%1B%5B2Jname.txt"), Size: aws.Int64(3)}}}, nil
 }
 
 // A key holding ESC lists, keeps its real bytes for API calls, and shows

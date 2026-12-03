@@ -15,7 +15,10 @@ import (
 // be listed or emptied. Every listing therefore asks for URL encoding and
 // decodes the fields S3 encodes: Key, Prefix, CommonPrefixes, Delimiter,
 // StartAfter and the key markers. Continuation tokens and version IDs are
-// not encoded.
+// not encoded. Fields are decoded only when the response says it is encoded
+// (EncodingType url): an S3-compatible server that ignores the parameter
+// sends raw keys, and decoding those would turn "a+b" into "a b" (another
+// object, which DeletePrefix would then delete) or fail on "100%".
 
 // listObjectsV2 is ListObjectsV2 with URL-encoded keys, decoded.
 func (c *Client) listObjectsV2(ctx context.Context, in *s3.ListObjectsV2Input, optFns ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
@@ -60,7 +63,7 @@ func (d *listDecoder) field(p *string) {
 }
 
 func decodeListObjectsV2(out *s3.ListObjectsV2Output) error {
-	if out == nil {
+	if out == nil || out.EncodingType != s3types.EncodingTypeUrl {
 		return nil
 	}
 	var d listDecoder
@@ -77,7 +80,7 @@ func decodeListObjectsV2(out *s3.ListObjectsV2Output) error {
 }
 
 func decodeListObjectVersions(out *s3.ListObjectVersionsOutput) error {
-	if out == nil {
+	if out == nil || out.EncodingType != s3types.EncodingTypeUrl {
 		return nil
 	}
 	var d listDecoder
