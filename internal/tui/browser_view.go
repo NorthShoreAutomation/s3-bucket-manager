@@ -1081,6 +1081,8 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 		bucketText = "Unknown"
 	case !b.policyKnown:
 		bucketText = "Unknown"
+	case b.managedPublic && b.managedCustomised:
+		bucketState, bucketText, public = dotPublic, "Public (customised) · s3m grant edited outside s3m", true
 	case b.managedPublic:
 		bucketState, bucketText, public = dotPublic, "Public · managed public read grant", true
 	case b.accessKnown && b.isPublic:

@@ -36,3 +36,18 @@ func TestAccessShowsCustomisedFolderGrantsAsPublic(t *testing.T) {
 		t.Fatal("a customised grant must stay public so the toggle offers removal")
 	}
 }
+
+// The bucket row (the root grant) gets the same customised wording.
+func TestAccessShowsCustomisedRootGrant(t *testing.T) {
+	m := newBucketsModel(nil)
+	m.items = []bucketItem{{name: "example-bucket"}}
+	m, _ = m.update(prefixesLoadedMsg{bucket: "example-bucket", known: true, rootPublic: true, rootCustomised: true})
+	lines, _ := m.accessLines(100)
+	view := ansi.Strip(strings.Join(lines, "\n"))
+	if !strings.Contains(view, "Public (customised) · s3m grant edited outside s3m") || strings.Contains(view, "managed public read grant") {
+		t.Fatalf("view:\n%s", view)
+	}
+	if !m.items[0].managedPublic {
+		t.Fatal("a customised root grant must stay public so the toggle offers removal")
+	}
+}

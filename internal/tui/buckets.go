@@ -33,10 +33,12 @@ type bucketItem struct {
 	accessKnown   bool
 	statsUpdated  time.Time
 	managedPublic bool
-	policyKnown   bool
-	statsChecked  bool   // a statistics read has finished
-	statsErr      error  // why statistics are unknown, if a read failed
-	access        string // access level from a fallback source; empty when unknown
+	// managedCustomised: the root grant is public but was edited outside s3m.
+	managedCustomised bool
+	policyKnown       bool
+	statsChecked      bool   // a statistics read has finished
+	statsErr          error  // why statistics are unknown, if a read failed
+	access            string // access level from a fallback source; empty when unknown
 }
 
 type prefixItem struct {
@@ -624,6 +626,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		}
 		m.prefixes = msg.prefixes
 		m.items[m.cursor].managedPublic = msg.rootPublic
+		m.items[m.cursor].managedCustomised = msg.rootCustomised
 		m.items[m.cursor].policyKnown = msg.known
 		m.policyNote = ""
 		if msg.policyErr != nil {
@@ -714,6 +717,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		}
 		msg.bucket.policyKnown = m.items[m.cursor].policyKnown
 		msg.bucket.managedPublic = m.items[m.cursor].managedPublic
+		msg.bucket.managedCustomised = m.items[m.cursor].managedCustomised
 		msg.bucket.access = m.items[m.cursor].access
 		m.items[m.cursor] = msg.bucket
 		return m, nil
@@ -1520,15 +1524,15 @@ func (m bucketsModel) loadPrefixes() tea.Cmd {
 			return bucketErrorMsg{err: err, kind: "prefixes", bucket: bucket.name, request: request}
 		}
 		items := make([]prefixItem, 0, len(prefixNames))
-		rootPublic := false
+		var root prefixItem
 		for _, a := range accesses {
 			if a.Prefix == "" {
-				rootPublic = a.IsPublic
+				root = prefixItemFor(a)
 				continue
 			}
 			items = append(items, prefixItemFor(a))
 		}
-		return prefixesLoadedMsg{bucket: bucket.name, prefixes: items, request: request, rootPublic: rootPublic, known: policyErr == nil, policyErr: policyErr}
+		return prefixesLoadedMsg{bucket: bucket.name, prefixes: items, request: request, rootPublic: root.isPublic, rootCustomised: root.customised, known: policyErr == nil, policyErr: policyErr}
 	}
 }
 
