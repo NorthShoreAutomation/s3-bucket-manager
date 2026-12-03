@@ -86,6 +86,40 @@ type Client struct {
 	probesOff atomic.Bool
 }
 
+// configuredClient loads the AWS config for profile and region and builds the
+// service clients, without sending any request.
+func configuredClient(ctx context.Context, profile, region string) (*Client, aws.Config, error) {
+	var opts []func(*config.LoadOptions) error
+
+	if profile != "" {
+		opts = append(opts, config.WithSharedConfigProfile(profile))
+	}
+	if region != "" {
+		opts = append(opts, config.WithRegion(region))
+	}
+
+	cfg, err := config.LoadDefaultConfig(ctx, opts...)
+	if err != nil {
+		return nil, aws.Config{}, fmt.Errorf("unable to load AWS config: %w", err)
+	}
+
+	if cfg.Region == "" {
+		cfg.Region = "us-east-1"
+	}
+
+	s3Client := s3.NewFromConfig(cfg)
+	return &Client{
+		S3:          s3Client,
+		IAM:         iam.NewFromConfig(cfg),
+		STS:         sts.NewFromConfig(cfg),
+		CloudWatch:  cloudwatch.NewFromConfig(cfg),
+		Region:      cfg.Region,
+		Profile:     resolvedProfile(profile),
+		PresignS3:   s3.NewPresignClient(s3Client),
+		Credentials: cfg.Credentials,
+	}, cfg, nil
+}
+
 // resolvedProfile is the shared-config profile the SDK loads for the
 // --profile value: the flag, then AWS_PROFILE, then AWS_DEFAULT_PROFILE, then
 // "default".
@@ -102,41 +136,12 @@ func resolvedProfile(profile string) string {
 // client's Profile is the profile the SDK resolved, so it names the profile
 // in use even when the flag was empty and AWS_PROFILE chose it.
 func NewClient(ctx context.Context, profile, region string) (*Client, error) {
-	var opts []func(*config.LoadOptions) error
-
-	if profile != "" {
-		opts = append(opts, config.WithSharedConfigProfile(profile))
-	}
-	if region != "" {
-		opts = append(opts, config.WithRegion(region))
-	}
-
-	cfg, err := config.LoadDefaultConfig(ctx, opts...)
+	c, cfg, err := configuredClient(ctx, profile, region)
 	if err != nil {
-		return nil, fmt.Errorf("unable to load AWS config: %w", err)
+		return nil, err
 	}
 
-	if cfg.Region == "" {
-		cfg.Region = "us-east-1"
-	}
-
-	s3Client := s3.NewFromConfig(cfg)
-	iamClient := iam.NewFromConfig(cfg)
-	stsClient := sts.NewFromConfig(cfg)
-	cwClient := cloudwatch.NewFromConfig(cfg)
-
-	c := &Client{
-		S3:          s3Client,
-		IAM:         iamClient,
-		STS:         stsClient,
-		CloudWatch:  cwClient,
-		Region:      cfg.Region,
-		Profile:     resolvedProfile(profile),
-		PresignS3:   s3.NewPresignClient(s3Client),
-		Credentials: cfg.Credentials,
-	}
-
-	identity, err := stsClient.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+	identity, err := c.STS.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
 	if err != nil {
 		return nil, fmt.Errorf("unable to get AWS account info: %w", err)
 	}
