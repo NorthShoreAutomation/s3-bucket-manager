@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 - Error lines no longer show an account ID inside an AWS hostname, such as an access point or S3 Control host, or after "account", as in `account.123456789012`. Timestamps in file and object names, such as `backup-202612031030.tar`, are still kept. Fixes #115.
 - The full message in the error details (`!`) no longer shows request IDs, host IDs, ARNs or account IDs. The rest of the message is shown whole.
+### Fixed
+- Upload and New folder no longer show as "not permitted" in a folder where another policy denies reads but allows writes. The upload check is refused there for the read, so s3m now confirms reads before calling a refusal a denial; when it can't, Upload stays unknown and works or fails on first use. Fixes #113.
 
 ## [1.0.0] - 2026-12-03
 ### Added
