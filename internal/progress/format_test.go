@@ -69,3 +69,36 @@ func TestFormatBytes(t *testing.T) {
 		}
 	}
 }
+
+// The unit is chosen after rounding, so a value just under a boundary
+// reads "1.0 MiB", never "1024.0 KiB".
+func TestFormatUnitBoundaries(t *testing.T) {
+	for n, want := range map[int64]string{
+		1023:           "1023 B",
+		1024:           "1.0 KiB",
+		1<<20 - 1:      "1.0 MiB",
+		1<<20 - 52:     "1023.9 KiB",
+		1 << 20:        "1.0 MiB",
+		1<<30 - 1:      "1.0 GiB",
+		1 << 30:        "1.0 GiB",
+		1<<40 - 1:      "1.0 TiB",
+		1 << 40:        "1.0 TiB",
+		1<<50 - 1:      "1024.0 TiB",
+		1023*1<<40 + 1: "1023.0 TiB",
+	} {
+		if got := FormatBytes(n); got != want {
+			t.Errorf("FormatBytes(%d) = %q, want %q", n, got, want)
+		}
+	}
+	for bps, want := range map[float64]string{
+		1023.4:          "1023 B/s",
+		1023.6:          "1.0 KiB/s",
+		1<<20 - 1:       "1.0 MiB/s",
+		1<<30 - 1:       "1.0 GiB/s",
+		1048575.0 - 100: "1023.9 KiB/s",
+	} {
+		if got := FormatRate(bps); got != want {
+			t.Errorf("FormatRate(%v) = %q, want %q", bps, got, want)
+		}
+	}
+}
