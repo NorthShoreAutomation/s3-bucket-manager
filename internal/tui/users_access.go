@@ -53,10 +53,10 @@ func (m usersModel) openUser(username string) (usersModel, tea.Cmd) {
 	return m.loadAccess()
 }
 
-// closeUser forgets the open user and their access. The latest guard and
-// assignAfterLoad stay as they were.
+// closeUser forgets the open user, their access and any Add bucket access
+// waiting on it. The latest guard stays as it was.
 func (m *usersModel) closeUser() {
-	m.detail = userAccess{load: m.detail.load, assignAfterLoad: m.detail.assignAfterLoad}
+	m.detail = userAccess{load: m.detail.load}
 	m.setDetailMessage("")
 }
 
