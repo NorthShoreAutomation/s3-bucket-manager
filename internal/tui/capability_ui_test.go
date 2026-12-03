@@ -202,3 +202,20 @@ func TestAccessEnterHintFollowsTheRowsAction(t *testing.T) {
 		})
 	}
 }
+
+// The selection border hints delete like the plain Files border: hidden
+// where deleting is known denied.
+func TestSelectionHintsFollowDeletePermission(t *testing.T) {
+	a := sceneApp(t, "files-marked", 100, 30)
+	if last := lastLine(a.View()); !strings.Contains(last, "x delete selected") {
+		t.Fatalf("no delete hint for the selection: %q", last)
+	}
+	a.access.record("demo-media-archive", "clients/acme/", capDelete, stateDenied, sourceProbe, "")
+	last := lastLine(a.View())
+	if strings.Contains(last, "x delete selected") {
+		t.Fatalf("selection offers delete where it is denied: %q", last)
+	}
+	if !strings.Contains(last, "3 selected") || !strings.Contains(last, "Esc clear") {
+		t.Fatalf("selection hints lost the count or clear: %q", last)
+	}
+}

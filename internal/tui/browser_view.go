@@ -822,7 +822,10 @@ func (m bucketsModel) filesPanel(width int) panel {
 	if n := len(m.browseSelected); n > 0 {
 		p.right = fmt.Sprintf("%d selected · %s", n, p.right)
 		if !m.filterActive {
-			p.hints = []keyHint{{"", fmt.Sprintf("%d selected", n)}, {"x", "delete selected"}, {"Esc", "clear"}}
+			del := hintFor(screenIDFiles, "x")
+			del.label = "delete selected"
+			p.hints = permitted([]gatedHint{{keyHint{"", fmt.Sprintf("%d selected", n)}, capNone}, del, {keyHint{"Esc", "clear"}, capNone}},
+				m.access, m.currentBucketName(), m.browsePrefix)
 		}
 	}
 	cols := newFileColumns(inner, m.browseItems)
