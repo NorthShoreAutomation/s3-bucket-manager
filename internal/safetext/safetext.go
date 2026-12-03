@@ -341,6 +341,13 @@ func inSubdivisionFlag(s string, i int) bool {
 // Oriya, Tamil, Telugu, Kannada, Malayalam, Sinhala, Khmer, Myanmar).
 // Tibetan and Thai are left out: their spelling does not use joiners, and
 // in any other script a joiner only makes two names look the same.
+//
+// Residual risk, accepted to keep ordinary Persian and Indic names
+// working: inside these scripts a joiner that changes nothing visible is
+// still kept, for example ZWNJ after an Arabic letter that does not join
+// to the left, or ZWJ in Devanagari with no virama before it. Two such
+// names can look the same. Telling those cases apart needs Unicode's
+// joining-type and Indic syllabic data, which Go does not ship.
 var joiningScripts = []*unicode.RangeTable{
 	unicode.Arabic, unicode.Syriac, unicode.Nko, unicode.Mongolian, unicode.Phags_Pa,
 	unicode.Devanagari, unicode.Bengali, unicode.Gurmukhi, unicode.Gujarati, unicode.Oriya,
