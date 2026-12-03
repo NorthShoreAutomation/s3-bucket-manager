@@ -378,3 +378,16 @@ func TestRefreshDenialNoticeKeepsTheSelfReadNote(t *testing.T) {
 		}
 	}
 }
+
+// A cancelled refresh also names the users it skipped before the cancel.
+func TestCancelledRefreshNamesSkippedUsers(t *testing.T) {
+	m := newUsersModel(&awsClient.Client{IAM: &fakeIAM{}})
+	m.loading = false
+	m.width, m.height = 160, 30
+	_, id := m.mutation.start()
+	m.mutation.cancelling = true
+	m, _ = m.update(usersResultMsg{id: id, kind: resultRefresh, count: 3, skipped: []string{"bob"}, err: fmt.Errorf("refresh cancelled after 3 updated, with 1 user skipped (\"bob\"): %w", context.Canceled)})
+	if line := shownLine(m.errs.get(errUserAction)); !strings.Contains(line, `Refresh cancelled after updating 3 users, with 1 skipped ("bob").`) {
+		t.Fatalf("cancel line: %q", line)
+	}
+}

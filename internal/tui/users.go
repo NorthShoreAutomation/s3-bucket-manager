@@ -91,9 +91,10 @@ type usersResultMsg struct {
 	keys     []model.AccessKey
 	key      *model.AccessKey
 	message  string
-	count    int    // users updated, for "refresh"
-	notes    string // sentences added to the result line, for "refresh"
-	note     string // the self-read note, for "create", "permission" and "refresh"
+	count    int      // users updated, for "refresh"
+	notes    string   // sentences added to the result line, for "refresh"
+	note     string   // the self-read note, for "create", "permission" and "refresh"
+	skipped  []string // users the refresh could not update, for "refresh"
 	err      error
 }
 
@@ -596,7 +597,11 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		switch {
 		case r.err != nil && errors.Is(r.err, context.Canceled):
 			// The policies written before the cancel stay written.
-			m.setMessageError("", reword(fmt.Sprintf("Refresh cancelled after updating %s.", plural(r.count, "user"))+r.notes, r.err))
+			line := "Refresh cancelled after updating " + plural(r.count, "user")
+			if len(r.skipped) > 0 {
+				line += fmt.Sprintf(", with %d skipped (%s)", len(r.skipped), quoteNames(r.skipped))
+			}
+			m.setMessageError("", reword(line+"."+r.notes, r.err))
 		case r.err != nil:
 			// The error already says how many were updated and skipped.
 			m.setMessageError("", reword(shownLine(r.err)+r.notes, r.err))
@@ -853,7 +858,7 @@ func (m usersModel) updateRefreshPolicies(msg tea.KeyMsg) (usersModel, tea.Cmd) 
 	return m, func() tea.Msg {
 		res, err := client.RefreshManagedPolicies(ctx)
 		msg := fmt.Sprintf("Refreshed s3m policies for %s.", plural(res.Updated, "managed user"))
-		return usersResultMsg{id: id, kind: resultRefresh, count: res.Updated, message: msg, notes: refreshNotes(res), note: selfReadNote(res.SelfReadOmitted...), err: err}
+		return usersResultMsg{id: id, kind: resultRefresh, count: res.Updated, skipped: res.Skipped, message: msg, notes: refreshNotes(res), note: selfReadNote(res.SelfReadOmitted...), err: err}
 	}
 }
 
