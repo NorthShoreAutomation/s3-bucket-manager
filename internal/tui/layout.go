@@ -6,6 +6,32 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// listState is a list's cursor and its first visible row. The offset is
+// sticky: the view scrolls only when the cursor leaves it.
+type listState struct{ cursor, offset int }
+
+// move applies a navigation key (see listMove) over count rows, rows of
+// them visible, and reports whether key was one. Either way the cursor is
+// left on a row and in view.
+func (l *listState) move(key string, count, rows int) bool {
+	cursor, ok := listMove(key, l.cursor, count, rows, true)
+	l.cursor = cursor
+	l.clamp(count, rows)
+	return ok
+}
+
+// clamp keeps the cursor on one of count rows and in a view rows tall.
+func (l *listState) clamp(count, rows int) {
+	l.cursor, l.offset = viewportBounds(l.cursor, l.offset, count, rows)
+}
+
+// window is the rows to draw, [start, end), for count rows in a view rows
+// tall.
+func (l listState) window(count, rows int) (start, end int) {
+	_, start = viewportBounds(l.cursor, l.offset, count, rows)
+	return start, min(count, start+max(1, rows))
+}
+
 func viewportBounds(cursor, offset, count, rows int) (int, int) {
 	rows = max(1, rows)
 	cursor = max(0, min(cursor, count-1))

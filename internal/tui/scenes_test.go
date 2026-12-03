@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,7 +17,6 @@ import (
 	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/httpcopy"
 	"github.com/dcorbell/s3m/internal/model"
-	"github.com/dcorbell/s3m/internal/progress"
 )
 
 // The narrative scenes every layout, golden and flow test starts from:
@@ -44,11 +42,11 @@ func layoutApp(width, height int) App {
 		{Name: "ACME quarterly reconciliation export with all regional subsidiaries FINAL (3).xlsx", Key: "clients/acme/ACME quarterly reconciliation export with all regional subsidiaries FINAL (3).xlsx", Size: 4812, LastModified: modified.Add(-48 * time.Hour)},
 		{Name: "notes.txt", Key: "clients/acme/notes.txt", Size: 912, LastModified: modified.Add(-72 * time.Hour)},
 	}...)
-	b.browseCursor = 1
+	b.browse.cursor = 1
 	b.prefixes = []prefixItem{{prefix: "clients/"}, {prefix: "public/"}}
 	b.policyNote = policyUnreadableNote(awstest.Denied("S3", "GetBucketPolicy", "s3:GetBucketPolicy"))
 	b.bucketUsersLoading = false
-	b.setError("users", awstest.Denied("IAM", "ListUsers", "iam:ListUsers"))
+	b.errs.set(errUsers, awstest.Denied("IAM", "ListUsers", "iam:ListUsers"))
 	a.screen = screenBucketDetail
 	return a
 }
@@ -66,12 +64,12 @@ var layoutScenes = []layoutScene{
 	{"files-root-folders", func(a *App) {
 		a.buckets.browsePrefix = ""
 		setBrowse(&a.buckets, []awsClient.BrowseItem{{Name: "clients/", Key: "clients/", IsFolder: true}, {Name: "public/", Key: "public/", IsFolder: true}}...)
-		a.buckets.browseCursor = 0
+		a.buckets.browse.cursor = 0
 	}},
-	{"empty-folder", func(a *App) { setBrowse(&a.buckets); a.buckets.browseCursor = 0 }},
+	{"empty-folder", func(a *App) { setBrowse(&a.buckets); a.buckets.browse.cursor = 0 }},
 	{"files-list-denied", func(a *App) {
 		setBrowse(&a.buckets)
-		a.buckets.setError("browse", awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"))
+		a.buckets.errs.set(errBrowse, awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"))
 	}},
 	{"files-marked", func(a *App) {
 		a.buckets.browseSelected = map[string]bool{"clients/acme/archive/": true, "clients/acme/2026-11-2_ACM_v1.zip": true, "clients/acme/notes.txt": true}
@@ -90,18 +88,18 @@ var layoutScenes = []layoutScene{
 		a.buckets.openErrorDetails(errors.New("upload clients/acme/notes.txt: dial tcp: lookup s3.us-west-2.amazonaws.com: no such host"))
 	}},
 	{"notice-details-hint", func(a *App) {
-		a.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
+		a.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	}},
 	{"checking-bucket-list", func(a *App) {
 		setupBucketsList(a)
 		for _, b := range a.buckets.items[1:] {
 			a.access.setChecking(b.name, "", true, capListFiles)
 		}
-		a.access.Record("demo-media-archive", "", capListFiles, stateAllowed, sourceProbe, "")
+		a.access.record("demo-media-archive", "", capListFiles, stateAllowed, sourceProbe, "")
 	}},
 	{"checking-folder", func(a *App) {
-		a.buckets.browseCursor = 0
-		a.access.setChecking("demo-media-archive", "clients/acme/archive/", true, folderProbeCapabilities...)
+		a.buckets.browse.cursor = 0
+		a.access.setChecking("demo-media-archive", "clients/acme/archive/", true, capDownload, capShare, capUpload, capNewFolder, capDelete)
 	}},
 	{"confirm-name-folder", func(a *App) {
 		a.buckets.mode = bucketDetailDeleteFolder
@@ -115,13 +113,13 @@ var layoutScenes = []layoutScene{
 	}},
 	{"confirm-yes-public", func(a *App) {
 		a.buckets.items[0].policyKnown = true
-		a.buckets.clearError("users")
+		a.buckets.errs.clear(errUsers)
 		step(a, key("tab"))
 		step(a, key("enter"))
 	}},
 	{"confirm-yes-mismatch", func(a *App) {
 		a.buckets.items[0].policyKnown = true
-		a.buckets.clearError("users")
+		a.buckets.errs.clear(errUsers)
 		step(a, key("tab"))
 		step(a, key("enter"))
 		step(a, key("y"))
@@ -135,7 +133,7 @@ var layoutScenes = []layoutScene{
 	}},
 	{"confirm-name-key", func(a *App) {
 		setupUserKeys(a)
-		a.users.keyCursor = 1
+		a.users.keyList.cursor = 1
 		step(a, key("x"))
 	}},
 	{"confirm-name-bucket", func(a *App) { setupBucketsList(a); step(a, key("x")) }},
@@ -161,7 +159,7 @@ var layoutScenes = []layoutScene{
 		a.users.keys = a.users.keys[:1]
 		step(a, key("c"))
 	}},
-	{"confirm-review-activate-key", func(a *App) { setupUserKeys(a); a.users.keyCursor = 1; step(a, key("t")) }},
+	{"confirm-review-activate-key", func(a *App) { setupUserKeys(a); a.users.keyList.cursor = 1; step(a, key("t")) }},
 	{"confirm-yes-deactivate-key", func(a *App) { setupUserKeys(a); step(a, key("t")) }},
 	{"file-panel", func(a *App) { step(a, key("enter")) }},
 	{"upload-chooser", func(a *App) { step(a, key("u")) }},
@@ -182,7 +180,7 @@ var layoutScenes = []layoutScene{
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
 		setBuckets(&a.buckets)
-		a.buckets.clearError(bucketErrorKinds...)
+		a.buckets.errs.clear(bucketErrorKinds...)
 		a.buckets.listDenied = true
 		a.buckets.listDeniedErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
 		a.buckets.refreshFallbackList()
@@ -192,7 +190,7 @@ var layoutScenes = []layoutScene{
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
 		setBuckets(&a.buckets)
-		a.buckets.clearError(bucketErrorKinds...)
+		a.buckets.errs.clear(bucketErrorKinds...)
 		a.buckets.listDenied = true
 		a.buckets.ownBuckets, a.buckets.recent = nil, nil
 		a.buckets.listDeniedErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
@@ -201,7 +199,7 @@ var layoutScenes = []layoutScene{
 	{"buckets-from-policy", func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
-		a.buckets.clearError(bucketErrorKinds...)
+		a.buckets.errs.clear(bucketErrorKinds...)
 		a.buckets.listDenied = true
 		a.buckets.ownBuckets = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}, {Bucket: "app-review-drop", Permission: model.PermRead}}
 		a.buckets.recent = []recentBucket{{Name: "app-logs", Region: "us-west-2"}}
@@ -211,7 +209,7 @@ var layoutScenes = []layoutScene{
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
 		setBuckets(&a.buckets)
-		a.buckets.clearError(bucketErrorKinds...)
+		a.buckets.errs.clear(bucketErrorKinds...)
 		a.buckets.listDenied = true
 		a.buckets.refreshFallbackList()
 		step(a, key("o"))
@@ -220,13 +218,13 @@ var layoutScenes = []layoutScene{
 	{"open-by-name-invalid", func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
-		a.buckets.clearError(bucketErrorKinds...)
+		a.buckets.errs.clear(bucketErrorKinds...)
 		step(a, key("o"))
 		a.buckets.openInput.SetValue("My_Bucket")
 		step(a, key("enter"))
 	}},
 	{"access-unreadable", func(a *App) {
-		a.buckets.clearError("users")
+		a.buckets.errs.clear(errUsers)
 		a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermReadWrite}}
 		step(a, key("tab"))
 	}},
@@ -244,14 +242,14 @@ var layoutScenes = []layoutScene{
 			}}
 	}},
 	{"popup-partial-delete", func(a *App) {
-		a.buckets.bulkDeleting = true
+		a.buckets.bulkDelete = task{running: true, id: 9}
 		step(a, folderDeleteProgressMsg{deleted: 1200})
-		step(a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
+		step(a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive", task: 9})
 	}},
 	{"popup-credentials-expired", func(a *App) {
 		a.started = true
 		a.buckets.loading = true
-		step(a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
+		step(a, bucketErrorMsg{kind: errBrowse, bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
 	}},
 	{"users-list", usersListScene},
 	{"user-access", userAccessScene},
@@ -280,7 +278,7 @@ func setupBucketsList(a *App) {
 	a.buckets.mode = bucketsList
 	setBuckets(&a.buckets, append(a.buckets.items, bucketItem{name: "app-render-farm-scratch", region: "us-east-1", created: "2025-02-11"}, bucketItem{name: "app-logs", region: "us-west-2"})...)
 	setBuckets(&a.buckets, a.buckets.items...)
-	a.buckets.clearError(bucketErrorKinds...)
+	a.buckets.errs.clear(bucketErrorKinds...)
 }
 
 // accessReadableScene is the Access tab of a bucket whose policy and users
@@ -288,7 +286,7 @@ func setupBucketsList(a *App) {
 func accessReadableScene(a *App) {
 	a.buckets.items[0].policyKnown = true
 	a.buckets.prefixes[1].isPublic = true
-	a.buckets.clearError("users")
+	a.buckets.errs.clear(errUsers)
 	a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermReadWrite}, {"reviewer", model.PermRead}}
 	step(a, key("tab"))
 }
@@ -314,10 +312,10 @@ func setupUserKeys(a *App) {
 // download allowed, upload and delete denied, the rest unknown.
 func populateRecord(a *App) {
 	bucket, prefix := a.buckets.currentBucketName(), a.buckets.browsePrefix
-	a.access.ObserveSuccess(bucket, prefix, capListFiles)
-	a.access.ObserveSuccess(bucket, prefix, capDownload)
-	a.access.ObserveError(bucket, prefix, awstest.Denied("S3", "PutObject", "s3:PutObject"))
-	a.access.ObserveError(bucket, prefix, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
+	a.access.observeSuccess(bucket, prefix, capListFiles)
+	a.access.observeSuccess(bucket, prefix, capDownload)
+	a.access.observeError(bucket, prefix, awstest.Denied("S3", "PutObject", "s3:PutObject"))
+	a.access.observeError(bucket, prefix, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 }
 
 // sceneApp is layoutApp at width x height with the scene called name set up.
@@ -354,12 +352,11 @@ func transferScene(a *App, exists bool) {
 
 // progressScene shows an upload part way through.
 func progressScene(a *App, done int64) {
-	snap := &atomic.Pointer[progress.Snapshot]{}
-	snap.Store(&progress.Snapshot{Done: done, Total: 56728371})
+	snap := newProgressFeed(transferProgress{done: done, total: 56728371})
 	a.buckets.transferSnap = snap
 	a.buckets.transferLabel = "Uploading 2026-11-2_ACM_v1.zip"
-	a.buckets.transferRate = 4.2 * 1024 * 1024
-	a.buckets.transferCancel = func() {}
+	a.buckets.transferMeter.rate = 4.2 * 1024 * 1024
+	a.buckets.transfer = task{running: true, cancel: func() {}}
 }
 
 // urlScene opens upload from URL over Files and types a URL.
@@ -390,7 +387,7 @@ func pickerScene(a *App) {
 
 // assignScene opens Assign user on the Access tab with three users listed.
 func assignScene(a *App) {
-	a.buckets.clearError("users")
+	a.buckets.errs.clear(errUsers)
 	step(a, key("tab"))
 	step(a, key("a"))
 	step(a, userPickerLoadedMsg{bucket: "demo-media-archive", items: []userItem{{name: "demo-uploader"}, {name: "reviewer"}, {name: "render-farm"}}})
@@ -406,7 +403,7 @@ func addAccessScene(a *App) {
 	a.users.detailKnown = true
 	a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}}
 	step(a, key("a"))
-	step(a, usersResultMsg{id: a.users.pickerRequest, kind: "buckets", username: "demo-uploader", buckets: []bucketItem{{name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
+	step(a, usersResultMsg{id: uint64(a.users.pickerLoad), kind: "buckets", username: "demo-uploader", buckets: []bucketItem{{name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
 }
 
 // usersListScene is the users list with two managed users.
@@ -425,7 +422,7 @@ func newUserScene(a *App, n int) {
 		return
 	}
 	step(a, key("enter"))
-	step(a, usersResultMsg{id: a.users.pickerRequest, kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive", region: "us-west-2"}, {name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
+	step(a, usersResultMsg{id: uint64(a.users.pickerLoad), kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive", region: "us-west-2"}, {name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
 	if n == 2 {
 		return
 	}
@@ -440,7 +437,8 @@ func newUserScene(a *App, n int) {
 // credentialsScene shows a new user's credentials over the users list.
 func credentialsScene(a *App) {
 	usersListScene(a)
-	step(a, credentialsMsg{username: "editor-jo", accessKeyID: "EXAMPLEKEYID0003", secretKey: "sample-secret-not-a-credential"})
+	a.users.creds = newCredentials("editor-jo", "EXAMPLEKEYID0003", "sample-secret-not-a-credential")
+	a.users.mode = usersShowCreds
 	a.users.creds.savePath = "/home/editor/.s3m/credentials/editor-jo-EXAMPLEKEYID0003.json"
 	a.users.creds.pathInput.SetValue(a.users.creds.savePath)
 }
@@ -457,7 +455,7 @@ func allUsersModes() []usersMode {
 // complete.
 func allBucketModes() []bucketsMode {
 	return []bucketsMode{bucketsList, bucketsCreate, bucketsConfirmDeleteNonEmpty,
-		bucketDetail, bucketDetailAddPrefix, bucketDetailAddFolder, bucketDetailConfirm, bucketDetailDeleteFolder,
+		bucketDetail, bucketDetailAddFolder, bucketDetailConfirm, bucketDetailDeleteFolder,
 		bucketDetailDeleteSelection, bucketDetailPickUser, bucketDetailPickPerm, bucketDetailConfirmRemoveUser, bucketsOpenByName}
 }
 

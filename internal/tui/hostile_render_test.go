@@ -101,7 +101,7 @@ func hostilize(a *App) {
 	b.policyNote = hostile("policy note")
 	b.filePanelNote = hostile("file note")
 	b.transferLabel = hostile("Uploading")
-	b.setError("other", hostileError())
+	b.errs.set(errOther, hostileError())
 	u := &a.users
 	for i := range u.items {
 		u.items[i].name = hostile(u.items[i].name)
@@ -174,7 +174,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 					a.buckets.mode = mode
 					a.buckets.detailTab = tab
 					hostilize(&a)
-					a.buckets.setError("open", hostileError())
+					a.buckets.errs.set(errOpen, hostileError())
 					assertNoHostileRunes(t, a.render())
 				})
 			}
@@ -196,7 +196,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 			assertNoHostileRunes(t, a.render())
 
 			a = base()
-			a.buckets.browseCursor = 0
+			a.buckets.browse.cursor = 0
 			step(&a, key("i"))
 			assertNoHostileRunes(t, a.render())
 
@@ -218,9 +218,9 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				m.width = size[0]
 				m.phase = phase
 				m.resolved = httpcopy.Resolved{URL: "https://example.com/" + hostileText, Key: hostile("upload"), BytesTotal: 1024}
-				m.inputError, m.inputErr = hostileText, hostileError()
+				m.inputErr = reword(hostileText, hostileError())
 				m.denial = hostileText
-				m.lastSnap = &progressSnapshot{phase: "uploading", key: hostile("upload"), done: 1, total: 2}
+				m.lastSnap = &transferProgress{phase: "uploading", key: hostile("upload"), done: 1, total: 2}
 				a.buckets.urlUpload = &m
 				assertNoHostileRunes(t, a.render())
 			}
@@ -231,7 +231,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				m.stage = stage
 				m.plan = &aws.PresignedDownloadPlan{AvailableDuration: 30 * time.Minute}
 				m.result = aws.PresignedDownload{URL: "https://example.com/x", EffectiveDuration: time.Hour}
-				m.err, m.errText = hostileError(), errorLine(hostileError())
+				m.err = hostileError()
 				a.buckets.share = &m
 				assertNoHostileRunes(t, a.render())
 			}

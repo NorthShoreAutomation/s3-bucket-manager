@@ -20,8 +20,6 @@ import (
 	"github.com/dcorbell/s3m/internal/progress"
 )
 
-var transferIDs atomic.Uint64
-
 type transferReview struct {
 	id                       uint64
 	upload                   bool
@@ -65,13 +63,13 @@ func (m bucketsModel) prepareLocalUpload(source string) (bucketsModel, tea.Cmd) 
 	if info, err := os.Stat(source); err == nil && info.Mode().IsRegular() {
 		size = info.Size()
 	}
-	m.transferReview = &transferReview{id: transferIDs.Add(1), upload: true, source: source, key: input.Value(), name: filepath.Base(source), path: input, overwrite: newConfirmField(), size: size, suggested: input.Value()}
+	m.transferReview = &transferReview{id: newRequestID(), upload: true, source: source, key: input.Value(), name: filepath.Base(source), path: input, overwrite: newConfirmField(), size: size, suggested: input.Value()}
 	return m, m.checkUploadDestination()
 }
 
 func (m bucketsModel) checkUploadDestination() tea.Cmd {
 	review := *m.transferReview
-	bucket := m.items[m.cursor]
+	bucket := m.items[m.list.cursor]
 	return func() tea.Msg {
 		condition, err := m.client.ObjectWriteCondition(context.Background(), bucket.name, review.key, bucket.region)
 		return transferCheckedMsg{id: review.id, condition: condition, err: err}
@@ -83,7 +81,7 @@ func (m bucketsModel) prepareDownload(item awsClient.BrowseItem) (bucketsModel, 
 	// in the key as visible escapes, so the file cannot hide its real name.
 	destination, err := filepath.Abs(clean(filepath.Base(item.Key)))
 	if err != nil {
-		m.setError("transfer", err)
+		m.errs.set(errTransfer, err)
 		return m, nil
 	}
 	input := textinput.New()
@@ -93,7 +91,7 @@ func (m bucketsModel) prepareDownload(item awsClient.BrowseItem) (bucketsModel, 
 	if !item.IsFolder && (item.Size > 0 || !item.LastModified.IsZero()) {
 		size = item.Size
 	}
-	m.transferReview = &transferReview{id: transferIDs.Add(1), key: item.Key, name: item.Name, path: input, editing: true, overwrite: newConfirmField(), size: size, suggested: destination}
+	m.transferReview = &transferReview{id: newRequestID(), key: item.Key, name: item.Name, path: input, editing: true, overwrite: newConfirmField(), size: size, suggested: destination}
 	return m, textinput.Blink
 }
 
@@ -139,7 +137,7 @@ func (m bucketsModel) updateTransferReview(msg tea.KeyMsg) (bucketsModel, tea.Cm
 			if r.upload {
 				r.key = r.path.Value()
 				r.checked = false
-				r.id = transferIDs.Add(1)
+				r.id = newRequestID()
 				return m, m.checkUploadDestination()
 			}
 			info, err := os.Lstat(r.path.Value())
@@ -192,40 +190,34 @@ func (m bucketsModel) updateTransferReview(msg tea.KeyMsg) (bucketsModel, tea.Cm
 
 func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	r := *m.transferReview
-	bucket := m.items[m.cursor]
-	snap := &atomic.Pointer[progress.Snapshot]{}
-	snap.Store(&progress.Snapshot{Total: -1})
-	ctx, cancel := context.WithCancel(context.Background())
+	bucket := m.items[m.list.cursor]
+	snap := newProgressFeed(transferProgress{total: -1})
+	ctx, id := m.transfer.start()
 	m.transferReview = nil
 	m.failedTransferReview = &r
 	m.transferSnap = snap
-	m.transferCancel = cancel
-	m.transferLastTime = time.Now()
+	m.transferMeter = newRateMeter(time.Now())
 	m.cancelAsk = false
-	m.transferLastDone = 0
-	m.transferRate = 0
-	m.clearError("transfer", "other")
-	m.cancelling = false
+	m.errs.clear(errTransfer, errOther)
 	m.transferLabel = "Downloading " + r.name
 	if r.upload {
 		m.transferLabel = "Uploading " + r.name
 	}
-	return m, tea.Batch(transferTick(), func() tea.Msg {
-		defer cancel()
+	return m, tea.Batch(transferTick(id), withTask(id, func() tea.Msg {
 		if r.upload {
 			f, err := os.Open(r.source)
 			if err != nil {
-				return bucketErrorMsg{err: err, kind: "transfer", bucket: bucket.name}
+				return bucketErrorMsg{err: err, kind: errTransfer, bucket: bucket.name}
 			}
 			defer f.Close()
 			info, err := f.Stat()
 			if err != nil {
-				return bucketErrorMsg{err: err, kind: "transfer", bucket: bucket.name}
+				return bucketErrorMsg{err: err, kind: errTransfer, bucket: bucket.name}
 			}
-			snap.Store(&progress.Snapshot{Total: info.Size()})
-			reader := progress.NewReader(f, func(done int64) { snap.Store(&progress.Snapshot{Done: done, Total: info.Size()}) })
+			snap.store(transferProgress{total: info.Size()})
+			reader := progress.NewReader(f, func(done int64) { snap.store(transferProgress{done: done, total: info.Size()}) })
 			if err := m.client.UploadStreamConditional(ctx, bucket.name, r.key, bucket.region, reader, partsize.Auto(info.Size()), 0, r.condition); err != nil {
-				return bucketErrorMsg{err: err, kind: "transfer", bucket: bucket.name}
+				return bucketErrorMsg{err: err, kind: errTransfer, bucket: bucket.name}
 			}
 			return uploadDoneMsg{filename: r.key}
 		}
@@ -233,16 +225,16 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 		if err != nil {
 			size = -1
 		}
-		snap.Store(&progress.Snapshot{Total: size})
+		snap.store(transferProgress{total: size})
 		_, err = awsClient.WriteDownloadSafely(ctx, r.path.Value(), r.exists, func(w io.WriterAt) (int64, error) {
-			writer := progress.NewWriterAt(w, func(done int64) { snap.Store(&progress.Snapshot{Done: done, Total: size}) })
+			writer := progress.NewWriterAt(w, func(done int64) { snap.store(transferProgress{done: done, total: size}) })
 			return m.client.DownloadFile(ctx, bucket.name, r.key, bucket.region, writer, 0, 0)
 		})
 		if err != nil {
-			return bucketErrorMsg{err: err, kind: "transfer", bucket: bucket.name}
+			return bucketErrorMsg{err: err, kind: errTransfer, bucket: bucket.name}
 		}
 		return downloadDoneMsg{filename: r.name, path: r.path.Value()}
-	})
+	}))
 }
 
 // viewTransferReview is the review popup on its own.
@@ -283,7 +275,7 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 	if r.err != nil && isDenial(r.err) {
 		body += "\n" + noticeBoxHint(noticeTitle, append(denialLines(r.err, ""), "Use r to edit and retry."), inner, m.detailsKey())
 	} else if r.err != nil {
-		body += "\n" + errorStyle.Render("Error: "+clean(uploadFailureText(r.err, r.unverifiable))) + detailsHint(m.detailsKey()) + "\nUse r to edit and retry."
+		body += "\n" + errorStyle.Render("Error: "+clean(shownLine(uploadFailure(r.err, r.unverifiable)))) + detailsHint(m.detailsKey()) + "\nUse r to edit and retry."
 	} else if !r.editing && !r.checked {
 		body += "\nChecking destination..."
 	}
@@ -310,13 +302,13 @@ func unverifiableNotice(denial string) string {
 	return "Can't check whether the destination exists.\n" + clean(denial) + "\nUpload will fail rather than overwrite an existing object."
 }
 
-// uploadFailureText describes an upload failure. When the destination was
+// uploadFailure is an upload failure as shown. When the destination was
 // unverifiable, a failed precondition means If-None-Match found an object.
-func uploadFailureText(err error, unverifiable bool) string {
+func uploadFailure(err error, unverifiable bool) error {
 	if unverifiable && awsClient.Explain(err).Kind == awsClient.KindPrecondition {
-		return "An object already exists at this key. Nothing was overwritten."
+		return reword("An object already exists at this key. Nothing was overwritten.", err)
 	}
-	return errorLine(err)
+	return err
 }
 
 // reviewRow is one aligned "Label  value" line of a transfer review. A long
@@ -329,4 +321,80 @@ func reviewRow(label, value string, inner int) string {
 		value = middleTruncate(value, room)
 	}
 	return dimStyle.Render(pad(label, labelWidth)) + value + "\n"
+}
+
+// transferProgress is one reading of a transfer in flight.
+type transferProgress struct {
+	done  int64
+	total int64 // -1 when unknown
+	// URL uploads only: "resolving", "uploading" or "done", and the key
+	// once the file name is known.
+	phase, key string
+}
+
+// progressFeed carries the latest reading from a transfer's goroutine to
+// the model. Models are copied by value, so they share it by pointer.
+type progressFeed struct {
+	ptr atomic.Pointer[transferProgress]
+}
+
+func newProgressFeed(first transferProgress) *progressFeed {
+	f := &progressFeed{}
+	f.store(first)
+	return f
+}
+
+func (f *progressFeed) store(p transferProgress) { f.ptr.Store(&p) }
+func (f *progressFeed) load() *transferProgress  { return f.ptr.Load() }
+
+// progressTickInterval is how often an in-flight transfer or URL upload
+// redraws its progress. A var so tests need not wait for it.
+var progressTickInterval = 250 * time.Millisecond
+
+// transferTickMsg fires every progressTickInterval while a transfer or URL
+// upload is in flight, to read its progress and redraw. id names the upload
+// or transfer whose chain it belongs to, so a tick left from an earlier one
+// stops.
+type transferTickMsg struct{ id uint64 }
+
+func transferTick(id uint64) tea.Cmd {
+	return tea.Tick(progressTickInterval, func(time.Time) tea.Msg {
+		return transferTickMsg{id: id}
+	})
+}
+
+// rateMeter measures a transfer's speed between ticks.
+type rateMeter struct {
+	lastDone int64
+	lastTime time.Time
+	rate     float64 // bytes per second; 0 until measured
+}
+
+func newRateMeter(now time.Time) rateMeter { return rateMeter{lastTime: now} }
+
+// observe records done bytes at now. The rate keeps its last value while
+// nothing moves.
+func (r *rateMeter) observe(done int64, now time.Time) {
+	elapsed := now.Sub(r.lastTime).Seconds()
+	if delta := done - r.lastDone; elapsed > 0.01 && delta > 0 {
+		r.rate = float64(delta) / elapsed
+	}
+	r.lastDone, r.lastTime = done, now
+}
+
+// status is "<done> / <total> (<pct>%) - <rate> - ETA <eta>", or
+// "<done> - <rate>" while the total is unknown. The ETA appears once a rate
+// is measured.
+func (r rateMeter) status(p transferProgress) string {
+	done, rate := formatSize(p.done), progress.FormatRate(r.rate)
+	if p.total <= 0 {
+		return fmt.Sprintf("%s - %s", done, rate)
+	}
+	pct := float64(p.done) / float64(p.total) * 100
+	eta := ""
+	if r.rate > 0 {
+		remaining := float64(p.total-p.done) / r.rate
+		eta = " - ETA " + progress.FormatDuration(time.Duration(remaining*float64(time.Second)))
+	}
+	return fmt.Sprintf("%s / %s (%.0f%%) - %s%s", done, formatSize(p.total), pct, rate, eta)
 }

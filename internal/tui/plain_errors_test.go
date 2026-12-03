@@ -38,24 +38,23 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 	denied := func(op, action string) error { return awstest.Denied("S3", op, action) }
 	iamDenied := awstest.Denied("IAM", "DeleteUserPolicy", "iam:DeleteUserPolicy")
 	withErrors := func(a App) App {
-		for _, kind := range []string{"buckets", "delete-bucket", "create", "browse", "folder", "folder-count", "delete", "transfer", "prefix", "prefixes", "users", "picker", "access", "metadata", "open", "other"} {
-			a.buckets.setError(kind, denied("ListObjectsV2", "s3:ListBucket"))
+		for _, kind := range []errKind{errBuckets, errDeleteBucket, errCreate, errBrowse, errFolder, errFolderCount, errDelete, errTransfer, errPrefixes, errUsers, errPicker, errAccess, errOpen, errOther} {
+			a.buckets.errs.set(kind, denied("ListObjectsV2", "s3:ListBucket"))
 		}
-		a.buckets.setError("create", &awsClient.PartialBucketCreationError{Bucket: "example-bucket", Err: denied("PutPublicAccessBlock", "s3:PutBucketPublicAccessBlock")})
-		a.buckets.setError("delete", &annotatedError{prefix: "Deleting folder... 10 objects removed; ", err: denied("DeleteObjects", "s3:DeleteObject")})
+		a.buckets.errs.set(errCreate, &awsClient.PartialBucketCreationError{Bucket: "example-bucket", Err: denied("PutPublicAccessBlock", "s3:PutBucketPublicAccessBlock")})
+		a.buckets.errs.set(errDelete, &annotatedError{prefix: "Deleting folder... 10 objects removed; ", err: denied("DeleteObjects", "s3:DeleteObject")})
 		a.users.setMessageError("", &awsClient.PartialUserDeletionError{Username: "sample-user", Step: "removing policy \"s3m-bucket-access\"", Err: iamDenied})
 		a.users.setDetailError(iamDenied)
-		a.users.pickerErr = denied("ListBuckets", "s3:ListAllMyBuckets")
-		a.users.creds.saveError = errorLine(iamDenied)
+		a.users.errs.set(errUserPicker, denied("ListBuckets", "s3:ListAllMyBuckets"))
 		a.users.creds.saveErr = iamDenied
 		// The access record holds denials whose raw errors carry IDs and ARNs.
 		for _, err := range []error{
 			denied("DeleteObject", "s3:DeleteObject"), denied("PutObject", "s3:PutObject"),
 			denied("GetBucketPolicy", "s3:GetBucketPolicy"), denied("ListBuckets", "s3:ListAllMyBuckets"), iamDenied,
 		} {
-			a.access.ObserveError("example-bucket", a.buckets.browsePrefix, err)
+			a.access.observeError("example-bucket", a.buckets.browsePrefix, err)
 		}
-		a.access.RecordPolicy([]model.BucketAccess{{Bucket: "example-bucket", Permission: model.PermReadWrite}})
+		a.access.recordPolicy([]model.BucketAccess{{Bucket: "example-bucket", Permission: model.PermReadWrite}})
 		return a
 	}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 15}} {
@@ -102,7 +101,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 				a := withErrors(screenFixture(size[0], size[1]))
 				a.buckets.mode = bucketDetail
 				a.buckets.detailTab = tab
-				a.buckets.clearError(bucketErrorKinds...)
+				a.buckets.errs.clear(bucketErrorKinds...)
 				step(&a, key("?"))
 				if a.commands == nil {
 					t.Fatal("? did not open Commands")
@@ -162,7 +161,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 
 			share := newShare(nil, "example-bucket", "example.txt", "us-west-2")
 			share.stage = shareReview
-			share, _ = share.Update(sharePreparedMsg{request: share.request, err: denied("GetObject", "s3:GetObject")})
+			share, _ = share.Update(sharePreparedMsg{request: share.request.id, err: denied("GetObject", "s3:GetObject")})
 			share.stage = shareReview
 			a.buckets.share = &share
 			assertNoRawIdentifiers(t, a.View())
@@ -263,8 +262,8 @@ func TestErrorDetailsShowTheCallAndCloseToThePlainLine(t *testing.T) {
 
 func TestAccessErrorStaysOnAccessTabAndClearsOnLoad(t *testing.T) {
 	app := deniedApp(t)
-	request := nextRequest(app.buckets.prefixRequests)
-	step(app, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "bucket-a", request: request})
+	request := app.buckets.prefixLoad.next()
+	step(app, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: errPrefixes, bucket: "bucket-a", request: request})
 	if plain := ansi.Strip(app.View()); strings.Contains(plain[strings.Index(plain, "\n"):], "not permitted") {
 		t.Fatalf("Access error shown on Files:\n%s", plain)
 	}
@@ -313,7 +312,7 @@ func TestUsersBucketPickerShowsDeniedListBuckets(t *testing.T) {
 	}
 	assertNoRawIdentifiers(t, plain)
 	step(app, key("!"))
-	if !strings.Contains(app.users.inspectText, "ListBuckets") {
+	if !strings.Contains(usersDetails(app.users), "ListBuckets") {
 		t.Fatal("! did not open picker error details")
 	}
 }
@@ -330,7 +329,7 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 	app.users.mode = usersConfirmDelete
 	app.users.loading = false
 	app.users.deleteUser = "sample-user"
-	app.users.mutationRequest = 7
+	app.users.mutation.id = 7
 	step(app, usersResultMsg{id: 7, kind: "delete", username: "sample-user", err: err})
 	// A partial deletion opens the partial-failure popup.
 	if app.popup == nil {
@@ -384,4 +383,12 @@ func TestErrorLineKeepsS3mContext(t *testing.T) {
 		}
 		assertNoRawIdentifiers(t, line)
 	}
+}
+
+// usersDetails is the text of the users screens' open error details.
+func usersDetails(m usersModel) string {
+	if m.errView == nil {
+		return ""
+	}
+	return errorDetails(m.errView.err)
 }

@@ -79,7 +79,7 @@ func TestObsoleteBrowseAndPrefixResultsCannotReplaceCurrentResource(t *testing.T
 func TestInactiveBucketOwnerReceivesResult(t *testing.T) {
 	a := NewApp(nil)
 	a.screen = screenUsers
-	step(&a, bucketsLoadedMsg{buckets: []bucketItem{{name: "loaded"}}})
+	step(&a, bucketsLoadedMsg{buckets: []bucketItem{{name: "loaded"}}, request: uint64(a.buckets.listLoad)})
 	if len(a.buckets.items) != 1 || a.screen != screenUsers {
 		t.Fatal("inactive bucket result was lost or stole screen")
 	}
@@ -131,7 +131,7 @@ func TestFileBrowserShowsLocationListingAndPinnedHints(t *testing.T) {
 		for _, status := range []string{"", "Upload complete."} {
 			a := screenFixture(size[0], size[1])
 			a.buckets.mode = bucketDetail
-			a.buckets.browseCursor = 49
+			a.buckets.browse.cursor = 49
 			a.buckets.detailMessage = status
 			view := a.View()
 			assertFixtureBounds(t, view, size[0], size[1])
@@ -174,12 +174,12 @@ func TestEmptyPageDownAndCreateFailureKeepUsefulState(t *testing.T) {
 	m := newBucketsModel(nil)
 	m.loading = false
 	m, _ = m.updateList(key("pgdown"))
-	if m.cursor < 0 {
+	if m.list.cursor < 0 {
 		t.Fatal("empty cursor went negative")
 	}
 	m.mode = bucketsCreate
 	m.nameInput.SetValue("valid-name")
-	m, _ = m.update(bucketErrorMsg{err: errors.New("denied"), kind: "create"})
+	m, _ = m.update(bucketErrorMsg{err: errors.New("denied"), kind: errCreate})
 	if m.mode != bucketsCreate || m.nameInput.Value() != "valid-name" || m.loading {
 		t.Fatal("failed create lost input")
 	}
@@ -209,7 +209,7 @@ func TestAccessChangesAlwaysRequireReview(t *testing.T) {
 		t.Fatal("access change bypassed review")
 	}
 	m, _ = m.update(key("esc"))
-	if m.mode != bucketDetail || m.mutationPending {
+	if m.mode != bucketDetail || m.mutation.running {
 		t.Fatal("cancel made a mutation")
 	}
 }
@@ -219,9 +219,9 @@ func TestOldBrowseFailureDoesNotClearNewerRequest(t *testing.T) {
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.browsePrefix = "folder/"
 	m.loading = true
-	m.browseRequests.Store(2)
-	m, _ = m.update(bucketErrorMsg{err: errors.New("old failure"), kind: "browse", bucket: "bucket", prefix: "folder/", request: 1})
-	if m.anyError() != nil || !m.loading {
+	m.browseLoad = 2
+	m, _ = m.update(bucketErrorMsg{err: errors.New("old failure"), kind: errBrowse, bucket: "bucket", prefix: "folder/", request: 1})
+	if m.errs.last() != nil || !m.loading {
 		t.Fatal("old failure replaced newer operation")
 	}
 }
@@ -244,13 +244,13 @@ func TestFolderFailurePreservesInputAndMatchingError(t *testing.T) {
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.mode = bucketDetail
 	m.prefixInput.SetValue("draft")
-	m.mutationPending = true
-	m, _ = m.update(bucketErrorMsg{kind: "folder", err: errors.New("permission denied")})
-	if m.mode != bucketDetailAddFolder || m.prefixInput.Value() != "draft" || m.mutationPending {
+	_, id := m.mutation.start()
+	m, _ = m.update(bucketErrorMsg{kind: errFolder, err: errors.New("permission denied"), task: id})
+	if m.mode != bucketDetailAddFolder || m.prefixInput.Value() != "draft" || m.mutation.running {
 		t.Fatal("folder failure lost retry input")
 	}
 	m, _ = m.update(browseLoadedMsg{bucket: "bucket"})
-	if m.errorFor("folder") == nil {
+	if m.errs.get(errFolder) == nil {
 		t.Fatal("unrelated listing success cleared a failed mutation")
 	}
 }
@@ -259,7 +259,7 @@ func TestLeavingBucketInvalidatesDelayedBrowseResults(t *testing.T) {
 	m := newBucketsModel(nil)
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.mode = bucketDetail
-	m.browseRequests.Store(4)
+	m.browseLoad = 4
 	m, _ = m.leaveBucket()
 	m.loading = true
 	m, _ = m.update(browseLoadedMsg{bucket: "bucket", request: 4, items: []awsClient.BrowseItem{{Name: "old"}}})
@@ -281,7 +281,7 @@ func TestInspectShowsFullObjectPathAndReturnsToSelection(t *testing.T) {
 		t.Fatal("full object path is unavailable")
 	}
 	m, _ = m.update(key("esc"))
-	if m.mode != bucketDetail || m.browseCursor != 0 || strings.Contains(m.view(), "Full object path") {
+	if m.mode != bucketDetail || m.browse.cursor != 0 || strings.Contains(m.view(), "Full object path") {
 		t.Fatal("inspection did not return to focused file")
 	}
 }

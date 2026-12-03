@@ -13,7 +13,6 @@ import (
 	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/httpcopy"
 	"github.com/dcorbell/s3m/internal/model"
-	"github.com/dcorbell/s3m/internal/progress"
 )
 
 // assertPopupOver checks that view shows a popup titled title over the
@@ -156,13 +155,13 @@ func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 	a := layoutApp(100, 30)
 	cancelled := false
 	progressScene(&a, 10*1024*1024)
-	a.buckets.transferCancel = func() { cancelled = true }
+	a.buckets.transfer = task{running: true, cancel: func() { cancelled = true }}
 	view := a.View()
 	assertPopupOver(t, view, "Uploading", "Files")
 	if !strings.Contains(strings.Join(popupLines(t, view, "Uploading"), " "), "18%") {
 		t.Fatalf("progress:\n%s", ansi.Strip(view))
 	}
-	a.buckets.transferSnap.Store(&progress.Snapshot{Done: 40 * 1024 * 1024, Total: 56728371})
+	a.buckets.transferSnap.store(transferProgress{done: 40 * 1024 * 1024, total: 56728371})
 	step(&a, transferTickMsg{})
 	if text := strings.Join(popupLines(t, a.View(), "Uploading"), " "); !strings.Contains(text, "74%") {
 		t.Fatalf("progress did not update in the popup:\n%s", ansi.Strip(a.View()))
@@ -245,8 +244,8 @@ func TestAssignUserIsAListThenPermissionInOnePopup(t *testing.T) {
 	}
 	// Esc steps back to the list, cursor kept.
 	step(&a, key("esc"))
-	if a.buckets.mode != bucketDetailPickUser || a.buckets.userPickerCursor != 1 {
-		t.Fatalf("Esc on step 2 goes back to the list: mode %d cursor %d", a.buckets.mode, a.buckets.userPickerCursor)
+	if a.buckets.mode != bucketDetailPickUser || a.buckets.userPicker.cursor != 1 {
+		t.Fatalf("Esc on step 2 goes back to the list: mode %d cursor %d", a.buckets.mode, a.buckets.userPicker.cursor)
 	}
 	step(&a, key("enter"))
 	step(&a, key("1"))
@@ -274,7 +273,7 @@ func TestAddBucketAccessIsAListThenPermissionInOnePopup(t *testing.T) {
 	}
 	assertPopupOver(t, a.View(), "Add bucket access · 2/2", "Bucket access · demo-uploader")
 	step(&a, key("esc"))
-	if a.users.mode != usersDetailPickBucket || a.users.pickerCursor != 1 {
+	if a.users.mode != usersDetailPickBucket || a.users.picker.cursor != 1 {
 		t.Fatal("Esc on step 2 goes back to the list with the cursor kept")
 	}
 	step(&a, key("enter"))
@@ -311,7 +310,7 @@ func TestNewUserIsOnePopupOfFourSteps(t *testing.T) {
 	}
 	// Enter creates the user, as before.
 	cmd := step(&a, key("enter"))
-	if cmd == nil || !a.users.mutating {
+	if cmd == nil || !a.users.mutation.running {
 		t.Fatal("Enter on the review must create the user")
 	}
 }
@@ -327,8 +326,8 @@ func TestNewUserBackKeepsEarlierAnswers(t *testing.T) {
 		t.Fatalf("the chosen permission is not marked:\n%s", ansi.Strip(a.View()))
 	}
 	step(&a, key("esc")) // to the bucket
-	if a.users.mode != usersCreateBuckets || a.users.pendingBucket != "app-logs" || a.users.pickerCursor != 1 {
-		t.Fatalf("back to step 2 keeps the bucket: cursor %d", a.users.pickerCursor)
+	if a.users.mode != usersCreateBuckets || a.users.pendingBucket != "app-logs" || a.users.picker.cursor != 1 {
+		t.Fatalf("back to step 2 keeps the bucket: cursor %d", a.users.picker.cursor)
 	}
 	step(&a, key("esc")) // to the name
 	if a.users.mode != usersCreate || a.users.nameInput.Value() != "editor-jo" {
@@ -336,9 +335,9 @@ func TestNewUserBackKeepsEarlierAnswers(t *testing.T) {
 	}
 	// Forward again: the bucket list reloads with the same bucket chosen.
 	step(&a, key("enter"))
-	step(&a, usersResultMsg{id: a.users.pickerRequest, kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive"}, {name: "app-logs"}, {name: "app-review-drop"}}})
-	if a.users.pickerCursor != 1 {
-		t.Fatalf("the reloaded list lost the chosen bucket: cursor %d", a.users.pickerCursor)
+	step(&a, usersResultMsg{id: uint64(a.users.pickerLoad), kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive"}, {name: "app-logs"}, {name: "app-review-drop"}}})
+	if a.users.picker.cursor != 1 {
+		t.Fatalf("the reloaded list lost the chosen bucket: cursor %d", a.users.picker.cursor)
 	}
 	step(&a, key("enter"))
 	step(&a, key("3"))
@@ -412,7 +411,7 @@ func TestCredentialsPopupRevealCopyAndSave(t *testing.T) {
 	step(&a, key("n"))
 	step(&a, key("enter"))
 	if !a.users.creds.saved || a.users.creds.savePath != path {
-		t.Fatalf("save failed: %q", a.users.creds.saveError)
+		t.Fatalf("save failed: %q", a.users.creds.saveLine())
 	}
 	step(&a, key("enter"))
 	if a.users.mode != usersList || a.users.creds.secretKey != "" {
@@ -538,7 +537,7 @@ func TestErrorDetailsOpenOverAPopupAndReturnToIt(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("s"))
 	denied := awstest.Denied("S3", "GetObject", "s3:GetObject")
-	a.buckets.share.err, a.buckets.share.errText = denied, errorLine(denied)
+	a.buckets.share.err = denied
 	view := ansi.Strip(a.View())
 	if !strings.Contains(view, "Not permitted") || !strings.Contains(view, "! details") {
 		t.Fatalf("the denial is not a notice inside the popup:\n%s", view)

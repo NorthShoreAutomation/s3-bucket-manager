@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
@@ -14,7 +13,6 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
-	"github.com/dcorbell/s3m/internal/progress"
 )
 
 // regionS3 answers GetBucketLocation with region.
@@ -77,51 +75,27 @@ func (s *regionS3) HeadBucket(ctx context.Context, params *s3.HeadBucketInput, o
 	return &s3.HeadBucketOutput{}, nil
 }
 
-func TestAppUpdateRoutesErrMsgToActiveModel(t *testing.T) {
-	app := App{
-		screen: screenUsers,
-		users: usersModel{
-			mode:    usersCreateBuckets,
-			loading: true,
-		},
-	}
-
-	next, _ := app.Update(errMsg{err: errors.New("boom")})
-	updated := next.(App)
-
-	if updated.users.message != "boom" || !updated.users.messageError {
-		t.Fatalf("expected users model to show the error, got %q", updated.users.message)
-	}
-	if updated.users.loading {
-		t.Fatal("expected users model loading state to be cleared on errMsg")
-	}
-}
-
 func TestAppDoesNotRecordTransferCancelAsGlobalError(t *testing.T) {
-	snap := &atomic.Pointer[progress.Snapshot]{}
-	snap.Store(&progress.Snapshot{Done: 1, Total: 10})
-	app := App{
-		screen: screenBuckets,
-		buckets: bucketsModel{
-			mode:         bucketDetail,
-			transferSnap: snap,
-		},
+	snap := newProgressFeed(transferProgress{done: 1, total: 10})
+	m := bucketsModel{
+		mode:         bucketDetail,
+		transferSnap: snap,
 	}
+	_, id := m.transfer.start()
 
-	next, _ := app.Update(errMsg{err: context.Canceled})
-	updated := next.(App)
+	next, _ := App{screen: screenBucketDetail, buckets: m}.Update(bucketErrorMsg{err: context.Canceled, kind: errTransfer, task: id})
+	updated := next.(App).buckets
 
-	if updated.buckets.anyError() != nil {
-		t.Fatalf("expected transfer cancellation not to be recorded as an error, got %v", updated.buckets.anyError())
+	if updated.errs.last() != nil {
+		t.Fatalf("expected transfer cancellation not to be recorded as an error, got %v", updated.errs.last())
 	}
-	if updated.buckets.detailMessage != "Cancelled" {
-		t.Fatalf("expected cancellation detail message, got %q", updated.buckets.detailMessage)
+	if updated.detailMessage != "Cancelled" {
+		t.Fatalf("expected cancellation detail message, got %q", updated.detailMessage)
 	}
 }
 
 func TestBrowseKeysIgnoredDuringTransferExceptCancel(t *testing.T) {
-	snap := &atomic.Pointer[progress.Snapshot]{}
-	snap.Store(&progress.Snapshot{Done: 1, Total: 10})
+	snap := newProgressFeed(transferProgress{done: 1, total: 10})
 	cancelled := false
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-a"}},
@@ -130,9 +104,9 @@ func TestBrowseKeysIgnoredDuringTransferExceptCancel(t *testing.T) {
 			{Name: "file.txt", Key: "file.txt"},
 		},
 		transferSnap: snap,
-		transferCancel: func() {
+		transfer: task{running: true, cancel: func() {
 			cancelled = true
-		},
+		}},
 	}
 
 	updated, cmd := m.updateBrowse(key("u"))
@@ -297,6 +271,7 @@ func TestBulkDeleteProgressUpdatesAndClears(t *testing.T) {
 		mode:           bucketDetail,
 		browseItems:    []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
 		deleteProgress: "Deleting selected items...",
+		bulkDelete:     task{running: true, id: 5},
 	}
 
 	updated, _ := m.update(selectionDeleteProgressMsg{deleted: 1200})
@@ -304,7 +279,7 @@ func TestBulkDeleteProgressUpdatesAndClears(t *testing.T) {
 		t.Fatalf("expected live bulk-delete progress, got %q", updated.deleteProgress)
 	}
 
-	updated, _ = updated.update(operationDoneMsg{message: "Deleted 1,200 objects"})
+	updated, _ = updated.update(operationDoneMsg{message: "Deleted 1,200 objects", task: 5})
 	if updated.deleteProgress != "" {
 		t.Fatalf("expected completed operation to clear deletion progress, got %q", updated.deleteProgress)
 	}
@@ -313,45 +288,45 @@ func TestBulkDeleteProgressUpdatesAndClears(t *testing.T) {
 func TestBulkDeleteCanBeCancelledAndRefreshesAfterFailure(t *testing.T) {
 	cancelled := false
 	m := bucketsModel{
-		client:           &awsClient.Client{},
-		items:            []bucketItem{{name: "bucket-a"}},
-		mode:             bucketDetail,
-		browseItems:      []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
-		browseSelected:   map[string]bool{"file.txt": true},
-		bulkDeleting:     true,
-		bulkDeleteCancel: func() { cancelled = true },
+		client:         &awsClient.Client{},
+		items:          []bucketItem{{name: "bucket-a"}},
+		mode:           bucketDetail,
+		browseItems:    []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
+		browseSelected: map[string]bool{"file.txt": true},
+		bulkDelete:     task{running: true, cancel: func() { cancelled = true }},
 	}
 
 	updated, cmd := m.updateBrowse(key("esc"))
-	if !cancelled || cmd != nil || !updated.bulkDeleting {
+	if !cancelled || cmd != nil || !updated.bulkDelete.running {
 		t.Fatalf("expected escape to request cancellation without changing state early, cancelled=%v", cancelled)
 	}
 
-	updated, cmd = updated.update(errMsg{err: errors.New("delete failed")})
-	if cmd == nil || !updated.loading || updated.bulkDeleting || len(updated.browseSelected) != 0 {
+	updated.bulkDelete.id = 7
+	next, cmd := App{screen: screenBucketDetail, buckets: updated}.Update(bucketErrorMsg{err: errors.New("delete failed"), kind: errDelete, task: 7})
+	updated = next.(App).buckets
+	if cmd == nil || !updated.loading || updated.bulkDelete.running || len(updated.browseSelected) != 0 {
 		t.Fatalf("expected failed bulk delete to clear selection and refresh, got %#v", updated)
 	}
 }
 
 func TestAppDoesNotRecordBulkDeleteCancellationAsGlobalError(t *testing.T) {
-	app := App{screen: screenBuckets, buckets: bucketsModel{
-		client:       &awsClient.Client{},
-		items:        []bucketItem{{name: "bucket-a"}},
-		browseItems:  []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
-		bulkDeleting: true,
-	}}
+	m := bucketsModel{
+		client:      &awsClient.Client{},
+		items:       []bucketItem{{name: "bucket-a"}},
+		browseItems: []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
+		bulkDelete:  task{running: true, id: 7},
+	}
 
-	next, _ := app.Update(errMsg{err: context.Canceled})
-	if updated := next.(App); updated.buckets.anyError() != nil {
-		t.Fatalf("expected bulk-delete cancellation not to become an error, got %v", updated.buckets.anyError())
+	next, _ := App{screen: screenBucketDetail, buckets: m}.Update(bucketErrorMsg{err: context.Canceled, kind: errDelete, task: 7})
+	if updated := next.(App).buckets; updated.errs.last() != nil {
+		t.Fatalf("expected bulk-delete cancellation not to become an error, got %v", updated.errs.last())
 	}
 }
 
 func TestAppConfirmsBulkDeleteCancellationAndWaitsBeforeQuitting(t *testing.T) {
 	cancelled := false
 	app := App{screen: screenBuckets, buckets: bucketsModel{
-		bulkDeleting:     true,
-		bulkDeleteCancel: func() { cancelled = true },
+		bulkDelete: task{running: true, cancel: func() { cancelled = true }},
 	}}
 
 	next, cmd := app.Update(key("q"))
@@ -387,16 +362,15 @@ func TestRootFilePickerKeysRouteThroughDetail(t *testing.T) {
 }
 
 func TestRootTransferCancelRoutesThroughDetail(t *testing.T) {
-	snap := &atomic.Pointer[progress.Snapshot]{}
-	snap.Store(&progress.Snapshot{Done: 1, Total: 10})
+	snap := newProgressFeed(transferProgress{done: 1, total: 10})
 	cancelled := false
 	m := bucketsModel{
 		items:        []bucketItem{{name: "bucket-a"}},
 		mode:         bucketDetail,
 		transferSnap: snap,
-		transferCancel: func() {
+		transfer: task{running: true, cancel: func() {
 			cancelled = true
-		},
+		}},
 	}
 
 	updated, _ := m.updateDetail(key("esc"))
@@ -412,52 +386,6 @@ func TestRootTransferCancelRoutesThroughDetail(t *testing.T) {
 	}
 }
 
-func TestUsersIgnoreStaleUserAccessLoadedMsg(t *testing.T) {
-	m := usersModel{
-		mode:          usersDetail,
-		detailUser:    "bob",
-		detailLoading: true,
-	}
-
-	updated, _ := m.update(userAccessLoadedMsg{
-		username: "alice",
-		access: []model.BucketAccess{
-			{Bucket: "bucket-a", Permission: model.PermRead},
-		},
-	})
-
-	if !updated.detailLoading {
-		t.Fatal("expected stale response to be ignored and loading to remain in progress")
-	}
-	if len(updated.detailAccess) != 0 {
-		t.Fatalf("expected stale response not to overwrite detail access, got %#v", updated.detailAccess)
-	}
-}
-
-func TestCreateBucketPickerDoesNotUseDetailAccessFilter(t *testing.T) {
-	m := usersModel{
-		mode:    usersCreateBuckets,
-		loading: true,
-		detailAccess: []model.BucketAccess{
-			{Bucket: "bucket-a", Permission: model.PermRead},
-		},
-	}
-
-	updated, _ := m.update(createBucketPickerLoadedMsg{
-		items: []bucketItem{
-			{name: "bucket-a"},
-			{name: "bucket-b"},
-		},
-	})
-
-	if updated.loading {
-		t.Fatal("expected create bucket picker load to finish")
-	}
-	if len(updated.availableBuckets) != 2 {
-		t.Fatalf("expected create flow to show all buckets, got %#v", updated.availableBuckets)
-	}
-}
-
 func TestBucketsIgnoreStaleBucketUsersLoadedMsg(t *testing.T) {
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-b"}},
@@ -466,7 +394,8 @@ func TestBucketsIgnoreStaleBucketUsersLoadedMsg(t *testing.T) {
 	m.bucketUsersLoading = true
 
 	updated, _ := m.update(bucketUsersLoadedMsg{
-		bucket: "bucket-a",
+		bucket:  "bucket-a",
+		request: m.usersLoad.next(),
 		users: []model.UserPermission{
 			{Username: "alice", Permission: model.PermRead},
 		},
@@ -485,7 +414,7 @@ func TestBucketDetailShowsLoadErrorInsteadOfEmptyState(t *testing.T) {
 		items: []bucketItem{{name: "bucket-a", region: "us-west-2", created: "2026-04-12"}},
 		mode:  bucketDetail,
 	}
-	m.setError("users", errors.New("failed to fetch access"))
+	m.errs.set(errUsers, errors.New("failed to fetch access"))
 	m.detailTab = 1
 
 	view := m.viewDetail()
@@ -509,14 +438,15 @@ func TestBucketsRendersFriendlyIAMAccessDeniedMessage(t *testing.T) {
 	m.bucketUsersLoading = true
 
 	updated, _ := m.update(bucketUsersLoadedMsg{
-		bucket: "bucket-a",
-		err:    awsClient.ErrIAMAccessDenied,
+		bucket:  "bucket-a",
+		request: m.usersLoad.next(),
+		err:     awsClient.ErrIAMAccessDenied,
 	})
 
 	if updated.bucketUsersLoading {
 		t.Fatal("expected loading state to clear on error")
 	}
-	usersError := errorLine(updated.errorFor("users"))
+	usersError := errorLine(updated.errs.get(errUsers))
 	if !strings.Contains(usersError, "IAM access denied") {
 		t.Fatalf("expected friendly IAM-access-denied message, got %q", usersError)
 	}
@@ -536,11 +466,12 @@ func TestBucketsRendersRawErrorForUnrelatedFailures(t *testing.T) {
 	m.bucketUsersLoading = true
 
 	updated, _ := m.update(bucketUsersLoadedMsg{
-		bucket: "bucket-a",
-		err:    errors.New("throttled: rate exceeded"),
+		bucket:  "bucket-a",
+		request: m.usersLoad.next(),
+		err:     errors.New("throttled: rate exceeded"),
 	})
 
-	if usersError := errorLine(updated.errorFor("users")); !strings.Contains(usersError, "throttled") {
+	if usersError := errorLine(updated.errs.get(errUsers)); !strings.Contains(usersError, "throttled") {
 		t.Fatalf("expected raw error text to be preserved, got %q", usersError)
 	}
 }

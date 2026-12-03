@@ -83,7 +83,7 @@ func TestPermissionFailureKeepsConfirmedStateAndRetry(t *testing.T) {
 	m.confirmField.input.SetValue("yes")
 	m, cmd := m.update(key("enter"))
 	m, _ = m.update(cmd())
-	if len(service.putUsers()) != 1 || m.detailAccess[0].Permission != model.PermRead || !m.detailError || m.mutating {
+	if len(service.putUsers()) != 1 || m.detailAccess[0].Permission != model.PermRead || m.detailErr() == nil || m.mutation.running {
 		t.Fatal("failed apply must retain old access and allow retry")
 	}
 	if _, cmd = m.update(key("enter")); cmd == nil {
@@ -99,7 +99,7 @@ func TestUserListScrollsToLastEntry(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		m.items = append(m.items, userItem{name: fmt.Sprintf("user-%02d", i)})
 	}
-	m.cursor = 49
+	m.list.cursor = 49
 	view := m.view()
 	if !strings.Contains(view, "▸ user-49") || strings.Contains(view, "user-00") {
 		t.Fatal("viewport must show the focused final entry")
@@ -122,11 +122,11 @@ func TestCredentialCopyFailureKeepsSecretForRetry(t *testing.T) {
 		return nil
 	}
 	m, _ = m.update(key("c"))
-	if m.creds.secretKey != "secret" || m.creds.saveError == "" {
+	if m.creds.secretKey != "secret" || m.creds.saveLine() == "" {
 		t.Fatal("failed copy lost access to secret")
 	}
 	m, _ = m.update(key("c"))
-	if calls != 2 || m.creds.saveError != "" || m.creds.secretKey != "secret" {
+	if calls != 2 || m.creds.saveLine() != "" || m.creds.secretKey != "secret" {
 		t.Fatal("retry must reuse the same secret")
 	}
 }
@@ -177,7 +177,7 @@ func TestUserResultIgnoresOlderRequestAndOtherUsername(t *testing.T) {
 	m := newUsersModel(nil)
 	m.mode = usersDetail
 	m.detailUser = "alice"
-	m.detailRequest = 2
+	m.accessLoad = 2
 	m.detailLoading = true
 	m.detailAccess = []model.BucketAccess{{Bucket: "confirmed", Permission: model.PermRead}}
 	for _, result := range []usersResultMsg{
@@ -207,7 +207,7 @@ func TestKeyDeletionRequiresInactiveKeyAndTypedID(t *testing.T) {
 		t.Fatal("inactive key requires a separate confirmation")
 	}
 	m, cmd = m.update(key("enter"))
-	if cmd != nil || m.mutating {
+	if cmd != nil || m.mutation.running {
 		t.Fatal("empty typed confirmation must not delete")
 	}
 	m.confirmField.input.SetValue("wrong")
@@ -231,7 +231,7 @@ func TestUnavailableUserPolicyCannotBeOverwritten(t *testing.T) {
 	m := newUsersModel(nil)
 	m.mode = usersDetail
 	m.detailUser = "alice"
-	m.detailRequest = 1
+	m.accessLoad = 1
 	m, _ = m.update(usersResultMsg{id: 1, kind: "access", username: "alice", err: errors.New("denied")})
 	m, cmd := m.update(key("a"))
 	if cmd != nil || m.mode != usersDetail {
@@ -254,7 +254,7 @@ func TestUserMutationCancellationWaitsForResult(t *testing.T) {
 	result := make(chan tea.Msg, 1)
 	go func() { result <- cmd() }()
 	m, _ = m.update(key("esc"))
-	if !m.mutating || m.mode != usersDetailReview || !strings.Contains(m.view(), "Cancelling") {
+	if !m.mutation.running || m.mode != usersDetailReview || !strings.Contains(m.view(), "Cancelling") {
 		t.Fatal("cancel must wait for the worker without leaving its review")
 	}
 	select {
@@ -263,7 +263,7 @@ func TestUserMutationCancellationWaitsForResult(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("worker context was not cancelled")
 	}
-	if m.mutating || m.detailAccess[0].Permission != model.PermRead {
+	if m.mutation.running || m.detailAccess[0].Permission != model.PermRead {
 		t.Fatal("cancelled apply must keep the confirmed permission")
 	}
 }
@@ -271,8 +271,8 @@ func TestUserMutationCancellationWaitsForResult(t *testing.T) {
 func TestUserCancellationRetainsSecretProducedBeforeCompletion(t *testing.T) {
 	m := newUsersModel(nil)
 	m.mode = usersKeyReview
-	m.mutating = true
-	m.mutationRequest = 1
+	m.mutation.running = true
+	m.mutation.id = 1
 	m, _ = m.update(key("ctrl+c"))
 	m, _ = m.update(usersResultMsg{id: 1, kind: "new-key", username: "alice", key: &model.AccessKey{AccessKeyID: "example", SecretAccessKey: "preserve-this-secret"}, err: context.Canceled})
 	if m.mode != usersShowCreds || m.creds.secretKey != "preserve-this-secret" {
@@ -290,7 +290,7 @@ func TestKeyDeletionRechecksInactiveStatusBeforeDelete(t *testing.T) {
 	m.confirmField.input.SetValue("cted")
 	m, cmd := m.update(key("enter"))
 	m, _ = m.update(cmd())
-	if _, deleted := service.counts(); deleted != 0 || !m.detailError {
+	if _, deleted := service.counts(); deleted != 0 || m.detailErr() == nil {
 		t.Fatal("a key reactivated after review must not be deleted")
 	}
 }
@@ -358,5 +358,76 @@ func TestCredentialSaveNeverOverwrites(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0600 {
 		t.Fatalf("permissions: %o", info.Mode().Perm())
+	}
+}
+
+// A failed save or copy of new credentials keeps the error, so the details
+// key shows it in full.
+func TestCredentialSaveAndCopyFailuresHaveDetails(t *testing.T) {
+	m := newUsersModel(nil)
+	m.mode = usersShowCreds
+	m.creds = newCredentials("alice", "key", "secret")
+	m.creds.copyText = func(string) error { return errors.New("no clipboard available") }
+	m, _ = m.update(key("c"))
+	if m.visibleError() == nil {
+		t.Fatal("copy failure has no details")
+	}
+	m, _ = m.update(key("!"))
+	if m.errView == nil {
+		t.Fatal("! did not open the copy failure's details")
+	}
+	m, _ = m.update(key("esc"))
+
+	existing := t.TempDir() + "/taken.json"
+	if err := os.WriteFile(existing, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = m.update(key("s"))
+	m.creds.pathInput.SetValue(existing)
+	m, _ = m.update(key("enter"))
+	if m.creds.saved || m.visibleError() == nil {
+		t.Fatalf("save failure has no details (saved %v)", m.creds.saved)
+	}
+	m, _ = m.update(key("ctrl+o"))
+	if m.errView == nil {
+		t.Fatal("ctrl+o did not open the save failure's details")
+	}
+}
+
+// A failed delete stays an error, with details, when the list reloads.
+func TestUserActionErrorSurvivesAListReload(t *testing.T) {
+	m := newUsersModel(nil)
+	m.setMessageError("", errors.New("delete refused"))
+	m, _ = m.update(usersResultMsg{id: m.listLoad.next(), kind: resultList, items: []userItem{{name: "alice"}}})
+	if m.visibleError() == nil || !strings.Contains(m.messageStatus(), "delete refused") {
+		t.Fatalf("action error lost on reload: %q", m.messageStatus())
+	}
+	m.setListLineError(errUserList, "Could not load users: ", errors.New("throttled"))
+	m, _ = m.update(usersResultMsg{id: m.listLoad.next(), kind: resultList, items: []userItem{{name: "alice"}}})
+	if m.visibleError() != nil || m.messageStatus() != "" {
+		t.Fatalf("list error kept after a good reload: %q", m.messageStatus())
+	}
+}
+
+// An access result for another user, even from the current request, does
+// not replace the open user's access.
+func TestUsersIgnoreStaleUserAccessResult(t *testing.T) {
+	m := usersModel{mode: usersDetail, detailUser: "bob", detailLoading: true}
+	m, _ = m.update(usersResultMsg{id: m.accessLoad.next(), kind: resultAccess, username: "alice",
+		access: []model.BucketAccess{{Bucket: "bucket-a", Permission: model.PermRead}}})
+	if !m.detailLoading || len(m.detailAccess) != 0 {
+		t.Fatalf("stale access result applied: loading=%v access=%#v", m.detailLoading, m.detailAccess)
+	}
+}
+
+// The new-user picker lists every bucket; only a user's add-bucket picker
+// hides the buckets they already have.
+func TestCreateBucketPickerDoesNotUseDetailAccessFilter(t *testing.T) {
+	m := usersModel{mode: usersCreateBuckets, loading: true,
+		detailAccess: []model.BucketAccess{{Bucket: "bucket-a", Permission: model.PermRead}}}
+	m, _ = m.update(usersResultMsg{id: m.pickerLoad.next(), kind: resultBuckets,
+		buckets: []bucketItem{{name: "bucket-a"}, {name: "bucket-b"}}})
+	if m.loading || len(m.availableBuckets) != 2 {
+		t.Fatalf("create picker: loading=%v buckets=%#v", m.loading, m.availableBuckets)
 	}
 }

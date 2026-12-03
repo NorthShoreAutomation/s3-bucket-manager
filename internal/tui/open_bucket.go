@@ -30,7 +30,7 @@ func normalizeBucketName(input string) string {
 
 // beginOpenByName opens the o dialog.
 func (m bucketsModel) beginOpenByName() (bucketsModel, tea.Cmd) {
-	m.clearError("open")
+	m.errs.clear(errOpen)
 	m.mode = bucketsOpenByName
 	m.openResolving = false
 	m.openInput.SetValue("")
@@ -47,7 +47,7 @@ func (m bucketsModel) updateOpenByName(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	if m.openResolving {
 		if msg.String() == "esc" {
 			m.openResolving = false
-			m.openRequest++
+			m.openLoad.next() // the resolved region is dropped
 			m.mode = bucketsList
 			m.openInput.Blur()
 		}
@@ -63,7 +63,7 @@ func (m bucketsModel) updateOpenByName(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	case "esc":
 		m.mode = bucketsList
 		m.openInput.Blur()
-		m.clearError("open")
+		m.errs.clear(errOpen)
 		return m, nil
 	case "enter":
 		name := normalizeBucketName(m.openInput.Value())
@@ -71,10 +71,10 @@ func (m bucketsModel) updateOpenByName(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			return m, nil
 		}
 		if err := awsClient.ValidateBucketName(name); err != nil {
-			m.setError("open", err)
+			m.errs.set(errOpen, err)
 			return m, nil
 		}
-		m.clearError("open")
+		m.errs.clear(errOpen)
 		m.clearFilter()
 		for _, item := range m.items {
 			if item.name == name && item.region != "" {
@@ -84,8 +84,7 @@ func (m bucketsModel) updateOpenByName(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			}
 		}
 		m.openResolving = true
-		m.openRequest++
-		request, client := m.openRequest, m.client
+		request, client := m.openLoad.next(), m.client
 		return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
 			region := ""
 			if client != nil {
@@ -111,7 +110,7 @@ func (m bucketsModel) updateOpenByName(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 // openResolved adds the typed bucket to the list, unless it is already
 // listed, and opens it.
 func (m bucketsModel) openResolved(msg bucketOpenResolvedMsg) (bucketsModel, tea.Cmd) {
-	if m.mode != bucketsOpenByName || !m.openResolving || msg.request != m.openRequest {
+	if m.mode != bucketsOpenByName || !m.openResolving || !m.openLoad.current(msg.request) {
 		return m, nil
 	}
 	m.openResolving = false
@@ -130,7 +129,7 @@ func (m bucketsModel) openResolved(msg bucketOpenResolvedMsg) (bucketsModel, tea
 	}
 	if !listed {
 		item := bucketItem{name: msg.name, region: msg.region}
-		if level, ok := m.access.PolicyLevel(msg.name); ok {
+		if level, ok := m.access.policyLevel(msg.name); ok {
 			item.access = levelLabel(level)
 		}
 		m.items = append(m.items, item)

@@ -209,7 +209,7 @@ func TestOpenBucketByName(t *testing.T) {
 	a.screen = screenBuckets
 	a.buckets.mode = bucketsList
 	setBuckets(&a.buckets)
-	a.buckets.clearError(bucketErrorKinds...)
+	a.buckets.errs.clear(bucketErrorKinds...)
 	step(&a, key("o"))
 	if a.buckets.mode != bucketsOpenByName {
 		t.Fatal("o did not open the dialog")
@@ -219,8 +219,8 @@ func TestOpenBucketByName(t *testing.T) {
 	if cmd == nil || !a.buckets.openResolving {
 		t.Fatal("Enter did not start resolving the bucket")
 	}
-	step(&a, bucketOpenResolvedMsg{name: "typed-bucket", region: "eu-west-1", request: a.buckets.openRequest})
-	if a.buckets.mode != bucketDetail || a.buckets.currentBucketName() != "typed-bucket" || a.buckets.items[a.buckets.cursor].region != "eu-west-1" {
+	step(&a, bucketOpenResolvedMsg{name: "typed-bucket", region: "eu-west-1", request: uint64(a.buckets.openLoad)})
+	if a.buckets.mode != bucketDetail || a.buckets.currentBucketName() != "typed-bucket" || a.buckets.items[a.buckets.list.cursor].region != "eu-west-1" {
 		t.Fatalf("bucket not opened: mode=%v name=%q", a.buckets.mode, a.buckets.currentBucketName())
 	}
 	// The panel's path line says where; the top bar does not repeat it.
@@ -240,7 +240,7 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 		}
 	}
 	a.buckets.items[0].policyKnown = true
-	a.buckets.clearError("users")
+	a.buckets.errs.clear(errUsers)
 	a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermRead}}
 	last = lastLine(a.View())
 	for _, want := range []string{"Enter edit", "a add user", "x remove", "? commands"} {
@@ -251,11 +251,11 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 	// The cursor moves through the bucket, the folders, then the users.
 	a.buckets.prefixes = []prefixItem{{prefix: "clients/"}}
 	step(&a, key("down"))
-	if a.buckets.cursorSection() != "prefixes" {
+	if a.buckets.cursorSection() != sectionPrefixes {
 		t.Fatalf("down from Bucket went to %s", a.buckets.cursorSection())
 	}
 	step(&a, key("down"))
-	if a.buckets.cursorSection() != "users" {
+	if a.buckets.cursorSection() != sectionUsers {
 		t.Fatalf("down from the last folder went to %s", a.buckets.cursorSection())
 	}
 	step(&a, key("x"))
@@ -267,8 +267,8 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 	if last = lastLine(a.View()); !strings.Contains(last, "a add user") || !strings.Contains(last, "x remove") {
 		t.Fatalf("readable Access at 160 lacks the user hints: %q", last)
 	}
-	a.access.Record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
-	a.access.Record("demo-media-archive", "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
+	a.access.record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
+	a.access.record("demo-media-archive", "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
 	last = lastLine(a.View())
 	for _, hidden := range []string{"a add user", "x remove", "Enter edit"} {
 		if strings.Contains(last, hidden) {
@@ -282,10 +282,10 @@ func TestUsersKeymap(t *testing.T) {
 	m.loading = false
 	m.items = []userItem{{name: "alice"}, {name: "bob"}}
 	m, _ = m.update(key("k"))
-	if m.mode != usersList || m.cursor != 1 {
+	if m.mode != usersList || m.list.cursor != 1 {
 		t.Fatal("k must move up (wrapping), not open access keys")
 	}
-	m.cursor = 0
+	m.list.cursor = 0
 	m, _ = m.update(key("K"))
 	if m.mode != usersKeys || m.detailUser != "alice" {
 		t.Fatal("K did not open access keys")
@@ -324,7 +324,7 @@ func TestUsersAssignOpensPickerAfterAccessLoads(t *testing.T) {
 	if cmd == nil || m.mode != usersDetail || !m.assignAfterLoad {
 		t.Fatal("a did not load the user's access first")
 	}
-	m, _ = m.update(usersResultMsg{id: m.detailRequest, kind: "access", username: "alice", access: []model.BucketAccess{{Bucket: "b", Permission: model.PermRead}}})
+	m, _ = m.update(usersResultMsg{id: uint64(m.accessLoad), kind: "access", username: "alice", access: []model.BucketAccess{{Bucket: "b", Permission: model.PermRead}}})
 	if m.mode != usersDetailPickBucket || m.pendingAction != "add" {
 		t.Fatalf("picker did not open after access loaded: mode=%v", m.mode)
 	}

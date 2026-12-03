@@ -13,8 +13,7 @@ type credentialsModel struct {
 	username    string
 	saved       bool
 	savePath    string
-	saveError   string
-	saveErr     error // the failure behind saveError, for the details view
+	saveErr     error // the failed save or copy, shown under the secret
 	revealed    bool
 	captured    bool
 	confirmExit bool
@@ -47,7 +46,7 @@ func newCredentials(username, keyID, secret string) credentialsModel {
 	input.SetValue(path)
 	c := credentialsModel{username: username, accessKeyID: keyID, secretKey: secret, pathInput: input, savePath: path, copyText: clipboard.WriteAll}
 	if err != nil {
-		c.saveError = errorLine(err)
+		c.saveErr = plainError(errorLine(err))
 	}
 	return c
 }
@@ -72,3 +71,6 @@ func saveCredentialsToFile(username, keyID, secret string) (string, error) {
 	}
 	return path, nil
 }
+
+// saveLine is the failed save or copy as shown, or "".
+func (c credentialsModel) saveLine() string { return shownLine(c.saveErr) }

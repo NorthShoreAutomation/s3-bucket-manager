@@ -76,7 +76,7 @@ func TestStaleFolderCountCannotOpenDeleteInAnotherBucket(t *testing.T) {
 		t.Fatal("Escape must return to list while loading remains true")
 	}
 	step(&app, key("down"))
-	if app.buckets.cursor != 0 {
+	if app.buckets.list.cursor != 0 {
 		t.Fatal("direct navigation should be blocked while loading")
 	}
 	t.Log("2. Escape returns to list with loading=true; Down is blocked")
@@ -84,7 +84,7 @@ func TestStaleFolderCountCannotOpenDeleteInAnotherBucket(t *testing.T) {
 	if step(&app, key("r")) == nil {
 		t.Fatal("refresh must be allowed while loading")
 	}
-	step(&app, bucketsLoadedMsg{buckets: append([]bucketItem(nil), app.buckets.items...), request: app.buckets.listRequests.Load()})
+	step(&app, bucketsLoadedMsg{buckets: append([]bucketItem(nil), app.buckets.items...), request: uint64(app.buckets.listLoad)})
 	if app.buckets.loading {
 		t.Fatal("matching list refresh result must clear loading")
 	}
@@ -95,7 +95,7 @@ func TestStaleFolderCountCannotOpenDeleteInAnotherBucket(t *testing.T) {
 	if app.buckets.currentBucketName() != "bucket-b" || app.buckets.mode != bucketDetail {
 		t.Fatal("Down then Enter must open B")
 	}
-	step(&app, browseLoadedMsg{bucket: "bucket-b", request: app.buckets.browseRequests.Load(), items: []awsClient.BrowseItem{{Name: "other.txt", Key: "other.txt"}}})
+	step(&app, browseLoadedMsg{bucket: "bucket-b", request: uint64(app.buckets.browseLoad), items: []awsClient.BrowseItem{{Name: "other.txt", Key: "other.txt"}}})
 	t.Log("4. Down then Enter opens bucket-b; current browseLoadedMsg finishes B listing")
 
 	step(&app, lateCount)
@@ -119,12 +119,12 @@ func TestFolderCountResultsAndFailuresIgnoreNewerBrowse(t *testing.T) {
 				stub.readErr = errFolderReviewStop
 			}
 			result := batch[1]()
-			nextRequest(m.browseRequests)
+			m.browseLoad.next()
 			m.browsePrefix = "other/"
 			m.loading = true
 			m, _ = m.update(result)
-			if !m.loading || m.mode != bucketDetail || m.anyError() != nil || m.folderDeleteKey != "" {
-				t.Fatalf("obsolete folder count result changed newer browse: mode=%v loading=%v err=%v target=%s", m.mode, m.loading, m.anyError(), m.folderDeleteKey)
+			if !m.loading || m.mode != bucketDetail || m.errs.last() != nil || m.folderDeleteKey != "" {
+				t.Fatalf("obsolete folder count result changed newer browse: mode=%v loading=%v err=%v target=%s", m.mode, m.loading, m.errs.last(), m.folderDeleteKey)
 			}
 		})
 	}
@@ -145,7 +145,7 @@ func TestFolderCountKeepsCurrentDeletionWorking(t *testing.T) {
 	}
 	m.confirmField.input.SetValue("folder")
 	m, cmd = m.updateDeleteFolder(key("enter"))
-	if cmd == nil || !m.bulkDeleting {
+	if cmd == nil || !m.bulkDelete.running {
 		t.Fatal("confirmed current folder should queue deletion")
 	}
 	stub.probe = true

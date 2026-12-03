@@ -21,10 +21,6 @@ const (
 	screenBuckets screen = iota
 	screenBucketDetail
 	screenUsers
-	screenUserDetail
-	screenCreateBucket
-	screenCreateUser
-	screenCredentials
 )
 
 // App is the root Bubble Tea model.
@@ -57,6 +53,9 @@ type App struct {
 	newClient    clientFactory
 	listProfiles profileLister
 	profileInfo  profileInfoLoader
+	// start is the first loads, sent by Init. The constructors build it so
+	// the sub-models know the requests it makes.
+	start tea.Cmd
 }
 
 // NewApp creates the root app model.
@@ -70,21 +69,12 @@ func NewApp(client *awsClient.Client) App {
 		access:  b.access,
 	}
 	a.users.record = a.access
+	a.start = tea.Batch(a.buckets.init(), loadOwnAccess(client), loadRecentBuckets(client))
 	return a
 }
 
 func (a App) Init() tea.Cmd {
-	if a.buckets.directBucket {
-		return stampCmd(a.session, tea.Batch(
-			a.buckets.spinner.Tick,
-			a.buckets.loadDirectBucketMetadata(),
-			a.buckets.loadBrowse(),
-			a.buckets.loadPrefixes(),
-			a.buckets.loadBucketUsers(),
-			loadOwnAccess(a.client),
-		))
-	}
-	return stampCmd(a.session, tea.Batch(a.buckets.init(), loadOwnAccess(a.client), loadRecentBuckets(a.client)))
+	return stampCmd(a.session, a.start)
 }
 
 // Update unwraps a result from a command of this session and drops one
@@ -128,6 +118,14 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	if k, ok := msg.(tea.KeyMsg); ok {
+		// Keys go to the overlay render draws on top: popup, quit prompt,
+		// commands, then profiles.
+		if a.popup != nil && k.String() != "ctrl+c" {
+			if !a.popup.update(k) {
+				a.popup = nil
+			}
+			return a, nil
+		}
 		if a.quitPrompt {
 			a.quitPrompt = false
 			if k.String() == "y" {
@@ -136,16 +134,6 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, cmd
 			}
 			return a, nil
-		}
-		if a.popup != nil && k.String() != "ctrl+c" {
-			if !a.popup.update(k) {
-				a.popup = nil
-			}
-			return a, nil
-		}
-		if a.profiles != nil && k.String() != "ctrl+c" {
-			next, cmd, _ := a.updateProfiles(k)
-			return next, cmd
 		}
 		if a.commands != nil && k.String() != "ctrl+c" {
 			run, open, denied := a.commands.update(k)
@@ -160,6 +148,9 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a.handle(keyMsgFor(run.press))
 			}
 			return a, nil
+		}
+		if a.profiles != nil && k.String() != "ctrl+c" {
+			return a.updateProfiles(k)
 		}
 		if k.String() == "ctrl+c" && a.operationActive() {
 			cmd := a.cancelOperation()
@@ -214,8 +205,7 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.profiles == nil {
 			return a, nil
 		}
-		next, cmd, _ := a.updateProfiles(msg)
-		return next, cmd
+		return a.updateProfiles(msg)
 	}
 	a.learn(msg)
 	var cmd tea.Cmd
@@ -228,27 +218,21 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Recorded by learn.
 	case recentLoadedMsg, bucketRegionMsg, bucketOpenResolvedMsg, folderFocusMsg:
 		a.buckets, cmd = a.buckets.update(msg)
-	case bucketDeleteCompleteMsg, bucketsLoadedMsg, bucketStatsMsg, deleteProgressMsg, prefixesLoadedMsg, browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg, downloadDoneMsg, uploadDoneMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg, directBucketMetadataLoadedMsg, bucketErrorMsg, operationDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, urlUploadProgressTickMsg, sharePreparedMsg, shareGeneratedMsg, shareClosedMsg, transferTickMsg, transferCheckedMsg:
+	case bucketDeleteCompleteMsg, bucketsLoadedMsg, bucketStatsMsg, deleteProgressMsg, prefixesLoadedMsg, browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg, downloadDoneMsg, uploadDoneMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg, directBucketMetadataLoadedMsg, bucketErrorMsg, operationDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, sharePreparedMsg, shareGeneratedMsg, shareClosedMsg, transferTickMsg, transferCheckedMsg:
 		a.buckets, cmd = a.buckets.update(msg)
 		if result, ok := msg.(bucketAccessUpdatedMsg); ok && result.bucket == a.buckets.currentBucketName() && a.users.detailUser != "" {
 			var refresh tea.Cmd
 			a.users, refresh = a.users.loadAccess()
 			cmd = tea.Batch(cmd, refresh)
 		}
-	case usersResultMsg, usersLoadedMsg, credentialsMsg, userAccessLoadedMsg, createBucketPickerLoadedMsg, detailBucketPickerLoadedMsg, accessUpdatedMsg:
+	case usersResultMsg:
 		a.users, cmd = a.users.update(msg)
-		if result, ok := msg.(usersResultMsg); ok && result.kind == "permission" && result.err == nil && a.buckets.mode == bucketDetail && len(a.buckets.items) > 0 {
+		if msg.kind == resultPermission && msg.err == nil && a.buckets.mode == bucketDetail && len(a.buckets.items) > 0 {
 			a.buckets.bucketUsersLoading = true
 			cmd = tea.Batch(cmd, a.buckets.loadBucketUsers())
 		}
-	case errMsg:
-		if a.screen == screenUsers {
-			a.users, cmd = a.users.update(msg)
-		} else {
-			a.buckets, cmd = a.buckets.update(msg)
-		}
 	default:
-		if a.screen == screenUsers || a.screen == screenUserDetail || a.screen == screenCreateUser || a.screen == screenCredentials {
+		if a.usersScreen() {
 			if k, ok := msg.(tea.KeyMsg); ok && (k.String() == "esc" || k.String() == "left" || k.String() == "h") && a.users.mode == usersList && !a.users.ownsInput() && a.users.filter.query == "" {
 				a.screen = screenBuckets
 				return a, nil
@@ -270,38 +254,22 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (a App) operationActive() bool {
-	return a.users.mutating || a.buckets.mutationPending || a.buckets.transferSnap != nil || a.buckets.bulkDeleting || a.buckets.urlUpload != nil && a.buckets.urlUpload.Active()
+	return a.users.busy() || a.buckets.busy()
 }
 
 func (a *App) cancelOperation() tea.Cmd {
-	if a.users.mutating {
-		updated, cmd := a.users.update(tea.KeyMsg{Type: tea.KeyCtrlC})
-		a.users = updated
-		return cmd
+	if a.users.busy() {
+		a.users.cancel()
+		return nil
 	}
-	a.buckets.cancelling = true
-	if a.buckets.mutationCancel != nil {
-		a.buckets.mutationCancel()
-	}
-	if a.buckets.transferCancel != nil {
-		a.buckets.transferCancel()
-	}
-	if a.buckets.bulkDeleteCancel != nil {
-		a.buckets.bulkDeleteCancel()
-	}
-	if a.buckets.urlUpload != nil {
-		updated, cmd := a.buckets.urlUpload.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
-		a.buckets.urlUpload = &updated
-		return cmd
-	}
-	return nil
+	return a.buckets.cancel()
 }
 
 func (a App) usersScreen() bool {
-	return a.screen == screenUsers || a.screen == screenUserDetail || a.screen == screenCreateUser || a.screen == screenCredentials
+	return a.screen == screenUsers
 }
 
-// View is the frame Bubble Tea draws. render builds it from screens that
+// view is the frame Bubble Tea draws. render builds it from screens that
 // show external text only through clean; safetext.Terminal then escapes
 // anything a screen missed, keeping only s3m's own colours and newlines.
 func (a App) View() string {
@@ -469,9 +437,7 @@ func (a App) scope() (bucket, prefix string) {
 // setStatus shows text on the current screen's status line.
 func (a *App) setStatus(text string) {
 	if a.usersScreen() {
-		a.users.message = text
-		a.users.messageErr = nil
-		a.users.messageError = false
+		a.users.setMessage(text)
 		return
 	}
 	if a.buckets.mode == bucketsList {
@@ -491,7 +457,7 @@ func (a App) accessSummary() accessSummary {
 	if bucket == "" {
 		return a.keySummary()
 	}
-	return a.access.Summary(bucket, prefix)
+	return a.access.summary(bucket, prefix)
 }
 
 // keySummary describes the key outside a bucket: how many buckets it can
@@ -506,7 +472,7 @@ func (a App) keySummary() accessSummary {
 		return accessSummary{}
 	}
 	parts := []string{plural(len(b.fullBucketsOrItems()), "bucket")}
-	switch st, _, _ := a.access.State("", "", capManageUsers); st {
+	switch a.access.lookup("", "", capManageUsers).state {
 	case stateAllowed:
 		parts = append(parts, "admin")
 	case stateDenied:
@@ -537,7 +503,7 @@ func (a App) currentScreenID() screenID {
 	case bucketsList:
 		return screenIDBuckets
 	case bucketDetail:
-		if b.transferSnap != nil || b.bulkDeleting || b.showFilePicker || b.share != nil || b.urlUpload != nil || b.transferReview != nil {
+		if b.transferSnap != nil || b.bulkDelete.running || b.showFilePicker || b.share != nil || b.urlUpload != nil || b.transferReview != nil {
 			return screenNone
 		}
 		switch b.detailTab {
@@ -552,15 +518,13 @@ func (a App) currentScreenID() screenID {
 }
 
 func (a App) isTextInputActive() bool {
-	if a.screen == screenUsers || a.screen == screenUserDetail || a.screen == screenCreateUser || a.screen == screenCredentials {
+	if a.usersScreen() {
 		return a.users.ownsInput()
 	}
 	return a.buckets.ownsInput()
 }
 
 // Message types
-
-type errMsg struct{ err error }
 
 type bucketsLoadedMsg struct {
 	buckets []bucketItem
@@ -580,10 +544,6 @@ type deleteProgressMsg struct {
 	deleted int64
 }
 
-type usersLoadedMsg struct {
-	users []userItem
-}
-
 type prefixesLoadedMsg struct {
 	bucket     string
 	prefixes   []prefixItem
@@ -595,18 +555,13 @@ type prefixesLoadedMsg struct {
 	policyErr      error // set when known is false because the policy read was denied
 }
 
-type credentialsMsg struct {
-	accessKeyID string
-	secretKey   string
-	username    string
-}
-
 // operationDoneMsg reports a finished change. caps, bucket and prefix say
 // which capabilities it proved; empty bucket and prefix mean the open ones.
 type operationDoneMsg struct {
 	message        string
 	caps           []capability
 	bucket, prefix string
+	task           uint64
 }
 
 type browseLoadedMsg struct {
@@ -619,6 +574,7 @@ type browseLoadedMsg struct {
 type browseFolderCreatedMsg struct {
 	prefix  string
 	message string
+	task    uint64
 }
 
 type folderCountedMsg struct {
@@ -643,30 +599,12 @@ type selectionDeleteProgressMsg struct {
 type downloadDoneMsg struct {
 	filename string
 	path     string
+	task     uint64
 }
 
 type uploadDoneMsg struct {
 	filename string
-}
-
-type userAccessLoadedMsg struct {
-	username string
-	access   []model.BucketAccess
-}
-
-type createBucketPickerLoadedMsg struct {
-	items []bucketItem
-}
-
-type detailBucketPickerLoadedMsg struct {
-	username string
-	items    []bucketItem
-}
-
-type accessUpdatedMsg struct {
-	username string
-	access   []model.BucketAccess
-	message  string
+	task     uint64
 }
 
 type bucketUsersLoadedMsg struct {
@@ -685,6 +623,7 @@ type bucketAccessUpdatedMsg struct {
 	bucket  string
 	message string
 	users   []model.UserPermission
+	task    uint64
 }
 
 // directBucketMetadataLoadedMsg carries the bucket's metadata and the
@@ -735,7 +674,7 @@ func NewAppForBucket(ctx context.Context, client *awsClient.Client, bucket strin
 	}
 	b := newBucketsModel(client)
 	b.items = []bucketItem{{name: bucket, region: bucketRegion}}
-	b.cursor = 0
+	b.list.cursor = 0
 	b.mode = bucketDetail
 	b.loading = true
 	b.bucketUsersLoading = true
@@ -748,6 +687,14 @@ func NewAppForBucket(ctx context.Context, client *awsClient.Client, bucket strin
 		access:  b.access,
 	}
 	a.users.record = a.access
+	a.start = tea.Batch(
+		a.buckets.spinner.Tick,
+		a.buckets.loadDirectBucketMetadata(),
+		a.buckets.loadBrowse(),
+		a.buckets.loadPrefixes(),
+		a.buckets.loadBucketUsers(),
+		loadOwnAccess(client),
+	)
 	return a
 }
 

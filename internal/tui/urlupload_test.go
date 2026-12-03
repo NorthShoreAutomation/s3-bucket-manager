@@ -77,9 +77,9 @@ func TestURLUploadTabSwitchesActiveInput(t *testing.T) {
 // view time.
 func TestURLUploadStatusLineUsesCurrentRate(t *testing.T) {
 	m := newURLUpload(nil, "my-bucket", "us-east-1", "")
-	m.currentRate = 2 * (1 << 20) // 2.0 MB/s
+	m.meter.rate = 2 * (1 << 20) // 2.0 MB/s
 
-	line := m.statusLine(&progressSnapshot{
+	line := m.statusLine(&transferProgress{
 		done:  4 * (1 << 20),
 		total: 10 * (1 << 20),
 	})
@@ -148,7 +148,7 @@ func TestURLUploadResolveFailureKeepsInputs(t *testing.T) {
 	m.urlInput.SetValue("https://example.com/file")
 	m, _ = m.Update(key("enter"))
 	m, _ = m.Update(urlUploadResolveFailedMsg{ID: m.id, err: errors.New("access denied")})
-	if m.phase != urlUploadPhaseInput || m.urlInput.Value() == "" || m.inputError == "" {
+	if m.phase != urlUploadPhaseInput || m.urlInput.Value() == "" || shownLine(m.inputErr) == "" {
 		t.Fatal("failed check lost source or error")
 	}
 }
@@ -169,7 +169,7 @@ func TestURLUploadFailureKeepsRetryInputs(t *testing.T) {
 	m.keyInput.SetValue("destination")
 	m.phase = urlUploadPhaseProgress
 	m = m.failed(errors.New("destination changed"))
-	if m.phase != urlUploadPhaseInput || m.urlInput.Value() == "" || m.keyInput.Value() != "destination" || m.inputError != "destination changed" {
+	if m.phase != urlUploadPhaseInput || m.urlInput.Value() == "" || m.keyInput.Value() != "destination" || shownLine(m.inputErr) != "destination changed" {
 		t.Fatal("upload failure lost editable retry state")
 	}
 }
@@ -179,5 +179,15 @@ func TestURLUploadIgnoresStaleResolve(t *testing.T) {
 	m, _ = m.Update(urlUploadResolvedMsg{ID: m.id + 1, resolved: httpcopy.Resolved{Key: "other"}})
 	if m.phase != urlUploadPhaseResolve || m.resolved.Key != "" {
 		t.Fatal("stale resolve changed upload")
+	}
+}
+
+// The ETA uses the measured rate, not the rate as rounded for display.
+func TestTransferETAUsesTheMeasuredRate(t *testing.T) {
+	const mib = 1 << 20
+	r := rateMeter{rate: 1.04 * mib} // shown as 1.0 MB/s
+	got := r.status(transferProgress{done: 0, total: 104 * mib})
+	if !strings.Contains(got, "1.0 MB/s") || !strings.HasSuffix(got, "ETA 1m40s") {
+		t.Fatalf("status %q, want the rate shown rounded and ETA 1m40s", got)
 	}
 }

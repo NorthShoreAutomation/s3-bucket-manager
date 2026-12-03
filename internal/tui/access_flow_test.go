@@ -219,7 +219,7 @@ func (a *accessApp) typeText(text string) { typeText(&a.app, text) }
 func (a *accessApp) openBucket(name string) {
 	a.app.buckets.loading = false
 	setBuckets(&a.app.buckets, []bucketItem{{name: name, region: "us-west-2"}}...)
-	a.app.buckets.cursor = 0
+	a.app.buckets.list.cursor = 0
 	a.feed(a.step(key("enter")))
 }
 
@@ -340,6 +340,7 @@ func TestEmptyFolderProbesUploadOnlyWhenDownloadIsKnown(t *testing.T) {
 		a.app.buckets.loading = false
 		setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 		a.app.buckets.mode = bucketDetail
+		empty.request = a.app.buckets.browseLoad.next()
 		return a
 	}
 	// Nothing known: Download cannot be probed without a file, so neither is Upload.
@@ -355,7 +356,7 @@ func TestEmptyFolderProbesUploadOnlyWhenDownloadIsKnown(t *testing.T) {
 	// Download already known allowed: the empty folder probes Upload too.
 	s2 := newAccessS3()
 	b := setup(s2)
-	b.app.access.ObserveSuccess("bucket-a", "", capDownload)
+	b.app.access.observeSuccess("bucket-a", "", capDownload)
 	b.feed(b.step(empty))
 	if h, p, d := s2.counts(); h != 0 || p != 1 || d != 1 {
 		t.Fatalf("probes with Download known: %d head, %d put, %d delete", h, p, d)
@@ -373,10 +374,10 @@ func TestOwnPolicyFeedsHeaderAndDetails(t *testing.T) {
 	a := newAccessApp(t, s, selfReadIAM{policy: rwPolicy})
 	a.feed(a.app.Init())
 
-	if level, ok := a.app.access.PolicyLevel("managed-bucket"); !ok || level != model.PermReadWrite {
+	if level, ok := a.app.access.policyLevel("managed-bucket"); !ok || level != model.PermReadWrite {
 		t.Fatalf("policy level = %v %v", level, ok)
 	}
-	a.app.buckets.cursor = 0
+	a.app.buckets.list.cursor = 0
 	a.feed(a.step(key("enter")))
 	if a.app.buckets.currentBucketName() != "managed-bucket" || a.app.buckets.mode != bucketDetail {
 		t.Fatalf("did not open managed-bucket: %q mode %d", a.app.buckets.currentBucketName(), a.app.buckets.mode)
@@ -532,7 +533,7 @@ func TestOpenByNameOpensAndRemembers(t *testing.T) {
 	}
 	a.typeText("Bad_Name")
 	a.step(key("enter"))
-	if a.app.buckets.errorFor("open") == nil || a.app.buckets.mode != bucketsOpenByName {
+	if a.app.buckets.errs.get(errOpen) == nil || a.app.buckets.mode != bucketsOpenByName {
 		t.Fatal("invalid name accepted")
 	}
 	a.app.buckets.openInput.SetValue("")
@@ -650,7 +651,7 @@ func TestActionResultsUpdateTheRecord(t *testing.T) {
 	a.app.buckets.browsePrefix = "docs/"
 	access := a.app.access
 
-	a.step(bucketErrorMsg{err: awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"), kind: "delete"})
+	a.step(bucketErrorMsg{err: awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"), kind: errDelete})
 	assertState(t, access, "bucket-a", "docs/", capDelete, stateDenied, sourceObserved)
 	a.step(uploadDoneMsg{filename: "docs/new.txt"})
 	assertState(t, access, "bucket-a", "docs/", capUpload, stateAllowed, sourceObserved)
@@ -658,18 +659,18 @@ func TestActionResultsUpdateTheRecord(t *testing.T) {
 	assertState(t, access, "bucket-a", "docs/", capDownload, stateAllowed, sourceObserved)
 	a.step(urlUploadErrMsg{Err: awstest.Denied("S3", "PutObject", "s3:PutObject")})
 	assertState(t, access, "bucket-a", "docs/", capUpload, stateDenied, sourceObserved)
-	a.step(bucketErrorMsg{err: awstest.Denied("S3", "PutObject", "s3:PutObject"), kind: "folder", bucket: "bucket-a"})
+	a.step(bucketErrorMsg{err: awstest.Denied("S3", "PutObject", "s3:PutObject"), kind: errFolder, bucket: "bucket-a"})
 	assertState(t, access, "bucket-a", "docs/", capNewFolder, stateDenied, sourceObserved)
 	a.step(operationDoneMsg{message: "x", bucket: "bucket-a", caps: []capability{capChangePublic}})
 	assertState(t, access, "bucket-a", "", capChangePublic, stateAllowed, sourceObserved)
-	a.step(bucketErrorMsg{err: awstest.Denied("S3", "CreateBucket", "s3:CreateBucket"), kind: "create"})
+	a.step(bucketErrorMsg{err: awstest.Denied("S3", "CreateBucket", "s3:CreateBucket"), kind: errCreate})
 	assertState(t, access, "", "", capCreateBucket, stateDenied, sourceObserved)
 	a.step(usersResultMsg{kind: "new-key", username: "u"})
 	assertState(t, access, "", "", capManageKeys, stateAllowed, sourceObserved)
 	a.step(usersResultMsg{kind: "delete", username: "u", err: awstest.Denied("IAM", "DeleteUser", "iam:DeleteUser")})
 	assertState(t, access, "", "", capManageUsers, stateDenied, sourceObserved)
 	// Non-denials make no claim.
-	a.step(bucketErrorMsg{err: &smithy.GenericAPIError{Code: "InternalError"}, kind: "transfer"})
+	a.step(bucketErrorMsg{err: &smithy.GenericAPIError{Code: "InternalError"}, kind: errTransfer})
 	assertState(t, access, "bucket-a", "docs/", capDownload, stateAllowed, sourceObserved)
 	a.step(sharePreparedMsg{err: awstest.Denied("S3", "GetObject", "s3:GetObject")})
 	assertState(t, access, "bucket-a", "docs/", capShare, stateDenied, sourceObserved)
@@ -720,12 +721,44 @@ func TestSubfolderUploadProbeIgnoresBucketLevelDownload(t *testing.T) {
 	setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	a.app.buckets.mode = bucketDetail
 	a.app.buckets.browsePrefix = "sub/"
-	a.app.access.ObserveSuccess("bucket-a", "", capDownload)
+	a.app.access.observeSuccess("bucket-a", "", capDownload)
 	a.feed(a.step(browseLoadedMsg{bucket: "bucket-a", prefix: "sub/", items: []awsClient.BrowseItem{{Name: "deeper", Key: "sub/deeper/", IsFolder: true}}}))
 	if _, p, _ := s.counts(); p != 0 {
 		t.Fatalf("upload probe ran in sub/ on a bucket-level Download result: %d put", p)
 	}
-	if e := a.app.access.Exact("bucket-a", "sub/", capUpload); e.state != stateUnknown {
+	if e := a.app.access.exact("bucket-a", "sub/", capUpload); e.state != stateUnknown {
 		t.Fatalf("sub/ upload = %v, want unknown", e.state)
+	}
+}
+
+// selectedAccessRow is the Access tab row the cursor is on.
+func selectedAccessRow(t *testing.T, a App) string {
+	t.Helper()
+	for _, line := range strings.Split(ansi.Strip(a.View()), "\n") {
+		if strings.Contains(line, "▸") {
+			return line
+		}
+	}
+	t.Fatalf("no selected row:\n%s", ansi.Strip(a.View()))
+	return ""
+}
+
+// Granting a user access from a folder row keeps the cursor on that folder:
+// the new user does not pull it into the users.
+func TestAccessUpdateKeepsTheCursorOnItsFolderRow(t *testing.T) {
+	a := layoutApp(120, 35)
+	a.buckets.errs.clear(errUsers)
+	a.buckets.items[0].policyKnown = true
+	a.buckets.bucketUsers = []bucketUserItem{{username: "alice", permission: model.PermRead}}
+	step(&a, key("tab"))
+	step(&a, key("j"))
+	step(&a, key("j"))
+	if row := selectedAccessRow(t, a); !strings.Contains(row, "public/") {
+		t.Fatalf("cursor not on the public/ row: %q", row)
+	}
+	step(&a, bucketAccessUpdatedMsg{bucket: "demo-media-archive", message: "Applied", users: []model.UserPermission{
+		{Username: "alice", Permission: model.PermRead}, {Username: "bob", Permission: model.PermReadWrite}}})
+	if row := selectedAccessRow(t, a); !strings.Contains(row, "public/") {
+		t.Fatalf("cursor left the public/ row after the update: %q", row)
 	}
 }

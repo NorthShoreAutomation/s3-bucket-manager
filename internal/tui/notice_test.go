@@ -50,17 +50,17 @@ func TestDenialsRenderAsNoticesAndOtherErrorsAsALine(t *testing.T) {
 		name  string
 		setup func(a *App, err error)
 	}{
-		{"files action", func(a *App, err error) { a.buckets.setError("delete", err) }},
+		{"files action", func(a *App, err error) { a.buckets.errs.set(errDelete, err) }},
 		{"access action", func(a *App, err error) {
-			a.buckets.clearError("users")
+			a.buckets.errs.clear(errUsers)
 			a.buckets.items[0].policyKnown, a.buckets.policyNote = true, ""
 			step(a, key("tab"))
-			a.buckets.setError("access", err)
+			a.buckets.errs.set(errAccess, err)
 		}},
 		{"bucket list action", func(a *App, err error) {
 			a.screen = screenBuckets
 			a.buckets.mode = bucketsList
-			a.buckets.setError("delete-bucket", err)
+			a.buckets.errs.set(errDeleteBucket, err)
 		}},
 		{"users list action", func(a *App, err error) {
 			a.screen = screenUsers
@@ -109,7 +109,7 @@ func TestInlineNoticesReplaceTheMissingContent(t *testing.T) {
 	}{
 		{"files listing", func(a *App) {
 			setBrowse(&a.buckets)
-			a.buckets.setError("browse", awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"))
+			a.buckets.errs.set(errBrowse, awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"))
 		}, []string{"List files not permitted", "Press r to retry."}},
 		{"access policy and users", func(a *App) { step(a, key("tab")) },
 			[]string{"bucket policy isn't readable", "Needs s3:GetBucketPolicy", "Managed users can't be listed", "Needs iam:ListUsers"}},
@@ -154,14 +154,14 @@ func TestDialogsShowDenialsAsNotices(t *testing.T) {
 	a.screen = screenBuckets
 	a.buckets.mode = bucketsList
 	step(&a, key("o"))
-	a.buckets.setError("open", awstest.Denied("S3", "HeadBucket", "s3:ListBucket"))
+	a.buckets.errs.set(errOpen, awstest.Denied("S3", "HeadBucket", "s3:ListBucket"))
 	if view := a.View(); noticeCount(view) != 1 || !strings.Contains(ansi.Strip(view), "Open bucket not permitted") {
 		t.Fatalf("open-by-name:\n%s", ansi.Strip(view))
 	}
 
 	a = layoutApp(100, 30)
 	step(&a, key("x"))
-	a.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
+	a.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	if view := a.View(); noticeCount(view) != 1 || strings.Contains(ansi.Strip(view), "Error:") {
 		t.Fatalf("confirm delete:\n%s", ansi.Strip(view))
 	}
@@ -172,7 +172,6 @@ func TestDialogsShowDenialsAsNotices(t *testing.T) {
 		t.Fatal("s did not open share")
 	}
 	a.buckets.share.err = awstest.Denied("S3", "GetObject", "s3:GetObject")
-	a.buckets.share.errText = errorLine(a.buckets.share.err)
 	if view := a.View(); noticeCount(view) != 1 || strings.Contains(ansi.Strip(view), "Error:") {
 		t.Fatalf("share:\n%s", ansi.Strip(view))
 	}
@@ -187,7 +186,7 @@ func TestDialogsShowDenialsAsNotices(t *testing.T) {
 
 func TestActionDenialClearsOnTheNextKey(t *testing.T) {
 	a := layoutApp(100, 30)
-	a.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
+	a.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&a, key("!"))
 	if !strings.Contains(a.buckets.inspectText, "s3:DeleteObject") {
 		t.Fatal("! did not open the details of the denial")

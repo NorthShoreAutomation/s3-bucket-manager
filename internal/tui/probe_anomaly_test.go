@@ -18,7 +18,7 @@ func TestDisabledProbesAreNotSent(t *testing.T) {
 		t.Fatalf("disabled probes sent: %d head, %d put, %d delete", h, p, d)
 	}
 	for _, c := range []capability{capDownload, capUpload, capDelete} {
-		if state, _, _ := a.app.access.State("bucket-a", "", c); state != stateUnknown {
+		if state := a.app.access.lookup("bucket-a", "", c).state; state != stateUnknown {
 			t.Fatalf("%v = %v, want unknown", c, state)
 		}
 	}
@@ -38,7 +38,7 @@ func TestProbeAnomalyStopsProbesForTheSession(t *testing.T) {
 	if len(s.deletes) != 1 || s.deletes[0].IfMatch != nil || sdkaws.ToString(s.deletes[0].Key) != s.puts[0] {
 		t.Fatalf("expected one unconditional cleanup of %q, got %+v", s.puts[0], s.deletes)
 	}
-	if state, _, _ := a.app.access.State("bucket-a", "", capUpload); state != stateUnknown {
+	if state := a.app.access.lookup("bucket-a", "", capUpload).state; state != stateUnknown {
 		t.Fatalf("upload = %v after an anomaly, want unknown", state)
 	}
 	if a.app.client.ProbesEnabled() {

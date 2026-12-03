@@ -13,7 +13,7 @@ import (
 func TestEmptyFolderShowsOnlyTheMessageAndFolderActions(t *testing.T) {
 	a := layoutApp(100, 30)
 	setBrowse(&a.buckets)
-	a.buckets.browseCursor = 0
+	a.buckets.browse.cursor = 0
 	view := ansi.Strip(a.View())
 	if !strings.Contains(view, "This folder is empty") || strings.Contains(view, "NAME") {
 		t.Fatalf("empty folder view:\n%s", view)
@@ -34,7 +34,7 @@ func TestEmptyFolderShowsOnlyTheMessageAndFolderActions(t *testing.T) {
 func TestInfoPanelDescribesTheFolderWhenNothingIsFocused(t *testing.T) {
 	a := layoutApp(140, 30)
 	setBrowse(&a.buckets)
-	a.access.Record("demo-media-archive", "clients/acme/", capListFiles, stateAllowed, sourceProbe, "")
+	a.access.record("demo-media-archive", "clients/acme/", capListFiles, stateAllowed, sourceProbe, "")
 	view := ansi.Strip(a.View())
 	for _, want := range []string{"acme/", "0 items", "YOUR ACCESS", "List files"} {
 		if !strings.Contains(view, want) {
@@ -73,7 +73,7 @@ func TestOpenByNameValidatesTheNormalisedName(t *testing.T) {
 			t.Errorf("%q accepted", input)
 			continue
 		}
-		if input != "" && a.buckets.errorFor("open") == nil {
+		if input != "" && a.buckets.errs.get(errOpen) == nil {
 			t.Errorf("%q rejected without a reason", input)
 		}
 	}

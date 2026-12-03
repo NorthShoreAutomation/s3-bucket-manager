@@ -119,17 +119,13 @@ func (a App) errorSlots() []errorSlot {
 	var slots []errorSlot
 	for _, e := range a.buckets.errs {
 		kind := e.kind
-		slots = append(slots, errorSlot{e.err, func(a *App) { a.buckets.clearError(kind) }})
+		slots = append(slots, errorSlot{e.err, func(a *App) { a.buckets.errs.clear(kind) }})
 	}
-	if a.users.messageError && a.users.messageErr != nil {
-		slots = append(slots, errorSlot{a.users.messageErr, func(a *App) {
-			a.users.message, a.users.messageError, a.users.messageErr = "", false, nil
-		}})
+	if err := detailsOf(a.users.messageErr()); err != nil {
+		slots = append(slots, errorSlot{err, func(a *App) { a.users.setMessage("") }})
 	}
-	if a.users.detailError && a.users.detailErr != nil {
-		slots = append(slots, errorSlot{a.users.detailErr, func(a *App) {
-			a.users.detailMessage, a.users.detailError, a.users.detailErr = "", false, nil
-		}})
+	if err := detailsOf(a.users.detailErr()); err != nil {
+		slots = append(slots, errorSlot{err, func(a *App) { a.users.setDetailMessage("") }})
 	}
 	return slots
 }

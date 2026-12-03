@@ -223,9 +223,9 @@ func normalize(bucket, prefix string, c capability) accessKey {
 	return accessKey{bucket: bucket, prefix: prefix, cap: c}
 }
 
-// Record stores a result unless a result from a stronger source is already
+// record stores a result unless a result from a stronger source is already
 // stored for the same key. A result from the same source replaces the old one.
-func (s *sessionAccess) Record(bucket, prefix string, c capability, state accessState, source accessSource, reason string) {
+func (s *sessionAccess) record(bucket, prefix string, c capability, state accessState, source accessSource, reason string) {
 	if s == nil || state == stateUnknown {
 		return
 	}
@@ -241,10 +241,10 @@ func (s *sessionAccess) Record(bucket, prefix string, c capability, state access
 	s.entries[key] = next
 }
 
-// Lookup returns the result for c in bucket/prefix, falling back from the
+// lookup returns the result for c in bucket/prefix, falling back from the
 // exact prefix to the bucket, then to unknown. A bucket-level result from a
 // stronger source wins over a weaker folder result.
-func (s *sessionAccess) Lookup(bucket, prefix string, c capability) accessEntry {
+func (s *sessionAccess) lookup(bucket, prefix string, c capability) accessEntry {
 	if s == nil {
 		return accessEntry{}
 	}
@@ -261,20 +261,14 @@ func (s *sessionAccess) Lookup(bucket, prefix string, c capability) accessEntry 
 	return exact
 }
 
-// Exact returns the result recorded for c at exactly bucket/prefix, without
+// exact returns the result recorded for c at exactly bucket/prefix, without
 // falling back to the bucket. Probe decisions use it so a bucket-level result
 // never stands in for a folder that a prefix-scoped grant may treat differently.
-func (s *sessionAccess) Exact(bucket, prefix string, c capability) accessEntry {
+func (s *sessionAccess) exact(bucket, prefix string, c capability) accessEntry {
 	if s == nil {
 		return accessEntry{}
 	}
 	return s.entries[normalize(bucket, prefix, c)]
-}
-
-// State returns the state, source and reason for c in bucket/prefix.
-func (s *sessionAccess) State(bucket, prefix string, c capability) (accessState, accessSource, string) {
-	e := s.Lookup(bucket, prefix, c)
-	return e.state, e.source, e.reason
 }
 
 // levelLabel is the user-facing name of an s3m permission level.
@@ -302,11 +296,11 @@ func policyGrants(level model.PermissionLevel) map[capability]bool {
 	return grants
 }
 
-// RecordPolicy records the caller's own s3m policy. It is authoritative for
+// recordPolicy records the caller's own s3m policy. It is authoritative for
 // what it grants only: another inline, managed or group policy may grant
 // more, so a capability the level does not include stays unknown and is
 // probed or learned on use like any other.
-func (s *sessionAccess) RecordPolicy(accesses []model.BucketAccess) {
+func (s *sessionAccess) recordPolicy(accesses []model.BucketAccess) {
 	if s == nil {
 		return
 	}
@@ -314,14 +308,14 @@ func (s *sessionAccess) RecordPolicy(accesses []model.BucketAccess) {
 		s.policyLevels[a.Bucket] = a.Permission
 		for _, c := range probeCapabilities {
 			if policyGrants(a.Permission)[c] {
-				s.Record(a.Bucket, "", c, stateAllowed, sourcePolicy, levelLabel(a.Permission))
+				s.record(a.Bucket, "", c, stateAllowed, sourcePolicy, levelLabel(a.Permission))
 			}
 		}
 	}
 }
 
-// PolicyLevel returns the bucket's level in the caller's own s3m policy.
-func (s *sessionAccess) PolicyLevel(bucket string) (model.PermissionLevel, bool) {
+// policyLevel returns the bucket's level in the caller's own s3m policy.
+func (s *sessionAccess) policyLevel(bucket string) (model.PermissionLevel, bool) {
 	if s == nil {
 		return "", false
 	}
@@ -329,24 +323,24 @@ func (s *sessionAccess) PolicyLevel(bucket string) (model.PermissionLevel, bool)
 	return level, ok
 }
 
-// ObserveSuccess records that an action worked.
-func (s *sessionAccess) ObserveSuccess(bucket, prefix string, caps ...capability) {
+// observeSuccess records that an action worked.
+func (s *sessionAccess) observeSuccess(bucket, prefix string, caps ...capability) {
 	for _, c := range caps {
-		s.Record(bucket, prefix, c, stateAllowed, sourceObserved, "")
+		s.record(bucket, prefix, c, stateAllowed, sourceObserved, "")
 	}
 }
 
-// ObserveError records a classified denial against every capability that
+// observeError records a classified denial against every capability that
 // needs the denied action, plus what follows from it. Other failures make
 // no claim.
-func (s *sessionAccess) ObserveError(bucket, prefix string, err error) {
+func (s *sessionAccess) observeError(bucket, prefix string, err error) {
 	if s == nil {
 		return
 	}
 	if errors.Is(err, awsClient.ErrIAMAccessDenied) {
 		// ListManagedUsers wraps a denied iam:ListUsers in this sentinel
 		// (with the AWS error as cause), so it is matched before Explain.
-		s.Record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
+		s.record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
 		return
 	}
 	f := awsClient.Explain(err)
@@ -355,42 +349,17 @@ func (s *sessionAccess) ObserveError(bucket, prefix string, err error) {
 	}
 	switch f.Action {
 	case "s3:ListAllMyBuckets":
-		s.Record("", "", capListBuckets, stateDenied, sourceDeduced, f.Action)
+		s.record("", "", capListBuckets, stateDenied, sourceDeduced, f.Action)
 		return
 	case "iam:ListUsers":
-		s.Record("", "", capManageUsers, stateDenied, sourceDeduced, f.Action)
+		s.record("", "", capManageUsers, stateDenied, sourceDeduced, f.Action)
 		return
 	case "s3:GetBucketPolicy":
 		// s3m reads the policy before changing it.
-		s.Record(bucket, "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
+		s.record(bucket, "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
 	}
 	for _, c := range capabilitiesFor(f.Action) {
-		s.Record(bucket, prefix, c, stateDenied, sourceObserved, f.Action)
-	}
-}
-
-// folderProbeCapabilities are the capabilities a folder's probes settle,
-// besides List files, which its listing settles.
-var folderProbeCapabilities = []capability{capDownload, capShare, capUpload, capNewFolder, capDelete}
-
-// needsProbe reports whether any of the folder's probes has not been sent
-// this session.
-func (s *sessionAccess) needsProbe(bucket, prefix string) bool {
-	if s == nil {
-		return false
-	}
-	for _, c := range folderProbeCapabilities {
-		if !s.claimed[accessKey{bucket: bucket, prefix: prefix, cap: c}] {
-			return true
-		}
-	}
-	return false
-}
-
-// markProbed claims every probe of the folder.
-func (s *sessionAccess) markProbed(bucket, prefix string) {
-	for _, c := range folderProbeCapabilities {
-		s.claim(bucket, prefix, c)
+		s.record(bucket, prefix, c, stateDenied, sourceObserved, f.Action)
 	}
 }
 
@@ -443,11 +412,6 @@ func (s *sessionAccess) setChecking(bucket, prefix string, on bool, caps ...capa
 	}
 }
 
-// Checking reports whether a check of c in exactly bucket/prefix is on its way.
-func (s *sessionAccess) Checking(bucket, prefix string, c capability) bool {
-	return s != nil && s.checking[accessKey{bucket: bucket, prefix: prefix, cap: c}]
-}
-
 // anyChecking reports whether any check in bucket (any bucket when bucket
 // is empty) is on its way.
 func (s *sessionAccess) anyChecking(bucket string) bool {
@@ -483,16 +447,16 @@ type accessView struct {
 	note     string // why an unknown capability could not be checked
 }
 
-// View returns what to show for c in bucket/prefix: the recorded result, or
+// view returns what to show for c in bucket/prefix: the recorded result, or
 // "checking…" while a check runs, or why it stays unknown.
-func (s *sessionAccess) View(bucket, prefix string, c capability) accessView {
-	v := accessView{entry: s.Lookup(bucket, prefix, c)}
+func (s *sessionAccess) view(bucket, prefix string, c capability) accessView {
+	v := accessView{entry: s.lookup(bucket, prefix, c)}
 	if s == nil {
 		return v
 	}
 	key := accessKey{bucket: bucket, prefix: prefix, cap: c}
 	// A folder's own check outranks what it would inherit from the bucket.
-	v.checking = s.checking[key] && s.Exact(bucket, prefix, c).state == stateUnknown
+	v.checking = s.checking[key] && s.exact(bucket, prefix, c).state == stateUnknown
 	if v.entry.state == stateUnknown {
 		v.note = s.notes[key]
 	}
@@ -523,11 +487,11 @@ func (a accessSummary) String() string { return a.label }
 // missingWords name a capability the summary says is missing.
 var missingWords = map[capability]string{capDownload: "no download", capUpload: "no upload", capDelete: "no delete"}
 
-// Summary describes what these credentials may do in bucket, at prefix:
+// summary describes what these credentials may do in bucket, at prefix:
 // the s3m policy level, else the level the checks found, with what is
 // missing in brackets, or "checking…" while checks run. Empty outside a
 // bucket and when nothing is known.
-func (s *sessionAccess) Summary(bucket, prefix string) accessSummary {
+func (s *sessionAccess) summary(bucket, prefix string) accessSummary {
 	if s == nil || bucket == "" {
 		return accessSummary{}
 	}
@@ -560,7 +524,7 @@ func (s *sessionAccess) Summary(bucket, prefix string) accessSummary {
 	if s.anyChecking(bucket) {
 		return accessSummary{label: "checking…", tone: toneDim}
 	}
-	state := func(c capability) accessState { st, _, _ := s.State(bucket, prefix, c); return st }
+	state := func(c capability) accessState { return s.lookup(bucket, prefix, c).state }
 	read, write := state(capDownload) == stateAllowed, state(capUpload) == stateAllowed
 	var label string
 	var missing []string
@@ -605,7 +569,7 @@ func (s *sessionAccess) Summary(bucket, prefix string) accessSummary {
 func (s *sessionAccess) deniedAnywhere(bucket string, c capability) bool {
 	for key := range s.entries {
 		if key.bucket == bucket && key.cap == c {
-			if st, _, _ := s.State(bucket, key.prefix, c); st == stateDenied {
+			if s.lookup(bucket, key.prefix, c).state == stateDenied {
 				return true
 			}
 		}

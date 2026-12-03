@@ -127,7 +127,7 @@ func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
 		{bucketsList, 0, "Enter open"}, {bucketsCreate, 0, "Enter: Continue"},
 		{bucketsConfirmDeleteNonEmpty, 0, "Enter: Delete bucket"},
 		{bucketDetail, 0, "d download"}, {bucketDetail, 1, "Tab details"}, {bucketDetail, 2, "Tab files"},
-		{bucketDetailAddPrefix, 0, "Enter: Create folder"}, {bucketDetailAddFolder, 0, "Enter: Create folder"},
+		{bucketDetailAddFolder, 0, "Enter: Create folder"},
 		{bucketDetailConfirm, 0, "Enter: Apply"}, {bucketDetailDeleteFolder, 0, "Enter: Delete folder"},
 		{bucketDetailDeleteSelection, 0, "Enter: Delete"}, {bucketDetailPickUser, 0, "Enter select"},
 		{bucketDetailPickPerm, 0, "Press 1, 2, or 3"}, {bucketDetailConfirmRemoveUser, 1, "Enter: Remove access"},
@@ -170,7 +170,7 @@ func TestCredentialDialogStatesKeepTheirActionsVisible(t *testing.T) {
 					a.users.creds.confirmExit = true
 					action = "a I captured it"
 				case "copy-failed":
-					a.users.creds.saveError = "Copy failed. No clipboard is available."
+					a.users.creds.saveErr = plainError("Copy failed. No clipboard is available.")
 					a.users.creds.message = "The secret remains available. Press c to retry."
 				case "saved":
 					a.users.creds.saved = true
@@ -295,7 +295,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 func TestUserLoadFinishesAfterSwitchingToBuckets(t *testing.T) {
 	a := NewApp(&awsClient.Client{IAM: &fakeIAM{users: []string{"sample-user"}}})
 	cmd := step(&a, key("U"))
-	if cmd == nil || a.users.listRequest == 0 {
+	if cmd == nil || a.users.listLoad == 0 {
 		t.Fatal("opening users must retain the new request identity")
 	}
 	step(&a, key("b"))

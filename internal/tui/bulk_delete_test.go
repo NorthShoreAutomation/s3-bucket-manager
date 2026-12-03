@@ -19,8 +19,7 @@ func TestBulkDeletePreservesCompletedCountAfterStop(t *testing.T) {
 				app.buckets.width, app.buckets.height = 100, 25
 				setBuckets(&app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 				app.buckets.mode = bucketDetail
-				app.buckets.bulkDeleting = true
-				app.buckets.bulkDeleteCancel = func() {}
+				app.buckets.bulkDelete = task{running: true, id: 9, cancel: func() {}}
 				app.buckets.loading = true
 				if kind == "folder" {
 					step(&app, folderDeleteProgressMsg{deleted: 1200})
@@ -35,10 +34,10 @@ func TestBulkDeletePreservesCompletedCountAfterStop(t *testing.T) {
 					failureErr = fmt.Errorf("could not list objects: %w", context.Canceled)
 				}
 				// Do not execute the returned refresh command or any cloud operation.
-				if step(&app, bucketErrorMsg{err: failureErr, bucket: "bucket-a"}) == nil {
+				if step(&app, bucketErrorMsg{err: failureErr, bucket: "bucket-a", task: 9}) == nil {
 					t.Fatal("failure must queue browser refresh")
 				}
-				if app.buckets.bulkDeleting || !app.buckets.loading || app.buckets.deleteProgress != "" {
+				if app.buckets.bulkDelete.running || !app.buckets.loading || app.buckets.deleteProgress != "" {
 					t.Fatal("expected stopped delete with cleared progress and pending refresh")
 				}
 				if !strings.Contains(app.View(), "1,200 objects removed") {
@@ -55,13 +54,13 @@ func TestBulkDeletePreservesCompletedCountAfterStop(t *testing.T) {
 					}
 					step(&app, key("enter"))
 				}
-				step(&app, browseLoadedMsg{bucket: "bucket-a", request: app.buckets.browseRequests.Load()})
+				step(&app, browseLoadedMsg{bucket: "bucket-a", request: uint64(app.buckets.browseLoad)})
 				if !strings.Contains(app.View(), "1,200 objects removed") {
 					t.Fatal("completed-deletion count must remain visible after refresh")
 				}
 				// The stop reason was reported once, in the popup, so no error
 				// line repeats it after the refresh.
-				if app.buckets.loading || app.buckets.errorFor("delete") != nil || app.popup != nil {
+				if app.buckets.loading || app.buckets.errs.get(errDelete) != nil || app.popup != nil {
 					t.Fatal("expected successful browse refresh to clear busy state with the stop reported once")
 				}
 			})

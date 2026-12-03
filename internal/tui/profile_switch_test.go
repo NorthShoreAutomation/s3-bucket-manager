@@ -171,17 +171,17 @@ func TestProfileChecksRunAtMostFourAtOnce(t *testing.T) {
 func TestProfileSwitchSwapsTheClientAndResetsTheSession(t *testing.T) {
 	a, _, other := profileApp(t)
 	old := a.app.access
-	if _, ok := old.PolicyLevel("managed-bucket"); !ok {
+	if _, ok := old.policyLevel("managed-bucket"); !ok {
 		t.Fatal("old session has no policy")
 	}
-	a.app.buckets.cursor = 0
+	a.app.buckets.list.cursor = 0
 	a.feed(a.step(key("enter"))) // open a bucket in the old session
 	// A result from the old client that is still on its way.
 	staleOwn := stampCmd(a.app.session, func() tea.Msg {
 		return ownAccessMsg{access: awsClient.OwnAccess{Managed: true, Buckets: []model.BucketAccess{{Bucket: "stale", Permission: model.PermRead}}}}
 	})
 	staleList := stampCmd(a.app.session, func() tea.Msg {
-		return bucketsLoadedMsg{buckets: []bucketItem{{name: "stale-bucket"}}, request: a.app.buckets.listRequests.Load() + 1}
+		return bucketsLoadedMsg{buckets: []bucketItem{{name: "stale-bucket"}}, request: uint64(a.app.buckets.listLoad) + 1}
 	})
 
 	a.feed(a.step(key("p")))
@@ -195,7 +195,7 @@ func TestProfileSwitchSwapsTheClientAndResetsTheSession(t *testing.T) {
 	if a.app.access == old || a.app.buckets.access != a.app.access || a.app.users.record != a.app.access {
 		t.Fatal("access record not reset and shared")
 	}
-	if _, ok := a.app.access.PolicyLevel("managed-bucket"); ok {
+	if _, ok := a.app.access.policyLevel("managed-bucket"); ok {
 		t.Fatal("old policy carried into the new session")
 	}
 	if a.app.screen != screenBuckets || a.app.buckets.mode != bucketsList || a.app.profiles != nil {
@@ -212,7 +212,7 @@ func TestProfileSwitchSwapsTheClientAndResetsTheSession(t *testing.T) {
 	// Results from the old session are dropped.
 	a.feed(staleOwn)
 	a.feed(staleList)
-	if _, ok := a.app.access.PolicyLevel("stale"); ok {
+	if _, ok := a.app.access.policyLevel("stale"); ok {
 		t.Fatal("stale own-policy result recorded")
 	}
 	if got := bucketNames(a.app.buckets.items); strings.Join(got, ",") != "listed" {

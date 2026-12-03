@@ -3,10 +3,8 @@ package tui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	bubprogress "github.com/charmbracelet/bubbles/progress"
@@ -17,7 +15,6 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/httpcopy"
-	"github.com/dcorbell/s3m/internal/progress"
 )
 
 // urlUploadPhase tracks which visual phase the URL upload modal is in.
@@ -37,11 +34,19 @@ type urlUploadDoneMsg struct {
 	Bytes int64
 }
 
-// urlUploadErrMsg is emitted on failure (including cancellation).
-// The Err.Error() string contains "cancelled" when the user pressed Ctrl-C or Esc.
+// urlUploadErrMsg is emitted on failure, and with errURLUploadCancelled when
+// the user closed the dialog or cancelled the upload.
 type urlUploadErrMsg struct {
 	ID  uint64
 	Err error
+}
+
+// errURLUploadCancelled closes the URL upload dialog without an error.
+var errURLUploadCancelled = errors.New("cancelled")
+
+// closeURLUpload asks the parent to close upload id's dialog.
+func closeURLUpload(id uint64) tea.Cmd {
+	return func() tea.Msg { return urlUploadErrMsg{ID: id, Err: errURLUploadCancelled} }
 }
 
 type urlUploadResolvedMsg struct {
@@ -55,28 +60,6 @@ type urlUploadResolveFailedMsg struct {
 	err error
 }
 
-var urlUploadIDs atomic.Uint64
-
-// urlUploadProgressTickMsg is emitted by the 4Hz ticker to pull the latest
-// progress snapshot into the Bubble Tea update loop.
-type urlUploadProgressTickMsg struct{}
-
-// progressSnapshot holds the latest values written by the httpcopy goroutine
-// and read by the TUI tick.  We store it behind an atomic.Pointer so no mutex
-// is needed across the goroutine boundary.
-type progressSnapshot struct {
-	done  int64
-	total int64  // -1 when unknown
-	phase string // "resolving" | "uploading" | "done"
-	key   string // derived S3 key (set once filename is known)
-}
-
-// sharedSnap is allocated on the heap so the goroutine and the value-copied
-// model can both reference the same atomic slot.
-type sharedSnap struct {
-	ptr atomic.Pointer[progressSnapshot]
-}
-
 // urlUploadModel is a self-contained Bubble Tea sub-model for URL upload.
 // The parent (bucketsModel) delegates Update and View to it while non-nil,
 // and listens for urlUploadDoneMsg / urlUploadErrMsg to return to browsing.
@@ -87,8 +70,7 @@ type urlUploadModel struct {
 	condition  *string
 	denial     string       // non-empty: destination unverifiable; upload uses If-None-Match: *
 	overwrite  confirmField // the typed "yes" an existing destination needs
-	inputError string
-	inputErr   error // the failure behind inputError, for the details view
+	inputErr   error        // the failure shown under the inputs
 	cancelling bool
 	aws        *awsClient.Client
 	bucket     string
@@ -109,15 +91,12 @@ type urlUploadModel struct {
 	spinner spinner.Model
 	bar     bubprogress.Model
 	cancel  context.CancelFunc
-	snap    *sharedSnap // shared with the goroutine
+	snap    *progressFeed // written by the upload goroutine
+	meter   rateMeter
+	tick    uint64 // the current upload's tick chain
 
-	// Rate tracking (updated on each tick)
-	lastDone    int64
-	lastTime    time.Time
-	currentRate float64
-
-	// Cached last-seen snapshot for View()
-	lastSnap *progressSnapshot
+	// lastSnap is the reading View shows, taken on the last tick.
+	lastSnap *transferProgress
 
 	width int
 	// discard asks before Esc drops a typed URL or key.
@@ -146,7 +125,7 @@ func newURLUpload(client *awsClient.Client, bucket, region, currentPrefix string
 	bar.Width = 60
 
 	return urlUploadModel{
-		id:          urlUploadIDs.Add(1),
+		id:          newRequestID(),
 		aws:         client,
 		bucket:      bucket,
 		region:      region,
@@ -178,7 +157,7 @@ func (m urlUploadModel) Update(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 			return m, nil
 		}
 		if m.cancelling {
-			return m, func() tea.Msg { return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")} }
+			return m, closeURLUpload(m.id)
 		}
 		m.resolved = event.resolved
 		m.condition = event.condition
@@ -195,10 +174,10 @@ func (m urlUploadModel) Update(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 			return m, nil
 		}
 		if m.cancelling {
-			return m, func() tea.Msg { return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")} }
+			return m, closeURLUpload(m.id)
 		}
 		m.phase = urlUploadPhaseInput
-		m.inputError, m.inputErr = errorLine(event.err), event.err
+		m.inputErr = event.err
 		m.cancel = nil
 		m.cancelling = false
 		return m, textinput.Blink
@@ -239,7 +218,7 @@ func (m urlUploadModel) Update(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 				// Back one step, to the URL with what was typed.
 				return m.backToInput()
 			case "ctrl+c":
-				return m, func() tea.Msg { return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")} }
+				return m, closeURLUpload(m.id)
 			case "r", "tab":
 				m.phase = urlUploadPhaseInput
 				m.activeInput = 1
@@ -280,16 +259,12 @@ func (m urlUploadModel) updateInput(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 				if !discard {
 					return m, nil
 				}
-				return m, func() tea.Msg {
-					return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")}
-				}
+				return m, closeURLUpload(m.id)
 			}
 		}
 		switch msg.String() {
 		case "ctrl+c":
-			return m, func() tea.Msg {
-				return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")}
-			}
+			return m, closeURLUpload(m.id)
 
 		case "tab":
 			m.activeInput = 1 - m.activeInput
@@ -316,7 +291,7 @@ func (m urlUploadModel) updateInput(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 			ctx, cancel := context.WithCancel(context.Background())
 			m.cancel = cancel
 			m.phase = urlUploadPhaseResolve
-			m.inputError, m.inputErr = "", nil
+			m.inputErr = nil
 			m.cancelling = false
 			uploader, bucket, region, id, httpClient := m.aws, m.bucket, m.region, m.id, m.httpClient
 			return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
@@ -350,7 +325,7 @@ func (m urlUploadModel) updateInput(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 // failed preserves editable inputs after a rejected or failed upload.
 func (m urlUploadModel) failed(err error) urlUploadModel {
 	m.phase = urlUploadPhaseInput
-	m.inputError, m.inputErr = uploadFailureText(err, m.denial != ""), err
+	m.inputErr = uploadFailure(err, m.denial != "")
 	m.denial = ""
 	m.cancel = nil
 	m.cancelling = false
@@ -367,35 +342,35 @@ func (m urlUploadModel) failed(err error) urlUploadModel {
 }
 
 func (m urlUploadModel) startUpload() (urlUploadModel, tea.Cmd) {
-	shared := &sharedSnap{}
-	shared.ptr.Store(&progressSnapshot{phase: "uploading", total: m.resolved.BytesTotal, key: m.resolved.Key})
+	shared := newProgressFeed(transferProgress{phase: "uploading", total: m.resolved.BytesTotal, key: m.resolved.Key})
 	m.snap = shared
-	m.lastSnap = shared.ptr.Load()
+	m.lastSnap = shared.load()
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
 	m.phase = urlUploadPhaseProgress
-	m.lastTime = time.Now()
+	m.meter = newRateMeter(time.Now())
 	m.cancelling = false
 	uploader, bucket, region, id, resolved, condition, httpClient := m.aws, m.bucket, m.region, m.id, m.resolved, m.condition, m.httpClient
 	run := func() tea.Msg {
 		defer cancel()
 		key, err := httpcopy.Run(ctx, uploader, httpcopy.Options{URL: resolved.URL, Bucket: bucket, Key: resolved.Key, Region: region, Conditional: true, Condition: condition, HTTPClient: httpClient, Progress: func(p httpcopy.Progress) {
-			shared.ptr.Store(&progressSnapshot{done: p.BytesDone, total: p.BytesTotal, phase: p.Phase, key: p.Filename})
+			shared.store(transferProgress{done: p.BytesDone, total: p.BytesTotal, phase: p.Phase, key: p.Filename})
 		}})
 		if err != nil {
 			if errors.Is(err, context.Canceled) && !strings.Contains(err.Error(), "cleanup failed") {
-				err = fmt.Errorf("cancelled")
+				err = errURLUploadCancelled
 			}
 			return urlUploadErrMsg{ID: id, Err: err}
 		}
-		snap := shared.ptr.Load()
+		snap := shared.load()
 		var bytes int64
 		if snap != nil {
 			bytes = snap.done
 		}
 		return urlUploadDoneMsg{ID: id, Key: key, Bytes: bytes}
 	}
-	return m, tea.Batch(m.spinner.Tick, run, tea.Tick(progressTickInterval, func(time.Time) tea.Msg { return urlUploadProgressTickMsg{} }))
+	m.tick = newRequestID()
+	return m, tea.Batch(m.spinner.Tick, run, transferTick(m.tick))
 }
 
 func (m urlUploadModel) updateProgress(msg tea.Msg) (urlUploadModel, tea.Cmd) {
@@ -406,8 +381,7 @@ func (m urlUploadModel) updateProgress(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 			if m.cancel != nil {
 				m.cancel()
 			}
-			// The run goroutine will return urlUploadErrMsg with a context error.
-			// We wrap it so the parent can detect "cancelled" in the message.
+			// The run goroutine returns errURLUploadCancelled once it stops.
 			return m, nil
 		}
 
@@ -421,42 +395,22 @@ func (m urlUploadModel) updateProgress(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 		m.bar = model.(bubprogress.Model)
 		return m, cmd
 
-	case urlUploadProgressTickMsg:
-		if m.snap == nil {
+	case transferTickMsg:
+		if m.snap == nil || msg.id != m.tick {
 			return m, nil
 		}
-		snap := m.snap.ptr.Load()
-		if snap != nil {
-			now := time.Now()
-			elapsed := now.Sub(m.lastTime).Seconds()
-			delta := snap.done - m.lastDone
-			if elapsed > 0.01 && delta > 0 {
-				m.currentRate = float64(delta) / elapsed
-			}
-			m.lastDone = snap.done
-			m.lastTime = now
-			m.lastSnap = snap
-
-			// Advance the progress bar when total is known.
-			var barCmd tea.Cmd
-			if snap.total > 0 {
-				pct := float64(snap.done) / float64(snap.total)
-				if pct > 1.0 {
-					pct = 1.0
-				}
-				barCmd = m.bar.SetPercent(pct)
-			}
-
-			nextTick := tea.Tick(progressTickInterval, func(time.Time) tea.Msg {
-				return urlUploadProgressTickMsg{}
-			})
-			return m, tea.Batch(barCmd, nextTick)
+		snap := m.snap.load()
+		if snap == nil {
+			return m, transferTick(m.tick)
 		}
-
-		nextTick := tea.Tick(progressTickInterval, func(time.Time) tea.Msg {
-			return urlUploadProgressTickMsg{}
-		})
-		return m, nextTick
+		m.meter.observe(snap.done, time.Now())
+		m.lastSnap = snap
+		// Advance the progress bar when total is known.
+		var barCmd tea.Cmd
+		if snap.total > 0 {
+			barCmd = m.bar.SetPercent(min(1.0, float64(snap.done)/float64(snap.total)))
+		}
+		return m, tea.Batch(barCmd, transferTick(m.tick))
 	}
 
 	return m, nil
@@ -483,11 +437,11 @@ func (m urlUploadModel) frame(width, _ int) popupFrame {
 		m.keyInput.Width = max(8, inner-4)
 		lines = append(lines, dimStyle.Render(middleTruncate(clean("To s3://"+m.bucket+"/"+m.prefix), inner)), "",
 			"URL:", m.urlInput.View(), "", "File name or path (optional):", m.keyInput.View())
-		if inputError := clean(m.inputError); inputError != "" {
+		if inputError := clean(shownLine(m.inputErr)); inputError != "" {
 			lines = append(lines, "")
-			if m.inputErr != nil && isDenial(m.inputErr) {
-				lines = append(lines, noticeLinesHint(noticeTitle, denialLines(m.inputErr, ""), inner, "ctrl+o")...)
-			} else if m.inputErr != nil {
+			if isDenial(m.inputErr) {
+				lines = append(lines, noticeLinesHint(noticeTitle, denialLines(unreword(m.inputErr), ""), inner, "ctrl+o")...)
+			} else if hasDetails(m.inputErr) {
 				lines = append(lines, errorStyle.Render(truncate(inputError, max(10, inner-15)))+detailsHint("ctrl+o"))
 			} else {
 				lines = append(lines, errorStyle.Render(truncate(inputError, inner)))
@@ -547,26 +501,7 @@ func (m urlUploadModel) frame(width, _ int) popupFrame {
 	return f
 }
 
-// statusLine renders a human-readable progress description.
-// Format: "<done> / <total> (<pct>%) - <rate> - ETA <eta>"
-// When total is unknown: "<done> - <rate>"
-func (m urlUploadModel) statusLine(snap *progressSnapshot) string {
-	done := formatSize(snap.done)
-	rate := progress.FormatRate(m.currentRate)
-
-	if snap.total <= 0 {
-		return dimStyle.Render(fmt.Sprintf("%s - %s", done, rate))
-	}
-
-	pct := float64(snap.done) / float64(snap.total) * 100
-	total := formatSize(snap.total)
-
-	eta := ""
-	rateVal := progress.ParseRateBytesPerSec(rate)
-	if rateVal > 0 {
-		remaining := float64(snap.total-snap.done) / rateVal
-		eta = " - ETA " + progress.FormatDuration(time.Duration(remaining*float64(time.Second)))
-	}
-
-	return dimStyle.Render(fmt.Sprintf("%s / %s (%.0f%%) - %s%s", done, total, pct, rate, eta))
+// statusLine is the dim progress line under the bar.
+func (m urlUploadModel) statusLine(snap *transferProgress) string {
+	return dimStyle.Render(m.meter.status(*snap))
 }
