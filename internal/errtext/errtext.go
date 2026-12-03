@@ -290,8 +290,12 @@ func dropRestated(prefix string) string {
 	}
 }
 
+// requestIDs matches a request or host ID with the separator after it.
+const requestIDs = `(RequestID|HostID): [^,]*,? ?`
+
 var (
-	noisePattern = regexp.MustCompile(`operation error [^:,]+: [^,]+, |https? response error StatusCode: \d+, |(RequestID|HostID): [^,]*,? ?|api error [^:]*: `)
+	noisePattern = regexp.MustCompile(`operation error [^:,]+: [^,]+, |https? response error StatusCode: \d+, |` + requestIDs + `|api error [^:]*: `)
+	idPattern    = regexp.MustCompile(requestIDs)
 	arnPattern   = regexp.MustCompile(`"?arn:aws[a-zA-Z-]*:\S*`)
 	digitRun     = regexp.MustCompile(`\d+`)
 	hostPattern  = regexp.MustCompile(`[A-Za-z0-9.-]+`)
@@ -306,6 +310,16 @@ func scrub(s string) string {
 	s = arnPattern.ReplaceAllString(s, "<resource>")
 	s = scrubAccounts(s)
 	return oneLine(s)
+}
+
+// ScrubIDs removes request and host IDs and replaces ARNs and account IDs
+// in s, as Line does, but keeps the rest of s as it is: the SDK's operation,
+// status and error code, line breaks and length. It is for showing a full
+// error message. The result is not escaped for a terminal.
+func ScrubIDs(s string) string {
+	s = idPattern.ReplaceAllString(s, "")
+	s = arnPattern.ReplaceAllString(s, "<resource>")
+	return scrubAccounts(s)
 }
 
 // scrubAccounts replaces account IDs: runs of exactly 12 digits that stand

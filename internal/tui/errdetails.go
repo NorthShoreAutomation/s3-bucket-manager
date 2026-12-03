@@ -11,12 +11,14 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/errtext"
 )
 
 // The error details view explains one error on request (the ! key): what
 // happened, why, what the user can do, then the technical facts for a
-// ticket. Request and host IDs, ARNs and the full message appear only
-// here, never on a normal screen.
+// ticket. The request and host IDs and the resource ARN appear only in
+// the technical rows here, never on a normal screen. The full message is
+// shown whole but without request IDs, host IDs, ARNs or account IDs.
 
 // copyDetails puts the plain details on the clipboard; tests replace it.
 var copyDetails = clipboard.WriteAll
@@ -47,7 +49,7 @@ func detailBlocks(err error) []detailBlock {
 	if rows := detailsTechnical(f, err); len(rows) > 0 {
 		blocks = append(blocks, detailBlock{title: "Technical", rows: rows})
 	}
-	return append(blocks, detailBlock{title: "Full message", lines: []string{clean(err.Error())}, dim: true})
+	return append(blocks, detailBlock{title: "Full message", lines: []string{clean(errtext.ScrubIDs(err.Error()))}, dim: true})
 }
 
 // detailsWhy is the cause in plain words, when the classification knows it.
