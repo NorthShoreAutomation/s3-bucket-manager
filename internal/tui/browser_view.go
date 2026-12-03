@@ -217,7 +217,7 @@ func (m bucketsModel) listPanel(width int) panel {
 	}
 	showAccess := false
 	for _, b := range m.items {
-		if b.access != "" {
+		if _, plain := m.bucketAccessCell(b); plain != "" {
 			showAccess = true
 		}
 	}
@@ -243,9 +243,10 @@ func (m bucketsModel) listPanel(width int) panel {
 	cursor, offset := viewportBounds(m.cursor, m.offset, len(m.items), rows)
 	for i := offset; i < min(len(m.items), offset+rows); i++ {
 		b := m.items[i]
+		styled, plain := m.bucketAccessCell(b)
 		cells := pad(middleTruncate(b.label(), nameWidth), nameWidth) + "  " + pad(clean(b.region), regionWidth)
 		if showAccess {
-			cells += "  " + clean(b.access)
+			cells += "  " + plain
 		}
 		if i == cursor {
 			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+cells, inner)))
@@ -253,11 +254,33 @@ func (m bucketsModel) listPanel(width int) panel {
 		}
 		cells = pad(middleTruncate(b.label(), nameWidth), nameWidth) + "  " + dimStyle.Render(pad(clean(b.region), regionWidth))
 		if showAccess {
-			cells += "  " + clean(b.access)
+			cells += "  " + styled
 		}
 		p.lines = append(p.lines, "  "+cells)
 	}
 	return p
+}
+
+// bucketAccessCell is the bucket list's ACCESS cell, styled and plain: the
+// s3m policy level, else the list check's answer, "checking…" while it runs,
+// or empty when nothing is known.
+func (m bucketsModel) bucketAccessCell(b bucketItem) (styled, plain string) {
+	level := clean(b.access)
+	if l, ok := m.access.PolicyLevel(b.name); ok && level == "" {
+		level = levelLabel(l)
+	}
+	v := m.access.View(b.name, "", capListFiles)
+	switch {
+	case v.checking && level == "":
+		return "  " + dimStyle.Render("checking…"), "  checking…"
+	case v.entry.state == stateDenied:
+		return stateDot(dotBad) + " not permitted", "● not permitted"
+	case level != "":
+		return stateDot(dotGood) + " " + level, "● " + level
+	case v.entry.state == stateAllowed:
+		return stateDot(dotGood) + " can list", "● can list"
+	}
+	return "", ""
 }
 
 func (m bucketsModel) fullBucketsOrItems() []bucketItem {
@@ -688,7 +711,12 @@ func (m bucketsModel) fileInfoPanel(width int) panel {
 	}
 	item := m.browseItems[m.browseCursor]
 	p.lines = append([]string{strongStyle.Render(middleTruncate(itemLabel(item), inner)), ""}, kvLines(m.fileFacts(item), inner)...)
-	if rows := accessRowLines(m.accessRows(m.currentBucketName(), m.browsePrefix), inner); rows != nil {
+	scope := m.browsePrefix
+	if item.IsFolder {
+		// A focused folder shows its own access, which a focus check fills in.
+		scope = item.Key
+	}
+	if rows := accessRowLines(m.accessRows(m.currentBucketName(), scope), inner); rows != nil {
 		p.lines = append(append(p.lines, ""), rows...)
 	}
 	return p
@@ -1073,7 +1101,6 @@ func (m bucketsModel) detailsLines(inner int) []string {
 	lines = append(lines, kvLines(key, inner)...)
 	if rows := accessRowLines(m.accessRows(b.name, m.browsePrefix), inner); rows != nil {
 		lines = append(append(lines, ""), rows...)
-		lines = append(lines, "  "+dimStyle.Render(truncate(notCheckedFootnote, inner-2)))
 	}
 	return lines
 }
@@ -1092,30 +1119,35 @@ func (m bucketsModel) detailsPanel(width int) panel {
 	return p
 }
 
-// notCheckedFootnote explains the "not checked yet" state.
-const notCheckedFootnote = `"Not checked yet" means s3m learns it the first time you try.`
-
 // yourAccessCapabilities are the rows of the "Your access" sections.
 var yourAccessCapabilities = append(append([]capability{}, bucketCapabilities...), capManageUsers)
 
 // accessRows lists what these credentials may do in bucket under prefix,
 // from the session access record: a green dot when allowed, red when not
-// permitted, a dim ring when not checked yet, each with its source.
+// permitted, "checking…" while a check runs, and otherwise why it is unknown.
 func (m bucketsModel) accessRows(bucket, prefix string) []accessRow {
 	if m.access == nil || bucket == "" {
 		return nil
 	}
 	rows := make([]accessRow, 0, len(yourAccessCapabilities))
 	for _, c := range yourAccessCapabilities {
-		e := m.access.Lookup(bucket, prefix, c)
-		row := accessRow{label: c.Label(), note: e.state.String()}
-		switch e.state {
-		case stateAllowed:
+		v := m.access.View(bucket, prefix, c)
+		row := accessRow{label: c.Label(), note: v.entry.state.String()}
+		switch {
+		case v.checking:
+			row.state, row.note = dotPending, "checking…"
+			rows = append(rows, row)
+			continue
+		case v.entry.state == stateAllowed:
 			row.state = dotGood
-		case stateDenied:
+		case v.entry.state == stateDenied:
 			row.state = dotBad
+		case v.note != "":
+			row.note = v.note
+		case m.client != nil && !m.client.ProbesEnabled() && probeCapability(c):
+			row.note = "unknown (" + noteChecksOff + ")"
 		}
-		if source := e.describe(); source != "" {
+		if source := v.entry.describe(); source != "" {
 			row.note += " (" + clean(source) + ")"
 		}
 		rows = append(rows, row)

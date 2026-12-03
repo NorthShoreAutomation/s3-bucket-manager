@@ -206,9 +206,9 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil && msg.access.Managed {
 			cmd = a.buckets.setOwnBuckets(msg.access.Buckets)
 		}
-	case probeResultMsg:
+	case probeResultMsg, listCheckMsg:
 		// Recorded by learn.
-	case recentLoadedMsg, bucketRegionMsg, bucketOpenResolvedMsg:
+	case recentLoadedMsg, bucketRegionMsg, bucketOpenResolvedMsg, folderFocusMsg:
 		a.buckets, cmd = a.buckets.update(msg)
 	case bucketDeleteCompleteMsg, bucketsLoadedMsg, bucketStatsMsg, bucketNotEmptyMsg, deleteProgressMsg, prefixesLoadedMsg, browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg, downloadDoneMsg, uploadDoneMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg, directBucketMetadataLoadedMsg, bucketErrorMsg, operationDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, urlUploadProgressTickMsg, sharePreparedMsg, shareGeneratedMsg, shareClosedMsg, transferTickMsg, transferCheckedMsg:
 		a.buckets, cmd = a.buckets.update(msg)

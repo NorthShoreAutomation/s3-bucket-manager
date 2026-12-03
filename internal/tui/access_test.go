@@ -206,7 +206,7 @@ func TestDescribeShowsSourceAndTime(t *testing.T) {
 	if got := s.Lookup("b", "", capShare).describe(); got != "" {
 		t.Fatalf("unknown describe = %q", got)
 	}
-	for st, want := range map[accessState]string{stateUnknown: "not checked yet", stateAllowed: "allowed", stateDenied: "not permitted"} {
+	for st, want := range map[accessState]string{stateUnknown: "unknown", stateAllowed: "allowed", stateDenied: "not permitted"} {
 		if st.String() != want {
 			t.Fatalf("%d = %q", st, st.String())
 		}

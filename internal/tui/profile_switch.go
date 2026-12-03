@@ -210,6 +210,8 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd, bool) {
 // are dropped (see App.Update). The app returns to the bucket list, which
 // loads for the new identity with its own policy and remembered buckets.
 func (a App) switchTo(client *awsClient.Client) (App, tea.Cmd) {
+	// Checks still waiting for the old client are cancelled.
+	a.buckets.checks.stop()
 	b := newBucketsModel(client)
 	b.width, b.height = a.buckets.width, a.buckets.height
 	b.filePicker.width, b.filePicker.height = a.buckets.filePicker.width, a.buckets.filePicker.height

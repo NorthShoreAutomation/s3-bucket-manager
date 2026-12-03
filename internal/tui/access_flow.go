@@ -26,17 +26,6 @@ type bucketRegionMsg struct {
 	name, region string
 }
 
-// probeOutcome is one probe's answer; ran is false when it was not sent.
-type probeOutcome struct {
-	ran, allowed, known bool
-}
-
-// probeResultMsg carries the probes run after a folder listing.
-type probeResultMsg struct {
-	bucket, prefix           string
-	download, upload, delete probeOutcome
-}
-
 // loadOwnAccess reads the caller's own s3m policy. ErrOwnAccessUnavailable
 // (roles, federated users, denied self-read) makes no claims.
 func loadOwnAccess(client *awsClient.Client) tea.Cmd {
@@ -83,10 +72,15 @@ func (a *App) learn(msg tea.Msg) {
 		}
 	case probeResultMsg:
 		s.recordProbes(msg)
+	case listCheckMsg:
+		s.setChecking(msg.bucket, "", false, capListFiles)
+		s.Record(msg.bucket, "", capListFiles, msg.outcome.state(), sourceProbe, "")
 	case bucketsLoadedMsg:
 		s.ObserveSuccess("", "", capListBuckets)
 	case browseLoadedMsg:
 		// The folder listing is the List files probe.
+		s.claim(or(msg.bucket, bucket), msg.prefix, capListFiles)
+		s.setChecking(or(msg.bucket, bucket), msg.prefix, false, capListFiles)
 		s.Record(or(msg.bucket, bucket), msg.prefix, capListFiles, stateAllowed, sourceProbe, "")
 	case browseFolderCreatedMsg:
 		s.ObserveSuccess(bucket, prefix, capNewFolder)
@@ -146,85 +140,6 @@ func (a *App) learn(msg tea.Msg) {
 	}
 }
 
-// recordProbes stores probe answers. Delete is left unknown rather than
-// denied when Download is denied: a key with s3:DeleteObject but without
-// s3:GetObject may be refused the conditional delete (unverified).
-func (s *sessionAccess) recordProbes(msg probeResultMsg) {
-	state := func(o probeOutcome) accessState {
-		if !o.ran || !o.known {
-			return stateUnknown
-		}
-		if o.allowed {
-			return stateAllowed
-		}
-		return stateDenied
-	}
-	for c, o := range map[capability]probeOutcome{capDownload: msg.download, capShare: msg.download, capUpload: msg.upload, capNewFolder: msg.upload} {
-		s.Record(msg.bucket, msg.prefix, c, state(o), sourceProbe, "")
-	}
-	del := state(msg.delete)
-	if download, _, _ := s.State(msg.bucket, msg.prefix, capDownload); del == stateDenied && download == stateDenied {
-		return
-	}
-	s.Record(msg.bucket, msg.prefix, capDelete, del, sourceProbe, "")
-}
-
-// probeFolder returns the probes for a folder that just listed successfully,
-// at most once per folder per session (r forgets the folder first).
-// Capabilities settled by the s3m policy are not probed. Download needs a
-// listed file. Upload is probed only when Download is known allowed, from the
-// record or from the Download probe just sent: its If-Match request needs
-// read permission, so a write-only key would be denied falsely. Otherwise
-// Upload stays unknown and is learned on first use. Only a Download result
-// for this exact folder counts.
-func (m bucketsModel) probeFolder(bucket bucketItem, prefix string, items []awsClient.BrowseItem) tea.Cmd {
-	if m.client == nil || m.client.S3 == nil || !m.access.needsProbe(bucket.name, prefix) {
-		return nil
-	}
-	m.access.markProbed(bucket.name, prefix)
-	file := ""
-	for _, item := range items {
-		if !item.IsFolder && item.Key != "" {
-			file = item.Key
-			break
-		}
-	}
-	byPolicy := func(c capability) bool {
-		_, source, _ := m.access.State(bucket.name, prefix, c)
-		return source == sourcePolicy
-	}
-	// Only a Download result for this exact folder counts: a bucket-level
-	// result could hide a prefix-scoped denial and cause a false Upload denial.
-	downloadKnown := m.access.Exact(bucket.name, prefix, capDownload).state
-	runDownload := file != "" && !byPolicy(capDownload)
-	runUpload := !byPolicy(capUpload) && (runDownload || downloadKnown == stateAllowed)
-	runDelete := !byPolicy(capDelete)
-	if !runDownload && !runUpload && !runDelete {
-		return nil
-	}
-	client := m.client
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		result := probeResultMsg{bucket: bucket.name, prefix: prefix}
-		downloadAllowed := downloadKnown == stateAllowed
-		if runDownload {
-			allowed, known, _ := client.ProbeDownload(ctx, bucket.name, file, bucket.region)
-			result.download = probeOutcome{ran: true, allowed: allowed, known: known}
-			downloadAllowed = known && allowed
-		}
-		if runUpload && downloadAllowed {
-			allowed, known, _ := client.ProbeUpload(ctx, bucket.name, prefix, bucket.region)
-			result.upload = probeOutcome{ran: true, allowed: allowed, known: known}
-		}
-		if runDelete {
-			allowed, known, _ := client.ProbeDelete(ctx, bucket.name, prefix, bucket.region)
-			result.delete = probeOutcome{ran: true, allowed: allowed, known: known}
-		}
-		return result
-	}
-}
-
 // currentItem is the bucket under the cursor, or a zero item.
 func (m bucketsModel) currentItem() bucketItem {
 	if m.cursor < 0 || m.cursor >= len(m.items) {
@@ -281,7 +196,7 @@ func (m *bucketsModel) refreshFallbackList() tea.Cmd {
 			m.cursor = i
 		}
 	}
-	return m.resolveRegions()
+	return tea.Batch(m.resolveRegions(), m.checkBucketList())
 }
 
 // resolveRegions looks up missing regions with GetBucketRegion (HeadBucket),

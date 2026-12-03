@@ -1,0 +1,264 @@
+package tui
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
+	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func TestBucketListChecksListAccessOncePerBucket(t *testing.T) {
+	s := newAccessS3()
+	s.listErr["denied-bucket"] = deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket")
+	a := newAccessApp(t, s, nil)
+	a.app.buckets.loading = false
+	loaded := bucketsLoadedMsg{request: a.app.buckets.listRequests.Load(), buckets: []bucketItem{
+		{name: "open-bucket", region: "us-west-2"}, {name: "denied-bucket", region: "us-east-1"}}}
+	cmd := a.step(loaded)
+	// While the checks run, the ACCESS column says so.
+	if body := a.body(); strings.Count(body, "checking…") != 2 {
+		t.Fatalf("pending checks not shown:\n%s", body)
+	}
+	a.feed(cmd)
+	if len(s.listInputs) != 2 {
+		t.Fatalf("sent %d list checks, want one per bucket", len(s.listInputs))
+	}
+	for _, in := range s.listInputs {
+		if sdkaws.ToInt32(in.MaxKeys) != 1 || in.EncodingType != s3types.EncodingTypeUrl {
+			t.Fatalf("list check = MaxKeys %d, encoding %q", sdkaws.ToInt32(in.MaxKeys), in.EncodingType)
+		}
+	}
+	assertState(t, a.app.access, "open-bucket", "", capListFiles, stateAllowed, sourceProbe)
+	assertState(t, a.app.access, "denied-bucket", "", capListFiles, stateDenied, sourceProbe)
+	body := a.body()
+	for _, want := range []string{"ACCESS", "● can list", "● not permitted"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("bucket list missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "checking…") {
+		t.Fatalf("finished checks still pending:\n%s", body)
+	}
+	// Loading the list again checks nothing twice.
+	loaded.request = nextRequest(a.app.buckets.listRequests)
+	a.feed(a.step(loaded))
+	if len(s.listInputs) != 2 {
+		t.Fatalf("list checks repeated: %d", len(s.listInputs))
+	}
+	if h, p, d := s.counts(); h+p+d != 0 {
+		t.Fatalf("the bucket list probed objects: %d head, %d put, %d delete", h, p, d)
+	}
+}
+
+func TestChecksRespectNoProbe(t *testing.T) {
+	s := newAccessS3()
+	a := newAccessApp(t, s, nil)
+	a.app.client.DisableProbes()
+	a.app.buckets.loading = false
+	a.feed(a.step(bucketsLoadedMsg{request: a.app.buckets.listRequests.Load(), buckets: []bucketItem{{name: "bucket-a", region: "us-west-2"}}}))
+	if len(s.listInputs) != 0 {
+		t.Fatalf("--no-probe still checked the bucket list: %d", len(s.listInputs))
+	}
+	a.openBucket("bucket-a")
+	if h, p, d := s.counts(); h+p+d != 0 {
+		t.Fatalf("--no-probe still probed: %d head, %d put, %d delete", h, p, d)
+	}
+	a.app.buckets.detailTab = 2
+	if body := a.body(); !strings.Contains(body, noteChecksOff) {
+		t.Fatalf("Details do not say checks are off:\n%s", body)
+	}
+}
+
+// focusApp opens bucket-a with its root listed: sub/ first, then report.pdf.
+func focusApp(t *testing.T, s *accessS3) *accessApp {
+	t.Helper()
+	a := newAccessApp(t, s, nil)
+	a.openBucket("bucket-a")
+	a.step(tea.WindowSizeMsg{Width: 160, Height: 40})
+	return a
+}
+
+func TestFolderFocusIsCheckedAfterAPauseOnce(t *testing.T) {
+	old := focusCheckDelay
+	focusCheckDelay = time.Millisecond
+	defer func() { focusCheckDelay = old }()
+	s := newAccessS3()
+	a := focusApp(t, s)
+	heads, puts, deletes := s.counts()
+	listings := s.listings
+
+	// Move off the folder and back: only the last pause counts.
+	a.app.buckets.browseCursor = 1
+	stale := a.step(key("k")) // onto sub/
+	a.step(key("j"))
+	latest := a.step(key("k"))
+	if stale == nil || latest == nil {
+		t.Fatal("moving onto a folder must start a pause")
+	}
+	a.feed(stale)
+	if s.listings != listings {
+		t.Fatal("a stale pause checked the folder")
+	}
+	pending := a.step(latest())
+	if !a.app.access.Checking("bucket-a", "sub/", capDownload) {
+		t.Fatal("the focused folder's checks are not marked pending")
+	}
+	if body := a.body(); !strings.Contains(body, "checking…") {
+		t.Fatalf("Info panel does not show checking…:\n%s", body)
+	}
+	a.feed(pending)
+	if s.listings != listings+1 {
+		t.Fatalf("focus check listed %d times, want 1", s.listings-listings)
+	}
+	if in := s.listInputs[len(s.listInputs)-1]; sdkaws.ToString(in.Prefix) != "sub/" || in.EncodingType != s3types.EncodingTypeUrl {
+		t.Fatalf("focus list = prefix %q, encoding %q", sdkaws.ToString(in.Prefix), in.EncodingType)
+	}
+	if h, p, d := s.counts(); h != heads+1 || p != puts+1 || d != deletes+1 {
+		t.Fatalf("focus probes: %d head, %d put, %d delete", h-heads, p-puts, d-deletes)
+	}
+	if s.heads[len(s.heads)-1] != "sub/report.pdf" {
+		t.Fatalf("download probe on %q, want the file the check listed", s.heads[len(s.heads)-1])
+	}
+	for _, c := range []capability{capListFiles, capDownload, capUpload, capDelete} {
+		assertState(t, a.app.access, "bucket-a", "sub/", c, stateAllowed, sourceProbe)
+	}
+	if body := a.body(); strings.Contains(body, "checking…") {
+		t.Fatalf("finished check still pending:\n%s", body)
+	}
+
+	// Resting on it again checks nothing twice; nor does opening it.
+	a.step(key("j"))
+	if cmd := a.step(key("k")); cmd != nil {
+		a.feed(cmd)
+	}
+	a.feed(a.step(tea.KeyMsg{Type: tea.KeyEnter}))
+	if h, p, d := s.counts(); h != heads+1 || p != puts+1 || d != deletes+1 {
+		t.Fatalf("checks repeated: %d head, %d put, %d delete", h-heads, p-puts, d-deletes)
+	}
+	// r checks the open folder again.
+	a.feed(a.step(key("r")))
+	if h, _, _ := s.counts(); h != heads+2 {
+		t.Fatalf("r did not check again: %d heads", h-heads)
+	}
+}
+
+func TestFocusCheckOfADeniedFolderSendsNoProbes(t *testing.T) {
+	s := newAccessS3()
+	a := focusApp(t, s)
+	heads, puts, deletes := s.counts()
+	s.listErr["bucket-a"] = deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket")
+	a.feed(a.app.buckets.checkFolder(a.app.buckets.currentItem(), "sub/", false, ""))
+	if h, p, d := s.counts(); h != heads || p != puts || d != deletes {
+		t.Fatal("probes ran after a denied listing")
+	}
+	assertState(t, a.app.access, "bucket-a", "sub/", capListFiles, stateDenied, sourceProbe)
+}
+
+func TestImpossibleChecksSayWhy(t *testing.T) {
+	// An empty folder: no file to test Download with, so Upload can't be
+	// tested without writing either.
+	s := newAccessS3()
+	a := newAccessApp(t, s, nil)
+	a.step(tea.WindowSizeMsg{Width: 160, Height: 40})
+	a.app.buckets.loading = false
+	a.app.buckets.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
+	a.app.buckets.mode = bucketDetail
+	a.app.screen = screenBucketDetail
+	a.feed(a.step(browseLoadedMsg{bucket: "bucket-a", items: nil}))
+	a.app.buckets.detailTab = 2
+	body := a.body()
+	for _, want := range []string{noteNoFile[:20], noteNeedsWriting[:20]} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("Info panel missing %q:\n%s", want, body)
+		}
+	}
+	// Download denied: Delete can't be tested without writing.
+	s2 := newAccessS3()
+	s2.headErr = statusErr("HeadObject", 403, "Forbidden")
+	s2.deleteErr = deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject")
+	b := newAccessApp(t, s2, nil)
+	b.openBucket("bucket-a")
+	if v := b.app.access.View("bucket-a", "", capDelete); v.note != noteNeedsWriting {
+		t.Fatalf("Delete note = %q", v.note)
+	}
+}
+
+func TestNoScreenSaysNotCheckedYet(t *testing.T) {
+	for _, size := range [][2]int{{100, 30}, {160, 45}} {
+		for _, scene := range layoutScenes {
+			a := layoutApp(size[0], size[1])
+			scene.setup(&a)
+			if view := a.View(); strings.Contains(strings.ToLower(view), "not checked yet") {
+				t.Fatalf("%s at %dx%d says \"not checked yet\"", scene.name, size[0], size[1])
+			}
+		}
+	}
+}
+
+func TestCheckerRunsAtMostFourAtOnce(t *testing.T) {
+	c := newChecker()
+	var running, peak atomic.Int32
+	release := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < 10; i++ {
+		cmd := c.run(func(context.Context) tea.Msg {
+			n := running.Add(1)
+			for {
+				p := peak.Load()
+				if n <= p || peak.CompareAndSwap(p, n) {
+					break
+				}
+			}
+			<-release
+			running.Add(-1)
+			return probeResultMsg{}
+		})
+		wg.Add(1)
+		go func() { defer wg.Done(); cmd() }()
+	}
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	if p := peak.Load(); p != checkConcurrency || checkConcurrency != 4 {
+		t.Fatalf("peak concurrency = %d, want 4", p)
+	}
+}
+
+func TestProfileSwitchCancelsWaitingChecks(t *testing.T) {
+	c := newChecker()
+	block := make(chan struct{})
+	for i := 0; i < checkConcurrency; i++ {
+		go c.run(func(context.Context) tea.Msg { <-block; return nil })()
+	}
+	time.Sleep(20 * time.Millisecond)
+	ran := false
+	waiting := c.run(func(context.Context) tea.Msg { ran = true; return probeResultMsg{} })
+	done := make(chan tea.Msg)
+	go func() { done <- waiting() }()
+	c.stop()
+	select {
+	case msg := <-done:
+		if msg != nil || ran {
+			t.Fatal("a cancelled check still ran or answered")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("a waiting check did not stop")
+	}
+	close(block)
+
+	// An answer from the old session is dropped by the session stamp.
+	s := newAccessS3()
+	a := newAccessApp(t, s, nil)
+	old := a.app.session
+	a.app.session++
+	a.step(sessionMsg{session: old, msg: listCheckMsg{bucket: "b", outcome: probeOutcome{ran: true, allowed: true, known: true}}})
+	if st, _, _ := a.app.access.State("b", "", capListFiles); st != stateUnknown {
+		t.Fatal("an old session's check reached the new record")
+	}
+}

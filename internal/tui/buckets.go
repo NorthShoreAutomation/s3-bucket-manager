@@ -87,6 +87,8 @@ type bucketsModel struct {
 	userRequests         *atomic.Uint64
 	metadataRequests     *atomic.Uint64
 	access               *sessionAccess // shared with App; written only in Update
+	checks               *checker       // eager checks of this session
+	focusRequests        *atomic.Uint64 // the latest folder-focus pause
 	parentPositions      map[string]browsePosition
 	pendingBrowseKey     string
 	pendingDelete        []awsClient.BrowseItem
@@ -234,6 +236,8 @@ func newBucketsModel(client *awsClient.Client) bucketsModel {
 		userRequests:     &atomic.Uint64{},
 		metadataRequests: &atomic.Uint64{},
 		access:           newSessionAccess(),
+		checks:           newChecker(),
+		focusRequests:    &atomic.Uint64{},
 		knownRegions:     map[string]string{},
 		regionRequested:  map[string]bool{},
 		openInput:        oi,
@@ -523,8 +527,8 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		if m.cursor >= len(m.items) {
 			m.cursor = max(0, len(m.items)-1)
 		}
-		// Kick off background stats fetch (CloudWatch) - list renders immediately
-		return m, m.loadBucketStatsCmd()
+		// Kick off background stats fetch (CloudWatch) and list checks - list renders immediately
+		return m, tea.Batch(m.loadBucketStatsCmd(), m.checkBucketList())
 
 	case bucketDeleteCompleteMsg:
 		m.loading = true
@@ -708,7 +712,13 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 
 	case bucketRegionMsg:
 		m.setRegion(msg.name, msg.region)
+		if bucket, _ := m.openScope(); bucket == "" {
+			return m, m.checkBucketList()
+		}
 		return m, nil
+
+	case folderFocusMsg:
+		return m, m.focusCheck(msg)
 
 	case bucketOpenResolvedMsg:
 		return m.openResolved(msg)
@@ -1708,6 +1718,7 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		rows := m.browseVisibleRows()
 		cursor, _ := listMove(msg.String(), m.browseCursor, len(m.browseItems), rows, true)
 		m.browseCursor, m.browseOffset = viewportBounds(cursor, m.browseOffset, len(m.browseItems), rows)
+		return m, m.scheduleFocusCheck()
 	case "enter", "right", "l":
 		if m.browseCursor >= 0 && m.browseCursor < len(m.browseItems) && m.browseItems[m.browseCursor].IsFolder {
 			if m.parentPositions == nil {

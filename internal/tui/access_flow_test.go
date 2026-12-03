@@ -44,6 +44,7 @@ type accessS3 struct {
 	putInputs       []*s3.PutObjectInput
 	regions         map[string]string
 	listings        int
+	listInputs      []*s3.ListObjectsV2Input
 	locationLookups int
 }
 
@@ -77,6 +78,7 @@ func (s *accessS3) ListObjectsV2(_ context.Context, in *s3.ListObjectsV2Input, _
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.listings++
+	s.listInputs = append(s.listInputs, in)
 	if err := s.listErr[sdkaws.ToString(in.Bucket)]; err != nil {
 		return nil, err
 	}
@@ -436,7 +438,6 @@ func TestOwnPolicyFeedsHeaderAndDetails(t *testing.T) {
 		"Upload                 allowed (policy: Read + Write)",
 		"Delete                 allowed (probe,",
 		"Change public access   not permitted (bucket policy not readable)",
-		`"Not checked yet" means s3m learns it the first time you try.`,
 	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("Details missing %q:\n%s", want, view)

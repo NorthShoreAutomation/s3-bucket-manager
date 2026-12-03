@@ -390,6 +390,7 @@ const (
 	dotUnknown dotState = iota
 	dotGood             // allowed, or blocked and safe
 	dotBad              // denied, or public
+	dotPending          // a check is on its way: no dot, the text says so
 )
 
 // stateDot is the indicator for a state. Text labels always accompany it,
@@ -400,6 +401,8 @@ func stateDot(s dotState) string {
 		return dotGoodStyle.Render("●")
 	case dotBad:
 		return dotBadStyle.Render("●")
+	case dotPending:
+		return " "
 	default:
 		return dimStyle.Render("○")
 	}

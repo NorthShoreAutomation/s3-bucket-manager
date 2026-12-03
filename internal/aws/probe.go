@@ -200,3 +200,45 @@ func ProbeKey(prefix string) (string, error) {
 	}
 	return prefix + ".s3m-probe-" + hex.EncodeToString(b[:]), nil
 }
+
+// CheckList checks s3:ListBucket in bucket under prefix with one
+// ListObjectsV2 request of at most maxKeys keys (URL-encoded, with "/" as the
+// delimiter). It also returns the first file listed, which the Download probe
+// can use. It is read-only, and like the probes it sends nothing while probes
+// are disabled.
+func (c *Client) CheckList(ctx context.Context, bucket, prefix, region string, maxKeys int32) (allowed, known bool, file string, err error) {
+	if !c.ProbesEnabled() {
+		return false, false, "", ErrProbesDisabled
+	}
+	out, err := c.listObjectsV2(ctx, &s3.ListObjectsV2Input{
+		Bucket:    aws.String(bucket),
+		Prefix:    aws.String(prefix),
+		Delimiter: aws.String("/"),
+		MaxKeys:   aws.Int32(maxKeys),
+	}, probeOptions(region))
+	if err != nil {
+		if Explain(err).Kind == KindDenied {
+			return false, true, "", nil
+		}
+		return false, false, "", err
+	}
+	for _, obj := range out.Contents {
+		if key := aws.ToString(obj.Key); key != "" && key != prefix {
+			return true, true, key, nil
+		}
+	}
+	return true, true, "", nil
+}
+
+// CheckListBuckets checks s3:ListAllMyBuckets with one ListBuckets request
+// for at most one bucket. It is read-only.
+func (c *Client) CheckListBuckets(ctx context.Context) (allowed, known bool, err error) {
+	_, err = c.S3.ListBuckets(ctx, &s3.ListBucketsInput{MaxBuckets: aws.Int32(1)}, func(o *s3.Options) { o.Retryer = aws.NopRetryer{} })
+	if err == nil {
+		return true, true, nil
+	}
+	if Explain(err).Kind == KindDenied {
+		return false, true, nil
+	}
+	return false, false, err
+}

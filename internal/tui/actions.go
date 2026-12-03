@@ -36,7 +36,7 @@ var screenNames = map[screenID]string{
 // model, so the panel and the keyboard always do the same thing.
 //
 // need is the capability the action uses, or capNone. The session access
-// record decides whether it is available, not checked yet or not permitted.
+// record decides whether it is available, unknown or not permitted.
 type action struct {
 	key     string // key as shown
 	press   string // key replayed when run, in tea.KeyMsg.String() form
@@ -162,8 +162,9 @@ type commandsPanel struct {
 // actionStatus is an action's state in the current scope, with where a
 // denial was learned.
 type actionStatus struct {
-	state  accessState
-	reason string
+	state    accessState
+	reason   string
+	checking bool // a check is on its way
 }
 
 // statusOf looks up the capability an action needs. Actions that need none
@@ -172,8 +173,11 @@ func statusOf(access *sessionAccess, bucket, prefix string, a action) actionStat
 	if a.need == capNone {
 		return actionStatus{state: stateAllowed}
 	}
-	e := access.Lookup(bucket, prefix, a.need)
-	return actionStatus{state: e.state, reason: clean(e.describe())}
+	v := access.View(bucket, prefix, a.need)
+	if v.checking {
+		return actionStatus{state: stateUnknown, checking: true}
+	}
+	return actionStatus{state: v.entry.state, reason: clean(v.entry.describe())}
 }
 
 // notPermittedText is the status line for a denied action.
@@ -186,7 +190,7 @@ func notPermittedText(a action, st actionStatus) string {
 }
 
 // permittedHints drops the hints whose action on screen s is known denied
-// in bucket/prefix. Allowed and not-checked actions stay, in their order.
+// in bucket/prefix. Allowed and unknown actions stay, in their order.
 func permittedHints(hints []keyHint, s screenID, access *sessionAccess, bucket, prefix string) []keyHint {
 	out := make([]keyHint, 0, len(hints))
 	for _, h := range hints {
@@ -287,7 +291,7 @@ func (c *commandsPanel) update(msg tea.KeyMsg) (run *action, open bool, denied s
 }
 
 // render draws the panel centred over base. Available rows are plain; a
-// not-checked row carries a dim note; a not-permitted row is dim with a red
+// row whose access is unknown carries a dim note; a not-permitted row is dim with a red
 // dot and the reason.
 func (c commandsPanel) render(base string, width, height int) string {
 	keyWidth, labelWidth := 0, 0
@@ -314,7 +318,10 @@ func (c commandsPanel) render(base string, width, height int) string {
 		note := ""
 		switch st.state {
 		case stateUnknown:
-			note = "not checked yet"
+			note = "unknown"
+			if st.checking {
+				note = "checking…"
+			}
 		case stateDenied:
 			note = "not permitted"
 			if st.reason != "" {
