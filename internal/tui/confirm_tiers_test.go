@@ -117,6 +117,26 @@ func TestDeletingAFolderOrSelectionNeedsItsName(t *testing.T) {
 	}
 }
 
+// One selected item reads "delete 1 item", in the prompt and in what must
+// be typed. Review: #101 comment 4785344383.
+func TestDeletingOneSelectedItemUsesTheSingular(t *testing.T) {
+	s := filesModel("a.txt")
+	s.browseSelected = map[string]bool{"docs/a.txt": true}
+	s, _ = s.update(key("x"))
+	view := ansi.Strip(s.view())
+	if s.mode != bucketDetailDeleteSelection || !strings.Contains(view, "Type delete 1 item to confirm:") {
+		t.Fatalf("selection dialog:\n%s", view)
+	}
+	s.confirmField.input.SetValue("delete 1 items")
+	if _, cmd := s.update(key("enter")); cmd != nil {
+		t.Fatal("delete 1 items deleted the selection")
+	}
+	s.confirmField.input.SetValue("delete 1 item")
+	if _, cmd := s.update(key("enter")); cmd == nil {
+		t.Fatal("delete 1 item did not delete")
+	}
+}
+
 func TestDeletingABucketNeedsItsName(t *testing.T) {
 	m := newBucketsModel(&awsClient.Client{})
 	m.loading = false

@@ -567,7 +567,7 @@ func (m bucketsModel) confirmSpec() confirmSpec {
 		if n == 0 {
 			n = len(m.browseSelected)
 		}
-		return confirmSpec{tier: confirm.TypeName, title: "Delete selection", action: "Delete", want: fmt.Sprintf("delete %d items", n), lines: []string{
+		return confirmSpec{tier: confirm.TypeName, title: "Delete selection", action: "Delete", want: "delete " + plural(n, "item"), lines: []string{
 			clean(m.confirmAction),
 			"In:",
 			"  " + clean("s3://"+bucket+"/"+m.browsePrefix),
