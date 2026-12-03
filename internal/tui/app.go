@@ -210,18 +210,18 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg, ok := msg.(usersResultMsg); ok && msg.kind == resultPermission && msg.err == nil {
 			cmd = tea.Batch(cmd, a.buckets.reloadBucketUsers())
 		}
-	default:
-		if k, ok := msg.(tea.KeyMsg); ok && a.updateDetails(k) {
-			break
-		}
-		if a.usersScreen() {
-			if k, ok := msg.(tea.KeyMsg); ok && a.users.leavesOn(k) {
-				a.screen = screenBuckets
-				return a, nil
-			}
-			a.users, cmd = a.users.update(msg)
-		} else {
-			a.buckets, cmd = a.buckets.update(msg)
+	case toScreen:
+		// The screen's error details first, then the screen.
+		k := msg.(tea.KeyMsg)
+		switch {
+		case a.updateDetails(k):
+		case a.usersScreen() && a.users.leavesOn(k):
+			a.screen = screenBuckets
+			return a, nil
+		case a.usersScreen():
+			a.users, cmd = a.users.update(k)
+		default:
+			a.buckets, cmd = a.buckets.update(k)
 		}
 	}
 	if a.quitAfterCancel && !a.operationActive() {
@@ -238,28 +238,29 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 type target int
 
 const (
-	toScreen   target = iota // the visible screen
+	toScreen   target = iota // the visible screen: keys
 	toBuckets                // the bucket screens, whatever is showing
 	toUsers                  // the users screens
 	toProfiles               // the profile dialog
 	toApp                    // App itself: the access record
 )
 
-// route is where msg goes.
+// route is where msg goes. Keys go to the visible screen and users
+// results to the users screens. Everything else is the bucket screens',
+// whatever is showing: their results, and the spinner ticks, cursor
+// blinks and progress frames of their popups.
 func (a App) route(msg tea.Msg) target {
 	switch msg.(type) {
+	case tea.KeyMsg:
+		return toScreen
+	case usersResultMsg:
+		return toUsers
 	case profilesLoadedMsg, profileIdentityMsg, profileSwitchedMsg:
 		return toProfiles
 	case ownAccessMsg, probeResultMsg, listCheckMsg:
 		return toApp
-	case recentLoadedMsg, bucketRegionMsg, bucketOpenResolvedMsg, folderFocusMsg, filterPauseMsg:
-		return toBuckets
-	case bucketDeleteCompleteMsg, bucketsLoadedMsg, bucketStatsMsg, deleteProgressMsg, prefixesLoadedMsg, browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg, downloadDoneMsg, uploadDoneMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg, directBucketMetadataLoadedMsg, bucketErrorMsg, operationDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, sharePreparedMsg, shareGeneratedMsg, shareClosedMsg, transferTickMsg, transferCheckedMsg:
-		return toBuckets
-	case usersResultMsg:
-		return toUsers
 	}
-	return toScreen
+	return toBuckets
 }
 
 // updateDetails gives k to the screen's open error details, or opens them

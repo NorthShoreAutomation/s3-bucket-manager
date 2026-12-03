@@ -8,7 +8,8 @@ import (
 )
 
 // Every message goes to the same model whichever screen shows, except
-// keys, which go to the visible screen.
+// keys, which go to the visible screen. Messages from outside s3m, such as
+// spinner ticks, go to the bucket screens, which own every spinner.
 func TestMessageRouting(t *testing.T) {
 	buckets := []tea.Msg{
 		recentLoadedMsg{}, bucketRegionMsg{}, bucketOpenResolvedMsg{}, folderFocusMsg{}, filterPauseMsg{},
@@ -31,7 +32,7 @@ func TestMessageRouting(t *testing.T) {
 		{ownAccessMsg{}, toApp},
 		{probeResultMsg{}, toApp},
 		{listCheckMsg{}, toApp},
-		{spinner.TickMsg{}, toScreen},
+		{spinner.TickMsg{}, toBuckets},
 	}
 	for _, msg := range buckets {
 		cases = append(cases, struct {
@@ -46,5 +47,16 @@ func TestMessageRouting(t *testing.T) {
 				t.Errorf("screen %d: %T goes to %d, want %d", s, c.msg, got, c.want)
 			}
 		}
+	}
+}
+
+// The bucket spinner keeps turning while the users screen shows, so it is
+// still turning on the way back.
+func TestBucketSpinnerTicksBehindTheUsersScreen(t *testing.T) {
+	a := layoutApp(100, 30)
+	usersListScene(&a)
+	a.buckets.loading = true
+	if cmd := step(&a, a.buckets.spinner.Tick()); cmd == nil {
+		t.Fatal("the tick was dropped: the spinner stops")
 	}
 }
