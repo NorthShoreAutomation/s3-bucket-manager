@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -244,7 +245,7 @@ func TestBrowseViewMarksSelectedRows(t *testing.T) {
 	}
 
 	view := m.viewDetail()
-	if !strings.Contains(view, "● file.txt") {
+	if !strings.Contains(ansi.Strip(view), "▸ ✓ file.txt") {
 		t.Fatalf("expected selected-row marker in browse view, got %q", view)
 	}
 }

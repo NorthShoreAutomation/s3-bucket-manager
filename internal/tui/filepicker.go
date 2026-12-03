@@ -76,7 +76,7 @@ func (fp filePickerModel) applyFilter() filePickerModel {
 	return fp
 }
 func (fp filePickerModel) visibleRows() int {
-	rows := fp.height - 9
+	rows := fp.height - 10 // chrome, column header and its rule
 	if rows < 1 {
 		rows = 1
 	}
@@ -200,7 +200,7 @@ func (fp filePickerModel) view(detailWidth int) string {
 		}
 	}
 	nameWidth := max(4, width-18)
-	s += tableHeaderStyle.Render(pad("NAME", nameWidth)+"  "+padRight("SIZE", 10)) + "\n"
+	s += strings.Join(tableHeader(pad("NAME", nameWidth)+"  "+padRight("SIZE", 10), width), "\n") + "\n"
 	end := min(len(fp.items), fp.offset+fp.visibleRows())
 	for i := fp.offset; i < end; i++ {
 		item := fp.items[i]

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
@@ -176,7 +177,7 @@ func (m bucketsModel) listHints() []keyHint {
 // visibleRows returns how many bucket rows fit in the list panel.
 func (m bucketsModel) visibleRows() int {
 	_, height := m.size()
-	rows := height - 3 // borders and column header
+	rows := height - 4 // borders, column header and its rule
 	if m.listDenied {
 		rows-- // source note
 	}
@@ -236,9 +237,9 @@ func (m bucketsModel) listPanel(width int) panel {
 	if showAccess {
 		header += "  ACCESS"
 	}
-	p.lines = []string{dimStyle.Render(header)}
+	p.lines = tableHeader(header, inner)
 	if m.listDenied {
-		p.lines = []string{dimStyle.Render(truncate(clean(m.listNote), inner)), dimStyle.Render(header)}
+		p.lines = append([]string{dimStyle.Render(truncate(clean(m.listNote), inner))}, p.lines...)
 	}
 	rows := m.visibleRows()
 	cursor, offset := viewportBounds(m.cursor, m.offset, len(m.items), rows)
@@ -566,7 +567,8 @@ func (m bucketsModel) filesHints() []keyHint {
 // browseVisibleRows returns how many file rows fit in the Files panel.
 func (m bucketsModel) browseVisibleRows() int {
 	_, height := m.size()
-	rows := height - 5 // borders, path, blank line, column header
+	// Borders, the location head, the column header and its rule.
+	rows := height - 2 - len(m.locationHead("", "", 1)) - 2
 	if notice := m.statusNotice(m.filesWidth()); len(notice) > 0 {
 		rows -= len(notice)
 	} else if m.filesStatus() != "" {
@@ -575,28 +577,74 @@ func (m bucketsModel) browseVisibleRows() int {
 	return max(1, rows)
 }
 
-// breadcrumb renders s3://bucket/a/b/ with earlier segments dim and the
-// current folder bold.
-func (m bucketsModel) breadcrumb(bucket string, width int) string {
-	plain := clean("s3://" + bucket + "/" + m.browsePrefix)
-	if ansi.StringWidth(plain) > width {
-		return dimStyle.Render(middleTruncate(plain, width))
+// gutterWidth is the Files row gutter: a cursor column ("▸ ") and a mark
+// column ("✓ "). Headers, the location line and names start after it.
+const gutterWidth = 4
+
+// locationHead is the top of a bucket panel: a padding row, the s3:// path
+// indented to the NAME column, and a blank row. Below height 16 the padding
+// row goes first, then (below 12) the blank row; never the path.
+func (m bucketsModel) locationHead(bucket, prefix string, inner int) []string {
+	_, height := m.size()
+	path := strings.Repeat(" ", gutterWidth) + m.locationLine(bucket, prefix, max(1, inner-gutterWidth))
+	switch {
+	case height < 12:
+		return []string{path}
+	case height < 16:
+		return []string{path, ""}
 	}
-	segments := append([]string{"s3://" + bucket}, strings.Split(strings.TrimSuffix(m.browsePrefix, "/"), "/")...)
-	for i := range segments {
-		segments[i] = clean(segments[i])
+	return []string{"", path, ""}
+}
+
+// locationLine is s3://bucket/a/b in at most width columns: "s3://" and the
+// separators dim, the bucket and parents normal, the last segment bold
+// accent, with no trailing slash. A long path is shortened in the middle,
+// keeping s3://bucket and as many trailing segments as fit. Segments are
+// sanitised.
+func (m bucketsModel) locationLine(bucket, prefix string, width int) string {
+	segments := []string{clean(bucket)}
+	if trimmed := strings.TrimSuffix(prefix, "/"); trimmed != "" {
+		for _, part := range strings.Split(trimmed, "/") {
+			segments = append(segments, clean(part))
+		}
 	}
-	if m.browsePrefix == "" {
-		segments = segments[:1]
+	plainWidth := func(segs []string) int { return ansi.StringWidth("s3://" + strings.Join(segs, "/")) }
+	shown := segments
+	if plainWidth(segments) > width && len(segments) > 1 {
+		shown = nil
+		for keep := len(segments) - 2; keep >= 1; keep-- {
+			try := append([]string{segments[0], "…"}, segments[len(segments)-keep:]...)
+			if plainWidth(try) <= width {
+				shown = try
+				break
+			}
+		}
+		if shown == nil {
+			last := segments[len(segments)-1]
+			room := width - plainWidth([]string{segments[0], "…", ""})
+			if room < 4 {
+				return dimStyle.Render(middleTruncate("s3://"+strings.Join(segments, "/"), width))
+			}
+			shown = []string{segments[0], "…", middleTruncate(last, room)}
+		}
+	}
+	if plainWidth(shown) > width {
+		return dimStyle.Render(middleTruncate("s3://"+strings.Join(shown, "/"), width))
 	}
 	var b strings.Builder
-	for i, segment := range segments {
-		if i == len(segments)-1 {
-			b.WriteString(strongStyle.Render(segment))
-		} else {
-			b.WriteString(dimStyle.Render(segment))
+	b.WriteString(dimStyle.Render("s3://"))
+	for i, segment := range shown {
+		if i > 0 {
+			b.WriteString(dimStyle.Render("/"))
 		}
-		b.WriteString(dimStyle.Render("/"))
+		switch {
+		case i == len(shown)-1:
+			b.WriteString(locationLastStyle.Render(segment))
+		case segment == "…":
+			b.WriteString(dimStyle.Render(segment))
+		default:
+			b.WriteString(segment)
+		}
 	}
 	return b.String()
 }
@@ -613,7 +661,7 @@ func newFileColumns(inner int, items []awsClient.BrowseItem) fileColumns {
 	if inner < 56 {
 		c.modified = 0
 	}
-	room := inner - 2 - 2 - c.size
+	room := inner - gutterWidth - 2 - c.size
 	if c.modified > 0 {
 		room -= 2 + c.modified
 	}
@@ -626,7 +674,7 @@ func newFileColumns(inner int, items []awsClient.BrowseItem) fileColumns {
 }
 
 func (c fileColumns) header() string {
-	line := "  " + pad("NAME", c.name) + "  " + padRight("SIZE", c.size)
+	line := strings.Repeat(" ", gutterWidth) + pad("NAME", c.name) + "  " + padRight("SIZE", c.size)
 	if c.modified > 0 {
 		line += "  " + pad("MODIFIED", c.modified)
 	}
@@ -647,37 +695,58 @@ func fileModifiedText(item awsClient.BrowseItem) string {
 	return item.LastModified.Local().Format("2006-01-02 15:04")
 }
 
-// row renders one file row. The cursor row is plain text on the highlight.
-func (c fileColumns) row(item awsClient.BrowseItem, inner int, cursor, selected bool) string {
+// row renders one file row behind the gutter: "▸ " on the cursor row, then
+// "✓ " when the row is marked with Space. The cursor row is plain text on
+// the highlight; a marked row is tinted across the inner width with its name
+// in bold accent. SIZE and MODIFIED start at the same column on every row.
+func (c fileColumns) row(item awsClient.BrowseItem, inner int, cursor, marked bool) string {
 	name := middleTruncate(itemLabel(item), c.name)
 	size := fileSizeText(item)
 	modified := fileModifiedText(item)
+	mark := "  "
+	if marked {
+		mark = "✓ "
+	}
 	if cursor {
-		gutter := "▸ "
-		if selected {
-			gutter = "● "
-		}
-		line := gutter + pad(name, c.name) + "  " + padRight(size, c.size)
+		line := "▸ " + mark + pad(name, c.name) + "  " + padRight(size, c.size)
 		if c.modified > 0 {
 			line += "  " + pad(modified, c.modified)
 		}
 		return rowSelectedStyle.Render(pad(line, inner))
 	}
-	gutter := "  "
-	if selected {
-		gutter = accentStyle.Render("●") + " "
+	// Each piece carries the row's background, so a reset inside the row
+	// does not end the tint.
+	style := func(s lipgloss.Style) lipgloss.Style { return s }
+	if marked {
+		style = func(s lipgloss.Style) lipgloss.Style { return s.Inherit(markedRowStyle) }
 	}
-	styledName := pad(name, c.name)
-	if item.IsFolder {
-		styledName = folderStyle.Render(name) + strings.Repeat(" ", max(0, c.name-ansi.StringWidth(name)))
+	plain := style(lipgloss.NewStyle())
+	nameStyle := lipgloss.NewStyle()
+	switch {
+	case marked:
+		nameStyle = markedNameStyle
+	case item.IsFolder:
+		nameStyle = folderStyle
 	}
-	styledSize := dimStyle.Render(size)
+	gutter := plain.Render("  ")
+	if marked {
+		gutter += style(accentStyle).Render("✓") + plain.Render(" ")
+	} else {
+		gutter += plain.Render("  ")
+	}
+	line := gutter + style(nameStyle).Render(name) + plain.Render(strings.Repeat(" ", max(0, c.name-ansi.StringWidth(name)))+"  "+strings.Repeat(" ", max(0, c.size-ansi.StringWidth(size))))
 	if number, unit, ok := strings.Cut(size, " "); ok {
-		styledSize = number + " " + dimStyle.Render(unit)
+		line += plain.Render(number+" ") + style(dimStyle).Render(unit)
+	} else {
+		line += style(dimStyle).Render(size)
 	}
-	line := gutter + styledName + "  " + strings.Repeat(" ", max(0, c.size-ansi.StringWidth(size))) + styledSize
+	used := gutterWidth + c.name + 2 + max(c.size, ansi.StringWidth(size))
 	if c.modified > 0 {
-		line += "  " + dimStyle.Render(modified)
+		line += plain.Render("  ") + style(dimStyle).Render(modified)
+		used += 2 + ansi.StringWidth(modified)
+	}
+	if marked && used < inner {
+		line += plain.Render(strings.Repeat(" ", inner-used))
 	}
 	return line
 }
@@ -686,19 +755,23 @@ func (m bucketsModel) filesPanel(width int) panel {
 	b := m.items[m.cursor]
 	inner := innerWidth(width)
 	p := panel{tabs: detailTabs, active: 0, hints: permittedHints(m.filesHints(), screenIDFiles, m.access, b.name, m.browsePrefix), keepLast: true, status: m.filesStatus(), notice: m.statusNotice(width)}
+	head := m.locationHead(b.name, m.browsePrefix, inner)
 	if m.loading {
-		p.lines = []string{m.breadcrumb(b.name, inner), "", m.spinner.View() + " Loading..."}
+		p.lines = append(head, m.spinner.View()+" Loading...")
 		return p
 	}
 	p.right = plural(len(m.browseItems), "item")
 	if n := len(m.browseSelected); n > 0 {
 		p.right = fmt.Sprintf("%d selected · %s", n, p.right)
+		if !m.filterActive {
+			p.hints = []keyHint{{"", fmt.Sprintf("%d selected", n)}, {"x", "delete selected"}, {"Esc", "clear"}}
+		}
 	}
 	cols := newFileColumns(inner, m.browseItems)
-	p.lines = []string{m.breadcrumb(b.name, inner), "", dimStyle.Render(cols.header())}
+	p.lines = append(head, tableHeader(cols.header(), inner)...)
 	if len(m.browseItems) == 0 {
 		// No table header over an empty or unlisted folder.
-		p.lines = p.lines[:2]
+		p.lines = head
 		if err := m.errorFor("browse"); isDenial(err) && m.filterScope == "" {
 			notice := denialLines(err, "")
 			notice[len(notice)-1] += "   " + m.detailsKey() + ": Details"
@@ -1011,8 +1084,9 @@ func (m bucketsModel) accessPanel(width int) panel {
 	inner := innerWidth(width)
 	p := panel{tabs: detailTabs, active: 1, hints: m.accessHints(), keepLast: true, status: m.statusText(), notice: m.statusNotice(width)}
 	lines, cursorLine := m.accessLines(inner)
+	head := m.locationHead(m.currentBucketName(), "", inner)
 	_, height := m.size()
-	rows := height - 2
+	rows := height - 2 - len(head)
 	if p.status != "" {
 		rows--
 	}
@@ -1020,7 +1094,7 @@ func (m bucketsModel) accessPanel(width int) panel {
 	if cursorLine >= rows {
 		start = cursorLine - rows + 1
 	}
-	p.lines = lines[start:]
+	p.lines = append(head, lines[start:]...)
 	return p
 }
 
@@ -1164,13 +1238,14 @@ func (m bucketsModel) detailsPanel(width int) panel {
 	inner := innerWidth(width)
 	p := panel{tabs: detailTabs, active: 2, hints: []keyHint{{"Tab", "files"}, {"r", "refresh"}, {"Esc", "back"}, {"?", "commands"}}, keepLast: true, status: m.statusText(), notice: m.statusNotice(width)}
 	lines := m.detailsLines(inner)
+	head := m.locationHead(m.currentBucketName(), "", inner)
 	_, height := m.size()
-	rows := max(1, height-2)
+	rows := max(1, height-2-len(head))
 	if p.status != "" {
 		rows--
 	}
 	offset := max(0, min(m.dialogOffset, max(0, len(lines)-rows)))
-	p.lines = lines[offset:]
+	p.lines = append(head, lines[offset:]...)
 	return p
 }
 

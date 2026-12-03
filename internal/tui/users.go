@@ -1381,7 +1381,7 @@ func (m usersModel) view() string {
 // rows is how many list rows fit: borders, filter, column header and status.
 func (m usersModel) rows() int {
 	_, height := m.size()
-	return max(1, height-5)
+	return max(1, height-6) // borders, title rows, header and its rule
 }
 
 func (m usersModel) viewList() string {
@@ -1427,7 +1427,7 @@ func (m usersModel) viewList() string {
 		nameWidth = max(nameWidth, ansi.StringWidth(m.items[i].label())+2)
 	}
 	nameWidth = max(10, min(nameWidth, inner-2-2-7-2-10))
-	p.lines = append(p.lines, dimStyle.Render("  "+pad("USERNAME", nameWidth)+"  "+pad("KEYS", 7)+"  CREATED"))
+	p.lines = append(p.lines, tableHeader("  "+pad("USERNAME", nameWidth)+"  "+pad("KEYS", 7)+"  CREATED", inner)...)
 	start, end := userBounds(m.cursor, m.offset, len(indices), m.rows())
 	for row := start; row < end; row++ {
 		u := m.items[indices[row]]
@@ -1485,7 +1485,7 @@ func (m usersModel) viewDetail() string {
 		nameWidth = max(nameWidth, ansi.StringWidth(clean(m.detailAccess[i].Bucket))+2)
 	}
 	nameWidth = max(10, min(nameWidth, inner-2-2-26))
-	p.lines = append(p.lines, dimStyle.Render("  "+pad("BUCKET", nameWidth)+"  PERMISSION"))
+	p.lines = append(p.lines, tableHeader("  "+pad("BUCKET", nameWidth)+"  PERMISSION", inner)...)
 	start, end := userBounds(m.detailCursor, m.detailOffset, len(indices), m.rows())
 	for row := start; row < end; row++ {
 		a := m.detailAccess[indices[row]]
@@ -1632,7 +1632,7 @@ func (m usersModel) viewKeys() string {
 	}
 	p.right = plural(len(m.keys), "key")
 	idWidth := max(12, min(24, inner-2-2-10-2-10))
-	p.lines = []string{dimStyle.Render("  " + pad("KEY ID", idWidth) + "  " + pad("STATUS", 10) + "  CREATED")}
+	p.lines = tableHeader("  "+pad("KEY ID", idWidth)+"  "+pad("STATUS", 10)+"  CREATED", inner)
 	start, end := userBounds(m.keyCursor, m.keyOffset, len(m.keys), m.rows())
 	for row := start; row < end; row++ {
 		key := m.keys[row]

@@ -154,6 +154,14 @@ func (p panel) bottomBorder(width int) string {
 	return borderStyle.Render("╰─") + middle + borderStyle.Render(strings.Repeat("─", fill)+"─╯")
 }
 
+// tableHeader is a table's header line, bold, and a thin dim rule under it
+// from the header's indent to the inner width less the same indent.
+func tableHeader(cells string, inner int) []string {
+	indent := len(cells) - len(strings.TrimLeft(cells, " "))
+	rule := strings.Repeat(" ", indent) + dimStyle.Render(strings.Repeat("─", max(1, inner-2*indent)))
+	return []string{tableHeaderTextStyle.Render(cells), rule}
+}
+
 func hintWidth(h keyHint) int { return ansi.StringWidth(h.key) + ansi.StringWidth(h.label) + 3 }
 
 // fitHints keeps hints in priority order while they fit in avail columns.
@@ -192,6 +200,10 @@ func fitHints(hints []keyHint, avail int, keepLast bool) []keyHint {
 func renderHints(hints []keyHint) string {
 	parts := make([]string, len(hints))
 	for i, h := range hints {
+		if h.key == "" {
+			parts[i] = " " + helpStyle.Render(h.label) + " "
+			continue
+		}
 		parts[i] = " " + accentStyle.Render(h.key) + " " + helpStyle.Render(h.label) + " "
 	}
 	return strings.Join(parts, borderStyle.Render("─"))

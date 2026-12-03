@@ -67,6 +67,12 @@ var layoutScenes = []layoutScene{
 		a.buckets.browseItems = nil
 		a.buckets.setError("browse", deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket"))
 	}},
+	{"files-marked", func(a *App) {
+		a.buckets.browseSelected = map[string]bool{"clients/acme/archive/": true, "clients/acme/2026-11-2_ACM_v1.zip": true, "clients/acme/notes.txt": true}
+	}},
+	{"files-deep-path", func(a *App) {
+		a.buckets.browsePrefix = "clients/acme/projects/2026/quarterly-reconciliation-exports/final-deliverables/2026/"
+	}},
 	{"file-panel", func(a *App) { step(a, tea.KeyMsg{Type: tea.KeyEnter}) }},
 	{"upload-chooser", func(a *App) { step(a, key("u")) }},
 	{"commands-files", func(a *App) { step(a, key("?")) }},
@@ -242,4 +248,21 @@ func populateRecord(a *App) {
 	a.access.ObserveSuccess(bucket, prefix, capDownload)
 	a.access.ObserveError(bucket, prefix, deniedWithIDs("S3", "PutObject", "s3:PutObject"))
 	a.access.ObserveError(bucket, prefix, deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
+}
+
+// The coloured renders, for reviewing styles: written only with
+// S3M_LAYOUT_RENDERS set.
+func TestLayoutANSIRenders(t *testing.T) {
+	dir := os.Getenv("S3M_LAYOUT_RENDERS")
+	if dir == "" {
+		t.Skip("S3M_LAYOUT_RENDERS not set")
+	}
+	forceColour(t)
+	for _, name := range []string{"files", "files-marked"} {
+		a := layoutApp(100, 30)
+		layoutSceneNamed(t, name).setup(&a)
+		if err := os.WriteFile(filepath.Join(dir, name+"-100x30.ansi"), []byte(a.View()+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

@@ -1673,6 +1673,11 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			m.cancelling = true
 			return m, nil
 		}
+		if msg.String() == "esc" && len(m.browseSelected) > 0 {
+			// Esc clears the selection before it leaves the folder.
+			m.browseSelected = nil
+			return m, nil
+		}
 		if m.browsePrefix == "" {
 			return m.leaveBucket()
 		}
