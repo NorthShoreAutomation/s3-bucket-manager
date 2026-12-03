@@ -164,7 +164,7 @@ func TestUserKeyReviewKeepsActionsVisibleAndScrolls(t *testing.T) {
 	m.width = 60
 	m.height = 12
 	view := m.view()
-	if !strings.Contains(view, "Enter: Create key") || len(strings.Split(view, "\n")) > 12 {
+	if !strings.Contains(view, "Enter create key") || len(strings.Split(view, "\n")) > 12 {
 		t.Fatal("compact key review must retain its action footer")
 	}
 	m, _ = m.update(key("pgdown"))

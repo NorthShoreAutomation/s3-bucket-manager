@@ -20,6 +20,10 @@ import (
 // keyHint is one "key label" pair in a panel's bottom border.
 type keyHint struct{ key, label string }
 
+// cancelWaitHints are the keys while a change runs that can only be asked
+// to stop.
+var cancelWaitHints = []keyHint{{"Esc/Ctrl+C", "cancel and wait"}}
+
 // panel describes one boxed panel.
 type panel struct {
 	tabs   []string // titles in the top border; tabs[active] is highlighted
@@ -33,8 +37,6 @@ type panel struct {
 	hints  []keyHint
 	// keepLast keeps the last hint when hints are dropped to fit.
 	keepLast bool
-	// footer is a plain hint text used when hints is empty.
-	footer string
 	// tone colours the border and title; popups use it, panels keep the
 	// default.
 	tone popupTone
@@ -190,8 +192,6 @@ func (p panel) bottomBorder(width int) string {
 	var middle string
 	if len(p.hints) > 0 {
 		middle = p.renderHints(fitHints(p.hints, avail, p.keepLast))
-	} else if p.footer != "" {
-		middle = " " + helpStyle.Render(truncate(p.footer, max(1, avail-2))) + " "
 	}
 	fill := max(0, width-4-ansi.StringWidth(middle))
 	return p.border().Render("╰─") + middle + p.border().Render(strings.Repeat("─", fill)+"─╯")
@@ -353,7 +353,6 @@ type popupFrame struct {
 	status   string
 	hints    []keyHint
 	keepLast bool
-	footer   string
 	// offset is the first body line shown when the body is taller than the
 	// popup; cursor, when not negative, is a body line kept in view.
 	offset, cursor int
@@ -444,7 +443,7 @@ func (f popupFrame) box(width, height int) string {
 		_, offset = viewportBounds(f.cursor, offset, len(lines), rows)
 	}
 	offset = max(0, min(offset, max(0, len(lines)-rows)))
-	p := panel{tabs: []string{f.titleText()}, lines: lines[offset:], status: f.status, hints: f.hints, keepLast: f.keepLast, footer: f.footer, tone: f.tone}
+	p := panel{tabs: []string{f.titleText()}, lines: lines[offset:], status: f.status, hints: f.hints, keepLast: f.keepLast, tone: f.tone}
 	if len(lines) > rows {
 		p.right = fmt.Sprintf("%d–%d of %d", offset+1, min(len(lines), offset+rows), len(lines))
 	}
@@ -471,16 +470,6 @@ func dialogSize(preferred int) popupSize {
 func dialogWidth(width, preferred int) int {
 	w, _ := popupDims(dialogSize(preferred), width, 24)
 	return w
-}
-
-// renderDialog draws p as a popup over base. The body is wrapped to the
-// popup width and scrolled by offset when it does not fit.
-func renderDialog(base string, p panel, body string, width, height, preferred, offset int) string {
-	title := ""
-	if len(p.tabs) > 0 {
-		title = p.tabs[0]
-	}
-	return popupFrame{title: title, size: dialogSize(preferred), tone: p.tone, body: body, status: p.status, hints: p.hints, keepLast: p.keepLast, footer: p.footer, offset: offset, cursor: -1, fit: true}.render(base, width, height)
 }
 
 // sgrSequence matches an SGR colour sequence.

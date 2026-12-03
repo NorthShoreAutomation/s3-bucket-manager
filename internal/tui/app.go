@@ -310,8 +310,8 @@ func (a App) render() string {
 	case a.popup != nil:
 		content = a.popup.render(content, width, bodyHeight)
 	case a.quitPrompt:
-		content = renderDialog(content, panel{tabs: []string{"Cancel task and quit?"}, footer: "y: Cancel and quit after completion  Any other key: Stay"},
-			"Completed changes will remain. Stay to continue monitoring.", width, bodyHeight, 60, 0)
+		content = popupFrame{title: "Cancel task and quit?", size: popupMedium, body: "Completed changes will remain. Stay to continue monitoring.",
+			hints: []keyHint{{"y", "cancel and quit after completion"}, {"any other key", "stay"}}, cursor: -1, fit: true}.render(content, width, bodyHeight)
 	case a.commands != nil:
 		content = a.commands.render(content, width, bodyHeight)
 	case a.profiles != nil:

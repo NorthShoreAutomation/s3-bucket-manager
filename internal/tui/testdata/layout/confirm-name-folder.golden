@@ -16,7 +16,7 @@ s3m dev                                                          demo-uploader �
 │             │                                                                      │             │
 │             │ Type archive to confirm:                                             │             │
 │             │ > archiv                                                             │             │
-│             ╰─ Enter: Delete folder  Esc: Cancel ──────────────────────────────────╯             │
+│             ╰─ Enter delete folder ─ Esc cancel ───────────────────────────────────╯             │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

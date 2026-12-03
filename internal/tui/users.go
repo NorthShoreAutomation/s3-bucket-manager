@@ -1350,12 +1350,11 @@ func (m usersModel) view() string {
 	case usersDetailReview, usersDetailConfirmRemove:
 		base := m
 		base.mode = usersDetail
-		spec := m.confirmSpec()
-		p := panel{tabs: []string{spec.title}, footer: spec.footer()}
+		f := m.confirmSpec().frame(m.confirmField, width, 64, m.dialogOffset, m.detailExtra())
 		if m.mutation.running {
-			p.footer = "Esc / Ctrl+C: Cancel and wait"
+			f.hints = cancelWaitHints
 		}
-		return renderDialog(base.viewDetail(), p, spec.body(m.confirmField)+m.detailExtra(), width, height, 64, m.dialogOffset)
+		return f.render(base.viewDetail(), width, height)
 	case usersKeys:
 		return m.viewKeys()
 	case usersKeyReview, usersKeyDelete:
@@ -1575,7 +1574,7 @@ func (m usersModel) newUserFrame() popupFrame {
 			f.hints = []keyHint{{"Esc", "back"}}
 		}
 		if m.mutation.running {
-			f.hints = []keyHint{{"Esc", "cancel and wait"}}
+			f.hints = cancelWaitHints
 		}
 		f.lines = append(f.lines, notice()...)
 	}

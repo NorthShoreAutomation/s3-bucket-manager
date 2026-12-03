@@ -18,7 +18,7 @@ s3m dev                                               demo-uploader · 1 bucket 
 │             │                                                                      │             │
 │             │ Type 0002 to confirm:                                                │             │
 │             │ >                                                                    │             │
-│             ╰─ Enter: Delete key  Esc: Cancel ─────────────────────────────────────╯             │
+│             ╰─ Enter delete key ─ Esc cancel ──────────────────────────────────────╯             │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

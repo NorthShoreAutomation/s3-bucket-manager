@@ -16,7 +16,7 @@ s3m dev                                               demo-uploader · 1 bucket 
 │             │ 2. Update dependent applications.                                    │             │
 │             │ 3. Select the old key and explicitly deactivate it.                  │             │
 │             │ 4. Verify applications before deleting the old key.                  │             │
-│             ╰─ Enter: Create key  Esc: Cancel ─────────────────────────────────────╯             │
+│             ╰─ Enter create key ─ Esc cancel ──────────────────────────────────────╯             │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

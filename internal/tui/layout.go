@@ -1,10 +1,6 @@
 package tui
 
-import (
-	"strings"
-
-	"github.com/charmbracelet/x/ansi"
-)
+import "strings"
 
 // listState is a list's cursor and its first visible row. The offset is
 // sticky: the view scrolls only when the cursor leaves it.
@@ -60,30 +56,6 @@ func fitTerminal(content string, width, height int) string {
 		lines[i] = truncate(lines[i], width)
 	}
 	return strings.Join(lines, "\n")
-}
-
-// Wrap paragraphs using terminal columns, including wide glyphs and ANSI text.
-func wrapText(content string, width int) string {
-	return ansi.Hardwrap(content, max(1, width), true)
-}
-
-func renderPanel(title, body, footer string, width, height int) string {
-	return renderScrollablePanel(title, body, footer, width, height, 0)
-}
-
-// renderScrollablePanel draws a full-size boxed panel with title in the top
-// border and footer in the bottom border. The body wraps and scrolls.
-func renderScrollablePanel(title, body, footer string, width, height, offset int) string {
-	if width <= 0 {
-		width = 80
-	}
-	if height <= 0 {
-		height = 24
-	}
-	lines := strings.Split(strings.TrimRight(wrapText(body, innerWidth(width)), "\n"), "\n")
-	available := max(1, height-2)
-	offset = max(0, min(offset, max(0, len(lines)-available)))
-	return panel{tabs: []string{title}, lines: lines[offset:], footer: footer}.render(width, height)
 }
 
 // listMove applies a navigation key to a cursor over count rows. Up and Down

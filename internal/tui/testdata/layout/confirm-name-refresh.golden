@@ -16,7 +16,7 @@ s3m dev                                               demo-uploader · 1 bucket 
 │             │                                                                      │             │
 │             │ Type REFRESH to confirm:                                             │             │
 │             │ >                                                                    │             │
-│             ╰─ Enter: Refresh  Esc: Cancel ────────────────────────────────────────╯             │
+│             ╰─ Enter refresh ─ Esc cancel ─────────────────────────────────────────╯             │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

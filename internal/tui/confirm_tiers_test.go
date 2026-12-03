@@ -38,7 +38,7 @@ func TestDeletingAFileNeedsItsExactName(t *testing.T) {
 		t.Fatalf("x did not open the confirmation: mode %v", m.mode)
 	}
 	view := ansi.Strip(m.view())
-	for _, want := range []string{"Delete file", "Type Report.pdf to confirm:", "Enter: Delete", "Esc: Cancel"} {
+	for _, want := range []string{"Delete file", "Type Report.pdf to confirm:", "Enter delete", "Esc cancel"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("dialog missing %q:\n%s", want, view)
 		}
@@ -91,7 +91,7 @@ func TestDeletingAFolderOrSelectionNeedsItsName(t *testing.T) {
 			t.Fatalf("%q deleted the folder", typed)
 		}
 	}
-	if view := ansi.Strip(m.view()); !strings.Contains(view, "Type old to confirm:") || !strings.Contains(view, "Enter: Delete folder") {
+	if view := ansi.Strip(m.view()); !strings.Contains(view, "Type old to confirm:") || !strings.Contains(view, "Enter delete folder") {
 		t.Fatalf("folder dialog:\n%s", view)
 	}
 	m.confirmField.input.SetValue("old")
@@ -128,7 +128,7 @@ func TestDeletingABucketNeedsItsName(t *testing.T) {
 			t.Fatalf("%q deleted the bucket", typed)
 		}
 	}
-	if view := ansi.Strip(m.view()); !strings.Contains(view, "Enter: Delete bucket") {
+	if view := ansi.Strip(m.view()); !strings.Contains(view, "Enter delete bucket") {
 		t.Fatalf("bucket dialog:\n%s", view)
 	}
 	m.confirmField.input.SetValue("media-archive")
@@ -150,7 +150,7 @@ func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 	if next, cmd := m.update(key("y")); cmd != nil && next.mutation.running || next.mode != bucketDetailConfirmRemoveUser {
 		t.Fatal("y removed access")
 	}
-	if view := ansi.Strip(m.view()); !strings.Contains(view, "Type yes to confirm:") || !strings.Contains(view, "Enter: Remove access") {
+	if view := ansi.Strip(m.view()); !strings.Contains(view, "Type yes to confirm:") || !strings.Contains(view, "Enter remove access") {
 		t.Fatalf("remove dialog:\n%s", view)
 	}
 	m.confirmField.input.SetValue("YES")
@@ -163,7 +163,7 @@ func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 	p.detailTab = 1
 	p.items[0].policyKnown = true
 	p, _ = p.update(key("enter"))
-	if p.mode != bucketDetailConfirm || !strings.Contains(ansi.Strip(p.view()), "Enter: Make public") {
+	if p.mode != bucketDetailConfirm || !strings.Contains(ansi.Strip(p.view()), "Enter make public") {
 		t.Fatalf("public dialog:\n%s", ansi.Strip(p.view()))
 	}
 	if _, cmd := p.update(key("enter")); cmd != nil {
@@ -188,7 +188,7 @@ func TestUserConfirmationTiers(t *testing.T) {
 	if _, cmd := m.update(key("enter")); cmd != nil {
 		t.Fatal("the name is case-sensitive")
 	}
-	if view := ansi.Strip(m.view()); !strings.Contains(view, "Type alice to confirm:") || !strings.Contains(view, "Enter: Delete user") {
+	if view := ansi.Strip(m.view()); !strings.Contains(view, "Type alice to confirm:") || !strings.Contains(view, "Enter delete user") {
 		t.Fatalf("user dialog:\n%s", view)
 	}
 	m.confirmField.input.SetValue("alice")
@@ -210,7 +210,7 @@ func TestUserConfirmationTiers(t *testing.T) {
 	if _, cmd := d.update(key("enter")); cmd != nil {
 		t.Fatal("Enter alone deactivated a key")
 	}
-	if !strings.Contains(ansi.Strip(d.view()), "Enter: Deactivate key") {
+	if !strings.Contains(ansi.Strip(d.view()), "Enter deactivate key") {
 		t.Fatalf("deactivate dialog:\n%s", ansi.Strip(d.view()))
 	}
 	d.confirmField.input.SetValue("yes")
@@ -219,7 +219,7 @@ func TestUserConfirmationTiers(t *testing.T) {
 	}
 	// Activate: a review and Enter.
 	a := keys("Inactive")
-	if !strings.Contains(ansi.Strip(a.view()), "Enter: Activate key") {
+	if !strings.Contains(ansi.Strip(a.view()), "Enter activate key") {
 		t.Fatalf("activate dialog:\n%s", ansi.Strip(a.view()))
 	}
 	if _, cmd := a.update(key("enter")); cmd == nil {
@@ -234,7 +234,7 @@ func TestGrantingIsAReviewAndChangingNeedsYes(t *testing.T) {
 	m.pendingAction = "add"
 	m.pendingBucket = "files"
 	m.pendingPermission = model.PermRead
-	if !strings.Contains(ansi.Strip(m.view()), "Enter: Grant access") {
+	if !strings.Contains(ansi.Strip(m.view()), "Enter grant access") {
 		t.Fatalf("grant dialog:\n%s", ansi.Strip(m.view()))
 	}
 	if _, cmd := m.update(key("enter")); cmd == nil {

@@ -368,24 +368,24 @@ func (m bucketsModel) viewListDialog() string {
 	// The dialog reports its own errors; the backdrop does not repeat them.
 	base.errs.clear(withoutKind(m.errorScope(), errBuckets)...)
 	backdrop := base.viewList()
-	title := "Buckets"
-	body := ""
-	footer := "Enter: Continue  Esc: Cancel"
+	f := popupFrame{title: "Buckets", size: popupMedium, offset: m.dialogOffset, cursor: -1, fit: true}
 	switch m.mode {
 	case bucketsCreate:
-		title = "Create bucket"
-		body = "Name: " + m.nameInput.View() + "\nRegion: " + m.clientRegion() + "\nUse 3-63 lowercase letters, numbers, dots, or hyphens."
+		f.title = "Create bucket"
+		f.body = "Name: " + m.nameInput.View() + "\nRegion: " + m.clientRegion() + "\nUse 3-63 lowercase letters, numbers, dots, or hyphens."
 		if status := m.statusText(); status != "" {
-			body += "\n" + status
+			f.body += "\n" + status
 		}
-		body += m.dialogNotice(dialogWidth(width, 64))
+		f.body += m.dialogNotice(dialogWidth(width, 64))
+		f.hints = []keyHint{{"Enter", "continue"}, {"Esc", "cancel"}, {"PgUp/PgDn", "scroll"}}
 		if m.partialBucketCreated {
-			body += "\nThe bucket exists. Inspect Access before retrying setup."
-			footer = "Esc: Return and inspect created bucket"
+			f.body += "\nThe bucket exists. Inspect Access before retrying setup."
+			f.hints = []keyHint{{"Esc", "return and inspect created bucket"}, {"PgUp/PgDn", "scroll"}}
 		}
 		if m.discard.asking {
-			return renderDialog(backdrop, panel{tabs: []string{title}, status: m.discard.status(), hints: discardHints}, body, width, height, 64, m.dialogOffset)
+			f.status, f.hints = m.discard.status(), discardHints
 		}
+		return f.render(backdrop, width, height)
 	case bucketsConfirmDeleteNonEmpty:
 		extra := ""
 		if status := m.statusText(); status != "" {
@@ -394,25 +394,24 @@ func (m bucketsModel) viewListDialog() string {
 		extra += m.dialogNotice(dialogWidth(width, 64))
 		return m.confirmSpec().render(m.confirmField, backdrop, width, height, 64, m.dialogOffset, extra)
 	case bucketsOpenByName:
-		title = "Open bucket"
-		body = m.openInput.View()
-		p := panel{tabs: []string{title}, hints: []keyHint{{"Enter", "open"}, {"Esc", "cancel"}}}
+		f.title = "Open bucket"
+		f.body = m.openInput.View()
+		f.hints = []keyHint{{"Enter", "open"}, {"Esc", "cancel"}}
 		if m.discard.asking {
-			p.status, p.hints = m.discard.status(), discardHints
+			f.status, f.hints = m.discard.status(), discardHints
 		}
 		switch {
 		case m.openResolving:
-			p.status = m.spinner.View() + " Finding the bucket's region…"
+			f.status = m.spinner.View() + " Finding the bucket's region…"
 		case isDenial(m.errs.get(errOpen)):
-			body += "\n" + noticeBoxHint(noticeTitle, denialLines(m.errs.get(errOpen), ""), innerWidth(dialogWidth(width, 64)), m.detailsKey())
+			f.body += "\n" + noticeBoxHint(noticeTitle, denialLines(m.errs.get(errOpen), ""), innerWidth(dialogWidth(width, 64)), m.detailsKey())
 		case m.errs.get(errOpen) != nil:
 			for _, line := range strings.Split(wrapWords(errorLine(m.errs.get(errOpen)), innerWidth(dialogWidth(width, 64))), "\n") {
-				body += "\n" + errorStyle.Render(line)
+				f.body += "\n" + errorStyle.Render(line)
 			}
 		}
-		return renderDialog(backdrop, p, body, width, height, 64, m.dialogOffset)
 	}
-	return renderDialog(backdrop, panel{tabs: []string{title}, footer: footer + "  PgUp/PgDn: Scroll"}, body, width, height, 64, m.dialogOffset)
+	return f.render(backdrop, width, height)
 }
 
 // viewBucketsUnavailable explains a failed bucket load in the Users bucket
@@ -436,7 +435,7 @@ func (m bucketsModel) clientRegion() string {
 func (m bucketsModel) viewDetail() string {
 	width, height := m.size()
 	if m.list.cursor < 0 || m.list.cursor >= len(m.items) {
-		return renderPanel("Bucket", "No bucket selected. Esc: Back", "", width, height)
+		return panel{tabs: []string{"Bucket"}, lines: []string{"No bucket selected. Esc: Back"}}.render(width, height)
 	}
 	// Tasks open as popups over the screen they started from.
 	switch {
@@ -471,7 +470,7 @@ func (m bucketsModel) detailScreen() string {
 		tabsPanel := panel{tabs: detailTabs, active: m.detailTab}
 		tabsPanel.lines = []string{"  " + clean(m.deleteProgress)}
 		tabsPanel.status = m.statusText()
-		tabsPanel.footer = "Esc / Ctrl+C: Cancel and wait"
+		tabsPanel.hints = cancelWaitHints
 		return tabsPanel.render(width, height)
 	}
 	switch m.detailTab {
@@ -549,11 +548,12 @@ func (m bucketsModel) viewDetailDialog() string {
 			body += "\n" + status
 		}
 		body += m.dialogNotice(dialogWidth(width, 64))
-		p := panel{tabs: []string{"New folder"}, footer: "Enter: Create folder  Esc: Cancel  PgUp/PgDn: Scroll"}
+		f := popupFrame{title: "New folder", size: popupMedium, body: body, offset: m.dialogOffset, cursor: -1, fit: true,
+			hints: []keyHint{{"Enter", "create folder"}, {"Esc", "cancel"}, {"PgUp/PgDn", "scroll"}}}
 		if m.discard.asking {
-			p.status, p.hints = m.discard.status(), discardHints
+			f.status, f.hints = m.discard.status(), discardHints
 		}
-		return renderDialog(backdrop, p, body, width, height, 64, m.dialogOffset)
+		return f.render(backdrop, width, height)
 	}
 	extra := ""
 	if status := m.statusText(); status != "" {
@@ -958,8 +958,8 @@ func (m bucketsModel) viewFilePanel(backdrop string) string {
 	if item.IsFolder {
 		hints = []keyHint{{"x", "delete"}, {"i", "copy path"}, {"Esc", "close"}}
 	}
-	p := panel{tabs: []string{"File"}, hints: permittedHints(hints, screenIDFiles, m.access, m.currentBucketName(), m.browsePrefix), keepLast: true}
-	return renderDialog(backdrop, p, strings.Join(lines, "\n"), width, height, 64, 0)
+	return popupFrame{title: "File", size: popupMedium, body: strings.Join(lines, "\n"), cursor: -1, fit: true,
+		hints: permittedHints(hints, screenIDFiles, m.access, m.currentBucketName(), m.browsePrefix), keepLast: true}.render(backdrop, width, height)
 }
 
 // viewUploadChooser draws the u dialog.
@@ -976,8 +976,8 @@ func (m bucketsModel) viewUploadChooser(backdrop string) string {
 			lines = append(lines, "  "+c)
 		}
 	}
-	p := panel{tabs: []string{"Upload"}, hints: []keyHint{{"Tab", "switch"}, {"Enter", "choose"}, {"Esc", "cancel"}}, keepLast: true}
-	return renderDialog(backdrop, p, strings.Join(lines, "\n"), width, height, 56, 0)
+	return popupFrame{title: "Upload", size: popupSmall, body: strings.Join(lines, "\n"), cursor: -1, fit: true,
+		hints: []keyHint{{"Tab", "switch"}, {"Enter", "choose"}, {"Esc", "cancel"}}, keepLast: true}.render(backdrop, width, height)
 }
 
 // --- Access ---

@@ -16,7 +16,7 @@ s3m dev                                              demo-uploader · 3 buckets 
 │             │                                                                      │             │
 │             │ Type demo-media-archive to confirm:                                  │             │
 │             │ >                                                                    │             │
-│             ╰─ Enter: Delete bucket  Esc: Cancel ──────────────────────────────────╯             │
+│             ╰─ Enter delete bucket ─ Esc cancel ───────────────────────────────────╯             │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

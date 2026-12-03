@@ -15,7 +15,7 @@ s3m dev                                               demo-uploader · 1 bucket 
 │             │ Bucket: app-logs                                                     │             │
 │             │ Current: None                                                        │             │
 │             │ Requested: Read                                                      │             │
-│             ╰─ Enter: Grant access  Esc: Cancel ───────────────────────────────────╯             │
+│             ╰─ Enter grant access ─ Esc cancel ────────────────────────────────────╯             │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

@@ -17,7 +17,7 @@ s3m dev                                                          demo-uploader �
 │             │                                                                      │             │
 │             │ Type delete 2 items to confirm:                                      │             │
 │             │ >                                                                    │             │
-│             ╰─ Enter: Delete  Esc: Cancel ─────────────────────────────────────────╯             │
+│             ╰─ Enter delete ─ Esc cancel ──────────────────────────────────────────╯             │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
