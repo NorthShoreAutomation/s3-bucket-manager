@@ -38,11 +38,11 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 	denied := func(op, action string) error { return awstest.Denied("S3", op, action) }
 	iamDenied := awstest.Denied("IAM", "DeleteUserPolicy", "iam:DeleteUserPolicy")
 	withErrors := func(a App) App {
-		for _, kind := range []string{"buckets", "delete-bucket", "create", "browse", "folder", "folder-count", "delete", "transfer", "prefixes", "users", "picker", "access", "open", "other"} {
-			a.buckets.setError(kind, denied("ListObjectsV2", "s3:ListBucket"))
+		for _, kind := range []errKind{errBuckets, errDeleteBucket, errCreate, errBrowse, errFolder, errFolderCount, errDelete, errTransfer, errPrefixes, errUsers, errPicker, errAccess, errOpen, errOther} {
+			a.buckets.errs.set(kind, denied("ListObjectsV2", "s3:ListBucket"))
 		}
-		a.buckets.setError("create", &awsClient.PartialBucketCreationError{Bucket: "example-bucket", Err: denied("PutPublicAccessBlock", "s3:PutBucketPublicAccessBlock")})
-		a.buckets.setError("delete", &annotatedError{prefix: "Deleting folder... 10 objects removed; ", err: denied("DeleteObjects", "s3:DeleteObject")})
+		a.buckets.errs.set(errCreate, &awsClient.PartialBucketCreationError{Bucket: "example-bucket", Err: denied("PutPublicAccessBlock", "s3:PutBucketPublicAccessBlock")})
+		a.buckets.errs.set(errDelete, &annotatedError{prefix: "Deleting folder... 10 objects removed; ", err: denied("DeleteObjects", "s3:DeleteObject")})
 		a.users.setMessageError("", &awsClient.PartialUserDeletionError{Username: "sample-user", Step: "removing policy \"s3m-bucket-access\"", Err: iamDenied})
 		a.users.setDetailError(iamDenied)
 		a.users.pickerErr = denied("ListBuckets", "s3:ListAllMyBuckets")
@@ -102,7 +102,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 				a := withErrors(screenFixture(size[0], size[1]))
 				a.buckets.mode = bucketDetail
 				a.buckets.detailTab = tab
-				a.buckets.clearError(bucketErrorKinds...)
+				a.buckets.errs.clear(bucketErrorKinds...)
 				step(&a, key("?"))
 				if a.commands == nil {
 					t.Fatal("? did not open Commands")
@@ -264,7 +264,7 @@ func TestErrorDetailsShowTheCallAndCloseToThePlainLine(t *testing.T) {
 func TestAccessErrorStaysOnAccessTabAndClearsOnLoad(t *testing.T) {
 	app := deniedApp(t)
 	request := app.buckets.prefixLoad.next()
-	step(app, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "bucket-a", request: request})
+	step(app, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: errPrefixes, bucket: "bucket-a", request: request})
 	if plain := ansi.Strip(app.View()); strings.Contains(plain[strings.Index(plain, "\n"):], "not permitted") {
 		t.Fatalf("Access error shown on Files:\n%s", plain)
 	}

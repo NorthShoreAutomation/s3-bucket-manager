@@ -37,7 +37,7 @@ var partialCases = []struct {
 	{"bucket creation", "Bucket created partway", `bucket "new-bucket" was created`, func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsCreate
-		step(a, bucketErrorMsg{kind: "create", err: &awsClient.PartialBucketCreationError{Bucket: "new-bucket", Err: awstest.Denied("S3", "PutPublicAccessBlock", "s3:PutBucketPublicAccessBlock")}})
+		step(a, bucketErrorMsg{kind: errCreate, err: &awsClient.PartialBucketCreationError{Bucket: "new-bucket", Err: awstest.Denied("S3", "PutPublicAccessBlock", "s3:PutBucketPublicAccessBlock")}})
 	}},
 	{"folder delete", "Deletion stopped partway", "1,200 objects were removed", func(a *App) {
 		a.buckets.bulkDelete.running = true
@@ -49,18 +49,18 @@ var partialCases = []struct {
 		a.buckets.mode = bucketsList
 		a.buckets.bulkDelete.running = true
 		step(a, deleteProgressMsg{deleted: 40})
-		step(a, bucketErrorMsg{kind: "delete-bucket", err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket")})
+		step(a, bucketErrorMsg{kind: errDeleteBucket, err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket")})
 	}},
 	{"public rollback", "Public settings left changed", `grant for "public/" was not applied`, func(a *App) {
 		a.buckets.items[0].policyKnown, a.buckets.policyNote = true, ""
-		a.buckets.clearError("users")
+		a.buckets.errs.clear(errUsers)
 		step(a, key("tab"))
-		step(a, bucketErrorMsg{kind: "access", bucket: "demo-media-archive", err: &awsClient.PublicSettingsLoosenedError{Prefix: "public/", Err: errors.New("restore failed")}})
+		step(a, bucketErrorMsg{kind: errAccess, bucket: "demo-media-archive", err: &awsClient.PublicSettingsLoosenedError{Prefix: "public/", Err: errors.New("restore failed")}})
 	}},
 	{"credentials expired", "Credentials stopped working", "AWS now rejects them", func(a *App) {
 		a.started = true
 		a.buckets.loading = true
-		step(a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
+		step(a, bucketErrorMsg{kind: errBrowse, bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
 	}},
 }
 
@@ -118,7 +118,7 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 
 func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
 	a := layoutApp(100, 30)
-	step(&a, bucketErrorMsg{kind: "delete", err: awstest.Denied("S3", "DeleteObject", "s3:DeleteObject")})
+	step(&a, bucketErrorMsg{kind: errDelete, err: awstest.Denied("S3", "DeleteObject", "s3:DeleteObject")})
 	if a.popup != nil {
 		t.Fatal("a plain denial opened a popup")
 	}
@@ -138,7 +138,7 @@ func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
 	a = layoutApp(100, 30)
 	a.started = false
 	a.buckets.loading = true
-	step(&a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
+	step(&a, bucketErrorMsg{kind: errBrowse, bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
 	if a.popup != nil {
 		t.Fatal("credentials failing at startup opened the expiry popup")
 	}

@@ -179,7 +179,7 @@ func TestEmptyPageDownAndCreateFailureKeepUsefulState(t *testing.T) {
 	}
 	m.mode = bucketsCreate
 	m.nameInput.SetValue("valid-name")
-	m, _ = m.update(bucketErrorMsg{err: errors.New("denied"), kind: "create"})
+	m, _ = m.update(bucketErrorMsg{err: errors.New("denied"), kind: errCreate})
 	if m.mode != bucketsCreate || m.nameInput.Value() != "valid-name" || m.loading {
 		t.Fatal("failed create lost input")
 	}
@@ -220,8 +220,8 @@ func TestOldBrowseFailureDoesNotClearNewerRequest(t *testing.T) {
 	m.browsePrefix = "folder/"
 	m.loading = true
 	m.browseLoad = 2
-	m, _ = m.update(bucketErrorMsg{err: errors.New("old failure"), kind: "browse", bucket: "bucket", prefix: "folder/", request: 1})
-	if m.anyError() != nil || !m.loading {
+	m, _ = m.update(bucketErrorMsg{err: errors.New("old failure"), kind: errBrowse, bucket: "bucket", prefix: "folder/", request: 1})
+	if m.errs.last() != nil || !m.loading {
 		t.Fatal("old failure replaced newer operation")
 	}
 }
@@ -245,12 +245,12 @@ func TestFolderFailurePreservesInputAndMatchingError(t *testing.T) {
 	m.mode = bucketDetail
 	m.prefixInput.SetValue("draft")
 	m.mutation.running = true
-	m, _ = m.update(bucketErrorMsg{kind: "folder", err: errors.New("permission denied")})
+	m, _ = m.update(bucketErrorMsg{kind: errFolder, err: errors.New("permission denied")})
 	if m.mode != bucketDetailAddFolder || m.prefixInput.Value() != "draft" || m.mutation.running {
 		t.Fatal("folder failure lost retry input")
 	}
 	m, _ = m.update(browseLoadedMsg{bucket: "bucket"})
-	if m.errorFor("folder") == nil {
+	if m.errs.get(errFolder) == nil {
 		t.Fatal("unrelated listing success cleared a failed mutation")
 	}
 }

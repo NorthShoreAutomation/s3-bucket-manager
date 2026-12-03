@@ -87,8 +87,8 @@ func TestAppDoesNotRecordTransferCancelAsGlobalError(t *testing.T) {
 
 	updated, _ := m.failRun(context.Canceled)
 
-	if updated.anyError() != nil {
-		t.Fatalf("expected transfer cancellation not to be recorded as an error, got %v", updated.anyError())
+	if updated.errs.last() != nil {
+		t.Fatalf("expected transfer cancellation not to be recorded as an error, got %v", updated.errs.last())
 	}
 	if updated.detailMessage != "Cancelled" {
 		t.Fatalf("expected cancellation detail message, got %q", updated.detailMessage)
@@ -316,8 +316,8 @@ func TestAppDoesNotRecordBulkDeleteCancellationAsGlobalError(t *testing.T) {
 		bulkDelete:  task{running: true},
 	}
 
-	if updated, _ := m.failRun(context.Canceled); updated.anyError() != nil {
-		t.Fatalf("expected bulk-delete cancellation not to become an error, got %v", updated.anyError())
+	if updated, _ := m.failRun(context.Canceled); updated.errs.last() != nil {
+		t.Fatalf("expected bulk-delete cancellation not to become an error, got %v", updated.errs.last())
 	}
 }
 
@@ -413,7 +413,7 @@ func TestBucketDetailShowsLoadErrorInsteadOfEmptyState(t *testing.T) {
 		items: []bucketItem{{name: "bucket-a", region: "us-west-2", created: "2026-04-12"}},
 		mode:  bucketDetail,
 	}
-	m.setError("users", errors.New("failed to fetch access"))
+	m.errs.set(errUsers, errors.New("failed to fetch access"))
 	m.detailTab = 1
 
 	view := m.viewDetail()
@@ -445,7 +445,7 @@ func TestBucketsRendersFriendlyIAMAccessDeniedMessage(t *testing.T) {
 	if updated.bucketUsersLoading {
 		t.Fatal("expected loading state to clear on error")
 	}
-	usersError := errorLine(updated.errorFor("users"))
+	usersError := errorLine(updated.errs.get(errUsers))
 	if !strings.Contains(usersError, "IAM access denied") {
 		t.Fatalf("expected friendly IAM-access-denied message, got %q", usersError)
 	}
@@ -470,7 +470,7 @@ func TestBucketsRendersRawErrorForUnrelatedFailures(t *testing.T) {
 		err:     errors.New("throttled: rate exceeded"),
 	})
 
-	if usersError := errorLine(updated.errorFor("users")); !strings.Contains(usersError, "throttled") {
+	if usersError := errorLine(updated.errs.get(errUsers)); !strings.Contains(usersError, "throttled") {
 		t.Fatalf("expected raw error text to be preserved, got %q", usersError)
 	}
 }

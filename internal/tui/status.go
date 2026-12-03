@@ -5,128 +5,74 @@ import (
 )
 
 type bucketErrorMsg struct {
-	err                  error
-	kind, bucket, prefix string
-	request              uint64
+	err            error
+	kind           errKind
+	bucket, prefix string
+	request        uint64
 }
 
 type bucketDeleteCompleteMsg struct{ message string }
 
-// scopedError is a failure recorded under the kind of work that failed.
-// Each view shows only the kinds that belong to it.
-type scopedError struct {
-	kind string
-	err  error
-}
-
-// Error kinds, grouped by the view that shows them. "other" covers a failure
-// sent without a kind and is shown everywhere.
+// Error kinds, grouped by the view that shows them. errOther is shown
+// everywhere.
 var (
-	listErrorKinds   = []string{"buckets", "delete-bucket", "open"}
-	filesErrorKinds  = []string{"browse", "folder", "folder-count", "delete", "transfer"}
-	accessErrorKinds = []string{"prefixes", "users", "picker", "access"}
+	listErrorKinds   = []errKind{errBuckets, errDeleteBucket, errOpen}
+	filesErrorKinds  = []errKind{errBrowse, errFolder, errFolderCount, errDelete, errTransfer}
+	accessErrorKinds = []errKind{errPrefixes, errUsers, errPicker, errAccess}
 	// filesMutationKinds clear when the browsed folder changes.
-	filesMutationKinds = []string{"folder", "folder-count", "delete", "transfer", "other"}
+	filesMutationKinds = []errKind{errFolder, errFolderCount, errDelete, errTransfer, errOther}
 	// mutationErrorKinds clear when any later change succeeds.
-	mutationErrorKinds = []string{"create", "delete-bucket", "delete", "access", "folder", "transfer", "other"}
+	mutationErrorKinds = []errKind{errCreate, errDeleteBucket, errDelete, errAccess, errFolder, errTransfer, errOther}
 	// bucketErrorKinds belong to the open bucket and clear when it changes.
-	bucketErrorKinds = append(append(append([]string{}, filesErrorKinds...), accessErrorKinds...), "other")
+	bucketErrorKinds = append(append(append([]errKind{}, filesErrorKinds...), accessErrorKinds...), errOther)
 )
 
-// setError records err under kind, replacing any earlier error of that kind.
-// A nil err clears the kind. The slice is rebuilt so copies of the model
-// never share it.
-func (m *bucketsModel) setError(kind string, err error) {
-	next := make([]scopedError, 0, len(m.errs)+1)
-	for _, e := range m.errs {
-		if e.kind != kind {
-			next = append(next, e)
-		}
-	}
-	if err != nil {
-		next = append(next, scopedError{kind: kind, err: err})
-	}
-	m.errs = next
-}
-
-func (m *bucketsModel) clearError(kinds ...string) {
-	for _, kind := range kinds {
-		m.setError(kind, nil)
-	}
-}
-
-// errorFor returns the most recent error among kinds, or nil.
-func (m bucketsModel) errorFor(kinds ...string) error {
-	_, err := m.latestError(kinds...)
-	return err
-}
-
-// latestError returns the most recent error among kinds and its kind.
-func (m bucketsModel) latestError(kinds ...string) (string, error) {
-	for i := len(m.errs) - 1; i >= 0; i-- {
-		for _, kind := range kinds {
-			if m.errs[i].kind == kind {
-				return kind, m.errs[i].err
-			}
-		}
-	}
-	return "", nil
-}
-
-// anyError returns the most recent error of any kind, or nil.
-func (m bucketsModel) anyError() error {
-	if len(m.errs) == 0 {
-		return nil
-	}
-	return m.errs[len(m.errs)-1].err
-}
-
 // errorScope lists the error kinds the current view shows.
-func (m bucketsModel) errorScope() []string {
-	var kinds []string
+func (m bucketsModel) errorScope() []errKind {
+	var kinds []errKind
 	switch m.mode {
 	case bucketsList:
 		kinds = listErrorKinds
 	case bucketsCreate:
-		kinds = []string{"create"}
+		kinds = []errKind{errCreate}
 	case bucketsOpenByName:
-		kinds = []string{"open"}
+		kinds = []errKind{errOpen}
 	case bucketsConfirmDeleteNonEmpty:
-		kinds = []string{"delete-bucket"}
+		kinds = []errKind{errDeleteBucket}
 	case bucketDetailPickUser:
-		kinds = []string{"picker"}
+		kinds = []errKind{errPicker}
 	default:
 		switch m.detailTab {
 		case 1:
 			kinds = accessErrorKinds
 			// A denied user listing is explained in the Managed users
 			// section, so the status line does not repeat it.
-			if deniedIAM(m.errorFor("users")) {
-				kinds = withoutKind(kinds, "users")
+			if deniedIAM(m.errs.get(errUsers)) {
+				kinds = withoutKind(kinds, errUsers)
 			}
 		case 2:
-			kinds = nil // the Details tab shows only "other"
+			kinds = nil // the Details tab shows only errOther
 		default:
 			kinds = filesErrorKinds
 		}
 	}
-	return append(append([]string{}, kinds...), "other")
+	return append(append([]errKind{}, kinds...), errOther)
 }
 
 // noticeScope is errorScope without the kinds whose denial is explained
 // inline where the content would be: a denied folder listing on Files and
 // a denied folder or policy read on Access.
-func (m bucketsModel) noticeScope() []string {
+func (m bucketsModel) noticeScope() []errKind {
 	kinds := m.errorScope()
 	if m.mode == bucketDetail {
 		switch m.detailTab {
 		case 0:
-			if isDenial(m.errorFor("browse")) {
-				kinds = withoutKind(kinds, "browse")
+			if isDenial(m.errs.get(errBrowse)) {
+				kinds = withoutKind(kinds, errBrowse)
 			}
 		case 1:
-			if isDenial(m.errorFor("prefixes")) {
-				kinds = withoutKind(kinds, "prefixes")
+			if isDenial(m.errs.get(errPrefixes)) {
+				kinds = withoutKind(kinds, errPrefixes)
 			}
 		}
 	}
@@ -148,7 +94,7 @@ func (m bucketsModel) visibleError() error {
 		}
 		return nil
 	}
-	if err := m.errorFor(m.errorScope()...); err != nil {
+	if err := m.errs.get(m.errorScope()...); err != nil {
 		return err
 	}
 	if m.mode == bucketsList && m.listEmptyDenied() {
@@ -204,24 +150,14 @@ func (m bucketsModel) matchesError(msg bucketErrorMsg) bool {
 		return false
 	}
 	switch msg.kind {
-	case "folder-count":
+	case errFolderCount:
 		return m.mode == bucketDetail && msg.prefix == m.browsePrefix && m.browseLoad.current(msg.request)
-	case "browse":
+	case errBrowse:
 		return msg.prefix == m.browsePrefix && m.browseLoad.current(msg.request)
-	case "prefixes":
+	case errPrefixes:
 		return m.prefixLoad.current(msg.request)
-	case "buckets":
+	case errBuckets:
 		return m.listLoad.current(msg.request)
 	}
 	return true
-}
-
-func withoutKind(kinds []string, drop string) []string {
-	var out []string
-	for _, k := range kinds {
-		if k != drop {
-			out = append(out, k)
-		}
-	}
-	return out
 }

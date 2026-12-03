@@ -112,7 +112,7 @@ func (a *App) learn(msg tea.Msg) {
 		s.ObserveError(msg.bucket, "", msg.err)
 	case bucketErrorMsg:
 		s.ObserveError(or(msg.bucket, bucket), or(msg.prefix, prefix), msg.err)
-		if f := awsClient.Explain(msg.err); msg.kind == "browse" && f != nil && f.Kind == awsClient.KindDenied {
+		if f := awsClient.Explain(msg.err); msg.kind == errBrowse && f != nil && f.Kind == awsClient.KindDenied {
 			s.Record(or(msg.bucket, bucket), msg.prefix, capListFiles, stateDenied, sourceProbe, f.Action)
 		}
 	case urlUploadErrMsg:

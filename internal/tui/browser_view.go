@@ -33,7 +33,7 @@ func (m bucketsModel) size() (int, int) {
 }
 
 func (m bucketsModel) statusText() string {
-	if err := m.errorFor(m.noticeScope()...); err != nil {
+	if err := m.errs.get(m.noticeScope()...); err != nil {
 		if isDenial(err) {
 			// Shown as a permission notice instead (statusNotice).
 			return ""
@@ -219,7 +219,7 @@ func (m bucketsModel) listPanel(width int) panel {
 			default:
 				p.lines = append(append(notice, ""), ctaLines(inner, true)...)
 			}
-		case m.errorFor("buckets") != nil:
+		case m.errs.get(errBuckets) != nil:
 			p.lines = []string{"", "  Could not load buckets. Press r to retry."}
 		default:
 			p.lines = []string{"", "  No buckets found. Press c to create one, or o to open one by name."}
@@ -337,7 +337,7 @@ func (m bucketsModel) filesShowInfo() bool {
 	if width < wideWidth {
 		return false
 	}
-	return len(m.browseItems) > 0 || m.loading || !isDenial(m.errorFor("browse")) || m.filterScope != ""
+	return len(m.browseItems) > 0 || m.loading || !isDenial(m.errs.get(errBrowse)) || m.filterScope != ""
 }
 
 func (m bucketsModel) viewList() string {
@@ -354,7 +354,7 @@ func (m bucketsModel) viewListDialog() string {
 	base := m
 	base.mode = bucketsList
 	// The dialog reports its own errors; the backdrop does not repeat them.
-	base.clearError(withoutKind(m.errorScope(), "buckets")...)
+	base.errs.clear(withoutKind(m.errorScope(), errBuckets)...)
 	backdrop := base.viewList()
 	title := "Buckets"
 	body := ""
@@ -391,10 +391,10 @@ func (m bucketsModel) viewListDialog() string {
 		switch {
 		case m.openResolving:
 			p.status = m.spinner.View() + " Finding the bucket's region…"
-		case isDenial(m.errorFor("open")):
-			body += "\n" + noticeBoxHint(noticeTitle, denialLines(m.errorFor("open"), ""), innerWidth(dialogWidth(width, 64)), m.detailsKey())
-		case m.errorFor("open") != nil:
-			for _, line := range strings.Split(wrapWords(errorLine(m.errorFor("open")), innerWidth(dialogWidth(width, 64))), "\n") {
+		case isDenial(m.errs.get(errOpen)):
+			body += "\n" + noticeBoxHint(noticeTitle, denialLines(m.errs.get(errOpen), ""), innerWidth(dialogWidth(width, 64)), m.detailsKey())
+		case m.errs.get(errOpen) != nil:
+			for _, line := range strings.Split(wrapWords(errorLine(m.errs.get(errOpen)), innerWidth(dialogWidth(width, 64))), "\n") {
 				body += "\n" + errorStyle.Render(line)
 			}
 		}
@@ -529,7 +529,7 @@ func (m bucketsModel) viewDetailDialog() string {
 	base := m
 	base.mode = bucketDetail
 	// The dialog reports its own errors; the backdrop does not repeat them.
-	base.clearError(withoutKind(withoutKind(withoutKind(m.errorScope(), "browse"), "prefixes"), "users")...)
+	base.errs.clear(withoutKind(withoutKind(withoutKind(m.errorScope(), errBrowse), errPrefixes), errUsers)...)
 	backdrop := base.viewDetail()
 	if m.mode == bucketDetailAddFolder {
 		body := "Folder name: " + m.prefixInput.View() + "\nDestination: " + clean("s3://"+b.name+"/"+m.browsePrefix)
@@ -608,7 +608,7 @@ func folderName(key string) string {
 // --- Files ---
 
 func (m bucketsModel) filesStatus() string {
-	if err := m.errorFor(m.errorScope()...); err != nil {
+	if err := m.errs.get(m.errorScope()...); err != nil {
 		return m.statusText()
 	}
 	if m.cancelling() {
@@ -839,7 +839,7 @@ func (m bucketsModel) filesPanel(width int) panel {
 	if len(m.browseItems) == 0 {
 		// No table header over an empty or unlisted folder.
 		p.lines = head
-		if err := m.errorFor("browse"); isDenial(err) && m.filterScope == "" {
+		if err := m.errs.get(errBrowse); isDenial(err) && m.filterScope == "" {
 			p.lines = append(p.lines, noticeLinesHint(noticeTitle, denialLines(err, ""), inner, m.detailsKey())...)
 			p.lines = append(p.lines, "", "  Press r to retry.")
 			return p
@@ -848,7 +848,7 @@ func (m bucketsModel) filesPanel(width int) panel {
 		switch {
 		case m.filterScope != "":
 			message = "No matches. Esc clears the filter."
-		case m.errorFor("browse") != nil:
+		case m.errs.get(errBrowse) != nil:
 			message = "This folder could not be listed. Press r to retry."
 		}
 		p.lines = append(p.lines, "", dimStyle.Render(centre(message, inner)))
@@ -999,7 +999,7 @@ func (m *bucketsModel) moveAccessCursor(key string) {
 
 // usersUnavailable reports whether the IAM user list could not be read.
 func (m bucketsModel) usersUnavailable() bool {
-	return m.errorFor("users") != nil
+	return m.errs.get(errUsers) != nil
 }
 
 func deniedIAM(err error) bool {
@@ -1062,7 +1062,7 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 		}
 		return box
 	}
-	switch err := m.errorFor("prefixes"); {
+	switch err := m.errs.get(errPrefixes); {
 	case isDenial(err):
 		lines = append(lines, indent(noticeLinesHint(noticeTitle, denialLines(err, "Public status is shown as unknown."), inner-2, m.detailsKey()))...)
 	case !b.policyKnown && m.policyNote != "":
@@ -1119,7 +1119,7 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	case m.bucketUsersLoading:
 		lines = append(lines, "  "+dimStyle.Render("Loading assigned users..."))
 	case m.usersUnavailable():
-		err := m.errorFor("users")
+		err := m.errs.get(errUsers)
 		if deniedIAM(err) {
 			notice := []string{"Managed users can't be listed with this key.", "Needs iam:ListUsers"}
 			if f := awsClient.Explain(err); f != nil && f.Action != "" && f.Action != "iam:ListUsers" {
@@ -1210,7 +1210,7 @@ func (m bucketsModel) viewPickUser() string {
 // pickUserHead is the lines above the user list in the Assign user popup.
 func (m bucketsModel) pickUserHead(inner int) []string {
 	head := []string{dimStyle.Render(middleTruncate(clean("To s3://"+m.currentBucketName()), inner)), strings.TrimSuffix(m.userPickerFilter.view(len(m.availableUsers), len(m.userPickerSource)), "\n")}
-	if err := m.errorFor("picker", "other"); err != nil {
+	if err := m.errs.get(errPicker, errOther); err != nil {
 		if isDenial(err) {
 			head = append(head, noticeLinesHint(noticeTitle, denialLines(err, ""), inner, m.detailsKey())...)
 		} else {
@@ -1239,7 +1239,7 @@ func (m bucketsModel) assignFrame() popupFrame {
 		return f
 	}
 	lines := m.pickUserHead(inner)
-	err := m.errorFor("picker", "other")
+	err := m.errs.get(errPicker, errOther)
 	switch {
 	case m.loading:
 		lines = append(lines, "Loading managed users...")
@@ -1428,7 +1428,7 @@ func (m bucketsModel) folderInfoPanel(p panel, inner int) panel {
 // a denial, pinned above the bottom border in place of the status line. It
 // clears with the error, on the next action or navigation.
 func (m bucketsModel) statusNotice(width int) []string {
-	err := m.errorFor(m.noticeScope()...)
+	err := m.errs.get(m.noticeScope()...)
 	if !isDenial(err) {
 		return nil
 	}
@@ -1437,7 +1437,7 @@ func (m bucketsModel) statusNotice(width int) []string {
 
 // dialogNotice is the same notice inside a dialog dw columns wide, or "".
 func (m bucketsModel) dialogNotice(dw int) string {
-	err := m.errorFor(m.noticeScope()...)
+	err := m.errs.get(m.noticeScope()...)
 	if !isDenial(err) {
 		return ""
 	}

@@ -209,7 +209,7 @@ func TestOpenBucketByName(t *testing.T) {
 	a.screen = screenBuckets
 	a.buckets.mode = bucketsList
 	setBuckets(&a.buckets)
-	a.buckets.clearError(bucketErrorKinds...)
+	a.buckets.errs.clear(bucketErrorKinds...)
 	step(&a, key("o"))
 	if a.buckets.mode != bucketsOpenByName {
 		t.Fatal("o did not open the dialog")
@@ -240,7 +240,7 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 		}
 	}
 	a.buckets.items[0].policyKnown = true
-	a.buckets.clearError("users")
+	a.buckets.errs.clear(errUsers)
 	a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermRead}}
 	last = lastLine(a.View())
 	for _, want := range []string{"Enter edit", "a add user", "x remove", "? commands"} {

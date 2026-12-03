@@ -61,7 +61,7 @@ func TestBulkDeletePreservesCompletedCountAfterStop(t *testing.T) {
 				}
 				// The stop reason was reported once, in the popup, so no error
 				// line repeats it after the refresh.
-				if app.buckets.loading || app.buckets.errorFor("delete") != nil || app.popup != nil {
+				if app.buckets.loading || app.buckets.errs.get(errDelete) != nil || app.popup != nil {
 					t.Fatal("expected successful browse refresh to clear busy state with the stop reported once")
 				}
 			})

@@ -119,7 +119,7 @@ func (a App) errorSlots() []errorSlot {
 	var slots []errorSlot
 	for _, e := range a.buckets.errs {
 		kind := e.kind
-		slots = append(slots, errorSlot{e.err, func(a *App) { a.buckets.clearError(kind) }})
+		slots = append(slots, errorSlot{e.err, func(a *App) { a.buckets.errs.clear(kind) }})
 	}
 	if a.users.messageError && a.users.messageErr != nil {
 		slots = append(slots, errorSlot{a.users.messageErr, func(a *App) {

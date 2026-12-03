@@ -81,7 +81,7 @@ func (m bucketsModel) prepareDownload(item awsClient.BrowseItem) (bucketsModel, 
 	// in the key as visible escapes, so the file cannot hide its real name.
 	destination, err := filepath.Abs(clean(filepath.Base(item.Key)))
 	if err != nil {
-		m.setError("transfer", err)
+		m.errs.set(errTransfer, err)
 		return m, nil
 	}
 	input := textinput.New()
@@ -201,7 +201,7 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	m.cancelAsk = false
 	m.transferLastDone = 0
 	m.transferRate = 0
-	m.clearError("transfer", "other")
+	m.errs.clear(errTransfer, errOther)
 	m.transferLabel = "Downloading " + r.name
 	if r.upload {
 		m.transferLabel = "Uploading " + r.name
@@ -210,17 +210,17 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 		if r.upload {
 			f, err := os.Open(r.source)
 			if err != nil {
-				return bucketErrorMsg{err: err, kind: "transfer", bucket: bucket.name}
+				return bucketErrorMsg{err: err, kind: errTransfer, bucket: bucket.name}
 			}
 			defer f.Close()
 			info, err := f.Stat()
 			if err != nil {
-				return bucketErrorMsg{err: err, kind: "transfer", bucket: bucket.name}
+				return bucketErrorMsg{err: err, kind: errTransfer, bucket: bucket.name}
 			}
 			snap.Store(&progress.Snapshot{Total: info.Size()})
 			reader := progress.NewReader(f, func(done int64) { snap.Store(&progress.Snapshot{Done: done, Total: info.Size()}) })
 			if err := m.client.UploadStreamConditional(ctx, bucket.name, r.key, bucket.region, reader, partsize.Auto(info.Size()), 0, r.condition); err != nil {
-				return bucketErrorMsg{err: err, kind: "transfer", bucket: bucket.name}
+				return bucketErrorMsg{err: err, kind: errTransfer, bucket: bucket.name}
 			}
 			return uploadDoneMsg{filename: r.key}
 		}
@@ -234,7 +234,7 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 			return m.client.DownloadFile(ctx, bucket.name, r.key, bucket.region, writer, 0, 0)
 		})
 		if err != nil {
-			return bucketErrorMsg{err: err, kind: "transfer", bucket: bucket.name}
+			return bucketErrorMsg{err: err, kind: errTransfer, bucket: bucket.name}
 		}
 		return downloadDoneMsg{filename: r.name, path: r.path.Value()}
 	})

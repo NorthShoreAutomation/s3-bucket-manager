@@ -533,7 +533,7 @@ func TestOpenByNameOpensAndRemembers(t *testing.T) {
 	}
 	a.typeText("Bad_Name")
 	a.step(key("enter"))
-	if a.app.buckets.errorFor("open") == nil || a.app.buckets.mode != bucketsOpenByName {
+	if a.app.buckets.errs.get(errOpen) == nil || a.app.buckets.mode != bucketsOpenByName {
 		t.Fatal("invalid name accepted")
 	}
 	a.app.buckets.openInput.SetValue("")
@@ -651,7 +651,7 @@ func TestActionResultsUpdateTheRecord(t *testing.T) {
 	a.app.buckets.browsePrefix = "docs/"
 	access := a.app.access
 
-	a.step(bucketErrorMsg{err: awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"), kind: "delete"})
+	a.step(bucketErrorMsg{err: awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"), kind: errDelete})
 	assertState(t, access, "bucket-a", "docs/", capDelete, stateDenied, sourceObserved)
 	a.step(uploadDoneMsg{filename: "docs/new.txt"})
 	assertState(t, access, "bucket-a", "docs/", capUpload, stateAllowed, sourceObserved)
@@ -659,18 +659,18 @@ func TestActionResultsUpdateTheRecord(t *testing.T) {
 	assertState(t, access, "bucket-a", "docs/", capDownload, stateAllowed, sourceObserved)
 	a.step(urlUploadErrMsg{Err: awstest.Denied("S3", "PutObject", "s3:PutObject")})
 	assertState(t, access, "bucket-a", "docs/", capUpload, stateDenied, sourceObserved)
-	a.step(bucketErrorMsg{err: awstest.Denied("S3", "PutObject", "s3:PutObject"), kind: "folder", bucket: "bucket-a"})
+	a.step(bucketErrorMsg{err: awstest.Denied("S3", "PutObject", "s3:PutObject"), kind: errFolder, bucket: "bucket-a"})
 	assertState(t, access, "bucket-a", "docs/", capNewFolder, stateDenied, sourceObserved)
 	a.step(operationDoneMsg{message: "x", bucket: "bucket-a", caps: []capability{capChangePublic}})
 	assertState(t, access, "bucket-a", "", capChangePublic, stateAllowed, sourceObserved)
-	a.step(bucketErrorMsg{err: awstest.Denied("S3", "CreateBucket", "s3:CreateBucket"), kind: "create"})
+	a.step(bucketErrorMsg{err: awstest.Denied("S3", "CreateBucket", "s3:CreateBucket"), kind: errCreate})
 	assertState(t, access, "", "", capCreateBucket, stateDenied, sourceObserved)
 	a.step(usersResultMsg{kind: "new-key", username: "u"})
 	assertState(t, access, "", "", capManageKeys, stateAllowed, sourceObserved)
 	a.step(usersResultMsg{kind: "delete", username: "u", err: awstest.Denied("IAM", "DeleteUser", "iam:DeleteUser")})
 	assertState(t, access, "", "", capManageUsers, stateDenied, sourceObserved)
 	// Non-denials make no claim.
-	a.step(bucketErrorMsg{err: &smithy.GenericAPIError{Code: "InternalError"}, kind: "transfer"})
+	a.step(bucketErrorMsg{err: &smithy.GenericAPIError{Code: "InternalError"}, kind: errTransfer})
 	assertState(t, access, "bucket-a", "docs/", capDownload, stateAllowed, sourceObserved)
 	a.step(sharePreparedMsg{err: awstest.Denied("S3", "GetObject", "s3:GetObject")})
 	assertState(t, access, "bucket-a", "docs/", capShare, stateDenied, sourceObserved)
@@ -747,7 +747,7 @@ func selectedAccessRow(t *testing.T, a App) string {
 // the new user does not pull it into the users.
 func TestAccessUpdateKeepsTheCursorOnItsFolderRow(t *testing.T) {
 	a := layoutApp(120, 35)
-	a.buckets.clearError("users")
+	a.buckets.errs.clear(errUsers)
 	a.buckets.items[0].policyKnown = true
 	a.buckets.bucketUsers = []bucketUserItem{{username: "alice", permission: model.PermRead}}
 	step(&a, tea.KeyMsg{Type: tea.KeyTab})

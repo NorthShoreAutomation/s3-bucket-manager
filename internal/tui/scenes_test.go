@@ -48,7 +48,7 @@ func layoutApp(width, height int) App {
 	b.prefixes = []prefixItem{{prefix: "clients/"}, {prefix: "public/"}}
 	b.policyNote = policyUnreadableNote(awstest.Denied("S3", "GetBucketPolicy", "s3:GetBucketPolicy"))
 	b.bucketUsersLoading = false
-	b.setError("users", awstest.Denied("IAM", "ListUsers", "iam:ListUsers"))
+	b.errs.set(errUsers, awstest.Denied("IAM", "ListUsers", "iam:ListUsers"))
 	a.screen = screenBucketDetail
 	return a
 }
@@ -71,7 +71,7 @@ var layoutScenes = []layoutScene{
 	{"empty-folder", func(a *App) { setBrowse(&a.buckets); a.buckets.browse.cursor = 0 }},
 	{"files-list-denied", func(a *App) {
 		setBrowse(&a.buckets)
-		a.buckets.setError("browse", awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"))
+		a.buckets.errs.set(errBrowse, awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"))
 	}},
 	{"files-marked", func(a *App) {
 		a.buckets.browseSelected = map[string]bool{"clients/acme/archive/": true, "clients/acme/2026-11-2_ACM_v1.zip": true, "clients/acme/notes.txt": true}
@@ -90,7 +90,7 @@ var layoutScenes = []layoutScene{
 		a.buckets.openErrorDetails(errors.New("upload clients/acme/notes.txt: dial tcp: lookup s3.us-west-2.amazonaws.com: no such host"))
 	}},
 	{"notice-details-hint", func(a *App) {
-		a.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
+		a.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	}},
 	{"checking-bucket-list", func(a *App) {
 		setupBucketsList(a)
@@ -115,13 +115,13 @@ var layoutScenes = []layoutScene{
 	}},
 	{"confirm-yes-public", func(a *App) {
 		a.buckets.items[0].policyKnown = true
-		a.buckets.clearError("users")
+		a.buckets.errs.clear(errUsers)
 		step(a, key("tab"))
 		step(a, key("enter"))
 	}},
 	{"confirm-yes-mismatch", func(a *App) {
 		a.buckets.items[0].policyKnown = true
-		a.buckets.clearError("users")
+		a.buckets.errs.clear(errUsers)
 		step(a, key("tab"))
 		step(a, key("enter"))
 		step(a, key("y"))
@@ -182,7 +182,7 @@ var layoutScenes = []layoutScene{
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
 		setBuckets(&a.buckets)
-		a.buckets.clearError(bucketErrorKinds...)
+		a.buckets.errs.clear(bucketErrorKinds...)
 		a.buckets.listDenied = true
 		a.buckets.listDeniedErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
 		a.buckets.refreshFallbackList()
@@ -192,7 +192,7 @@ var layoutScenes = []layoutScene{
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
 		setBuckets(&a.buckets)
-		a.buckets.clearError(bucketErrorKinds...)
+		a.buckets.errs.clear(bucketErrorKinds...)
 		a.buckets.listDenied = true
 		a.buckets.ownBuckets, a.buckets.recent = nil, nil
 		a.buckets.listDeniedErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
@@ -201,7 +201,7 @@ var layoutScenes = []layoutScene{
 	{"buckets-from-policy", func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
-		a.buckets.clearError(bucketErrorKinds...)
+		a.buckets.errs.clear(bucketErrorKinds...)
 		a.buckets.listDenied = true
 		a.buckets.ownBuckets = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}, {Bucket: "app-review-drop", Permission: model.PermRead}}
 		a.buckets.recent = []recentBucket{{Name: "app-logs", Region: "us-west-2"}}
@@ -211,7 +211,7 @@ var layoutScenes = []layoutScene{
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
 		setBuckets(&a.buckets)
-		a.buckets.clearError(bucketErrorKinds...)
+		a.buckets.errs.clear(bucketErrorKinds...)
 		a.buckets.listDenied = true
 		a.buckets.refreshFallbackList()
 		step(a, key("o"))
@@ -220,13 +220,13 @@ var layoutScenes = []layoutScene{
 	{"open-by-name-invalid", func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
-		a.buckets.clearError(bucketErrorKinds...)
+		a.buckets.errs.clear(bucketErrorKinds...)
 		step(a, key("o"))
 		a.buckets.openInput.SetValue("My_Bucket")
 		step(a, key("enter"))
 	}},
 	{"access-unreadable", func(a *App) {
-		a.buckets.clearError("users")
+		a.buckets.errs.clear(errUsers)
 		a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermReadWrite}}
 		step(a, key("tab"))
 	}},
@@ -251,7 +251,7 @@ var layoutScenes = []layoutScene{
 	{"popup-credentials-expired", func(a *App) {
 		a.started = true
 		a.buckets.loading = true
-		step(a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
+		step(a, bucketErrorMsg{kind: errBrowse, bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
 	}},
 	{"users-list", usersListScene},
 	{"user-access", userAccessScene},
@@ -280,7 +280,7 @@ func setupBucketsList(a *App) {
 	a.buckets.mode = bucketsList
 	setBuckets(&a.buckets, append(a.buckets.items, bucketItem{name: "app-render-farm-scratch", region: "us-east-1", created: "2025-02-11"}, bucketItem{name: "app-logs", region: "us-west-2"})...)
 	setBuckets(&a.buckets, a.buckets.items...)
-	a.buckets.clearError(bucketErrorKinds...)
+	a.buckets.errs.clear(bucketErrorKinds...)
 }
 
 // accessReadableScene is the Access tab of a bucket whose policy and users
@@ -288,7 +288,7 @@ func setupBucketsList(a *App) {
 func accessReadableScene(a *App) {
 	a.buckets.items[0].policyKnown = true
 	a.buckets.prefixes[1].isPublic = true
-	a.buckets.clearError("users")
+	a.buckets.errs.clear(errUsers)
 	a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermReadWrite}, {"reviewer", model.PermRead}}
 	step(a, key("tab"))
 }
@@ -390,7 +390,7 @@ func pickerScene(a *App) {
 
 // assignScene opens Assign user on the Access tab with three users listed.
 func assignScene(a *App) {
-	a.buckets.clearError("users")
+	a.buckets.errs.clear(errUsers)
 	step(a, key("tab"))
 	step(a, key("a"))
 	step(a, userPickerLoadedMsg{bucket: "demo-media-archive", items: []userItem{{name: "demo-uploader"}, {name: "reviewer"}, {name: "render-farm"}}})

@@ -101,7 +101,7 @@ func hostilize(a *App) {
 	b.policyNote = hostile("policy note")
 	b.filePanelNote = hostile("file note")
 	b.transferLabel = hostile("Uploading")
-	b.setError("other", hostileError())
+	b.errs.set(errOther, hostileError())
 	u := &a.users
 	for i := range u.items {
 		u.items[i].name = hostile(u.items[i].name)
@@ -174,7 +174,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 					a.buckets.mode = mode
 					a.buckets.detailTab = tab
 					hostilize(&a)
-					a.buckets.setError("open", hostileError())
+					a.buckets.errs.set(errOpen, hostileError())
 					assertNoHostileRunes(t, a.render())
 				})
 			}

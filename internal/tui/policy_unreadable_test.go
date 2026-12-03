@@ -105,8 +105,8 @@ func TestUnreadablePolicyKeepsPrefixesAsUnknown(t *testing.T) {
 	if m.items[m.list.cursor].policyKnown {
 		t.Fatal("unreadable policy reported as known")
 	}
-	if m.anyError() != nil {
-		t.Fatalf("unreadable policy set a sticky error: %v", m.anyError())
+	if m.errs.last() != nil {
+		t.Fatalf("unreadable policy set a sticky error: %v", m.errs.last())
 	}
 
 	m.width = 100
@@ -123,7 +123,7 @@ func TestUnreadablePolicyKeepsPrefixesAsUnknown(t *testing.T) {
 	// The edit guard still blocks changes.
 	app.buckets.detailCursor = 1
 	updated, _ := app.buckets.toggleSelected()
-	if updated.errorFor("access") == nil || updated.mode == bucketDetailConfirm {
+	if updated.errs.get(errAccess) == nil || updated.mode == bucketDetailConfirm {
 		t.Fatal("edit guard must block changes while the policy is unknown")
 	}
 	if stub.policyRW != 0 {
@@ -135,11 +135,11 @@ func TestPrefixListFailureStillReportsError(t *testing.T) {
 	stub := &unreadablePolicyS3{listErr: map[string]error{"bucket-a": errors.New("list denied")}}
 	app := unreadablePolicyApp(stub, "bucket-a")
 	msg := app.buckets.loadPrefixes()()
-	if e, ok := msg.(bucketErrorMsg); !ok || e.kind != "prefixes" {
+	if e, ok := msg.(bucketErrorMsg); !ok || e.kind != errPrefixes {
 		t.Fatalf("expected prefixes error, got %#v", msg)
 	}
 	step(app, msg)
-	if app.buckets.errorFor("prefixes") == nil {
+	if app.buckets.errs.get(errPrefixes) == nil {
 		t.Fatal("real prefix failure was hidden")
 	}
 }
@@ -200,8 +200,8 @@ func TestUnreadablePolicySelectionDeleteWarnsInsteadOfFailing(t *testing.T) {
 		t.Fatalf("missing success or warning: %q", done.message)
 	}
 	step(app, done)
-	if app.buckets.anyError() != nil {
-		t.Fatalf("warning became an error: %v", app.buckets.anyError())
+	if app.buckets.errs.last() != nil {
+		t.Fatalf("warning became an error: %v", app.buckets.errs.last())
 	}
 }
 
@@ -232,8 +232,8 @@ func TestOpeningAnotherBucketNeverShowsPreviousPrefixes(t *testing.T) {
 		t.Fatalf("bucket-b shows bucket-a prefixes on open: %#v", app.buckets.prefixes)
 	}
 	step(app, app.buckets.loadPrefixes()())
-	if len(app.buckets.prefixes) != 0 || app.buckets.errorFor("prefixes") == nil {
-		t.Fatalf("failed bucket-b load: prefixes=%#v err=%v", app.buckets.prefixes, app.buckets.anyError())
+	if len(app.buckets.prefixes) != 0 || app.buckets.errs.get(errPrefixes) == nil {
+		t.Fatalf("failed bucket-b load: prefixes=%#v err=%v", app.buckets.prefixes, app.buckets.errs.last())
 	}
 	if view := app.buckets.viewAccess(); strings.Contains(view, "a-only/") {
 		t.Fatalf("bucket-a prefix shown for bucket-b:\n%s", view)

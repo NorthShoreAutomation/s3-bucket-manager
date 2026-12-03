@@ -30,7 +30,7 @@ func normalizeBucketName(input string) string {
 
 // beginOpenByName opens the o dialog.
 func (m bucketsModel) beginOpenByName() (bucketsModel, tea.Cmd) {
-	m.clearError("open")
+	m.errs.clear(errOpen)
 	m.mode = bucketsOpenByName
 	m.openResolving = false
 	m.openInput.SetValue("")
@@ -63,7 +63,7 @@ func (m bucketsModel) updateOpenByName(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	case "esc":
 		m.mode = bucketsList
 		m.openInput.Blur()
-		m.clearError("open")
+		m.errs.clear(errOpen)
 		return m, nil
 	case "enter":
 		name := normalizeBucketName(m.openInput.Value())
@@ -71,10 +71,10 @@ func (m bucketsModel) updateOpenByName(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			return m, nil
 		}
 		if err := awsClient.ValidateBucketName(name); err != nil {
-			m.setError("open", err)
+			m.errs.set(errOpen, err)
 			return m, nil
 		}
-		m.clearError("open")
+		m.errs.clear(errOpen)
 		m.clearFilter()
 		for _, item := range m.items {
 			if item.name == name && item.region != "" {

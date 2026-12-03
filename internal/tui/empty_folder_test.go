@@ -73,7 +73,7 @@ func TestOpenByNameValidatesTheNormalisedName(t *testing.T) {
 			t.Errorf("%q accepted", input)
 			continue
 		}
-		if input != "" && a.buckets.errorFor("open") == nil {
+		if input != "" && a.buckets.errs.get(errOpen) == nil {
 			t.Errorf("%q rejected without a reason", input)
 		}
 	}

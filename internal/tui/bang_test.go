@@ -28,13 +28,13 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 		shows string // the error line, when the screen has one
 		op    string // the operation the details name
 	}{
-		{"files", func(a *App) { a.buckets.setError("delete", denied) }, "Delete not permitted", "DeleteObject"},
+		{"files", func(a *App) { a.buckets.errs.set(errDelete, denied) }, "Delete not permitted", "DeleteObject"},
 		{"files listing denied", func(a *App) { layoutSceneNamed(t, "files-list-denied").setup(a) }, "List files not permitted", "ListObjectsV2"},
 		{"bucket list denied", func(a *App) { layoutSceneNamed(t, "buckets-denied").setup(a) }, "This key can't list buckets.", "ListBuckets"},
-		{"access", func(a *App) { a.buckets.detailTab = 1; a.buckets.setError("prefixes", denied) }, "", "DeleteObject"},
+		{"access", func(a *App) { a.buckets.detailTab = 1; a.buckets.errs.set(errPrefixes, denied) }, "", "DeleteObject"},
 		{"access listing denied", func(a *App) {
 			a.buckets.detailTab = 1
-			step(a, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "demo-media-archive", request: a.buckets.prefixLoad.next()})
+			step(a, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: errPrefixes, bucket: "demo-media-archive", request: a.buckets.prefixLoad.next()})
 		}, "List files not permitted", "ListObjectsV2"},
 		{"users", func(a *App) {
 			layoutSceneNamed(t, "users-list").setup(a)
@@ -92,7 +92,7 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 func TestBangIsTypedIntoFocusedFields(t *testing.T) {
 	// The Files filter.
 	a := layoutApp(100, 30)
-	a.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
+	a.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&a, key("/"))
 	step(&a, key("!"))
 	if detailsOpen(a) || !strings.Contains(a.buckets.filterInput.Value(), "!") {
@@ -101,7 +101,7 @@ func TestBangIsTypedIntoFocusedFields(t *testing.T) {
 	// A typed confirmation, with its notice pointing at ctrl+o.
 	a = layoutApp(100, 30)
 	step(&a, key("x"))
-	a.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
+	a.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&a, key("!"))
 	if detailsOpen(a) || a.buckets.confirmField.input.Value() != "!" {
 		t.Fatalf("confirmation: details %v, value %q", detailsOpen(a), a.buckets.confirmField.input.Value())
@@ -135,7 +135,7 @@ func TestEStillEditsOnAccessAndUsers(t *testing.T) {
 	b := layoutApp(100, 30)
 	b.buckets.detailTab = 1
 	b.buckets.items[0].policyKnown = true
-	b.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
+	b.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&b, key("e"))
 	if detailsOpen(b) || b.buckets.mode != bucketDetailConfirm {
 		t.Fatalf("e on Access: mode %v, details %v", b.buckets.mode, detailsOpen(b))
@@ -165,7 +165,7 @@ func TestNoticeBorderCarriesTheDetailsKey(t *testing.T) {
 	}
 	// At 60 columns the notice in Files still fits with its hint.
 	a := layoutApp(60, 20)
-	a.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
+	a.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	view := a.View()
 	assertFixtureBounds(t, view, 60, 20)
 	if !strings.Contains(ansi.Strip(view), "╰─ ! details ─") || strings.Contains(ansi.Strip(view), "Details") && strings.Contains(ansi.Strip(view), ": Details") {
@@ -175,7 +175,7 @@ func TestNoticeBorderCarriesTheDetailsKey(t *testing.T) {
 
 func TestOneLineErrorsEndWithADimDetailsHint(t *testing.T) {
 	a := layoutApp(100, 30)
-	a.buckets.setError("delete", errors.New("connection reset by peer"))
+	a.buckets.errs.set(errDelete, errors.New("connection reset by peer"))
 	view := ansi.Strip(a.View())
 	if !strings.Contains(view, "! details") || strings.Contains(view, ": Details") {
 		t.Fatalf("status line:\n%s", view)
@@ -189,7 +189,7 @@ func TestCommandsListDetailsOnlyWithAnError(t *testing.T) {
 		t.Fatal("Commands lists details with no error")
 	}
 	a = layoutApp(100, 30)
-	a.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
+	a.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&a, key("?"))
 	if !strings.Contains(ansi.Strip(a.View()), "Error details") {
 		t.Fatalf("Commands lacks ! Error details:\n%s", ansi.Strip(a.View()))
