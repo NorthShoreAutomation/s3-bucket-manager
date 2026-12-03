@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"regexp"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -82,4 +83,10 @@ func withColorProfile(t *testing.T, p termenv.Profile) {
 	old := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(p)
 	t.Cleanup(func() { lipgloss.SetColorProfile(old) })
+}
+
+// hasRow reports whether text holds label, padding, then value on one line.
+// It ignores the padding width, so a label column may grow or shrink.
+func hasRow(text, label, value string) bool {
+	return regexp.MustCompile(regexp.QuoteMeta(label) + ` +` + regexp.QuoteMeta(value)).MatchString(text)
 }

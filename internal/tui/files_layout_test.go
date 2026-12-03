@@ -34,14 +34,16 @@ func TestFilesLocationLineIsPaddedAboveTheTable(t *testing.T) {
 	if strings.TrimSpace(body[0]) != "" || strings.TrimSpace(body[2]) != "" {
 		t.Fatalf("path not padded:\n%s", strings.Join(body[:6], "\n"))
 	}
-	if body[1] != pad("    s3://demo-media-archive/clients/acme", len([]rune(body[1]))) {
-		t.Fatalf("path line = %q", body[1])
-	}
-	if !strings.HasPrefix(body[3], "    NAME") {
+	// The path, the header and the rule start in the table's column.
+	indent := len(body[3]) - len(strings.TrimLeft(body[3], " "))
+	if indent == 0 || !strings.HasPrefix(body[3][indent:], "NAME") {
 		t.Fatalf("header row = %q", body[3])
 	}
-	if rule := strings.TrimSpace(body[4]); rule == "" || strings.Trim(rule, "─") != "" || !strings.HasPrefix(body[4], "    ─") {
-		t.Fatalf("no rule under the header: %q", body[4])
+	if strings.TrimSpace(body[1]) != "s3://demo-media-archive/clients/acme" || !strings.HasPrefix(body[1][indent:], "s3://") {
+		t.Fatalf("path line = %q, not in the header's column %d", body[1], indent)
+	}
+	if rule := strings.TrimSpace(body[4]); rule == "" || strings.Trim(rule, "─") != "" || !strings.HasPrefix(body[4][indent:], "─") {
+		t.Fatalf("no rule under the header in column %d: %q", indent, body[4])
 	}
 	// Small heights drop the padding first, then the blank row; never the
 	// path, header or rule.

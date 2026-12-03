@@ -394,14 +394,16 @@ func TestOwnPolicyFeedsHeaderAndDetails(t *testing.T) {
 	a.step(key("tab"))
 	a.step(key("tab"))
 	view = a.view()
-	for _, want := range []string{
-		"YOUR ACCESS",
-		"Upload                 allowed (policy: Read + Write)",
-		"Delete                 allowed (probe,",
-		"Change public access   not permitted (bucket policy not readable)",
+	if !strings.Contains(view, "YOUR ACCESS") {
+		t.Fatalf("Details missing YOUR ACCESS:\n%s", view)
+	}
+	for _, row := range [][2]string{
+		{"Upload", "allowed (policy: Read + Write)"},
+		{"Delete", "allowed (probe,"},
+		{"Change public access", "not permitted (bucket policy not readable)"},
 	} {
-		if !strings.Contains(view, want) {
-			t.Fatalf("Details missing %q:\n%s", want, view)
+		if !hasRow(view, row[0], row[1]) {
+			t.Fatalf("Details missing row %q:\n%s", row, view)
 		}
 	}
 	// Details shows the account on purpose; nothing else may.
@@ -639,10 +641,8 @@ func TestMetadataErrorsAreRecorded(t *testing.T) {
 	a.step(key("tab"))
 	a.step(key("tab"))
 	view := a.view()
-	for _, want := range []string{"cloudwatch:GetMetricStatistics", "Read public settings   not permitted (s3:GetBucket"} {
-		if !strings.Contains(view, want) {
-			t.Fatalf("Details missing %q:\n%s", want, view)
-		}
+	if !strings.Contains(view, "cloudwatch:GetMetricStatistics") || !hasRow(view, "Read public settings", "not permitted (s3:GetBucket") {
+		t.Fatalf("Details missing the denied stats or public-settings row:\n%s", view)
 	}
 }
 

@@ -140,11 +140,26 @@ func TestTransferReviewOpensOverFilesAndOverwriteNeedsYes(t *testing.T) {
 	transferScene(&a, true)
 	view := a.View()
 	assertPopupOver(t, view, "Upload file", "Files")
-	text := strings.Join(popupLines(t, view, "Upload file"), " ")
-	for _, want := range []string{"From  /home/editor/renders/2026-11-2_ACM_v1.zip", "To    s3://demo-media-archive/clients/acme/2026-11-2_ACM_v1.zip", "Destination exists", "yes"} {
+	lines := popupLines(t, view, "Upload file")
+	text := strings.Join(lines, " ")
+	for _, want := range []string{"Destination exists", "yes"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("review missing %q:\n%s", want, ansi.Strip(view))
 		}
+	}
+	// The From and To paths start in one column, whatever the label width.
+	from, to := "/home/editor/renders/2026-11-2_ACM_v1.zip", "s3://demo-media-archive/clients/acme/2026-11-2_ACM_v1.zip"
+	fromCol, toCol := -1, -2
+	for _, line := range lines {
+		if hasRow(line, "From", from) {
+			fromCol = ansi.StringWidth(line[:strings.Index(line, from)])
+		}
+		if hasRow(line, "To", to) {
+			toCol = ansi.StringWidth(line[:strings.Index(line, to)])
+		}
+	}
+	if fromCol != toCol {
+		t.Fatalf("From and To are not aligned rows (columns %d and %d):\n%s", fromCol, toCol, ansi.Strip(view))
 	}
 	step(&a, key("enter"))
 	if a.buckets.transferSnap != nil {

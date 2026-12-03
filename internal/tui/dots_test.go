@@ -52,9 +52,9 @@ func TestNarrowInfoPanelShowsAWordByEachDot(t *testing.T) {
 	populateRecord(&a)
 	info := strings.Join(accessRowLines(a.buckets.accessRows("demo-media-archive", "clients/acme/"), 34), "\n")
 	plain := ansi.Strip(info)
-	for _, want := range []string{"List files             yes", "Upload                 no", "Share link             ?"} {
-		if !strings.Contains(plain, want) {
-			t.Fatalf("narrow access rows missing %q:\n%s", want, plain)
+	for _, row := range [][2]string{{"List files", "yes"}, {"Upload", "no"}, {"Share link", "?"}} {
+		if !hasRow(plain, row[0], row[1]) {
+			t.Fatalf("narrow access rows missing %q:\n%s", row, plain)
 		}
 	}
 }

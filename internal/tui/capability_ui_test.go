@@ -61,12 +61,17 @@ func TestCommandsShowThreeStatesAndEnterOnDeniedDoesNotRun(t *testing.T) {
 	a.access.Record("demo-media-archive", "clients/acme/", capDownload, stateAllowed, sourceProbe, "")
 	step(&a, key("?"))
 	plain := ansi.Strip(a.View())
-	for _, want := range []string{"Download", "Upload (this computer or URL)   unknown", "Share link                      unknown", "● x", "Delete focused or selected      not permitted (s3:Del"} {
+	for _, want := range []string{"Download", "● x"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("Commands missing %q:\n%s", want, plain)
 		}
 	}
-	if strings.Contains(plain, "Download   not") {
+	for _, row := range [][2]string{{"Upload (this computer or URL)", "unknown"}, {"Share link", "unknown"}, {"Delete focused or selected", "not permitted (s3:Del"}} {
+		if !hasRow(plain, row[0], row[1]) {
+			t.Fatalf("Commands missing row %q:\n%s", row, plain)
+		}
+	}
+	if hasRow(plain, "Download", "not") {
 		t.Fatalf("allowed Download carries a note:\n%s", plain)
 	}
 	for a.commands.items[a.commands.cursor].label != "Delete focused or selected" {
