@@ -146,11 +146,18 @@ type guardTransport struct {
 }
 
 // proxyDialKey marks a request that goes through a proxy. Its value is
-// the proxy's host:port, the one address the dialer lets through for that
-// request's connection. http.Transport keeps the request's context values
-// for the dial and pools proxied and direct connections apart, so a
-// direct request to the same host:port (a redirect to a loopback proxy,
-// or to a NO_PROXY host) is still checked.
+// the proxy's host:port, the one address the dialer lets through, and
+// only for a dial made on behalf of that request (http.Transport passes
+// the request's context values to the dial). Every other dial is checked,
+// so a direct request to the proxy's host:port (a redirect to a loopback
+// proxy, or to a NO_PROXY host) is refused.
+//
+// Safety rests on each connection being guarded when it is created, not
+// on how connections are pooled: HTTP/2 pools by host:port, so a
+// connection made for one request can carry another request to the same
+// host:port. A direct connection was checked by the dialer against the
+// address it reached, and a proxied one carries only requests whose
+// destination checkHost approved.
 type proxyDialKey struct{}
 
 func (t *guardTransport) RoundTrip(req *http.Request) (*http.Response, error) {
