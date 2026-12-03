@@ -392,3 +392,33 @@ func usersDetails(m usersModel) string {
 	}
 	return errorDetails(m.errView.err)
 }
+
+// An invalid bucket name is a validation message with nothing behind it,
+// so neither Open by name nor Create bucket offers its details.
+func TestBucketNameValidationOffersNoDetails(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		open string
+		kind errKind
+	}{{"open by name", "o", errOpen}, {"create", "c", errCreate}} {
+		t.Run(c.name, func(t *testing.T) {
+			a := layoutApp(100, 30)
+			a.screen = screenBuckets
+			a.buckets.mode = bucketsList
+			a.buckets.errs.clear(bucketErrorKinds...)
+			step(&a, key(c.open))
+			typeText(&a, "Bad_Name")
+			step(&a, key("enter"))
+			err := a.buckets.errs.get(c.kind)
+			if err == nil {
+				t.Fatal("the invalid name was not refused")
+			}
+			if hasDetails(err) {
+				t.Errorf("validation error offers details: %T", err)
+			}
+			if view := ansi.Strip(a.View()); strings.Contains(view, "ctrl+o details") || strings.Contains(view, "! details") {
+				t.Errorf("view offers details for a validation error:\n%s", view)
+			}
+		})
+	}
+}
