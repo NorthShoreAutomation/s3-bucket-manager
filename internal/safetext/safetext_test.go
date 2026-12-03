@@ -89,12 +89,15 @@ func TestCleanKeepsVariationSelectorAfterEmoji(t *testing.T) {
 		"sun " + r(0x2600) + r(0xfe0e),      // sun, text style
 		r(0x203c) + r(0xfe0f) + ".txt",      // double exclamation (Extended_Pictographic, Po)
 		r(0x1f3f3) + r(0xfe0f) + ".png",     // white flag
+		"brand" + r(0x2122) + r(0xfe0f),     // trade mark, emoji style
 	} {
 		if got := Clean(s); got != s {
 			t.Errorf("Clean(%q) = %q, want unchanged", s, got)
 		}
 	}
-	for _, s := range []string{"a" + r(0xfe0f), r(0xfe0f) + "a", "1" + r(0xfe0f), r(0x2764) + r(0xfe0f) + r(0xfe0f), r(0x2764) + r(0xfe01)} {
+	for _, s := range []string{"a" + r(0xfe0f), r(0xfe0f) + "a", "1" + r(0xfe0f),
+		"a" + r(0x2500) + r(0xfe0f) + ".pdf", r(0x2e80) + r(0xfe0f), // So, but not Extended_Pictographic
+		r(0x2764) + r(0xfe0f) + r(0xfe0f), r(0x2764) + r(0xfe01)} {
 		if got := Clean(s); !strings.Contains(got, bs+"u") {
 			t.Errorf("Clean(%q) = %q, want the variation selector escaped", s, got)
 		}
@@ -128,9 +131,12 @@ func TestCleanJoinersOnlyWhereTheyJoin(t *testing.T) {
 	escape := []string{
 		"in" + r(0x200b) + "voice", "in" + r(0x200d) + "voice", "in" + r(0x200c) + "voice",
 		r(0x200d) + r(0x0645), r(0x0645) + r(0x200c), r(0x0645) + r(0x200c) + "a",
-		r(0x0645) + r(0x200c) + r(0x0915),                        // two different scripts
-		r(0x1f468) + r(0x200c) + r(0x1f469),                      // ZWNJ is not an emoji joiner
-		r(0x1f468) + r(0x200d) + "a",                             // emoji then a letter
+		r(0x0645) + r(0x200c) + r(0x0915),                    // two different scripts
+		r(0x1f468) + r(0x200c) + r(0x1f469),                  // ZWNJ is not an emoji joiner
+		r(0x1f468) + r(0x200d) + "a",                         // emoji then a letter
+		"brand" + r(0x2122) + r(0x200d) + r(0x00ae) + ".pdf", // in no emoji ZWJ sequence
+		r(0x2500) + r(0x200d) + r(0x2500),                    // So, not Extended_Pictographic
+		r(0x2e80) + r(0x200d) + r(0x1f468),
 		"1" + r(0x200d) + "2", "a" + r(0x0301) + r(0x200d) + "b", // Common, Inherited
 		// Scripts that do not use joiners: the name looks the same without.
 		r(0x043e) + r(0x0442) + r(0x200d) + r(0x0447) + r(0x0435) + r(0x0442) + ".pdf", // Cyrillic
