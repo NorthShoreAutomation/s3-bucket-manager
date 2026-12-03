@@ -106,6 +106,8 @@ func typed(err error, retry string, cols int) (string, bool) {
 		return o.Done + " " + o.NotDone + " " + o.Next, true
 	}
 	switch e := err.(type) {
+	case *aws.CredentialProcessError:
+		return credentialProcessMessage(e, retry), true
 	case *aws.NotManagedUserError:
 		if e.Err == nil {
 			return scrub(fmt.Sprintf("User %q is not managed by s3m (no %s tag), so nothing was changed.", e.Username, aws.ManagedTag)), true
@@ -231,7 +233,8 @@ func IsAWS(err error) bool {
 	var op *smithy.OperationError
 	var api smithy.APIError
 	var failure *aws.Failure
-	return errors.As(err, &op) || errors.As(err, &api) || errors.As(err, &failure)
+	var helper *aws.CredentialProcessError
+	return errors.As(err, &op) || errors.As(err, &api) || errors.As(err, &failure) || errors.As(err, &helper)
 }
 
 // peel keeps the text a wrapper adds around the errors it wraps and words

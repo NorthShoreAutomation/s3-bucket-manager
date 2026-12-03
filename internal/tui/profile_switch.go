@@ -39,8 +39,10 @@ type (
 		// deferred marks a credential_process profile, which is never
 		// checked in the background or on focus: its command may prompt on
 		// the terminal Bubble Tea owns. It runs only when the user switches
-		// to it with Enter.
-		deferred bool
+		// to it with Enter. A profile whose settings can't be read is
+		// deferred too, with unreadable set: it may be one.
+		deferred   bool
+		unreadable bool
 		// active marks a deferred profile that is the one in use: it is
 		// not re-checked from the dialog, and there is nothing to switch to.
 		active bool
@@ -159,11 +161,11 @@ func (a *App) resolveAll(force bool) tea.Cmd {
 }
 
 // resolveProfile reads the profile's kind and region from the shared config,
-// then, unless it is a credential_process profile or needs an MFA code,
-// signs in (STS identity) with a short timeout and, only
-// when that succeeds, asks for one bucket with ListBuckets. Both are
-// read-only. The current profile reuses its client. The account ID is never
-// kept.
+// then, unless it is a credential_process profile (or its settings can't be
+// read, so it may be one) or needs an MFA code, signs in (STS identity) with
+// a short timeout and, only when that succeeds, asks for one bucket with
+// ListBuckets. Both are read-only. The current profile reuses its client.
+// The account ID is never kept.
 func (a *App) resolveProfile(d *profileDialog, profile string) tea.Cmd {
 	prev := d.ident[profile]
 	d.ident[profile] = profileOutcome{resolving: true, identity: prev.identity, info: prev.info}
@@ -182,10 +184,16 @@ func (a *App) resolveProfile(d *profileDialog, profile string) tea.Cmd {
 	}
 	return checks.run(func(ctx context.Context) tea.Msg {
 		out := profileOutcome{}
-		if info, err := loadInfo(ctx, profile); err == nil {
+		info, err := loadInfo(ctx, profile)
+		switch {
+		case err == nil:
 			out.info = info
+		case !errors.Is(err, awsClient.ErrProfileNotFound):
+			// Its settings can't be read, so it may be a
+			// credential_process profile.
+			out.unreadable = true
 		}
-		if out.info.CredentialProcess {
+		if out.info.CredentialProcess || out.unreadable {
 			// Any request may run its command: never from the dialog, not
 			// even with the active client, whose cached credentials may
 			// have expired. The active row keeps what the client knows.
@@ -440,6 +448,8 @@ func profileDetail(o profileOutcome, known bool) (plain, styled string) {
 	add(clean(o.info.Kind), dimStyle.Render)
 	add(clean(o.info.Region), dimStyle.Render)
 	switch {
+	case o.unreadable:
+		add("settings unreadable, not checked", warningStyle.Render)
 	case o.active:
 		add("active, not re-checked here", dimStyle.Render)
 	case o.deferred:
