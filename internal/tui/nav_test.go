@@ -90,9 +90,7 @@ func TestWrapStaysWithinFilteredResults(t *testing.T) {
 	a := layoutApp(100, 20)
 	manyFiles(&a, 40)
 	step(&a, key("/"))
-	for _, r := range "-3" {
-		step(&a, key(string(r)))
-	}
+	typeText(&a, "-3")
 	if len(a.buckets.browseItems) != 10 {
 		t.Fatalf("filter kept %d files", len(a.buckets.browseItems))
 	}
@@ -116,9 +114,7 @@ func TestWrapStaysWithinFilteredResults(t *testing.T) {
 func TestVimKeysTypeIntoTextFields(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("n"))
-	for _, r := range "jkhl" {
-		step(&a, key(string(r)))
-	}
+	typeText(&a, "jkhl")
 	if got := a.buckets.prefixInput.Value(); got != "jkhl" {
 		t.Fatalf("new folder name = %q", got)
 	}

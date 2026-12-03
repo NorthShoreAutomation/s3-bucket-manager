@@ -41,7 +41,7 @@ func TestErrorDetailsSaysWhatToDoPerKind(t *testing.T) {
 
 func TestErrorDetailsTechnicalRowsOmitEmptyValues(t *testing.T) {
 	text := strings.Join(strings.Fields(errorDetails(awstest.Denied("S3", "PutObject", "s3:PutObject"))), " ")
-	for _, want := range []string{"TECHNICAL", "Service", "S3", "Operation", "PutObject", "Action", "Resource", "arn:aws:s3:::example-bucket", "AccessDenied (HTTP 403)", "Request ID REQ1234567890ABCD", "FULL MESSAGE"} {
+	for _, want := range []string{"TECHNICAL", "Service", "S3", "Operation", "PutObject", "Action", "Resource", "arn:aws:s3:::example-bucket", "AccessDenied (HTTP 403)", "Request ID " + awstest.RequestID, "FULL MESSAGE"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
 		}

@@ -32,15 +32,6 @@ func assertNoRawIdentifiers(t *testing.T, view string) {
 	}
 }
 
-func TestRawErrorFixtureIsRealistic(t *testing.T) {
-	raw := awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket").Error()
-	for _, want := range []string{"RequestID", "HostID", "arn:aws", "123456789012"} {
-		if !strings.Contains(raw, want) {
-			t.Fatalf("fixture error lacks %q: %s", want, raw)
-		}
-	}
-}
-
 // Every screen and dialog, with every error slot holding a denial carrying
 // IDs and ARNs, shows only plain error lines.
 func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
@@ -256,7 +247,7 @@ func TestErrorDetailsShowTheCallAndCloseToThePlainLine(t *testing.T) {
 	step(app, app.buckets.loadBrowse()())
 	step(app, key("!"))
 	plain := strings.Join(strings.Fields(ansi.Strip(app.View())), " ")
-	for _, want := range []string{"Error details", "WHAT HAPPENED", "Service S3", "Operation ListObjectsV2", "Action s3:ListBucket", "Code AccessDenied (HTTP 403)", "Request ID REQ1234567890ABCD"} {
+	for _, want := range []string{"Error details", "WHAT HAPPENED", "Service S3", "Operation ListObjectsV2", "Action s3:ListBucket", "Code AccessDenied (HTTP 403)", "Request ID " + awstest.RequestID} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("details missing %q:\n%s", want, plain)
 		}

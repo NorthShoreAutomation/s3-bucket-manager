@@ -215,9 +215,7 @@ var layoutScenes = []layoutScene{
 		a.buckets.listDenied = true
 		a.buckets.refreshFallbackList()
 		step(a, key("o"))
-		for _, r := range "demo-media-archive" {
-			step(a, key(string(r)))
-		}
+		typeText(a, "demo-media-archive")
 	}},
 	{"open-by-name-invalid", func(a *App) {
 		a.screen = screenBuckets
@@ -369,9 +367,7 @@ func urlScene(a *App, url string) {
 	step(a, key("u"))
 	step(a, key("tab"))
 	step(a, key("enter"))
-	for _, r := range url {
-		step(a, key(string(r)))
-	}
+	typeText(a, url)
 }
 
 // urlReviewScene moves the URL upload on to its review, as a resolved
@@ -424,14 +420,9 @@ func usersListScene(a *App) {
 func newUserScene(a *App, n int) {
 	usersListScene(a)
 	step(a, key("c"))
+	typeText(a, "editor-jo")
 	if n == 1 {
-		for _, r := range "editor-jo" {
-			step(a, key(string(r)))
-		}
 		return
-	}
-	for _, r := range "editor-jo" {
-		step(a, key(string(r)))
 	}
 	step(a, key("enter"))
 	step(a, usersResultMsg{id: a.users.pickerRequest, kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive", region: "us-west-2"}, {name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})

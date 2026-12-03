@@ -214,9 +214,7 @@ func TestOpenBucketByName(t *testing.T) {
 	if a.buckets.mode != bucketsOpenByName {
 		t.Fatal("o did not open the dialog")
 	}
-	for _, r := range "s3://typed-bucket/some/path" {
-		step(&a, key(string(r)))
-	}
+	typeText(&a, "s3://typed-bucket/some/path")
 	cmd := step(&a, key("enter"))
 	if cmd == nil || !a.buckets.openResolving {
 		t.Fatal("Enter did not start resolving the bucket")

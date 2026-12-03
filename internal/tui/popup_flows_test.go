@@ -228,9 +228,7 @@ func TestAssignUserIsAListThenPermissionInOnePopup(t *testing.T) {
 	assertPopupOver(t, a.View(), "Assign user · 1/2", "Access")
 	// Filter, typing j and k as letters.
 	step(&a, key("/"))
-	for _, r := range "rjk" {
-		step(&a, key(string(r)))
-	}
+	typeText(&a, "rjk")
 	if a.buckets.userPickerFilter.query != "rjk" {
 		t.Fatalf("filter took %q", a.buckets.userPickerFilter.query)
 	}
