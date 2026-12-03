@@ -3,9 +3,11 @@ package tui
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -46,36 +48,114 @@ func profileApp(t *testing.T) (*accessApp, *fakeProfiles, *awsClient.Client) {
 	return a, fake, other
 }
 
-func TestProfileDialogResolvesIdentitiesLazily(t *testing.T) {
+func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 	a, fake, _ := profileApp(t)
+	noList := newAccessS3()
+	noList.listBucketsErr = deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets")
+	fake.clients["default"] = &awsClient.Client{S3: noList, Region: "us-east-1", Account: "777788889999", CallerARN: "arn:aws:sts::777788889999:assumed-role/AWSReservedSSO_Dev_abc/carol"}
+	fake.clients["proc"] = &awsClient.Client{S3: newAccessS3(), Region: "us-east-1", Account: "777788889999", CallerARN: "arn:aws:iam::777788889999:user/proc-user"}
+	a.app.listProfiles = func() ([]string, error) { return []string{"default", "broken", "mfa", "other", "proc", "work"}, nil }
+	a.app.profileInfo = func(_ context.Context, name string) (awsClient.ProfileInfo, error) {
+		switch name {
+		case "other":
+			return awsClient.ProfileInfo{Kind: awsClient.ProfileIAMUser, Region: "eu-west-1"}, nil
+		case "proc":
+			return awsClient.ProfileInfo{Kind: awsClient.ProfileProcess, Region: "ap-southeast-2", CredentialProcess: true}, nil
+		case "mfa":
+			return awsClient.ProfileInfo{Kind: awsClient.ProfileRole, NeedsMFA: true}, nil
+		}
+		return awsClient.ProfileInfo{}, errors.New("not in the shared config")
+	}
 	a.feed(a.step(key("p")))
 	if a.app.profiles == nil {
 		t.Fatal("p did not open the dialog")
 	}
-	if len(fake.calls) != 0 {
-		t.Fatalf("opening the dialog signed in to %v", fake.calls)
+	// Every profile is checked at once, except the current one (its client is
+	// reused), the credential_process one (checked on focus) and the MFA one.
+	calls := append([]string(nil), fake.calls...)
+	sort.Strings(calls)
+	if strings.Join(calls, ",") != "broken,default,other" {
+		t.Fatalf("signed in to %v", calls)
 	}
 	view := a.view()
-	for _, want := range []string{"Switch profile", "work", "restricted  (current)", "default", "other"} {
+	for _, want := range []string{
+		"Switch profile",
+		"bob · IAM user · eu-west-1 · ✓ can list buckets",
+		"AWSReservedSSO_Dev_abc · SSO · us-east-1 · ✗ can't list buckets",
+		"✗ can't sign in",
+		"role · ✗ needs MFA",
+		"process · ap-southeast-2 · checks when selected",
+		"restricted · IAM user · us-east-1 · ✓ can list buckets  (current)",
+	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("dialog missing %q:\n%s", want, view)
 		}
 	}
-	// Up from work focuses other: only that profile is resolved.
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyUp}))
-	if strings.Join(fake.calls, ",") != "other" || !strings.Contains(a.view(), "bob") {
-		t.Fatalf("calls %v\n%s", fake.calls, a.view())
-	}
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyUp}))
-	view = a.view()
-	if !strings.Contains(view, "can't sign in") {
-		t.Fatalf("broken profile not explained:\n%s", view)
+	for _, banned := range []string{"444455556666", "777788889999"} {
+		if strings.Contains(view, banned) {
+			t.Fatalf("dialog shows an account ID:\n%s", view)
+		}
 	}
 	assertNoRawIdentifiers(t, strings.ReplaceAll(a.body(), "111122223333", ""))
-	// Moving back does not sign in again.
+
+	// Focusing the credential_process profile checks it.
+	for a.app.profiles.names[a.app.profiles.cursor] != "proc" {
+		a.feed(a.step(tea.KeyMsg{Type: tea.KeyUp}))
+	}
+	if !strings.Contains(a.view(), "proc-user · process · ap-southeast-2 · ✓ can list buckets") {
+		t.Fatalf("focused credential_process profile not checked:\n%s", a.view())
+	}
+	// Moving around and reopening does not sign in again: results are kept
+	// for the session.
+	n := len(fake.calls)
 	a.feed(a.step(tea.KeyMsg{Type: tea.KeyDown}))
-	if len(fake.calls) != 2 {
-		t.Fatalf("calls %v", fake.calls)
+	a.feed(a.step(tea.KeyMsg{Type: tea.KeyUp}))
+	a.step(tea.KeyMsg{Type: tea.KeyEsc})
+	a.feed(a.step(key("p")))
+	if len(fake.calls) != n {
+		t.Fatalf("signed in again: %v", fake.calls[n:])
+	}
+	// r checks every profile again.
+	a.feed(a.step(key("r")))
+	if len(fake.calls) <= n {
+		t.Fatal("r did not check again")
+	}
+}
+
+func TestProfileChecksRunAtMostFourAtOnce(t *testing.T) {
+	a, _, _ := profileApp(t)
+	var mu sync.Mutex
+	running, peak := 0, 0
+	release := make(chan struct{})
+	names := []string{"p1", "p2", "p3", "p4", "p5", "p6", "p7", "work"}
+	a.app.listProfiles = func() ([]string, error) { return names, nil }
+	a.app.newClient = func(context.Context, string, string) (*awsClient.Client, error) {
+		mu.Lock()
+		running++
+		peak = max(peak, running)
+		mu.Unlock()
+		<-release
+		mu.Lock()
+		running--
+		mu.Unlock()
+		return nil, errors.New("no")
+	}
+	loaded := a.step(key("p"))()
+	resolve := a.step(unstamp(loaded))
+	batch, ok := resolve().(tea.BatchMsg)
+	if !ok || len(batch) != len(names) {
+		t.Fatalf("resolve = %#v", batch)
+	}
+	var wg sync.WaitGroup
+	for _, c := range batch {
+		wg.Add(1)
+		go func(c tea.Cmd) { defer wg.Done(); c() }(c)
+	}
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	if peak != 4 {
+		t.Fatalf("peak concurrent sign-ins = %d, want 4", peak)
 	}
 }
 

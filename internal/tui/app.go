@@ -46,9 +46,15 @@ type App struct {
 	// session has worked, so a later credentials failure means expiry.
 	popup   *failurePopup
 	started bool
-	// newClient and listProfiles default to the AWS implementations.
+	// profileCache holds what the profile dialog learned this session;
+	// profileChecks runs its checks.
+	profileCache  map[string]profileOutcome
+	profileChecks *checker
+	// newClient, listProfiles and profileInfo default to the AWS
+	// implementations.
 	newClient    clientFactory
 	listProfiles profileLister
+	profileInfo  profileInfoLoader
 }
 
 // NewApp creates the root app model.
@@ -193,6 +199,13 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg.(type) {
 	case profilesLoadedMsg, profileIdentityMsg, profileSwitchedMsg:
+		if id, ok := msg.(profileIdentityMsg); ok && a.profiles == nil {
+			// Cached for the next time the dialog opens.
+			if a.profileCache != nil {
+				a.profileCache[id.profile] = id.outcome
+			}
+			return a, nil
+		}
 		if a.profiles == nil {
 			return a, nil
 		}
