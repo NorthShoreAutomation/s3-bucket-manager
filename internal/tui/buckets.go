@@ -668,7 +668,7 @@ func (m bucketsModel) updateCreate(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 // --- Detail view updates ---
 
 func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	if m.popup != nil || m.transfer.active() || m.bulkDelete.running {
+	if m.transfer.active() || m.bulkDelete.running {
 		return m.updateBrowse(msg)
 	}
 	if msg.String() == "tab" {

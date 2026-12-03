@@ -209,7 +209,7 @@ func (r *transferReview) updateKey(msg tea.KeyMsg) (bucketPopup, tea.Cmd, tea.Ms
 // startReviewedTransfer starts the transfer review accepted.
 func (m bucketsModel) startReviewedTransfer(review *transferReview) (bucketsModel, tea.Cmd) {
 	r := *review
-	bucket := m.open.bucket
+	bucket := r.bucket
 	snap := newProgressFeed(transferProgress{total: -1})
 	ctx, id := m.transfer.start()
 	m.transfer = transferRun{task: m.transfer.task, snap: snap, meter: newRateMeter(time.Now()), failedReview: &r, label: "Downloading " + r.name}
