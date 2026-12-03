@@ -77,7 +77,7 @@ func (c *Client) listManagedUsers(ctx context.Context, withKeys bool) ([]model.U
 		output, err := c.IAM.ListUsers(ctx, &iam.ListUsersInput{Marker: marker})
 		if err != nil {
 			if isAccessDenied(err) {
-				return nil, ErrIAMAccessDenied
+				return nil, fmt.Errorf("%w: %w", ErrIAMAccessDenied, err)
 			}
 			return nil, fmt.Errorf("could not list users: %w", err)
 		}
