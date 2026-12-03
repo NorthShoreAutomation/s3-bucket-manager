@@ -672,6 +672,10 @@ const (
 // padded to a common width, values in the normal colour. With width > 0 a
 // value too wide for its row is fitted by fit (kvShorten by default).
 func kvBlock(pairs []kv, width int, fit ...kvFit) []string {
+	mode := kvShorten
+	if len(fit) > 0 {
+		mode = fit[0]
+	}
 	labelWidth := 0
 	for _, p := range pairs {
 		labelWidth = max(labelWidth, ansi.StringWidth(p.label))
@@ -682,7 +686,7 @@ func kvBlock(pairs []kv, width int, fit ...kvFit) []string {
 	for _, p := range pairs {
 		value := p.value
 		if width > 0 && ansi.StringWidth(value) > room {
-			if len(fit) > 0 && fit[0] == kvWrap {
+			if mode == kvWrap {
 				rows := strings.Split(ansi.Wrap(value, room, "/?&="), "\n")
 				lines = append(lines, "  "+dimStyle.Render(pad(p.label, labelWidth))+"   "+rows[0])
 				for _, row := range rows[1:] {
