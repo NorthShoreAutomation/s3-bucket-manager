@@ -261,6 +261,8 @@ var layoutScenes = []layoutScene{
 	{"popup-new-user-2", func(a *App) { newUserScene(a, 2) }},
 	{"popup-new-user-3", func(a *App) { newUserScene(a, 3) }},
 	{"popup-new-user-4", func(a *App) { newUserScene(a, 4) }},
+	{"popup-credentials", credentialsScene},
+	{"popup-credentials-esc", func(a *App) { credentialsScene(a); step(a, tea.KeyMsg{Type: tea.KeyEsc}) }},
 }
 
 func setupBucketsList(a *App) {

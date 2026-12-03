@@ -86,7 +86,7 @@ func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
 	}{
 		{usersList, "Enter open"}, {usersCreate, "New username:"}, {usersCreateBuckets, "Enter select"},
 		{usersCreatePerm, "1/2/3 choose"}, {usersCreateReview, "Create user"}, {usersConfirmDelete, "Delete user"},
-		{usersShowCreds, "enter: Done"}, {usersDetail, "e edit"}, {usersDetailPickBucket, "Enter select"},
+		{usersShowCreds, "Enter done"}, {usersDetail, "e edit"}, {usersDetailPickBucket, "Enter select"},
 		{usersDetailPickPerm, "1/2/3: choose"}, {usersDetailConfirmRemove, "Enter: Remove access"}, {usersDetailReview, "Enter: Change access"},
 		{usersKeys, "c create key"}, {usersKeyReview, "Enter: Deactivate key"}, {usersKeyDelete, "Enter: Delete key"}, {usersRefreshPolicies, "Enter: Refresh"},
 	}
@@ -151,14 +151,14 @@ func TestCredentialDialogStatesKeepTheirActionsVisible(t *testing.T) {
 				a := screenFixture(size[0], size[1])
 				a.screen = screenUsers
 				a.users.mode = usersShowCreds
-				action := "enter: Done"
+				action := "Enter done"
 				switch state {
 				case "save":
 					a.users.creds.editingPath = true
-					action = "enter: Save"
+					action = "Enter save"
 				case "unsaved-exit":
 					a.users.creds.confirmExit = true
-					action = "a: I captured it"
+					action = "a I captured it"
 				case "copy-failed":
 					a.users.creds.saveError = "Copy failed. No clipboard is available."
 					a.users.creds.message = "The secret remains available. Press c to retry."

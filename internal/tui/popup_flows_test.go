@@ -552,3 +552,93 @@ func TestNewUserEscOnStepOneAsksWhenANameWasTyped(t *testing.T) {
 		t.Fatal("Esc on an empty name cancels at once")
 	}
 }
+
+// credentialsScene shows a new user's credentials over the users list.
+func credentialsScene(a *App) {
+	usersListScene(a)
+	step(a, credentialsMsg{username: "editor-jo", accessKeyID: "EXAMPLEKEYID0003", secretKey: "sample-secret-not-a-credential"})
+	a.users.creds.savePath = "/home/editor/.s3m/credentials/editor-jo-EXAMPLEKEYID0003.json"
+	a.users.creds.pathInput.SetValue(a.users.creds.savePath)
+}
+
+func TestCredentialsPopupClosesOnlyWithEnter(t *testing.T) {
+	forceColour(t)
+	a := layoutApp(100, 30)
+	credentialsScene(&a)
+	view := a.View()
+	assertPopupOver(t, view, "New credentials", "Managed users")
+	if !strings.Contains(view, warnBorderStyle.Render("╭─")) {
+		t.Fatal("the credentials popup is amber")
+	}
+	if strings.Contains(view, "sample-secret-not-a-credential") {
+		t.Fatal("the secret shows before v")
+	}
+	for _, k := range []tea.KeyMsg{esc(), key("q")} {
+		step(&a, k)
+		if a.users.mode != usersShowCreds || a.users.creds.secretKey == "" {
+			t.Fatalf("%s closed the credentials", k)
+		}
+		if !strings.Contains(ansi.Strip(a.View()), "You won't see this secret again. Press Enter to close.") {
+			t.Fatalf("%s did not warn:\n%s", k, ansi.Strip(a.View()))
+		}
+	}
+	step(&a, enter())
+	if !a.users.creds.confirmExit || !strings.Contains(ansi.Strip(a.View()), "You won't see this secret again. Leave without saving?") {
+		t.Fatalf("Enter on an unsaved secret asks:\n%s", ansi.Strip(a.View()))
+	}
+	step(&a, esc())
+	if a.users.creds.confirmExit || a.users.mode != usersShowCreds {
+		t.Fatal("Esc on the question stays")
+	}
+	step(&a, enter())
+	step(&a, key("a"))
+	if a.users.mode != usersList || a.users.creds.secretKey != "" || a.users.creds.accessKeyID != "" || a.users.creds.username != "" {
+		t.Fatal("closing clears the credentials")
+	}
+}
+
+func TestCredentialsPopupRevealCopyAndSave(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	a := layoutApp(100, 30)
+	credentialsScene(&a)
+	step(&a, key("v"))
+	if !strings.Contains(strings.Join(popupLines(t, a.View(), "New credentials"), ""), "sample-secret-not-a-credential") {
+		t.Fatal("v reveals the secret")
+	}
+	step(&a, key("v"))
+	if strings.Contains(a.View(), "sample-secret-not-a-credential") {
+		t.Fatal("v hides it again")
+	}
+	var copied string
+	a.users.creds.copyText = func(s string) error { copied = s; return nil }
+	step(&a, key("c"))
+	if !strings.Contains(copied, "AWS_SECRET_ACCESS_KEY=sample-secret-not-a-credential") || !strings.Contains(ansi.Strip(a.View()), "Clipboard managers may keep a history.") {
+		t.Fatalf("copied %q", copied)
+	}
+	// s edits the save path; an edited path asks before Esc drops it.
+	step(&a, key("s"))
+	path := t.TempDir() + "/editor-jo.json"
+	a.users.creds.pathInput.SetValue(path)
+	step(&a, esc())
+	if !a.users.creds.discard.asking {
+		t.Fatal("Esc on an edited path asks")
+	}
+	step(&a, key("n"))
+	step(&a, enter())
+	if !a.users.creds.saved || a.users.creds.savePath != path {
+		t.Fatalf("save failed: %q", a.users.creds.saveError)
+	}
+	step(&a, enter())
+	if a.users.mode != usersList || a.users.creds.secretKey != "" {
+		t.Fatal("Enter closes a saved secret and clears it")
+	}
+}
+
+func TestNewKeyCredentialsShowOverTheKeys(t *testing.T) {
+	a := layoutApp(100, 30)
+	setupUserKeys(&a)
+	a.users.creds = newCredentials("demo-uploader", "EXAMPLEKEYID0003", "sample-secret-not-a-credential")
+	a.users.creds.returnKeys = true
+	a.users.mode = usersShowCreds
+	assertPopupOver(t, a.View(), "New credentials", "Access keys · demo-uploader")
+}

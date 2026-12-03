@@ -1131,10 +1131,15 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 }
 func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.creds.editingPath {
-		switch msg.String() {
-		case "esc":
-			m.creds.editingPath = false
+		// Esc stops editing; a path the user changed asks first.
+		if handled, discard := m.creds.discard.key(msg.String(), strings.TrimSpace(m.creds.pathInput.Value()) != m.creds.savePath); handled {
+			if discard {
+				m.creds.editingPath = false
+				m.creds.pathInput.SetValue(m.creds.savePath)
+			}
 			return m, nil
+		}
+		switch msg.String() {
 		case "enter":
 			path := strings.TrimSpace(m.creds.pathInput.Value())
 			if path == "" {
@@ -1197,7 +1202,10 @@ func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		return m, textinput.Blink
 	case "a":
 		m.creds.captured = true
-	case "esc", "enter", "q", "ctrl+c":
+	case "esc", "q":
+		// Never closes by accident: Esc says what closing means.
+		m.creds.warned = true
+	case "enter", "ctrl+c":
 		if m.creds.saved || m.creds.captured {
 			return m.closeCredentials()
 		}
@@ -1777,32 +1785,63 @@ func (m usersModel) viewKeys() string {
 	return p.render(width, height)
 }
 
+// viewCredentials draws the new key's credentials as a popup over the
+// screen it was created from. It closes only with Enter: Esc shows why.
 func (m usersModel) viewCredentials() string {
 	width, height := m.size()
-	s := fmt.Sprintf("Username: %s\nAccess key ID: %s\n", clean(m.creds.username), clean(m.creds.accessKeyID))
+	base := m
+	base.mode = usersList
+	if m.creds.returnKeys {
+		base.mode = usersKeys
+	}
+	base.creds = credentialsModel{}
+	return m.credentialsFrame().render(base.view(), width, height)
+}
+
+// credentialsFrame is the credentials popup, amber while a secret shows.
+func (m usersModel) credentialsFrame() popupFrame {
+	width, _ := m.size()
+	inner := popupInner(popupMedium, width)
 	secret := "********************************"
 	if m.creds.revealed {
 		secret = m.creds.secretKey
 	}
-	s += "Secret: " + secret + "\n"
-	s += warningStyle.Render("Save this secret now. It cannot be retrieved later.") + "\n"
+	lines := kvBlock([]kv{{"User", clean(m.creds.username)}, {"Access key ID", clean(m.creds.accessKeyID)}, {"Secret", secret}})
+	lines = append(lines, "", warningStyle.Render("Save this secret now. It cannot be retrieved later."))
 	if m.creds.returnKeys {
-		s += "Existing keys remain active. Update applications first.\n"
+		lines = append(lines, "Existing keys remain active. Update applications first.")
 	}
-	s += m.errorNotice(m.creds.saveError, true, m.creds.saveErr) + m.notice(m.creds.message, false)
+	for _, line := range []string{strings.TrimSuffix(m.errorNotice(m.creds.saveError, true, m.creds.saveErr), "\n"), strings.TrimSuffix(m.notice(m.creds.message, false), "\n")} {
+		if line != "" {
+			lines = append(lines, strings.Split(wrapPopupText(line, inner), "\n")...)
+		}
+	}
 	if m.creds.saved {
-		s += "Saved: " + clean(m.creds.savePath) + "\n"
+		lines = append(lines, strings.Split(wrapPopupText("Saved: "+clean(m.creds.savePath), inner), "\n")...)
 	}
-	footer := "v: reveal  c: copy  s: save  a: captured  enter: Done"
+	f := popupFrame{title: "New credentials", size: popupMedium, tone: popupWarn, keepLast: true, cursor: -1, offset: m.dialogOffset,
+		hints: []keyHint{{"v", "reveal"}, {"c", "copy"}, {"s", "save"}, {"a", "captured"}, {"Enter", "done"}}}
+	if m.creds.revealed {
+		f.hints[0].label = "hide"
+	}
 	switch {
 	case m.creds.confirmExit:
-		s += "\nLeave without saving?\nConfirm you captured the secret before leaving."
-		footer = "a: I captured it, Done  esc: stay"
+		lines = append(lines, "", warningStyle.Render(secretGoneWarning+" Leave without saving?"), "Confirm you captured the secret before leaving.")
+		f.hints = []keyHint{{"a", "I captured it, close"}, {"Esc", "stay"}}
 	case m.creds.editingPath:
-		s += "\nSave to a new file (existing files stay unchanged):\n" + m.creds.pathInput.View()
-		footer = "enter: Save  esc: cancel"
+		m.creds.pathInput.Width = max(8, inner-4)
+		lines = append(lines, "", "Save to a new file (existing files stay unchanged):", m.creds.pathInput.View())
+		f.hints = []keyHint{{"Enter", "save"}, {"Esc", "cancel"}}
+		if m.creds.discard.asking {
+			f.status = m.creds.discard.status()
+			f.hints = discardHints
+		}
 	case !m.creds.saved:
-		s += "Save destination: " + clean(m.creds.savePath) + "\n"
+		lines = append(lines, strings.Split(wrapPopupText("Save destination: "+clean(m.creds.savePath), inner), "\n")...)
 	}
-	return renderScrollablePanel("New credentials", s, footer, width, height, m.dialogOffset)
+	if m.creds.warned && !m.creds.confirmExit && !m.creds.editingPath {
+		f.status = warningStyle.Render(secretGoneWarning + " Press Enter to close.")
+	}
+	f.lines = lines
+	return f
 }
