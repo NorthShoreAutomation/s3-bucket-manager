@@ -11,7 +11,6 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/httpcopy"
@@ -117,7 +116,7 @@ func newURLUpload(client *awsClient.Client, bucket, region, currentPrefix string
 
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
-	sp.Style = lipgloss.NewStyle().Foreground(colorPrimary)
+	sp.Style = spinnerStyle
 
 	bar := bubprogress.New(
 		bubprogress.WithDefaultGradient(),

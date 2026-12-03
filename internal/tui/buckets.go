@@ -13,7 +13,6 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/confirm"
@@ -203,7 +202,7 @@ func newBucketsModel(client *awsClient.Client) bucketsModel {
 	pi.CharLimit = 200
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
-	sp.Style = lipgloss.NewStyle().Foreground(colorPrimary)
+	sp.Style = spinnerStyle
 	oi := textinput.New()
 	oi.Placeholder = "bucket-name or s3://bucket/path"
 	oi.CharLimit = 255

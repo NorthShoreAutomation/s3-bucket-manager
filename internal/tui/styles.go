@@ -60,6 +60,7 @@ var (
 	markedNameStyle   = activeTabStyle // a marked row's name
 	locationLastStyle = activeTabStyle // the current folder in the Files location line
 	folderStyle       = accentStyle    // folder names in file listings
+	spinnerStyle      = accentStyle    // the loading spinners
 	sectionStyle      = dimStyle       // a small uppercase heading inside a panel
 	// Permission notices are the one exception to "no boxes inside boxes":
 	// a missing permission gets its own red box so it is never mistaken for
