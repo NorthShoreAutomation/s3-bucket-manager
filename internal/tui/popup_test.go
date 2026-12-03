@@ -188,3 +188,25 @@ func TestPopupOverQuitPromptTakesTheKeys(t *testing.T) {
 		t.Fatalf("quit prompt not drawn after the popup closed:\n%s", ansi.Strip(a.View()))
 	}
 }
+
+// The quit prompt keeps both its keys in the border at every width: y to
+// quit and the way to stay.
+func TestQuitPromptShowsBothKeysWhenNarrow(t *testing.T) {
+	for _, width := range []int{60, 80, 100} {
+		a := layoutApp(width, 24)
+		a.buckets.bulkDelete = task{running: true, id: 9}
+		step(&a, key("q"))
+		if !a.quitPrompt {
+			t.Fatal("q during a delete did not ask to quit")
+		}
+		var border string
+		for _, line := range strings.Split(ansi.Strip(a.View()), "\n") {
+			if strings.Contains(line, "╰─ y ") {
+				border = line
+			}
+		}
+		if !strings.Contains(border, "y cancel and quit") || !strings.Contains(border, "stay") {
+			t.Errorf("at %d the quit prompt's border is %q", width, border)
+		}
+	}
+}

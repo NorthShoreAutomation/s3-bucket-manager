@@ -299,7 +299,7 @@ func (a App) render() string {
 		content = a.popup.render(content, width, bodyHeight)
 	case a.quitPrompt:
 		content = popupFrame{title: "Cancel task and quit?", size: popupMedium, body: "Completed changes will remain. Stay to continue monitoring.",
-			hints: []keyHint{{"y", "cancel and quit after completion"}, {"any other key", "stay"}}, cursor: -1, fit: true}.render(content, width, bodyHeight)
+			hints: []keyHint{{"y", "cancel and quit"}, {"any other key", "stay"}}, keepLast: true, cursor: -1, fit: true}.render(content, width, bodyHeight)
 	case a.commands != nil:
 		content = a.commands.render(content, width, bodyHeight)
 	case a.profiles != nil:
