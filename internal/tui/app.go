@@ -424,8 +424,6 @@ func isDevVersion(version string) bool {
 
 var gitDescribe = regexp.MustCompile(`-g[0-9a-f]{7,}`)
 
-// scope is the bucket and folder whose capabilities the current screen
-// uses: the open bucket and folder, or the account.
 // commandsRow is the kind of row under the cursor on screen id, for the
 // keys that act on one kind of Access row.
 func (a App) commandsRow(id screenID) rowKind {
@@ -435,6 +433,8 @@ func (a App) commandsRow(id screenID) rowKind {
 	return a.buckets.cursorRowKind()
 }
 
+// scope is the bucket and folder whose capabilities the current screen
+// uses: the open bucket and folder, or the account.
 func (a App) scope() (bucket, prefix string) {
 	if a.usersScreen() {
 		return "", ""
