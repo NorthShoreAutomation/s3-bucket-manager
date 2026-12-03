@@ -43,9 +43,9 @@ func TestReadFailureLeavesRunningTasksAlone(t *testing.T) {
 	t.Run("transfer", func(t *testing.T) {
 		m := taskTestModel()
 		ctx, _ := m.transfer.start()
-		m.transferSnap = newProgressFeed(transferProgress{total: -1})
+		m.transfer.snap = newProgressFeed(transferProgress{total: -1})
 		m, _ = m.update(readFailure(&m))
-		if ctx.Err() != nil || !m.transfer.running || m.transferSnap == nil {
+		if ctx.Err() != nil || !m.transfer.running || m.transfer.snap == nil {
 			t.Fatalf("read failure ended the transfer: running=%v ctx=%v", m.transfer.running, ctx.Err())
 		}
 	})

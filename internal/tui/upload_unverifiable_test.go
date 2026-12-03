@@ -103,7 +103,7 @@ func TestUploadReviewUnverifiableDestinationUploadsWithoutOverwrite(t *testing.T
 		}
 	}
 	m, cmd := m.updateTransferReview(key("enter"))
-	if cmd == nil || m.transferSnap == nil {
+	if cmd == nil || m.transfer.snap == nil {
 		t.Fatal("Enter did not start the upload")
 	}
 	if _, ok := runTransfer(t, cmd).(uploadDoneMsg); !ok {
@@ -142,7 +142,7 @@ func TestUploadReviewExistingDestinationStillNeedsOverwriteConsent(t *testing.T)
 		t.Fatal("existing destination not detected")
 	}
 	m, cmd := m.updateTransferReview(key("enter"))
-	if cmd != nil || m.transferSnap != nil {
+	if cmd != nil || m.transfer.snap != nil {
 		t.Fatal("Enter replaced an existing object without consent")
 	}
 	// Overwriting needs "yes" (it used to be the o key).
@@ -150,7 +150,7 @@ func TestUploadReviewExistingDestinationStillNeedsOverwriteConsent(t *testing.T)
 		m, _ = m.updateTransferReview(key(k))
 	}
 	m, cmd = m.updateTransferReview(key("enter"))
-	if cmd != nil || m.transferSnap != nil {
+	if cmd != nil || m.transfer.snap != nil {
 		t.Fatal("o or y replaced an existing object")
 	}
 	reviewPopup(m).overwrite.input.SetValue("Yes")

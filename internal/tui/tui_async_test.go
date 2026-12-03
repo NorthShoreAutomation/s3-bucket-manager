@@ -78,8 +78,8 @@ func (s *regionS3) HeadBucket(ctx context.Context, params *s3.HeadBucketInput, o
 func TestAppDoesNotRecordTransferCancelAsGlobalError(t *testing.T) {
 	snap := newProgressFeed(transferProgress{done: 1, total: 10})
 	m := bucketsModel{
-		mode:         bucketDetail,
-		transferSnap: snap,
+		mode:     bucketDetail,
+		transfer: transferRun{snap: snap},
 	}
 	_, id := m.transfer.start()
 
@@ -104,10 +104,9 @@ func TestBrowseKeysIgnoredDuringTransferExceptCancel(t *testing.T) {
 		browseItems: []awsClient.BrowseItem{
 			{Name: "file.txt", Key: "file.txt"},
 		},
-		transferSnap: snap,
-		transfer: task{running: true, cancel: func() {
+		transfer: transferRun{snap: snap, task: task{running: true, cancel: func() {
 			cancelled = true
-		}},
+		}}},
 	}
 
 	updated, cmd := m.updateBrowse(key("u"))
@@ -120,7 +119,7 @@ func TestBrowseKeysIgnoredDuringTransferExceptCancel(t *testing.T) {
 
 	// Esc asks first; y cancels.
 	updated, _ = updated.updateBrowse(key("esc"))
-	if cancelled || !updated.cancelAsk {
+	if cancelled || !updated.transfer.cancelAsk {
 		t.Fatal("expected esc to ask before cancelling")
 	}
 	updated, cmd = updated.updateBrowse(key("y"))
@@ -372,13 +371,12 @@ func TestRootTransferCancelRoutesThroughDetail(t *testing.T) {
 	snap := newProgressFeed(transferProgress{done: 1, total: 10})
 	cancelled := false
 	m := bucketsModel{
-		items:        []bucketItem{{name: "bucket-a"}},
-		open:         openBucket{bucket: bucketItem{name: "bucket-a"}},
-		mode:         bucketDetail,
-		transferSnap: snap,
-		transfer: task{running: true, cancel: func() {
+		items: []bucketItem{{name: "bucket-a"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a"}},
+		mode:  bucketDetail,
+		transfer: transferRun{snap: snap, task: task{running: true, cancel: func() {
 			cancelled = true
-		}},
+		}}},
 	}
 
 	updated, _ := m.updateDetail(key("esc"))

@@ -351,10 +351,10 @@ func transferScene(a *App, exists bool) {
 // progressScene shows an upload part way through.
 func progressScene(a *App, done int64) {
 	snap := newProgressFeed(transferProgress{done: done, total: 56728371})
-	a.buckets.transferSnap = snap
-	a.buckets.transferLabel = "Uploading 2026-11-2_ACM_v1.zip"
-	a.buckets.transferMeter.rate = 4.2 * 1024 * 1024
-	a.buckets.transfer = task{running: true, cancel: func() {}}
+	a.buckets.transfer.snap = snap
+	a.buckets.transfer.label = "Uploading 2026-11-2_ACM_v1.zip"
+	a.buckets.transfer.meter.rate = 4.2 * 1024 * 1024
+	a.buckets.transfer.task = task{running: true, cancel: func() {}}
 }
 
 // urlScene opens upload from URL over Files and types a URL.

@@ -19,11 +19,11 @@ func TestDownloadReviewDoesNotWriteOrReplaceBeforeConsent(t *testing.T) {
 	m, _ = m.prepareDownload(awsClient.BrowseItem{Name: "report.txt", Key: "report.txt"})
 	reviewPopup(m).path.SetValue(dest)
 	m, cmd := m.updateTransferReview(key("enter"))
-	if cmd != nil || !reviewPopup(m).exists || m.transferSnap != nil {
+	if cmd != nil || !reviewPopup(m).exists || m.transfer.snap != nil {
 		t.Fatal("existing path did not stop for consent")
 	}
 	m, cmd = m.updateTransferReview(key("enter"))
-	if cmd != nil || m.transferSnap != nil {
+	if cmd != nil || m.transfer.snap != nil {
 		t.Fatal("Enter approved an overwrite")
 	}
 	m, _ = m.updateTransferReview(key("esc"))
@@ -43,7 +43,7 @@ func TestUploadCheckFailurePreservesSourceAndCannotStart(t *testing.T) {
 	m, _ = m.prepareLocalUpload("/local/report.txt")
 	m, _ = m.updateTransferChecked(transferCheckedMsg{id: reviewPopup(m).id, err: os.ErrPermission})
 	m, cmd := m.updateTransferReview(key("enter"))
-	if cmd != nil || m.transferSnap != nil || reviewPopup(m).source != "/local/report.txt" {
+	if cmd != nil || m.transfer.snap != nil || reviewPopup(m).source != "/local/report.txt" {
 		t.Fatal("unknown destination allowed mutation or lost source")
 	}
 }

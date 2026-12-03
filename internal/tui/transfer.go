@@ -197,18 +197,12 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	bucket := m.open.bucket
 	snap := newProgressFeed(transferProgress{total: -1})
 	ctx, id := m.transfer.start()
+	m.transfer = transferRun{task: m.transfer.task, snap: snap, meter: newRateMeter(time.Now()), failedReview: &r, label: "Downloading " + r.name}
 	m.transferReview = nil
-	m.failedTransferReview = &r
-	m.transferSnap = snap
-	m.transferMeter = newRateMeter(time.Now())
-	if r.upload {
-		m.transferMeter = newUploadMeter(time.Now())
-	}
-	m.cancelAsk = false
 	m.errs.clear(errTransfer, errOther)
-	m.transferLabel = "Downloading " + r.name
 	if r.upload {
-		m.transferLabel = "Uploading " + r.name
+		m.transfer.label = "Uploading " + r.name
+		m.transfer.meter = newUploadMeter(time.Now())
 	}
 	return m, tea.Batch(transferTick(id), withTask(id, func() taskResult {
 		if r.upload {
@@ -342,6 +336,48 @@ func uploadFailure(err error, unverifiable bool) error {
 	return err
 }
 
+// transferRun is an upload or download on its way, with the popup that
+// shows its progress. snap is non-nil while it is in flight.
+type transferRun struct {
+	task
+	snap  *progressFeed
+	label string // e.g. "Uploading photo.jpg"
+	meter rateMeter
+	// cancelAsk is set while the progress popup asks whether Esc should
+	// cancel the transfer.
+	cancelAsk bool
+	// failedReview is the review that started it, reopened with the error
+	// if it fails.
+	failedReview *transferReview
+}
+
+// active reports whether a transfer is in flight.
+func (t transferRun) active() bool { return t.snap != nil }
+
+// end forgets the transfer once its result arrived.
+func (t *transferRun) end() {
+	t.finish()
+	*t = transferRun{}
+}
+
+// updateKey handles a key while the transfer runs: Esc asks first and y
+// cancels; ctrl+c cancels at once.
+func (t *transferRun) updateKey(key string) {
+	switch {
+	case t.cancelAsk:
+		t.cancelAsk = false
+		if key != "y" && key != "Y" {
+			return
+		}
+	case key == "esc":
+		t.cancelAsk = true
+		return
+	case key != "ctrl+c":
+		return
+	}
+	t.requestCancel()
+}
+
 // transferProgress is one reading of a transfer in flight.
 type transferProgress struct {
 	done  int64
@@ -462,4 +498,47 @@ func (r rateMeter) pace(p transferProgress) string {
 	}
 	remaining := float64(p.total-p.done) / r.rate
 	return rate + " - ETA " + progress.FormatDuration(time.Duration(remaining*float64(time.Second)))
+}
+
+// renderTransferProgress returns the multi-line progress block shown
+// during an in-flight upload or download. Returns "" when no transfer
+// is active.
+func (m bucketsModel) renderTransferProgress() string {
+	if m.transfer.snap == nil {
+		return ""
+	}
+	snap := m.transfer.snap.load()
+	if snap == nil {
+		return ""
+	}
+
+	label := clean(m.transfer.label)
+	// A btop-style meter; with an unknown total the meter stays empty.
+	fraction := 0.0
+	if snap.total > 0 {
+		fraction = float64(snap.done) / float64(snap.total)
+	}
+	bar := meterBar(fraction, min(48, popupInner(popupSmall, m.width)-2))
+
+	// Amounts and pace on two lines, so each fits the small popup at any
+	// realistic size; the meter shows the percentage.
+	amounts, pace := m.transfer.meter.amounts(*snap, false), m.transfer.meter.pace(*snap)
+
+	return fmt.Sprintf("  %s\n  %s\n  %s\n  %s\n", label, bar, dimStyle.Render(amounts), dimStyle.Render(pace))
+}
+
+// transferProgressFrame is the small popup over the files while a
+// transfer runs.
+func (m bucketsModel) transferProgressFrame() popupFrame {
+	title := "Downloading"
+	if strings.HasPrefix(m.transfer.label, "Uploading") {
+		title = "Uploading"
+	}
+	f := popupFrame{title: title, size: popupSmall, lines: strings.Split(strings.TrimRight(m.renderTransferProgress(), "\n"), "\n"), status: m.statusText(), cursor: -1, keepLast: true,
+		hints: []keyHint{{"Esc", "cancel"}}}
+	if m.transfer.cancelAsk {
+		f.status = warningStyle.Render("Cancel the transfer? y/N")
+		f.hints = []keyHint{{"y", "cancel transfer"}, {"n", "keep going"}}
+	}
+	return f
 }

@@ -102,7 +102,7 @@ func hostilize(a *App) {
 	b.listNote = hostile("note")
 	b.open.policyNote = hostile("policy note")
 	b.filePanelNote = hostile("file note")
-	b.transferLabel = hostile("Uploading")
+	b.transfer.label = hostile("Uploading")
 	b.errs.set(errOther, hostileError())
 	u := &a.users
 	for i := range u.items {

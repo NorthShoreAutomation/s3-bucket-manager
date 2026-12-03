@@ -510,7 +510,7 @@ func (a App) currentScreenID() screenID {
 	case bucketsList:
 		return screenIDBuckets
 	case bucketDetail:
-		if b.transferSnap != nil || b.bulkDelete.running || b.showFilePicker || b.share != nil || b.urlUpload != nil || b.transferReview != nil {
+		if b.transfer.active() || b.bulkDelete.running || b.showFilePicker || b.share != nil || b.urlUpload != nil || b.transferReview != nil {
 			return screenNone
 		}
 		switch b.open.tab {

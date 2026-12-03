@@ -136,7 +136,7 @@ func TestTransferReviewOpensOverFilesAndOverwriteNeedsYes(t *testing.T) {
 		t.Fatalf("From and To are not aligned rows (columns %d and %d):\n%s", fromCol, toCol, ansi.Strip(view))
 	}
 	step(&a, key("enter"))
-	if a.buckets.transferSnap != nil {
+	if a.buckets.transfer.snap != nil {
 		t.Fatal("overwrite started without yes")
 	}
 	step(&a, key("esc"))
@@ -265,13 +265,13 @@ func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 	a := layoutApp(100, 30)
 	cancelled := false
 	progressScene(&a, 10*1024*1024)
-	a.buckets.transfer = task{running: true, cancel: func() { cancelled = true }}
+	a.buckets.transfer.task = task{running: true, cancel: func() { cancelled = true }}
 	view := a.View()
 	assertPopupOver(t, view, "Uploading", "Files")
 	if !strings.Contains(strings.Join(popupLines(t, view, "Uploading"), " "), "18%") {
 		t.Fatalf("progress:\n%s", ansi.Strip(view))
 	}
-	a.buckets.transferSnap.store(transferProgress{done: 40 * 1024 * 1024, total: 56728371})
+	a.buckets.transfer.snap.store(transferProgress{done: 40 * 1024 * 1024, total: 56728371})
 	step(&a, transferTickMsg{})
 	if text := strings.Join(popupLines(t, a.View(), "Uploading"), " "); !strings.Contains(text, "74%") {
 		t.Fatalf("progress did not update in the popup:\n%s", ansi.Strip(a.View()))
@@ -281,7 +281,7 @@ func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 		t.Fatalf("Esc must ask first:\n%s", ansi.Strip(a.View()))
 	}
 	step(&a, key("n"))
-	if cancelled || a.buckets.cancelAsk {
+	if cancelled || a.buckets.transfer.cancelAsk {
 		t.Fatal("n keeps the transfer going")
 	}
 	step(&a, key("esc"))
@@ -744,10 +744,10 @@ func TestTransferProgressFitsTheSmallPopup(t *testing.T) {
 	const gib = 1 << 30
 	for _, size := range [][2]int{{80, 24}, {100, 30}, {160, 40}} {
 		a := layoutApp(size[0], size[1])
-		a.buckets.transferSnap = newProgressFeed(transferProgress{done: gib * 1505 / 10, total: gib * 10239 / 10})
-		a.buckets.transferLabel = "Uploading 2026-11-2_ACM_v1.zip"
-		a.buckets.transferMeter.rate = 105.3 * (1 << 20)
-		a.buckets.transfer = task{running: true, cancel: func() {}}
+		a.buckets.transfer.snap = newProgressFeed(transferProgress{done: gib * 1505 / 10, total: gib * 10239 / 10})
+		a.buckets.transfer.label = "Uploading 2026-11-2_ACM_v1.zip"
+		a.buckets.transfer.meter.rate = 105.3 * (1 << 20)
+		a.buckets.transfer.task = task{running: true, cancel: func() {}}
 		text := strings.Join(popupLines(t, a.View(), "Uploading"), "\n")
 		for _, want := range []string{"150.5 GiB / 1023.9 GiB", "105.3 MiB/s", "ETA 2h21m"} {
 			if !strings.Contains(text, want) {

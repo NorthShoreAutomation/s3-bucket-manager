@@ -79,7 +79,6 @@ type bucketsModel struct {
 	filterActive         bool
 	filterScope          filterScope
 	errs                 errorSet // see errorScope
-	failedTransferReview *transferReview
 	partialBucketCreated bool
 	errView              *errorDetailsView // the open error details
 	// inspectPath is the raw path the i popup shows, for c to copy, and
@@ -96,8 +95,9 @@ type bucketsModel struct {
 	// open is the bucket the detail view shows; zero on the list.
 	open openBucket
 	// The changes on their way: a single change, a transfer, a bulk delete.
-	mutation, transfer task
-	bulkDelete         bulkDelete
+	mutation   task
+	transfer   transferRun
+	bulkDelete bulkDelete
 	// confirm is the open confirmation of the confirm modes.
 	confirm          confirmation
 	quitAfterCancel  bool
@@ -153,15 +153,6 @@ type bucketsModel struct {
 	// directBucket is true when the app was launched with --bucket, so the
 	// bucket list is unreachable and esc from the detail view should quit.
 	directBucket bool
-
-	// Transfer progress (upload via p, download via g).
-	// transferSnap is non-nil while a transfer is in flight.
-	transferSnap  *progressFeed
-	transferLabel string // e.g. "Uploading photo.jpg"
-	transferMeter rateMeter
-	// cancelAsk is set while the progress popup asks whether Esc should
-	// cancel the transfer.
-	cancelAsk bool
 
 	// filePanel is the file Enter opened, shown in a small panel.
 	filePanel     *awsClient.BrowseItem
@@ -706,11 +697,8 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		if !m.transfer.current(msg.task) {
 			return m, nil
 		}
-		m.failedTransferReview = nil
+		m.transfer.end()
 		m.errs.clear(errTransfer, errOther)
-		m.transfer.finish()
-		m.transferSnap = nil
-		m.transferLabel = ""
 		m.loading = false
 		m.setDetailMessage(fmt.Sprintf("Downloaded %s to %s", msg.filename, msg.path))
 		m.bulkDelete.progress = ""
@@ -720,11 +708,8 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		if !m.transfer.current(msg.task) {
 			return m, nil
 		}
-		m.failedTransferReview = nil
+		m.transfer.end()
 		m.errs.clear(errTransfer, errOther)
-		m.transfer.finish()
-		m.transferSnap = nil
-		m.transferLabel = ""
 		m.loading = false
 		m.setDetailMessage(fmt.Sprintf("Uploaded %s", msg.filename))
 		m.bulkDelete.progress = ""
@@ -763,11 +748,11 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		}
 
 	case transferTickMsg:
-		if m.transferSnap == nil || !m.transfer.current(msg.id) {
+		if !m.transfer.active() || !m.transfer.current(msg.id) {
 			return m, nil
 		}
-		if snap := m.transferSnap.load(); snap != nil {
-			m.transferMeter.observe(snap.done, time.Now())
+		if snap := m.transfer.snap.load(); snap != nil {
+			m.transfer.meter.observe(snap.done, time.Now())
 		}
 		return m, transferTick(msg.id)
 
@@ -835,13 +820,11 @@ func (m bucketsModel) failRun(err error, id uint64) (bucketsModel, tea.Cmd) {
 	m.open.usersLoading = false
 	wasTransfer := m.transfer.current(id)
 	if wasTransfer {
-		if !errors.Is(err, context.Canceled) && m.failedTransferReview != nil {
-			m.transferReview = m.failedTransferReview
+		if !errors.Is(err, context.Canceled) && m.transfer.failedReview != nil {
+			m.transferReview = m.transfer.failedReview
 			m.transferReview.err = err
 		}
-		m.transferSnap = nil
-		m.transfer.finish()
-		m.transferLabel = ""
+		m.transfer.end()
 	}
 	if wasTransfer && errors.Is(err, context.Canceled) {
 		m.errs.clear(errTransfer)
@@ -1021,7 +1004,7 @@ func (m bucketsModel) prefixIndex() int {
 }
 
 func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	if m.showFilePicker || m.transferSnap != nil || m.bulkDelete.running {
+	if m.showFilePicker || m.transfer.active() || m.bulkDelete.running {
 		return m.updateBrowse(msg)
 	}
 	if msg.String() == "tab" {
@@ -1350,33 +1333,6 @@ func (m bucketsModel) updateDetailConfirm(msg tea.KeyMsg) (bucketsModel, tea.Cmd
 	return m, typed
 }
 
-// renderTransferProgress returns the multi-line progress block shown
-// during an in-flight upload or download. Returns "" when no transfer
-// is active.
-func (m bucketsModel) renderTransferProgress() string {
-	if m.transferSnap == nil {
-		return ""
-	}
-	snap := m.transferSnap.load()
-	if snap == nil {
-		return ""
-	}
-
-	label := clean(m.transferLabel)
-	// A btop-style meter; with an unknown total the meter stays empty.
-	fraction := 0.0
-	if snap.total > 0 {
-		fraction = float64(snap.done) / float64(snap.total)
-	}
-	bar := meterBar(fraction, min(48, popupInner(popupSmall, m.width)-2))
-
-	// Amounts and pace on two lines, so each fits the small popup at any
-	// realistic size; the meter shows the percentage.
-	amounts, pace := m.transferMeter.amounts(*snap, false), m.transferMeter.pace(*snap)
-
-	return fmt.Sprintf("  %s\n  %s\n  %s\n  %s\n", label, bar, dimStyle.Render(amounts), dimStyle.Render(pace))
-}
-
 // --- File Browser ---
 
 func (m *bucketsModel) loadBrowse() tea.Cmd {
@@ -1412,21 +1368,8 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		return m, cmd
 	}
 
-	if m.transferSnap != nil {
-		// Esc asks first; y cancels. Ctrl+C cancels at once.
-		switch {
-		case m.cancelAsk:
-			m.cancelAsk = false
-			if msg.String() != "y" && msg.String() != "Y" {
-				return m, nil
-			}
-		case msg.String() == "esc":
-			m.cancelAsk = true
-			return m, nil
-		case msg.String() != "ctrl+c":
-			return m, nil
-		}
-		m.transfer.requestCancel()
+	if m.transfer.active() {
+		m.transfer.updateKey(msg.String())
 		return m, nil
 	}
 	if m.bulkDelete.running {

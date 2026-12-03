@@ -452,7 +452,7 @@ func (m bucketsModel) viewDetail() string {
 	}
 	out := m.detailScreen()
 	switch {
-	case m.transferSnap != nil:
+	case m.transfer.active():
 		return m.transferProgressFrame().render(out, width, height)
 	case m.filePanel != nil:
 		return m.viewFilePanel(out)
@@ -502,22 +502,6 @@ func (m bucketsModel) inspectFrame() popupFrame {
 		body += "\n\n" + successStyle.Render(m.inspectNote)
 	}
 	return popupFrame{title: "Full path", size: popupMedium, body: body, hints: []keyHint{{"c", "copy"}, {"Esc", "close"}}, keepLast: true, offset: m.dialogOffset, cursor: -1}
-}
-
-// transferProgressFrame is the small popup over the files while a
-// transfer runs.
-func (m bucketsModel) transferProgressFrame() popupFrame {
-	title := "Downloading"
-	if strings.HasPrefix(m.transferLabel, "Uploading") {
-		title = "Uploading"
-	}
-	f := popupFrame{title: title, size: popupSmall, lines: strings.Split(strings.TrimRight(m.renderTransferProgress(), "\n"), "\n"), status: m.statusText(), cursor: -1, keepLast: true,
-		hints: []keyHint{{"Esc", "cancel"}}}
-	if m.cancelAsk {
-		f.status = warningStyle.Render("Cancel the transfer? y/N")
-		f.hints = []keyHint{{"y", "cancel transfer"}, {"n", "keep going"}}
-	}
-	return f
 }
 
 func (m bucketsModel) viewDetailDialog() string {
