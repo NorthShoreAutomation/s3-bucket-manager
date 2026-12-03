@@ -158,6 +158,8 @@ type usersModel struct {
 	errView                          *errorDetailsView // the open error details
 	// assignAfterLoad opens the add-bucket picker when the user's access loads.
 	assignAfterLoad bool
+	// discard asks before Esc drops a typed new user name.
+	discard discardPrompt
 }
 
 func newUsersModel(client *awsClient.Client) usersModel {
@@ -525,6 +527,14 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.availableBuckets = nil
 		} else {
 			m.setAvailableBuckets(r.buckets)
+			// Back in the wizard, the bucket chosen before stays chosen.
+			if m.mode == usersCreateBuckets && m.pendingBucket != "" {
+				for i, idx := range m.bucketIndices() {
+					if m.availableBuckets[idx].name == m.pendingBucket {
+						m.pickerCursor = i
+					}
+				}
+			}
 		}
 	case "permission":
 		if r.id != m.mutationRequest || r.username != m.detailUser {
@@ -724,6 +734,8 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		}
 	case "c":
 		m.resetDetailState()
+		m.pendingPermission = ""
+		m.discard = discardPrompt{}
 		m.mode = usersCreate
 		m.nameInput.SetValue("")
 		m.nameInput.Focus()
@@ -769,6 +781,16 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	return m, nil
 }
 func (m usersModel) updateCreateName(msg tea.KeyMsg) (usersModel, tea.Cmd) {
+	// Esc on step 1 cancels the wizard; a typed name asks first.
+	if handled, discard := m.discard.key(msg.String(), m.nameInput.Value() != ""); handled {
+		if discard {
+			m.mode = usersList
+			m.nameInput.SetValue("")
+			m.pendingBucket, m.pendingPermission = "", ""
+			m.message, m.messageErr, m.messageError = "", nil, false
+		}
+		return m, nil
+	}
 	switch msg.String() {
 	case "enter":
 		name := strings.TrimSpace(m.nameInput.Value())
@@ -780,9 +802,6 @@ func (m usersModel) updateCreateName(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		}
 		m.mode = usersCreateBuckets
 		return m.loadBucketPicker()
-	case "esc":
-		m.mode = usersList
-		return m, nil
 	default:
 		var cmd tea.Cmd
 		m.nameInput, cmd = m.nameInput.Update(msg)
@@ -796,7 +815,7 @@ func (m usersModel) updateCreateBuckets(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		return m, nil
 	}
 	indices := m.bucketIndices()
-	userMove(&m.pickerCursor, msg.String(), len(indices), m.rows())
+	userMove(&m.pickerCursor, msg.String(), len(indices), m.pickerRows())
 	switch msg.String() {
 	case "enter":
 		if !m.loading && len(indices) > 0 {
@@ -1314,29 +1333,11 @@ func (m usersModel) view() string {
 	switch m.mode {
 	case usersShowCreds:
 		return m.viewCredentials()
-	case usersCreate:
-		body := "Name > Bucket > Permission > Review\n\nNew username:\n" + m.nameInput.View()
-		if status := m.messageStatus(); status != "" {
-			body += "\n\n" + status
-		}
-		body += m.userDialogNotice(m.messageErr, m.messageError)
-		return renderScrollablePanel("New user", body, "enter: next  esc: cancel", width, height, m.dialogOffset)
-	case usersCreateBuckets:
-		return m.viewBucketPicker(true)
-	case usersCreatePerm:
-		return renderScrollablePanel("New user: permission", "Bucket: "+clean(m.pendingBucket)+"\n\n"+permissionChoices(), "1/2/3: choose  esc: back", width, height, m.dialogOffset)
-	case usersCreateReview:
-		body := fmt.Sprintf("Username: %s\nBucket: %s\nAccess: %s\n", clean(m.nameInput.Value()), clean(m.pendingBucket), permissionLabel(m.pendingPermission))
-		footer := "enter: Create user  esc: back"
-		if m.partialCreate {
-			body += "\nCreation stopped after creating the user.\nReview the existing user in IAM.\nDo not repeat Create.\n"
-			footer = "esc: back"
-		}
-		if status := m.messageStatus(); status != "" {
-			body += "\n" + status
-		}
-		body += m.userDialogNotice(m.messageErr, m.messageError)
-		return renderScrollablePanel("Review new user", body, footer, width, height, m.dialogOffset)
+	case usersCreate, usersCreateBuckets, usersCreatePerm, usersCreateReview:
+		base := m
+		base.mode = usersList
+		base.message, base.messageErr, base.messageError = "", nil, false
+		return m.newUserFrame().render(base.viewList(), width, height)
 	case usersConfirmDelete, usersRefreshPolicies:
 		base := m
 		base.mode = usersList
@@ -1498,39 +1499,64 @@ func (m usersModel) viewDetail() string {
 	return p.render(width, height)
 }
 
-func (m usersModel) viewBucketPicker(create bool) string {
-	width, height := m.size()
-	title := "Add bucket access · " + clean(m.detailUser)
-	if create {
-		title = "New user: choose bucket"
+// newUserFrame is the New user wizard: one popup over the users list,
+// four steps (name, bucket, permission, review) counted in its top border.
+// Esc steps back; on step 1 it cancels, asking first if a name was typed.
+func (m usersModel) newUserFrame() popupFrame {
+	width, _ := m.size()
+	inner := popupInner(popupMedium, width)
+	f := popupFrame{title: "New user", steps: 4, size: popupMedium, keepLast: true, cursor: -1, offset: m.dialogOffset}
+	notice := func() []string {
+		if lines := m.userNotice(m.messageErr, m.messageError, dialogWidth(width, 72)); lines != nil {
+			return append([]string{""}, lines...)
+		}
+		if status := m.messageStatus(); status != "" {
+			return []string{"", status}
+		}
+		return nil
 	}
-	s := m.errorNotice(m.message, m.messageError, m.messageErr)
-	if m.loading || m.detailLoading {
-		return renderPanel(title, s+"Loading buckets...", "r: retry  esc: back", width, height)
-	}
-	if m.pickerErr != nil {
-		s += m.errorNotice("Error: "+errorLine(m.pickerErr), true, m.pickerErr)
-	}
-	indices := m.bucketIndices()
-	s += m.pickerFilter.view(len(indices), len(m.availableBuckets))
-	if len(indices) == 0 && m.pickerErr != nil && len(m.availableBuckets) == 0 {
-		s += viewBucketsUnavailable(m.pickerErr) + "\n"
-	} else if len(indices) == 0 {
-		s += "No matching buckets. Clear the filter or create a bucket.\n"
-	} else {
-		start, end := userBounds(m.pickerCursor, m.pickerOffset, len(indices), m.rows())
-		for row := start; row < end; row++ {
-			b := m.availableBuckets[indices[row]]
-			line := pad(middleTruncate(b.label(), max(15, innerWidth(width)-20)), max(15, innerWidth(width)-20)) + "  " + clean(b.region)
-			if row == m.pickerCursor {
-				s += rowSelectedStyle.Render(pad("▸ "+line, innerWidth(width))) + "\n"
+	switch m.mode {
+	case usersCreate:
+		f.step = 1
+		m.nameInput.Width = max(8, inner-4)
+		f.lines = append([]string{"New username:", m.nameInput.View()}, notice()...)
+		f.hints = []keyHint{{"Enter", "next"}, {"Esc", "cancel"}}
+		if m.discard.asking {
+			f.status = m.discard.status()
+			f.hints = discardHints
+		}
+	case usersCreateBuckets:
+		f.step = 2
+		f.offset = 0
+		f.lines = m.bucketPickerLines(true)
+		f.hints = m.pickerHints()
+	case usersCreatePerm:
+		f.step = 3
+		f.lines = []string{"User: " + clean(strings.TrimSpace(m.nameInput.Value())), "Bucket: " + clean(m.pendingBucket), "", "Choose the access:"}
+		for _, line := range strings.Split(strings.TrimSuffix(permissionChoices(), "\n"), "\n") {
+			if p, ok := permissionKey(line[1:2]); ok && p == m.pendingPermission {
+				f.lines = append(f.lines, rowSelectedStyle.Render(pad("▸ "+line, inner)))
 				continue
 			}
-			s += "  " + line + "\n"
+			f.lines = append(f.lines, "  "+line)
 		}
-		s += dimStyle.Render(fmt.Sprintf("Showing %d-%d of %d", start+1, end, len(indices))) + "\n"
+		f.hints = []keyHint{{"1/2/3", "choose"}, {"Esc", "back"}}
+	case usersCreateReview:
+		f.step = 4
+		f.lines = append(f.lines, "Review the new user:", "")
+		f.lines = append(f.lines, kvBlock([]kv{{"Username", clean(m.nameInput.Value())}, {"Bucket", clean(m.pendingBucket)}, {"Access", permissionLabel(m.pendingPermission)}})...)
+		f.lines = append(f.lines, "", dimStyle.Render("Creates the IAM user, its s3m policy and one access key."))
+		f.hints = []keyHint{{"Enter", "Create user"}, {"Esc", "back"}}
+		if m.partialCreate {
+			f.lines = append(f.lines, "", "Creation stopped after creating the user.", "Review the existing user in IAM.", "Do not repeat Create.")
+			f.hints = []keyHint{{"Esc", "back"}}
+		}
+		if m.mutating {
+			f.hints = []keyHint{{"Esc", "cancel and wait"}}
+		}
+		f.lines = append(f.lines, notice()...)
 	}
-	return renderPanel(title, s, "enter: select  /: filter  r: refresh  esc: back", width, height)
+	return f
 }
 
 // viewPickBucket draws Add bucket access over the user's access.

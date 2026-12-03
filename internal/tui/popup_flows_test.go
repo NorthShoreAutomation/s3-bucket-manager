@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -427,5 +428,127 @@ func TestAddBucketAccessIsAListThenPermissionInOnePopup(t *testing.T) {
 	step(&a, esc())
 	if a.users.mode != usersDetail {
 		t.Fatal("Esc on step 1 closes the popup")
+	}
+}
+
+// usersListScene is the users list with two managed users.
+func usersListScene(a *App) {
+	a.screen = screenUsers
+	a.users.loading = false
+	a.users.items = []userItem{{name: "demo-uploader", keyCount: 1, keyCountKnown: true, created: "2026-06-30"}, {name: "reviewer", keyCount: 2, keyCountKnown: true, created: "2026-07-14"}}
+}
+
+// newUserScene runs the New user wizard to step n.
+func newUserScene(a *App, n int) {
+	usersListScene(a)
+	step(a, key("c"))
+	if n == 1 {
+		for _, r := range "editor-jo" {
+			step(a, key(string(r)))
+		}
+		return
+	}
+	for _, r := range "editor-jo" {
+		step(a, key(string(r)))
+	}
+	step(a, enter())
+	step(a, usersResultMsg{id: a.users.pickerRequest, kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive", region: "us-west-2"}, {name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
+	if n == 2 {
+		return
+	}
+	step(a, key("j"))
+	step(a, enter())
+	if n == 3 {
+		return
+	}
+	step(a, key("2"))
+}
+
+func TestNewUserIsOnePopupOfFourSteps(t *testing.T) {
+	var a App
+	for n, want := range []usersMode{1: usersCreate, 2: usersCreateBuckets, 3: usersCreatePerm, 4: usersCreateReview} {
+		if n == 0 {
+			continue
+		}
+		a = layoutApp(100, 30)
+		newUserScene(&a, n)
+		if a.users.mode != want {
+			t.Fatalf("step %d: mode %d", n, a.users.mode)
+		}
+		assertPopupOver(t, a.View(), fmt.Sprintf("New user · %d/4", n), "Managed users")
+	}
+	text := strings.Join(popupLines(t, a.View(), "New user"), " ")
+	for _, want := range []string{"editor-jo", "app-logs", "Read and upload"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("review missing %q:\n%s", want, ansi.Strip(a.View()))
+		}
+	}
+	// Enter creates the user, as before.
+	next, cmd := a.Update(enter())
+	a = next.(App)
+	if cmd == nil || !a.users.mutating {
+		t.Fatal("Enter on the review must create the user")
+	}
+}
+
+func TestNewUserBackKeepsEarlierAnswers(t *testing.T) {
+	a := layoutApp(100, 30)
+	newUserScene(&a, 4)
+	step(&a, esc()) // to the permission
+	if a.users.mode != usersCreatePerm || a.users.pendingPermission != model.PermReadWrite {
+		t.Fatal("back to step 3 keeps the permission")
+	}
+	if text := strings.Join(popupLines(t, a.View(), "New user"), "\n"); !strings.Contains(text, "▸ [2] Read and upload") {
+		t.Fatalf("the chosen permission is not marked:\n%s", ansi.Strip(a.View()))
+	}
+	step(&a, esc()) // to the bucket
+	if a.users.mode != usersCreateBuckets || a.users.pendingBucket != "app-logs" || a.users.pickerCursor != 1 {
+		t.Fatalf("back to step 2 keeps the bucket: cursor %d", a.users.pickerCursor)
+	}
+	step(&a, esc()) // to the name
+	if a.users.mode != usersCreate || a.users.nameInput.Value() != "editor-jo" {
+		t.Fatal("back to step 1 keeps the name")
+	}
+	// Forward again: the bucket list reloads with the same bucket chosen.
+	step(&a, enter())
+	step(&a, usersResultMsg{id: a.users.pickerRequest, kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive"}, {name: "app-logs"}, {name: "app-review-drop"}}})
+	if a.users.pickerCursor != 1 {
+		t.Fatalf("the reloaded list lost the chosen bucket: cursor %d", a.users.pickerCursor)
+	}
+	step(&a, enter())
+	step(&a, key("3"))
+	if a.users.mode != usersCreateReview || a.users.pendingBucket != "app-logs" || a.users.pendingPermission != model.PermReadWriteDelete {
+		t.Fatal("forward again keeps the bucket and takes the new permission")
+	}
+}
+
+func TestNewUserEscOnStepOneAsksWhenANameWasTyped(t *testing.T) {
+	a := layoutApp(100, 30)
+	newUserScene(&a, 1)
+	step(&a, esc())
+	if a.users.mode != usersCreate || !strings.Contains(ansi.Strip(a.View()), discardQuestion) {
+		t.Fatalf("Esc with a typed name must ask:\n%s", ansi.Strip(a.View()))
+	}
+	step(&a, key("n"))
+	if a.users.mode != usersCreate || a.users.nameInput.Value() != "editor-jo" {
+		t.Fatal("n keeps the name")
+	}
+	// Letters, ! and vim keys type into the field.
+	for _, r := range "!jkhl" {
+		step(&a, key(string(r)))
+	}
+	if a.users.nameInput.Value() != "editor-jo!jkhl" {
+		t.Fatalf("field took %q", a.users.nameInput.Value())
+	}
+	step(&a, esc())
+	step(&a, key("y"))
+	if a.users.mode != usersList {
+		t.Fatal("y cancels the wizard")
+	}
+	// An empty name cancels at once.
+	step(&a, key("c"))
+	step(&a, esc())
+	if a.users.mode != usersList {
+		t.Fatal("Esc on an empty name cancels at once")
 	}
 }

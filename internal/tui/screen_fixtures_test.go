@@ -84,8 +84,8 @@ func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
 		mode   usersMode
 		action string
 	}{
-		{usersList, "Enter open"}, {usersCreate, "New username:"}, {usersCreateBuckets, "enter: select"},
-		{usersCreatePerm, "1/2/3: choose"}, {usersCreateReview, "Create user"}, {usersConfirmDelete, "Delete user"},
+		{usersList, "Enter open"}, {usersCreate, "New username:"}, {usersCreateBuckets, "Enter select"},
+		{usersCreatePerm, "1/2/3 choose"}, {usersCreateReview, "Create user"}, {usersConfirmDelete, "Delete user"},
 		{usersShowCreds, "enter: Done"}, {usersDetail, "e edit"}, {usersDetailPickBucket, "Enter select"},
 		{usersDetailPickPerm, "1/2/3: choose"}, {usersDetailConfirmRemove, "Enter: Remove access"}, {usersDetailReview, "Enter: Change access"},
 		{usersKeys, "c create key"}, {usersKeyReview, "Enter: Deactivate key"}, {usersKeyDelete, "Enter: Delete key"}, {usersRefreshPolicies, "Enter: Refresh"},

@@ -257,6 +257,10 @@ var layoutScenes = []layoutScene{
 	{"popup-assign-user-2", func(a *App) { assignScene(a); step(a, key("j")); step(a, tea.KeyMsg{Type: tea.KeyEnter}) }},
 	{"popup-add-access", addAccessScene},
 	{"popup-add-access-2", func(a *App) { addAccessScene(a); step(a, tea.KeyMsg{Type: tea.KeyEnter}) }},
+	{"popup-new-user-1", func(a *App) { newUserScene(a, 1) }},
+	{"popup-new-user-2", func(a *App) { newUserScene(a, 2) }},
+	{"popup-new-user-3", func(a *App) { newUserScene(a, 3) }},
+	{"popup-new-user-4", func(a *App) { newUserScene(a, 4) }},
 }
 
 func setupBucketsList(a *App) {
@@ -346,7 +350,7 @@ func TestLayoutANSIRenders(t *testing.T) {
 		t.Fatal(err)
 	}
 	forceColour(t)
-	for _, name := range []string{"files", "files-marked", "popup-share"} {
+	for _, name := range []string{"files", "files-marked", "popup-share", "popup-new-user-2"} {
 		a := layoutApp(100, 30)
 		layoutSceneNamed(t, name).setup(&a)
 		if err := os.WriteFile(filepath.Join(dir, name+"-100x30.ansi"), []byte(a.View()+"\n"), 0o644); err != nil {
