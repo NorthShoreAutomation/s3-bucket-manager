@@ -86,6 +86,52 @@ var layoutScenes = []layoutScene{
 	{"notice-details-hint", func(a *App) {
 		a.buckets.setError("delete", deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
 	}},
+	{"checking-bucket-list", func(a *App) {
+		setupBucketsList(a)
+		for _, b := range a.buckets.items[1:] {
+			a.access.setChecking(b.name, "", true, capListFiles)
+		}
+		a.access.Record("demo-media-archive", "", capListFiles, stateAllowed, sourceProbe, "")
+	}},
+	{"checking-folder", func(a *App) {
+		a.buckets.browseCursor = 0
+		a.access.setChecking("demo-media-archive", "clients/acme/archive/", true, folderProbeCapabilities...)
+	}},
+	{"confirm-name-folder", func(a *App) {
+		a.buckets.mode = bucketDetailDeleteFolder
+		a.buckets.folderDeleteKey, a.buckets.folderDeleteCnt, a.buckets.folderDeleteKnown = "clients/acme/archive/", 1200, true
+		a.buckets.confirmField.start()
+		a.buckets.confirmField.input.SetValue("archiv")
+	}},
+	{"confirm-name-selection", func(a *App) {
+		a.buckets.browseSelected = map[string]bool{"clients/acme/notes.txt": true, "clients/acme/archive/": true}
+		step(a, key("x"))
+	}},
+	{"confirm-yes-public", func(a *App) {
+		a.buckets.items[0].policyKnown = true
+		a.buckets.clearError("users")
+		step(a, tea.KeyMsg{Type: tea.KeyTab})
+		step(a, tea.KeyMsg{Type: tea.KeyEnter})
+	}},
+	{"confirm-yes-mismatch", func(a *App) {
+		a.buckets.items[0].policyKnown = true
+		a.buckets.clearError("users")
+		step(a, tea.KeyMsg{Type: tea.KeyTab})
+		step(a, tea.KeyMsg{Type: tea.KeyEnter})
+		step(a, key("y"))
+		step(a, tea.KeyMsg{Type: tea.KeyEnter})
+	}},
+	{"confirm-review-grant", func(a *App) {
+		a.screen = screenUsers
+		a.users.mode = usersDetailReview
+		a.users.detailUser, a.users.pendingAction, a.users.pendingBucket, a.users.pendingPermission = "reviewer", "add", "app-logs", model.PermRead
+		a.users.confirmField.start()
+	}},
+	{"confirm-name-key", func(a *App) {
+		setupUserKeys(a)
+		a.users.keyCursor = 1
+		step(a, key("x"))
+	}},
 	{"file-panel", func(a *App) { step(a, tea.KeyMsg{Type: tea.KeyEnter}) }},
 	{"upload-chooser", func(a *App) { step(a, key("u")) }},
 	{"commands-files", func(a *App) { step(a, key("?")) }},
@@ -106,13 +152,7 @@ var layoutScenes = []layoutScene{
 		a.buckets.detailTab = 2
 	}},
 	{"confirm-delete-file", func(a *App) { step(a, key("x")) }},
-	{"buckets-list", func(a *App) {
-		a.screen = screenBuckets
-		a.buckets.mode = bucketsList
-		a.buckets.items = append(a.buckets.items, bucketItem{name: "app-render-farm-scratch", region: "us-east-1", created: "2025-02-11"}, bucketItem{name: "app-logs", region: "us-west-2"})
-		a.buckets.fullBuckets = append([]bucketItem(nil), a.buckets.items...)
-		a.buckets.clearError(bucketErrorKinds...)
-	}},
+	{"buckets-list", setupBucketsList},
 	{"buckets-denied", func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
@@ -205,13 +245,23 @@ var layoutScenes = []layoutScene{
 		a.users.detailKnown = true
 		a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}, {Bucket: "app-logs", Permission: model.PermRead}}
 	}},
-	{"user-keys", func(a *App) {
-		a.screen = screenUsers
-		a.users.mode = usersKeys
-		a.users.detailUser = "demo-uploader"
-		a.users.keyListKnown = true
-		a.users.keys = []model.AccessKey{{AccessKeyID: "EXAMPLEKEYID0001", Status: "Active", CreateDate: time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)}, {AccessKeyID: "EXAMPLEKEYID0002", Status: "Inactive", CreateDate: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}}
-	}},
+	{"user-keys", setupUserKeys},
+}
+
+func setupBucketsList(a *App) {
+	a.screen = screenBuckets
+	a.buckets.mode = bucketsList
+	a.buckets.items = append(a.buckets.items, bucketItem{name: "app-render-farm-scratch", region: "us-east-1", created: "2025-02-11"}, bucketItem{name: "app-logs", region: "us-west-2"})
+	a.buckets.fullBuckets = append([]bucketItem(nil), a.buckets.items...)
+	a.buckets.clearError(bucketErrorKinds...)
+}
+
+func setupUserKeys(a *App) {
+	a.screen = screenUsers
+	a.users.mode = usersKeys
+	a.users.detailUser = "demo-uploader"
+	a.users.keyListKnown = true
+	a.users.keys = []model.AccessKey{{AccessKeyID: "EXAMPLEKEYID0001", Status: "Active", CreateDate: time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)}, {AccessKeyID: "EXAMPLEKEYID0002", Status: "Inactive", CreateDate: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}}
 }
 
 func step(a *App, msg tea.Msg) {

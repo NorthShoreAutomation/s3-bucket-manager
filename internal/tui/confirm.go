@@ -97,7 +97,9 @@ func (c confirmSpec) footer() string { return "Enter: " + c.action + "  Esc: Can
 // render draws the confirmation over base, with extra (status and notices)
 // under the body.
 func (c confirmSpec) render(f confirmField, base string, width, height, preferred, offset int, extra string) string {
-	return renderDialog(base, panel{tabs: []string{c.title}, footer: c.footer()}, c.body(f)+extra, width, height, preferred, offset)
+	// Wrap at word boundaries so names and paths break cleanly.
+	body := wrapWords(c.body(f)+extra, innerWidth(dialogWidth(width, preferred)))
+	return renderDialog(base, panel{tabs: []string{c.title}, footer: c.footer()}, body, width, height, preferred, offset)
 }
 
 // lastFour is the end of an access key ID that deleting it asks for.

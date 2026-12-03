@@ -298,13 +298,15 @@ func (v *errorDetailsView) borderStyle() lipgloss.Style {
 // render draws the details centred over base in a rounded box that fits
 // width x height, scrolled by the offset.
 func (v *errorDetailsView) render(base string, width, height int) string {
-	dw := max(20, min(width-2, detailsMaxWidth))
+	// A margin keeps the panel's own border visible around the box.
+	dw := max(20, min(width-4, detailsMaxWidth))
 	inner := dw - 4
 	lines := detailLines(detailBlocks(v.err), inner, true)
 	border := v.borderStyle()
-	rows := max(1, min(len(lines), height-2))
+	room := height - 4
+	rows := max(1, min(len(lines), room))
 	if v.note != "" {
-		rows = max(1, min(len(lines)+2, height-2)-2)
+		rows = max(1, min(len(lines)+2, room)-2)
 	}
 	v.rows = rows
 	v.offset = max(0, min(v.offset, len(lines)-rows))
