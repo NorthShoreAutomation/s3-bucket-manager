@@ -391,3 +391,59 @@ func TestCancelledRefreshNamesSkippedUsers(t *testing.T) {
 		t.Fatalf("cancel line: %q", line)
 	}
 }
+
+// Before the policy is known, the Access border offers Enter to edit public
+// access, as the ? panel does with the access unknown; Enter then asks for
+// a refresh. Once the policy is known unreadable, or the change denied,
+// neither offers it as runnable.
+func TestPublicAccessEditOfferedWhilePolicyUnknown(t *testing.T) {
+	editRow := func(a App) (actionStatus, bool) {
+		step(&a, key("?"))
+		c := commandsOf(a)
+		if c == nil {
+			t.Fatal("? did not open the commands")
+		}
+		for i, act := range c.items {
+			if act.press == "e" {
+				return c.statusAt(i), true
+			}
+		}
+		return actionStatus{}, false
+	}
+
+	a := layoutApp(100, 30)
+	a.buckets.open.policyNote = "" // the policy read has not come back
+	step(&a, key("tab"))
+	if a.buckets.cursorRowKind() != policyRow || openItem(&a.buckets).policyKnown {
+		t.Fatal("not on the bucket row with the policy unknown")
+	}
+	if hints := lastLine(a.View()); !strings.Contains(hints, "Enter edit") {
+		t.Fatalf("border hides the edit while the policy is unknown: %q", hints)
+	}
+	if st, ok := editRow(a); !ok || st.state != stateUnknown {
+		t.Fatalf("? lists the edit as %+v (listed %v), want unknown", st, ok)
+	}
+	step(&a, key("e"))
+	if view := ansi.Strip(a.View()); !strings.Contains(view, "refresh Access before editing") {
+		t.Fatalf("Enter on an unknown policy did not ask for a refresh:\n%s", view)
+	}
+
+	// The policy is known unreadable.
+	a = layoutApp(100, 30)
+	step(&a, key("tab"))
+	if hints := lastLine(a.View()); strings.Contains(hints, "Enter edit") {
+		t.Fatalf("border offers the edit with the policy unreadable: %q", hints)
+	}
+
+	// The change is known denied.
+	a = layoutApp(100, 30)
+	a.buckets.open.policyNote = ""
+	a.access.record("demo-media-archive", "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
+	step(&a, key("tab"))
+	if hints := lastLine(a.View()); strings.Contains(hints, "Enter edit") {
+		t.Fatalf("border offers a denied edit: %q", hints)
+	}
+	if st, _ := editRow(a); st.state != stateDenied {
+		t.Fatalf("? lists the denied edit as %+v", st)
+	}
+}

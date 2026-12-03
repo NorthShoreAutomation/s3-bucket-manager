@@ -498,10 +498,13 @@ func (m bucketsModel) accessHints() []keyHint {
 	b := m.open.bucket
 	var hints []gatedHint
 	// Enter edits the row under the cursor: a user's permission, or the
-	// bucket's or a folder's public access once the policy is known. The
-	// ? panel picks its edit row by the same rowKind.
+	// bucket's or a folder's public access. The ? panel picks its edit row
+	// by the same rowKind. Like the panel, the public-access hint stays
+	// while the policy is still unknown (Enter then asks for a refresh)
+	// and goes once the change is known denied, or the screen says the
+	// policy is not readable.
 	row := m.cursorRowKind()
-	if row == userRow || b.policyKnown {
+	if row == userRow || b.policyKnown || m.open.policyNote == "" {
 		hints = append(hints, rowHint(screenIDAccess, row, "e"))
 	}
 	if !m.usersUnavailable() && !m.open.usersLoading {
