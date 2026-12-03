@@ -3,8 +3,6 @@ package httpresolve
 import (
 	"net/url"
 	"strings"
-
-	"github.com/dcorbell/s3m/internal/safetext"
 )
 
 // RedactURL is rawURL as it may be shown in output and error text: the
@@ -12,8 +10,13 @@ import (
 // marked "?…" because it often holds a signature or token (presigned S3
 // and CloudFront links). A WeTransfer link's path holds its security hash,
 // so only its first segment is kept; on any other host where PathIsSecret
-// (a non-ASCII host) the whole path is hidden. The result is passed through
-// safetext.Clean. Callers keep the raw URL for requests.
+// (a non-ASCII host) the whole path is hidden. Callers keep the raw URL
+// for requests.
+//
+// The result is not escaped: it can still hold control or invisible
+// runes, for example in the host. Pass it through safetext.Clean where it
+// is shown, exactly once; error text is cleaned by the CLI's reportError
+// and the TUI's error lines.
 func RedactURL(rawURL string) string {
 	if rawURL == "" {
 		return ""
@@ -33,5 +36,5 @@ func RedactURL(rawURL string) string {
 	if u.RawQuery != "" || u.ForceQuery {
 		out += "?…"
 	}
-	return safetext.Clean(out)
+	return out
 }

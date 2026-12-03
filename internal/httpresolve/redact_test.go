@@ -56,3 +56,11 @@ func TestRedactURLHidesPathOfNonASCIIHosts(t *testing.T) {
 		}
 	}
 }
+
+// RedactURL returns raw text; it is escaped once, where it is shown.
+func TestRedactURLDoesNotEscape(t *testing.T) {
+	in := "https://a\u200bb.example/x?q=1"
+	if got, want := RedactURL(in), "https://a\u200bb.example/…?…"; got != want {
+		t.Errorf("RedactURL(%q) = %q, want %q", in, got, want)
+	}
+}
