@@ -2,6 +2,25 @@
 
 A straightforward TUI and CLI tool for managing AWS S3 buckets, IAM users, credentials, and public/private access.
 
+![s3m browsing a bucket, reviewing a download, creating a share link and checking access](docs/images/demo.gif)
+
+## Screenshots
+
+All names in these images are invented demo data.
+
+| | |
+|---|---|
+| ![Bucket list](docs/images/buckets.png) | ![File browser](docs/images/files.png) |
+| **Buckets.** Every bucket, its region, and what your credentials can do there. | **Files.** Browse folders, select several files, and see your access for the focused item. |
+| ![Share link](docs/images/share.png) | ![Transfer progress](docs/images/transfer.png) |
+| **Share.** Create a time-limited download link and copy it to the clipboard. | **Transfers.** Uploads and downloads show progress, speed and time remaining. |
+| ![Access tab](docs/images/access.png) | ![Details tab](docs/images/details.png) |
+| **Access.** Which folders are public, and which s3m-managed users can reach the bucket. | **Details.** Bucket facts, plus which actions your key is allowed to do. |
+| ![Permission details](docs/images/permission-details.png) | ![Profile switcher](docs/images/profiles.png) |
+| **Permission errors.** `!` explains what was denied, why, and what to ask for. | **Profiles.** Switch AWS profiles; each one's sign-in status is checked. |
+| ![Delete confirmation](docs/images/delete-confirm.png) | |
+| **Safe deletes.** Anything that can't be undone needs you to type its name. | |
+
 ## Install
 
 ```bash
