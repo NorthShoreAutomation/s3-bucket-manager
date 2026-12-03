@@ -84,9 +84,7 @@ func (r *transferReview) checkDestination() tea.Cmd {
 }
 
 func (m bucketsModel) prepareDownload(item awsClient.BrowseItem) (bucketsModel, tea.Cmd) {
-	// The suggested local name shows any control or direction characters
-	// in the key as visible escapes, so the file cannot hide its real name.
-	destination, err := filepath.Abs(clean(filepath.Base(item.Key)))
+	destination, err := filepath.Abs(suggestedDownloadName(item.Key, hostOS))
 	if err != nil {
 		m.errs.set(errTransfer, err)
 		return m, nil
@@ -148,6 +146,9 @@ func (r *transferReview) updateKey(msg tea.KeyMsg) (bucketPopup, tea.Cmd, tea.Ms
 			if r.path.Value() == "" {
 				r.err = fmt.Errorf("enter a destination")
 				return r, nil, nil
+			}
+			if !r.upload {
+				r.path.SetValue(expandHome(r.path.Value()))
 			}
 			r.editing = false
 			r.path.Blur()

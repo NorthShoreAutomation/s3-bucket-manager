@@ -45,7 +45,8 @@ func (c *Client) ObjectWriteCondition(ctx context.Context, bucket, key, region s
 }
 
 // WriteDownloadSafely publishes only completed output. The callback writes into
-// a private temporary file. New files use atomic exclusive publication.
+// a private temporary file. New files use exclusive publication: a hard link,
+// or an exclusive create and copy where hard links are unsupported.
 func WriteDownloadSafely(ctx context.Context, destination string, overwrite bool, download func(io.WriterAt) (int64, error)) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
@@ -93,8 +94,64 @@ func WriteDownloadSafely(ctx context.Context, destination string, overwrite bool
 		if err = os.Rename(tempName, destination); err != nil {
 			return n, fmt.Errorf("cannot publish download: %w", err)
 		}
-	} else if err = os.Link(tempName, destination); err != nil {
+	} else if err = publishNew(tempName, destination); err != nil {
 		return n, fmt.Errorf("cannot publish download without replacing another file: %w", err)
 	}
 	return n, nil
+}
+
+// Seams for tests: file systems without hard links can't be made on demand.
+var (
+	linkFile = os.Link
+	copyFile = io.Copy
+)
+
+// publishNew moves a completed temporary file to a destination that must not
+// exist. A hard link is atomic and fails if the destination appeared. File
+// systems without hard links (FAT32, exFAT, some SMB/NFS/FUSE mounts) fall back
+// to an exclusive create and copy, which also refuses an existing destination.
+func publishNew(tempName, destination string) error {
+	err := linkFile(tempName, destination)
+	if err == nil || !linkUnsupported(err) {
+		return err
+	}
+	src, err := os.Open(tempName)
+	if err != nil {
+		return err
+	}
+	defer src.Close() //nolint:errcheck
+	dst, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = copyFile(dst, src)
+	if err == nil {
+		err = dst.Sync()
+	}
+	if closeErr := dst.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		// The exclusive create made this file, so removing it replaces nothing.
+		_ = os.Remove(destination)
+		return err
+	}
+	return nil
+}
+
+// linkUnsupported reports a link failure that means "this file system or mount
+// can't hard-link here", as opposed to a conflict or an I/O error.
+func linkUnsupported(err error) bool {
+	if errors.Is(err, os.ErrExist) {
+		return false
+	}
+	if errors.Is(err, errors.ErrUnsupported) || errors.Is(err, os.ErrPermission) {
+		return true
+	}
+	for _, e := range linkUnsupportedErrnos {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
 }
