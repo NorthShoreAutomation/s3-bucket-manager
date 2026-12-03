@@ -259,7 +259,7 @@ func TestBrowseBulkDeleteRunsFilesAndFoldersAfterOneConfirmation(t *testing.T) {
 		{Name: "file.txt", Key: "file.txt"},
 	}
 	m.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
-	m.deleteInput.SetValue("delete")
+	m.confirmField.input.SetValue("delete 2 items")
 
 	updated, cmd := m.updateDeleteSelection(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {

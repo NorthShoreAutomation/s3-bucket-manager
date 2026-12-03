@@ -85,7 +85,8 @@ type urlUploadModel struct {
 	id         uint64
 	resolved   httpcopy.Resolved
 	condition  *string
-	denial     string // non-empty: destination unverifiable; upload uses If-None-Match: *
+	denial     string       // non-empty: destination unverifiable; upload uses If-None-Match: *
+	overwrite  confirmField // the typed "yes" an existing destination needs
 	inputError string
 	inputErr   error // the failure behind inputError, for the details view
 	cancelling bool
@@ -182,6 +183,10 @@ func (m urlUploadModel) Update(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 		m.denial = event.denial
 		m.phase = urlUploadPhaseReview
 		m.cancel = nil
+		if m.condition != nil {
+			m.overwrite = newConfirmField()
+			return m, m.overwrite.start()
+		}
 		return m, nil
 	case urlUploadResolveFailedMsg:
 		if event.ID != m.id {
@@ -215,11 +220,22 @@ func (m urlUploadModel) Update(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 			return m, cmd
 		}
 	case urlUploadPhaseReview:
+		if key, ok := msg.(tea.KeyMsg); ok && m.condition != nil && key.String() != "ctrl+c" && key.String() != "tab" {
+			// Overwriting an existing object needs "yes"; Tab renames.
+			result, cmd := overwriteSpec().handle(&m.overwrite, key)
+			switch result {
+			case confirmAccepted:
+				return m.startUpload()
+			case confirmCancelled:
+				return m, func() tea.Msg { return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")} }
+			}
+			return m, cmd
+		}
 		if key, ok := msg.(tea.KeyMsg); ok {
 			switch key.String() {
 			case "esc", "ctrl+c":
 				return m, func() tea.Msg { return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")} }
-			case "r":
+			case "r", "tab":
 				m.phase = urlUploadPhaseInput
 				m.activeInput = 1
 				m.keyInput.SetValue(m.resolved.Key)
@@ -228,10 +244,6 @@ func (m urlUploadModel) Update(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 				return m, textinput.Blink
 			case "enter":
 				if m.condition == nil {
-					return m.startUpload()
-				}
-			case "o":
-				if m.condition != nil {
 					return m.startUpload()
 				}
 			}
@@ -439,7 +451,7 @@ func (m urlUploadModel) View() string {
 			s += "Size: " + formatSize(m.resolved.BytesTotal) + "\n"
 		}
 		if m.condition != nil {
-			s += "An object already exists at this destination.\n" + helpStyle.Render("[o] Overwrite  [r] Rename  [esc] Cancel")
+			s += "An object already exists at this destination.\n" + overwriteSpec().body(m.overwrite) + "\n" + helpStyle.Render("[enter] Overwrite  [tab] Rename  [esc] Cancel")
 		} else if m.denial != "" {
 			s += unverifiableNotice(m.denial) + "\n" + helpStyle.Render("[enter] Upload anyway  [r] Rename  [esc] Cancel")
 		} else {

@@ -173,7 +173,7 @@ func TestUnreadablePolicyFolderDeleteReachesConfirm(t *testing.T) {
 		t.Fatalf("confirm dialog does not say public status is unknown:\n%s", view)
 	}
 
-	app.buckets.deleteInput.SetValue("delete")
+	app.buckets.confirmField.input.SetValue("folder")
 	cmd := step(tea.KeyMsg{Type: tea.KeyEnter})
 	done, ok := unstamp(cmd()).(operationDoneMsg)
 	if !ok {
@@ -193,7 +193,7 @@ func TestUnreadablePolicySelectionDeleteWarnsInsteadOfFailing(t *testing.T) {
 	app.buckets.mode = bucketDetailDeleteSelection
 	app.buckets.browseItems = []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}, {Name: "file.txt", Key: "file.txt"}}
 	app.buckets.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
-	app.buckets.deleteInput.SetValue("delete")
+	app.buckets.confirmField.input.SetValue("delete 2 items")
 
 	cmd := step(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {

@@ -150,7 +150,7 @@ func TestFolderCountKeepsCurrentDeletionWorking(t *testing.T) {
 	if m.mode != bucketDetailDeleteFolder || m.folderDeleteKey != "folder/" || m.folderDeleteCnt != 3 {
 		t.Fatal("current count should open the correct delete review")
 	}
-	m.deleteInput.SetValue("delete")
+	m.confirmField.input.SetValue("folder")
 	m, cmd = m.updateDeleteFolder(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil || !m.bulkDeleting {
 		t.Fatal("confirmed current folder should queue deletion")

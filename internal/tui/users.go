@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/confirm"
 	"github.com/dcorbell/s3m/internal/model"
 )
 
@@ -117,7 +118,7 @@ type usersModel struct {
 	width, height                                                          int
 	mode                                                                   usersMode
 	nameInput                                                              textinput.Model
-	refreshInput                                                           textinput.Model
+	confirmField                                                           confirmField // the typed text of the open confirmation
 	message                                                                string
 	messageError                                                           bool
 	creds                                                                  credentialsModel
@@ -148,7 +149,6 @@ type usersModel struct {
 	keyListKnown                                                           bool
 	keyTarget                                                              model.AccessKey
 	keyAction                                                              string
-	keyConfirm                                                             textinput.Model
 	currentSessionKeyID                                                    string
 	dialogOffset                                                           int
 	// Raw failures behind message, detailMessage and the bucket picker, for
@@ -164,12 +164,7 @@ func newUsersModel(client *awsClient.Client) usersModel {
 	ni := textinput.New()
 	ni.Placeholder = "username"
 	ni.CharLimit = 64
-	confirmation := textinput.New()
-	confirmation.CharLimit = 128
-	ri := textinput.New()
-	ri.Placeholder = "REFRESH"
-	ri.CharLimit = 16
-	m := usersModel{client: client, nameInput: ni, keyConfirm: confirmation, refreshInput: ri, loading: true}
+	m := usersModel{client: client, nameInput: ni, confirmField: newConfirmField(), loading: true}
 	if client != nil {
 		m.currentSessionKeyID = client.CurrentAccessKeyID
 	}
@@ -744,14 +739,13 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		if len(indices) > 0 {
 			m.deleteUser = m.items[indices[m.cursor]].name
 			m.mode = usersConfirmDelete
+			return m, m.confirmField.start()
 		}
 	case "R":
 		if !m.loading {
 			m.mode = usersRefreshPolicies
-			m.refreshInput.SetValue("")
-			m.refreshInput.Focus()
 			m.message, m.messageErr, m.messageError = "", nil, false
-			return m, textinput.Blink
+			return m, m.confirmField.start()
 		}
 	case "enter", "right", "l", "e", "a":
 		if len(indices) > 0 {
@@ -863,39 +857,35 @@ func (m usersModel) updateCreateReview(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 // updateRefreshPolicies handles the R review: typing REFRESH and Enter
 // re-applies every managed user's current access, which adds self-read.
 func (m usersModel) updateRefreshPolicies(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
+	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
+	switch result {
+	case confirmCancelled:
 		m.mode = usersList
-		m.refreshInput.Blur()
 		return m, nil
-	case "enter":
-		if m.refreshInput.Value() != "REFRESH" {
-			m.message = "Type REFRESH to confirm."
-			m.messageErr = nil
-			m.messageError = true
-			return m, nil
-		}
-		m.refreshInput.Blur()
-		ctx := m.beginMutation()
-		id, client := m.mutationRequest, m.client
-		return m, func() tea.Msg {
-			res, err := client.RefreshManagedPolicies(ctx)
-			msg := fmt.Sprintf("Refreshed s3m policies for %s.", plural(res.Updated, "managed user"))
-			if n := len(res.Customised); n > 0 {
-				msg += fmt.Sprintf(" Skipped %s with customised policies (edit in IAM).", plural(n, "user"))
-			}
-			return usersResultMsg{id: id, kind: "refresh", count: res.Updated, message: msg, err: err}
-		}
+	case confirmOpen:
+		return m, typed
 	}
-	var cmd tea.Cmd
-	m.refreshInput, cmd = m.refreshInput.Update(msg)
-	return m, cmd
+	ctx := m.beginMutation()
+	id, client := m.mutationRequest, m.client
+	return m, func() tea.Msg {
+		res, err := client.RefreshManagedPolicies(ctx)
+		msg := fmt.Sprintf("Refreshed s3m policies for %s.", plural(res.Updated, "managed user"))
+		if n := len(res.Customised); n > 0 {
+			msg += fmt.Sprintf(" Skipped %s with customised policies (edit in IAM).", plural(n, "user"))
+		}
+		return usersResultMsg{id: id, kind: "refresh", count: res.Updated, message: msg, err: err}
+	}
 }
 
+// updateConfirmDelete deletes the user once their name is typed.
 func (m usersModel) updateConfirmDelete(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	if msg.String() != "y" && msg.String() != "Y" {
+	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
+	switch result {
+	case confirmCancelled:
 		m.mode = usersList
 		return m, nil
+	case confirmOpen:
+		return m, typed
 	}
 	ctx := m.beginMutation()
 	id, client, username := m.mutationRequest, m.client, m.deleteUser
@@ -942,6 +932,7 @@ func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			m.pendingAction = "remove"
 			m.pendingAccess = copyAccessWithout(m.detailAccess, a.Bucket)
 			m.mode = usersDetailConfirmRemove
+			return m, m.confirmField.start()
 		}
 	case "r":
 		return m.loadAccess()
@@ -1000,16 +991,20 @@ func (m usersModel) updateDetailPickPerm(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		m.pendingAccess = copyAccessWithout(m.detailAccess, m.pendingBucket)
 		m.pendingAccess = append(m.pendingAccess, model.BucketAccess{Bucket: m.pendingBucket, Permission: p})
 		m.mode = usersDetailReview
+		return m, m.confirmField.start()
 	}
 	return m, nil
 }
 func (m usersModel) updateDetailConfirmRemove(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	switch msg.String() {
-	case "esc", "n":
+	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
+	switch result {
+	case confirmCancelled:
 		m.pendingAccess = nil
 		m.mode = usersDetail
 		return m, nil
-	case "enter":
+	case confirmOpen:
+		return m, typed
+	case confirmAccepted:
 		ctx := m.beginMutation()
 		id, client, username, access := m.mutationRequest, m.client, m.detailUser, append([]model.BucketAccess(nil), m.pendingAccess...)
 		return m, func() tea.Msg {
@@ -1047,6 +1042,7 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			}
 			m.keyAction = "create"
 			m.mode = usersKeyReview
+			return m, m.confirmField.start()
 		case "x", "t":
 			if m.keyLoading || len(m.keys) == 0 {
 				return m, nil
@@ -1060,10 +1056,8 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 					return m, nil
 				}
 				m.keyAction = "delete"
-				m.keyConfirm.SetValue("")
-				m.keyConfirm.Focus()
 				m.mode = usersKeyDelete
-				return m, textinput.Blink
+				return m, m.confirmField.start()
 			}
 			// t toggles: an active key is deactivated, an inactive one activated.
 			switch m.keyTarget.Status {
@@ -1075,28 +1069,17 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 				return m, nil
 			}
 			m.mode = usersKeyReview
+			return m, m.confirmField.start()
 		}
 		return m, nil
 	}
-	if msg.String() == "esc" {
+	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
+	switch result {
+	case confirmCancelled:
 		m.mode = usersKeys
 		return m, nil
-	}
-	if m.mode == usersKeyDelete {
-		if msg.String() != "enter" {
-			var cmd tea.Cmd
-			m.keyConfirm, cmd = m.keyConfirm.Update(msg)
-			return m, cmd
-		}
-		if m.keyConfirm.Value() != m.keyTarget.AccessKeyID {
-			m.detailMessage = "Type the complete key ID to confirm deletion."
-			m.detailErr = nil
-			m.detailError = true
-			return m, nil
-		}
-	}
-	if msg.String() != "enter" {
-		return m, nil
+	case confirmOpen:
+		return m, typed
 	}
 	ctx := m.beginMutation()
 	id, client, username, action, keyID := m.mutationRequest, m.client, m.detailUser, m.keyAction, m.keyTarget.AccessKeyID
@@ -1356,41 +1339,41 @@ func (m usersModel) view() string {
 		}
 		body += m.userDialogNotice(m.messageErr, m.messageError)
 		return renderScrollablePanel("Review new user", body, footer, width, height, m.dialogOffset)
-	case usersConfirmDelete:
+	case usersConfirmDelete, usersRefreshPolicies:
 		base := m
 		base.mode = usersList
-		body := warningStyle.Render(fmt.Sprintf("Delete user %q and all their access keys?", m.deleteUser))
-		if status := m.messageStatus(); status != "" {
-			body += "\n\n" + status
-		}
-		body += m.userDialogNotice(m.messageErr, m.messageError)
-		return renderDialog(base.viewList(), panel{tabs: []string{"Delete user"}, footer: "y: Delete user  any other key: cancel"}, body, width, height, 64, m.dialogOffset)
-	case usersRefreshPolicies:
-		base := m
-		base.mode = usersList
-		body := fmt.Sprintf("Re-apply current access for %s\n(adds self-read). Type REFRESH to confirm.\nEach user's access stays the same.\n\n", plural(len(m.items), "managed user")) + m.refreshInput.View()
+		extra := ""
 		if m.mutating {
-			body += "\n\n" + m.mutationStatus()
+			extra += "\n\n" + m.mutationStatus()
 		} else if status := m.messageStatus(); status != "" {
-			body += "\n\n" + status
+			extra += "\n\n" + status
 		}
-		body += m.userDialogNotice(m.messageErr, m.messageError)
-		return renderDialog(base.viewList(), panel{tabs: []string{"Refresh s3m policies"}, hints: []keyHint{{"Enter", "refresh"}, {"Esc", "cancel"}}, keepLast: true}, body, width, height, 64, m.dialogOffset)
+		extra += m.userDialogNotice(m.messageErr, m.messageError)
+		return m.confirmSpec().render(m.confirmField, base.viewList(), width, height, 64, m.dialogOffset, extra)
 	case usersDetail:
 		return m.viewDetail()
 	case usersDetailPickBucket:
 		return m.viewPickBucket()
-	case usersDetailPickPerm, usersDetailReview, usersDetailConfirmRemove:
+	case usersDetailPickPerm:
 		base := m
 		base.mode = usersDetail
 		title, body, footer := m.detailDialog()
 		return renderDialog(base.viewDetail(), panel{tabs: []string{title}, footer: footer}, body, width, height, 64, m.dialogOffset)
+	case usersDetailReview, usersDetailConfirmRemove:
+		base := m
+		base.mode = usersDetail
+		spec := m.confirmSpec()
+		p := panel{tabs: []string{spec.title}, footer: spec.footer()}
+		if m.mutating {
+			p.footer = "Esc / Ctrl+C: Cancel and wait"
+		}
+		return renderDialog(base.viewDetail(), p, spec.body(m.confirmField)+m.detailExtra(), width, height, 64, m.dialogOffset)
 	case usersKeys:
 		return m.viewKeys()
 	case usersKeyReview, usersKeyDelete:
 		base := m
 		base.mode = usersKeys
-		return renderDialog(base.viewKeys(), panel{tabs: []string{"Access key"}, footer: "enter: Confirm action  esc: cancel"}, m.keyDialogBody(), width, height, 68, m.dialogOffset)
+		return m.confirmSpec().render(m.confirmField, base.viewKeys(), width, height, 68, m.dialogOffset, m.detailExtra())
 	}
 	return m.viewList()
 }
@@ -1552,26 +1535,57 @@ func (m usersModel) viewBucketPicker(create bool) string {
 }
 func (m usersModel) viewPickBucket() string { return m.viewBucketPicker(false) }
 
-// detailDialog is the permission choice or review dialog over the access list.
+// detailDialog is the permission choice over the access list.
 func (m usersModel) detailDialog() (title, body, footer string) {
-	if m.mode == usersDetailPickPerm {
-		return "Choose permission", "Bucket: " + clean(m.pendingBucket) + "\nCurrent: " + permissionLabel(m.pendingOld) + "\n\n" + strings.TrimSuffix(permissionChoices(), "\n"), "1/2/3: choose  esc: back"
-	}
-	body = fmt.Sprintf("User: %s\nBucket: %s\nCurrent: %s\n", clean(m.detailUser), clean(m.pendingBucket), permissionLabel(m.pendingOld))
-	if m.pendingAction == "remove" {
-		body += "Requested: Remove bucket access"
-	} else {
-		body += "Requested: " + permissionLabel(m.pendingPermission)
-	}
+	return "Choose permission", "Bucket: " + clean(m.pendingBucket) + "\nCurrent: " + permissionLabel(m.pendingOld) + "\n\n" + strings.TrimSuffix(permissionChoices(), "\n"), "1/2/3: choose  esc: back"
+}
+
+// detailExtra is the status and notice under a users dialog.
+func (m usersModel) detailExtra() string {
+	extra := ""
 	if status := m.detailStatus(); status != "" {
-		body += "\n\n" + status
+		extra += "\n\n" + status
 	}
-	body += m.userDialogNotice(m.detailErr, m.detailError)
-	footer = "enter: Apply  esc: cancel"
-	if m.mutating {
-		footer = "Esc / Ctrl+C: Cancel and wait"
+	return extra + m.userDialogNotice(m.detailErr, m.detailError)
+}
+
+// confirmSpec is the confirmation the current mode asks for.
+func (m usersModel) confirmSpec() confirmSpec {
+	switch m.mode {
+	case usersConfirmDelete:
+		return confirmSpec{tier: confirm.TypeName, title: "Delete user", action: "Delete user", want: m.deleteUser, lines: []string{
+			warningStyle.Render("Delete user " + clean(m.deleteUser) + " and all their access keys?"),
+			"Their policies are removed too. This cannot be undone."}}
+	case usersRefreshPolicies:
+		return confirmSpec{tier: confirm.TypeName, title: "Refresh s3m policies", action: "Refresh", want: "REFRESH", lines: []string{
+			fmt.Sprintf("Re-apply current access for %s", plural(len(m.items), "managed user")),
+			"(adds self-read). Each user's access stays the same."}}
+	case usersDetailReview, usersDetailConfirmRemove:
+		lines := []string{"User: " + clean(m.detailUser), "Bucket: " + clean(m.pendingBucket), "Current: " + permissionLabel(m.pendingOld)}
+		if m.mode == usersDetailConfirmRemove || m.pendingAction == "remove" {
+			lines = append(lines, "Requested: Remove bucket access")
+			return confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: lines}
+		}
+		lines = append(lines, "Requested: "+permissionLabel(m.pendingPermission))
+		if m.pendingAction == "add" {
+			// A new grant is safe: a review is enough.
+			return confirmSpec{tier: confirm.Review, title: "Grant access", action: "Grant access", lines: lines}
+		}
+		return confirmSpec{tier: confirm.TypeYes, title: "Change access", action: "Change access", lines: lines}
+	case usersKeyReview, usersKeyDelete:
+		lines := strings.Split(m.keyDialogBody(), "\n")
+		switch m.keyAction {
+		case "create":
+			return confirmSpec{tier: confirm.Review, title: "Create access key", action: "Create key", lines: lines}
+		case "activate":
+			return confirmSpec{tier: confirm.Review, title: "Activate access key", action: "Activate key", lines: lines}
+		case "deactivate":
+			return confirmSpec{tier: confirm.TypeYes, title: "Deactivate access key", action: "Deactivate key", lines: lines}
+		case "delete":
+			return confirmSpec{tier: confirm.TypeName, title: "Delete access key", action: "Delete key", want: lastFour(m.keyTarget.AccessKeyID), lines: lines}
+		}
 	}
-	return "Review permission change", body, footer
+	return confirmSpec{tier: confirm.TypeYes, title: "Confirm", action: "Apply"}
 }
 
 func (m usersModel) keyDialogBody() string {
@@ -1587,13 +1601,9 @@ func (m usersModel) keyDialogBody() string {
 			s += "\nConfirm dependent applications use a replacement.\nYou can reactivate this key if needed."
 		}
 		if m.keyAction == "delete" {
-			s += "\nVerify the replacement works before deleting this key.\nDeletion cannot be reversed. Type the complete key ID:\n" + m.keyConfirm.View()
+			s += "\nVerify the replacement works before deleting this key.\nDeletion cannot be reversed. To confirm, type the key ID's last 4 characters."
 		}
 	}
-	if status := m.detailStatus(); status != "" {
-		s += "\n\n" + status
-	}
-	s += m.userDialogNotice(m.detailErr, m.detailError)
 	return s
 }
 

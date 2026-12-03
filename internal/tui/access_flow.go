@@ -152,7 +152,7 @@ func (m bucketsModel) currentItem() bucketItem {
 // the open bucket, or the account on the bucket list.
 func (m bucketsModel) openScope() (bucket, prefix string) {
 	switch m.mode {
-	case bucketsList, bucketsCreate, bucketsTypeDelete, bucketsConfirmDelete, bucketsConfirmDeleteNonEmpty, bucketsOpenByName:
+	case bucketsList, bucketsCreate, bucketsConfirmDeleteNonEmpty, bucketsOpenByName:
 		return "", ""
 	}
 	return m.currentBucketName(), m.browsePrefix

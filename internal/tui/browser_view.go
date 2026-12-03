@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/confirm"
 )
 
 // Terminals at least this wide show the Info panel beside the main panel.
@@ -86,7 +87,7 @@ func (m bucketsModel) view() string {
 	switch m.mode {
 	case bucketsList:
 		return m.viewList()
-	case bucketsCreate, bucketsTypeDelete, bucketsConfirmDelete, bucketsConfirmDeleteNonEmpty, bucketsOpenByName:
+	case bucketsCreate, bucketsConfirmDeleteNonEmpty, bucketsOpenByName:
 		return m.viewListDialog()
 	case bucketDetailPickUser:
 		return m.viewPickUser()
@@ -342,14 +343,13 @@ func (m bucketsModel) viewListDialog() string {
 			body += "\nThe bucket exists. Inspect Access before retrying setup."
 			footer = "Esc: Return and inspect created bucket"
 		}
-	case bucketsTypeDelete, bucketsConfirmDelete, bucketsConfirmDeleteNonEmpty:
-		title = "Delete bucket"
-		body = "Type the bucket name: " + m.confirmInput.View() + "\nTarget: s3://" + clean(m.currentBucketName()) + "\nDeletes the bucket and all object versions. This cannot be undone."
+	case bucketsConfirmDeleteNonEmpty:
+		extra := ""
 		if status := m.statusText(); status != "" {
-			body += "\n" + status
+			extra += "\n" + status
 		}
-		body += m.dialogNotice(dialogWidth(width, 64))
-		footer = "Enter: Delete bucket and contents  Esc: Cancel"
+		extra += m.dialogNotice(dialogWidth(width, 64))
+		return m.confirmSpec().render(m.confirmField, backdrop, width, height, 64, m.dialogOffset, extra)
 	case bucketsOpenByName:
 		title = "Open bucket"
 		body = m.openInput.View()
@@ -452,30 +452,71 @@ func (m bucketsModel) viewDetailDialog() string {
 	// The dialog reports its own errors; the backdrop does not repeat them.
 	base.clearError(withoutKind(withoutKind(withoutKind(m.errorScope(), "browse"), "prefixes"), "users")...)
 	backdrop := base.viewDetail()
-	title, body := "Confirm", ""
-	footer := "Enter: Apply  Esc: Cancel"
-	switch m.mode {
-	case bucketDetailAddPrefix, bucketDetailAddFolder:
-		title = "New folder"
-		body = "Folder name: " + m.prefixInput.View() + "\nDestination: " + clean("s3://"+b.name+"/"+m.browsePrefix)
-		footer = "Enter: Create folder  Esc: Cancel"
-	case bucketDetailConfirm:
-		body = "Type yes to apply: " + m.confirmInput2.View() + "\n" + clean(m.confirmAction)
-	case bucketDetailDeleteFolder:
-		title = "Delete folder"
-		body = "Type delete: " + m.deleteInput.View() + fmt.Sprintf("\nDelete %d current objects under %s?", m.folderDeleteCnt, clean("s3://"+b.name+"/"+m.folderDeleteKey)) + "\nPrevious versions may remain. Deletion cannot be undone here."
-		if !m.folderDeleteKnown {
-			body += "\nPublic grant status unknown (bucket policy not readable)."
+	if m.mode == bucketDetailAddPrefix || m.mode == bucketDetailAddFolder {
+		body := "Folder name: " + m.prefixInput.View() + "\nDestination: " + clean("s3://"+b.name+"/"+m.browsePrefix)
+		if status := m.statusText(); status != "" {
+			body += "\n" + status
 		}
-	case bucketDetailDeleteSelection:
-		title = "Delete selection"
-		body = "Type delete: " + m.deleteInput.View() + "\n" + clean(m.confirmAction) + "\nDestination: " + clean("s3://"+b.name+"/"+m.browsePrefix) + "\nDeletes current objects recursively. Previous versions may remain."
+		body += m.dialogNotice(dialogWidth(width, 64))
+		return renderDialog(backdrop, panel{tabs: []string{"New folder"}, footer: "Enter: Create folder  Esc: Cancel  PgUp/PgDn: Scroll"}, body, width, height, 64, m.dialogOffset)
 	}
+	extra := ""
 	if status := m.statusText(); status != "" {
-		body += "\n" + status
+		extra += "\n" + status
 	}
-	body += m.dialogNotice(dialogWidth(width, 64))
-	return renderDialog(backdrop, panel{tabs: []string{title}, footer: footer + "  PgUp/PgDn: Scroll"}, body, width, height, 64, m.dialogOffset)
+	extra += m.dialogNotice(dialogWidth(width, 64))
+	return m.confirmSpec().render(m.confirmField, backdrop, width, height, 64, m.dialogOffset, extra)
+}
+
+// confirmSpec is the confirmation the current mode asks for.
+func (m bucketsModel) confirmSpec() confirmSpec {
+	bucket := m.currentBucketName()
+	switch m.mode {
+	case bucketsConfirmDeleteNonEmpty:
+		name := m.deleteBucket.name
+		if name == "" {
+			name = bucket
+		}
+		return confirmSpec{tier: confirm.TypeName, title: "Delete bucket", action: "Delete bucket", want: name, lines: []string{
+			"Delete " + clean("s3://"+name) + " and everything in it?",
+			"Deletes the bucket and all object versions. This cannot be undone."}}
+	case bucketDetailDeleteFolder:
+		lines := []string{
+			fmt.Sprintf("Delete %d current objects under %s?", m.folderDeleteCnt, clean("s3://"+bucket+"/"+m.folderDeleteKey)),
+			"Previous versions may remain. Deletion cannot be undone here."}
+		if !m.folderDeleteKnown {
+			lines = append(lines, "Public grant status unknown (bucket policy not readable).")
+		}
+		return confirmSpec{tier: confirm.TypeName, title: "Delete folder", action: "Delete folder", want: folderName(m.folderDeleteKey), lines: lines}
+	case bucketDetailDeleteSelection:
+		n := len(m.pendingDelete)
+		if n == 0 {
+			n = len(m.browseSelected)
+		}
+		return confirmSpec{tier: confirm.TypeName, title: "Delete selection", action: "Delete", want: fmt.Sprintf("delete %d items", n), lines: []string{
+			clean(m.confirmAction),
+			"In " + clean("s3://"+bucket+"/"+m.browsePrefix),
+			"Deletes current objects recursively. Previous versions may remain. This cannot be undone."}}
+	case bucketDetailConfirmRemoveUser:
+		user := ""
+		if idx := m.userIndex(); idx >= 0 && idx < len(m.bucketUsers) {
+			user = m.bucketUsers[idx].label()
+		}
+		return confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: []string{
+			"Remove " + user + "'s access to " + clean("s3://"+bucket) + "?",
+			"They can be given access again later."}}
+	}
+	spec := m.pendingConfirm
+	if spec.title == "" {
+		spec = confirmSpec{tier: confirm.TypeYes, title: "Confirm", action: "Apply", lines: []string{clean(m.confirmAction)}}
+	}
+	return spec
+}
+
+// folderName is the last segment of a folder key, without its slash.
+func folderName(key string) string {
+	key = strings.TrimSuffix(key, "/")
+	return key[strings.LastIndex(key, "/")+1:]
 }
 
 // --- Files ---
@@ -982,12 +1023,7 @@ func (m bucketsModel) viewAccessDialog() string {
 		body := "[1] read\n[2] read-write\n[3] read-write-delete"
 		return renderDialog(backdrop, panel{tabs: []string{fmt.Sprintf("Permission for %q", m.pendingUser)}, footer: "Press 1, 2, or 3  Esc: Cancel"}, body, width, height, 56, 0)
 	default:
-		body := ""
-		idx := m.userIndex()
-		if idx >= 0 && idx < len(m.bucketUsers) {
-			body = fmt.Sprintf("Remove %q access to this bucket? [y/N]", m.bucketUsers[idx].username)
-		}
-		return renderDialog(backdrop, panel{tabs: []string{"Remove user"}, footer: "y: Remove  Any other key: Cancel"}, body, width, height, 56, 0)
+		return m.confirmSpec().render(m.confirmField, backdrop, width, height, 56, 0, "")
 	}
 }
 

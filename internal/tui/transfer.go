@@ -14,6 +14,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/confirm"
 	"github.com/dcorbell/s3m/internal/progress"
 )
 
@@ -32,6 +33,15 @@ type transferReview struct {
 	// rather than overwrites an object that already exists.
 	unverifiable bool
 	denial       string // why the destination could not be checked
+	// overwrite is the typed "yes" an existing destination needs.
+	overwrite confirmField
+}
+
+// overwriteSpec is the confirmation for replacing an existing destination,
+// upload or download: it needs "yes".
+func overwriteSpec() confirmSpec {
+	return confirmSpec{tier: confirm.TypeYes, title: "Overwrite", action: "Overwrite",
+		lines: []string{"Destination exists. Overwrite replaces its current content."}}
 }
 
 type transferCheckedMsg struct {
@@ -43,7 +53,7 @@ type transferCheckedMsg struct {
 func (m bucketsModel) prepareLocalUpload(source string) (bucketsModel, tea.Cmd) {
 	input := textinput.New()
 	input.SetValue(m.browsePrefix + filepath.Base(source))
-	m.transferReview = &transferReview{id: transferIDs.Add(1), upload: true, source: source, key: input.Value(), name: filepath.Base(source), path: input}
+	m.transferReview = &transferReview{id: transferIDs.Add(1), upload: true, source: source, key: input.Value(), name: filepath.Base(source), path: input, overwrite: newConfirmField()}
 	return m, m.checkUploadDestination()
 }
 
@@ -67,7 +77,7 @@ func (m bucketsModel) prepareDownload(item awsClient.BrowseItem) (bucketsModel, 
 	input := textinput.New()
 	input.SetValue(destination)
 	input.Focus()
-	m.transferReview = &transferReview{id: transferIDs.Add(1), key: item.Key, name: item.Name, path: input, editing: true}
+	m.transferReview = &transferReview{id: transferIDs.Add(1), key: item.Key, name: item.Name, path: input, editing: true, overwrite: newConfirmField()}
 	return m, textinput.Blink
 }
 
@@ -86,6 +96,9 @@ func (m bucketsModel) updateTransferChecked(msg transferCheckedMsg) (bucketsMode
 		r.denial = awsClient.Message(msg.err)
 	}
 	r.checked = r.err == nil
+	if r.checked && r.exists {
+		r.overwrite.start()
+	}
 	return m, nil
 }
 
@@ -121,10 +134,27 @@ func (m bucketsModel) updateTransferReview(msg tea.KeyMsg) (bucketsModel, tea.Cm
 				return m, nil
 			}
 			r.checked = true
+			if r.exists {
+				r.overwrite.start()
+			}
 			return m, nil
 		}
 		var cmd tea.Cmd
 		r.path, cmd = r.path.Update(msg)
+		return m, cmd
+	}
+	if r.checked && r.err == nil && r.exists {
+		// Overwriting needs "yes"; Tab renames instead.
+		if msg.String() == "tab" {
+			r.editing = true
+			r.overwrite.input.Blur()
+			r.path.Focus()
+			return m, textinput.Blink
+		}
+		result, cmd := overwriteSpec().handle(&r.overwrite, msg)
+		if result == confirmAccepted {
+			return m.startReviewedTransfer()
+		}
 		return m, cmd
 	}
 	switch msg.String() {
@@ -132,8 +162,8 @@ func (m bucketsModel) updateTransferReview(msg tea.KeyMsg) (bucketsModel, tea.Cm
 		r.editing = true
 		r.path.Focus()
 		return m, textinput.Blink
-	case "enter", "o":
-		if !r.checked || r.err != nil || r.exists && msg.String() != "o" {
+	case "enter":
+		if !r.checked || r.err != nil || r.exists {
 			return m, nil
 		}
 		return m.startReviewedTransfer()
@@ -219,8 +249,8 @@ func (m bucketsModel) viewTransferReview() string {
 	if !r.editing && r.checked {
 		footer = "Enter: Transfer  r: Rename  Esc: Cancel"
 		if r.exists {
-			body += "Destination exists. Overwrite replaces its current content."
-			footer = "o: Overwrite  r: Rename  Esc: Cancel"
+			body += overwriteSpec().body(r.overwrite)
+			footer = "Enter: Overwrite  Tab: Rename  Esc: Cancel"
 		} else if r.unverifiable && r.err == nil {
 			body += unverifiableNotice(r.denial)
 			footer = "Enter: Upload anyway  r: Rename  Esc: Cancel"

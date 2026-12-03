@@ -92,7 +92,7 @@ func (m bucketsModel) errorScope() []string {
 		kinds = []string{"create"}
 	case bucketsOpenByName:
 		kinds = []string{"open"}
-	case bucketsTypeDelete, bucketsConfirmDelete, bucketsConfirmDeleteNonEmpty:
+	case bucketsConfirmDeleteNonEmpty:
 		kinds = []string{"delete-bucket"}
 	case bucketDetailPickUser:
 		kinds = []string{"picker"}
@@ -168,7 +168,7 @@ func (m bucketsModel) detailsKey() string {
 		return "ctrl+o"
 	}
 	switch m.mode {
-	case bucketsList, bucketsConfirmDelete, bucketDetailPickUser, bucketDetailPickPerm, bucketDetailConfirmRemoveUser:
+	case bucketsList, bucketDetailPickUser, bucketDetailPickPerm, bucketDetailConfirmRemoveUser:
 		return "e"
 	case bucketDetail:
 		if m.detailTab == 1 {

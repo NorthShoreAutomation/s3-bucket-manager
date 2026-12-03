@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/confirm"
 	"github.com/dcorbell/s3m/internal/model"
 	"github.com/dcorbell/s3m/internal/safetext"
 )
@@ -159,11 +160,13 @@ var bucketDeleteCmd = &cobra.Command{
 		}
 
 		if !deleteBucketYes {
-			fmt.Printf("Delete bucket %q? This cannot be undone. [y/N]: ", name)
-			var confirm string
-			fmt.Scanln(&confirm)
-			if confirm != "y" && confirm != "Y" {
-				fmt.Println("Cancelled.")
+			question := fmt.Sprintf("Delete bucket %s? This cannot be undone.", safetext.Clean(name))
+			ok, err := confirm.Prompt(cmd.InOrStdin(), cmd.OutOrStdout(), question, confirm.TypeName, name)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				fmt.Fprintln(cmd.OutOrStdout(), "Cancelled.")
 				return nil
 			}
 		}

@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/confirm"
 	"github.com/dcorbell/s3m/internal/model"
 	"github.com/dcorbell/s3m/internal/safetext"
 	"github.com/dcorbell/s3m/internal/secretfile"
@@ -185,11 +186,13 @@ var userDeleteCmd = &cobra.Command{
 		}
 
 		if !deleteUserYes {
-			fmt.Printf("Delete user %q? Their access keys and policies will be removed. [y/N]: ", username)
-			var confirm string
-			fmt.Scanln(&confirm)
-			if confirm != "y" && confirm != "Y" {
-				fmt.Println("Cancelled.")
+			question := fmt.Sprintf("Delete user %s? Their access keys and policies will be removed. This cannot be undone.", safetext.Clean(username))
+			ok, err := confirm.Prompt(cmd.InOrStdin(), cmd.OutOrStdout(), question, confirm.TypeName, username)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				fmt.Fprintln(cmd.OutOrStdout(), "Cancelled.")
 				return nil
 			}
 		}

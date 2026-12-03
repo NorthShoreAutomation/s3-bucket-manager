@@ -169,7 +169,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				assertNoHostileRunes(t, a.render())
 			})
 		}
-		for _, mode := range []bucketsMode{bucketsList, bucketsCreate, bucketsTypeDelete, bucketsConfirmDelete, bucketsConfirmDeleteNonEmpty,
+		for _, mode := range []bucketsMode{bucketsList, bucketsCreate, bucketsConfirmDeleteNonEmpty,
 			bucketDetail, bucketDetailAddPrefix, bucketDetailAddFolder, bucketDetailConfirm, bucketDetailDeleteFolder,
 			bucketDetailDeleteSelection, bucketDetailPickUser, bucketDetailPickPerm, bucketDetailConfirmRemoveUser, bucketsOpenByName} {
 			for tab := 0; tab < 3; tab++ {

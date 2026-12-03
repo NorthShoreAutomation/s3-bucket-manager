@@ -88,7 +88,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		mode bucketsMode
 		tab  int
 	}{
-		{bucketsList, 0}, {bucketsCreate, 0}, {bucketsTypeDelete, 0}, {bucketsConfirmDelete, 0}, {bucketsConfirmDeleteNonEmpty, 0},
+		{bucketsList, 0}, {bucketsCreate, 0}, {bucketsConfirmDeleteNonEmpty, 0},
 		{bucketDetail, 0}, {bucketDetail, 1}, {bucketDetail, 2},
 		{bucketDetailAddPrefix, 0}, {bucketDetailAddFolder, 0}, {bucketDetailConfirm, 0}, {bucketDetailConfirm, 1},
 		{bucketDetailDeleteFolder, 0}, {bucketDetailDeleteSelection, 0}, {bucketDetailPickUser, 1},
