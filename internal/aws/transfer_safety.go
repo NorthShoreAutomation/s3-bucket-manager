@@ -13,8 +13,21 @@ import (
 	"github.com/aws/smithy-go"
 )
 
+// ErrDestinationUnverifiable means the credentials may not read the upload
+// destination, so whether an object already exists there is unknown. This is
+// common for write-only keys: without s3:GetObject the HeadObject is denied, and
+// without s3:ListBucket a missing object also reads as 403 rather than 404.
+//
+// Callers may still upload by passing a nil condition to UploadStreamConditional.
+// That sends If-None-Match: *, so S3 itself refuses (412 PreconditionFailed)
+// to replace an existing object; the upload fails rather than overwrites.
+var ErrDestinationUnverifiable = errors.New("destination cannot be verified")
+
 // ObjectWriteCondition distinguishes a missing destination from an unreadable one.
-// A nil condition means absent; a non-nil condition identifies the current object.
+// A nil condition with a nil error means absent; a non-nil condition identifies
+// the current object. A denied check returns a nil condition and an error that
+// wraps both ErrDestinationUnverifiable and the original error. Any other
+// failure is fatal.
 func (c *Client) ObjectWriteCondition(ctx context.Context, bucket, key, region string) (*string, error) {
 	out, err := c.S3.HeadObject(ctx, &s3.HeadObjectInput{Bucket: sdkaws.String(bucket), Key: sdkaws.String(key)}, func(o *s3.Options) {
 		if region != "" {
@@ -25,6 +38,9 @@ func (c *Client) ObjectWriteCondition(ctx context.Context, bucket, key, region s
 		var api smithy.APIError
 		if errors.As(err, &api) && (api.ErrorCode() == "NotFound" || api.ErrorCode() == "NoSuchKey" || api.ErrorCode() == "404") {
 			return nil, nil
+		}
+		if Explain(err).Kind == KindDenied {
+			return nil, fmt.Errorf("cannot check destination %q: %w: %w", key, ErrDestinationUnverifiable, err)
 		}
 		return nil, fmt.Errorf("cannot check destination %q: %w", key, err)
 	}

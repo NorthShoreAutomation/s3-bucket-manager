@@ -87,6 +87,47 @@ func TestObjectWriteCondition(t *testing.T) {
 		})
 	}
 }
+
+// A key that may PutObject but not GetObject (or lacks ListBucket, so a
+// missing object reads as 403) cannot check the destination. That is a typed
+// "unverifiable" result, not a fatal error; other failures stay fatal.
+func TestObjectWriteConditionUnverifiable(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		err          error
+		wantErr      bool
+		unverifiable bool
+	}{
+		{"forbidden head", sdkErr("S3", "HeadObject", 403, "Forbidden", ""), true, true},
+		{"body-less 403", sdkErr("S3", "HeadObject", 403, "", ""), true, true},
+		{"access denied", sdkErr("S3", "HeadObject", 403, "AccessDenied", "Access Denied"), true, true},
+		{"not found", sdkErr("S3", "HeadObject", 404, "NotFound", ""), false, false},
+		{"server error", sdkErr("S3", "HeadObject", 500, "InternalError", ""), true, false},
+		{"expired credentials", sdkErr("S3", "HeadObject", 400, "ExpiredToken", ""), true, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &Client{S3: &mockS3{headObjectErr: tt.err}}
+			got, err := c.ObjectWriteCondition(context.Background(), "b", "k", "")
+			if got != nil {
+				t.Fatalf("condition = %q, want nil", *got)
+			}
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if errors.Is(err, ErrDestinationUnverifiable) != tt.unverifiable {
+				t.Fatalf("unverifiable = %v, want %v (err %v)", !tt.unverifiable, tt.unverifiable, err)
+			}
+			if tt.unverifiable {
+				if !errors.Is(err, tt.err) {
+					t.Fatal("unverifiable result lost the original error")
+				}
+				if got := Message(err); !strings.Contains(got, "s3:GetObject") {
+					t.Fatalf("Message = %q, want the missing permission named", got)
+				}
+			}
+		})
+	}
+}
 func TestWriteDownloadSafely(t *testing.T) {
 	for _, scenario := range []string{"complete", "existing", "failure", "cancelled", "late conflict", "overwrite", "changed overwrite"} {
 		t.Run(scenario, func(t *testing.T) {
