@@ -164,8 +164,20 @@ func (a *App) resolveProfile(profile string) tea.Cmd {
 		if info, err := loadInfo(ctx, profile); err == nil {
 			out.info = info
 		}
-		if out.info.CredentialProcess && current == nil {
+		if out.info.CredentialProcess {
+			// Any request may run its command: never from the dialog, not
+			// even with the active client, whose cached credentials may
+			// have expired. The active row keeps what the client knows.
 			out.deferred = true
+			if current != nil {
+				out.identity = callerIdentityName(current.CallerARN)
+				if out.info.Kind == "" {
+					out.info.Kind = callerKind(current.CallerARN)
+				}
+				if out.info.Region == "" {
+					out.info.Region = current.Region
+				}
+			}
 			return profileIdentityMsg{profile: profile, outcome: out}
 		}
 		if out.info.NeedsMFA && current == nil {

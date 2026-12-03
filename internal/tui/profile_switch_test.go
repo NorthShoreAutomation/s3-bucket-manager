@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	tea "github.com/charmbracelet/bubbletea"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
@@ -333,5 +334,45 @@ func TestUnlistedDefaultResolvesWithAnEmptyProfile(t *testing.T) {
 	}
 	if msg, ok := unstamp(cmd()).(profileSwitchedMsg); !ok || msg.err != nil || msg.client != env {
 		t.Fatalf("switch back to default: %#v, calls %v", msg, fake.calls)
+	}
+}
+
+// expiredS3 stands for an active client whose cached credentials have
+// expired: any request would make the SDK run the profile's
+// credential_process again. It counts the requests the dialog sends.
+type expiredS3 struct {
+	*accessS3
+	mu    sync.Mutex
+	lists int
+}
+
+func (s *expiredS3) ListBuckets(ctx context.Context, in *s3.ListBucketsInput, opts ...func(*s3.Options)) (*s3.ListBucketsOutput, error) {
+	s.mu.Lock()
+	s.lists++
+	s.mu.Unlock()
+	return s.accessS3.ListBuckets(ctx, in, opts...)
+}
+
+// The active profile is a credential_process profile: the dialog never
+// sends a request with it (expired credentials would run the command while
+// the TUI owns the terminal). It shows what is known and "checks when you
+// switch". Review: #111-4.
+func TestActiveCredentialProcessProfileIsNotRechecked(t *testing.T) {
+	a, _, _ := profileApp(t)
+	s := &expiredS3{accessS3: newAccessS3()}
+	a.app.client.S3 = s
+	a.app.profileInfo = func(_ context.Context, name string) (awsClient.ProfileInfo, error) {
+		if name == "work" {
+			return awsClient.ProfileInfo{Kind: awsClient.ProfileProcess, Region: "us-east-1", CredentialProcess: true}, nil
+		}
+		return awsClient.ProfileInfo{}, errors.New("not in the shared config")
+	}
+	a.feed(a.step(key("p")))
+	a.feed(a.step(key("r")))
+	if s.lists != 0 {
+		t.Fatalf("the dialog sent %d ListBuckets with the active credential_process profile", s.lists)
+	}
+	if view := a.view(); !strings.Contains(view, "restricted · process · us-east-1 · checks when you switch") {
+		t.Fatalf("active profile row:\n%s", view)
 	}
 }
