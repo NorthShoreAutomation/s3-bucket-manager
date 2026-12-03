@@ -44,34 +44,34 @@ func usersState(m usersModel) string {
 func TestUsersResultsFromOldRequestsOrOtherUsersAreDropped(t *testing.T) {
 	failed := errors.New("boom")
 	for _, c := range []struct {
-		kind    string
+		kind    usersResult
 		mode    usersMode
 		msg     usersResultMsg // id and username are filled in per case
 		perUser bool           // the guard also checks the username
 		applies func(m usersModel) bool
 	}{
-		{"list", usersList, usersResultMsg{items: []userItem{{name: "new"}}}, false,
+		{resultList, usersList, usersResultMsg{items: []userItem{{name: "new"}}}, false,
 			func(m usersModel) bool { return !m.loading && m.items[0].name == "new" }},
-		{"access", usersDetail, usersResultMsg{access: []model.BucketAccess{{Bucket: "new-bucket", Permission: model.PermRead}}}, true,
+		{resultAccess, usersDetail, usersResultMsg{access: []model.BucketAccess{{Bucket: "new-bucket", Permission: model.PermRead}}}, true,
 			func(m usersModel) bool { return !m.detailLoading && m.detailAccess[0].Bucket == "new-bucket" }},
-		{"buckets", usersDetailPickBucket, usersResultMsg{buckets: []bucketItem{{name: "new-bucket"}}}, true,
+		{resultBuckets, usersDetailPickBucket, usersResultMsg{buckets: []bucketItem{{name: "new-bucket"}}}, true,
 			func(m usersModel) bool { return len(m.availableBuckets) == 1 }},
-		{"permission", usersDetailReview, usersResultMsg{access: []model.BucketAccess{{Bucket: "new-bucket", Permission: model.PermRead}}, message: "changed"}, true,
+		{resultPermission, usersDetailReview, usersResultMsg{access: []model.BucketAccess{{Bucket: "new-bucket", Permission: model.PermRead}}, message: "changed"}, true,
 			func(m usersModel) bool { return !m.mutation.running && m.detailMessage == "changed" }},
-		{"create", usersCreateReview, usersResultMsg{err: failed}, false,
+		{resultCreate, usersCreateReview, usersResultMsg{err: failed}, false,
 			func(m usersModel) bool { return !m.mutation.running && m.messageErr() == failed }},
-		{"new-key", usersKeyReview, usersResultMsg{key: &model.AccessKey{AccessKeyID: "EXAMPLEKEYID0001", SecretAccessKey: "sample"}}, false,
+		{resultNewKey, usersKeyReview, usersResultMsg{key: &model.AccessKey{AccessKeyID: "EXAMPLEKEYID0001", SecretAccessKey: "sample"}}, false,
 			func(m usersModel) bool { return m.mode == usersShowCreds }},
-		{"keys", usersKeys, usersResultMsg{keys: []model.AccessKey{{AccessKeyID: "EXAMPLEKEYID0001"}}}, true,
+		{resultKeys, usersKeys, usersResultMsg{keys: []model.AccessKey{{AccessKeyID: "EXAMPLEKEYID0001"}}}, true,
 			func(m usersModel) bool { return !m.keyLoading && len(m.keys) == 1 }},
-		{"key-change", usersKeyReview, usersResultMsg{message: "deactivated"}, true,
+		{resultKeyChange, usersKeyReview, usersResultMsg{message: "deactivated"}, true,
 			func(m usersModel) bool { return !m.mutation.running && m.detailMessage == "deactivated" }},
-		{"refresh", usersRefreshPolicies, usersResultMsg{message: "refreshed"}, false,
+		{resultRefresh, usersRefreshPolicies, usersResultMsg{message: "refreshed"}, false,
 			func(m usersModel) bool { return !m.mutation.running && m.message == "refreshed" }},
-		{"delete", usersConfirmDelete, usersResultMsg{message: "deleted"}, false,
+		{resultDelete, usersConfirmDelete, usersResultMsg{message: "deleted"}, false,
 			func(m usersModel) bool { return !m.mutation.running && m.message == "deleted" }},
 	} {
-		t.Run(c.kind, func(t *testing.T) {
+		t.Run(string(c.kind), func(t *testing.T) {
 			send := func(id uint64, user string) (usersModel, usersModel) {
 				before := usersInFlight(c.mode)
 				msg := c.msg

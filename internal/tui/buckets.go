@@ -79,7 +79,7 @@ type bucketsModel struct {
 	fullBrowse           []awsClient.BrowseItem
 	filterInput          textinput.Model
 	filterActive         bool
-	filterScope          string
+	filterScope          filterScope
 	detailTab            int      // Files, Access, Details
 	errs                 errorSet // see errorScope
 	failedTransferReview *transferReview
@@ -374,7 +374,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		if m.filterActive {
 			return m.updateFilter(msg)
 		}
-		if msg.String() == "esc" && m.filterScope != "" && !m.ownsInput() {
+		if msg.String() == "esc" && m.filterScope != filterNone && !m.ownsInput() {
 			m.clearFilter()
 			return m, nil
 		}
@@ -459,7 +459,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.listNote = ""
 		m.fullBuckets = append([]bucketItem{}, msg.buckets...)
 		m.items = msg.buckets
-		if m.filterScope == "buckets" {
+		if m.filterScope == filterBuckets {
 			m.applyFilter()
 		}
 		for i, item := range m.items {
@@ -573,7 +573,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		sort.SliceStable(msg.items, func(i, j int) bool { return msg.items[i].IsFolder && !msg.items[j].IsFolder })
 		m.fullBrowse = append([]awsClient.BrowseItem{}, msg.items...)
 		m.browseItems = msg.items
-		if m.filterScope == "files" {
+		if m.filterScope == filterFiles {
 			m.applyFilter()
 		}
 		m.browseSelected = make(map[string]bool)
@@ -741,7 +741,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		if m.urlUpload == nil || msg.ID != m.urlUpload.id {
 			return m, nil
 		}
-		if msg.Err.Error() != "cancelled" {
+		if !errors.Is(msg.Err, errURLUploadCancelled) {
 			updated := m.urlUpload.failed(msg.Err)
 			m.urlUpload = &updated
 			return m, nil
@@ -1023,14 +1023,24 @@ func (m bucketsModel) updateConfirmDeleteNonEmpty(msg tea.KeyMsg) (bucketsModel,
 // --- Detail view updates ---
 
 // cursorSection returns which section the detail cursor is currently in.
-func (m bucketsModel) cursorSection() string {
+// accessSection is a part of the Access tab's list.
+type accessSection string
+
+const (
+	sectionBucket   accessSection = "bucket"   // the bucket's public access row
+	sectionUsers    accessSection = "users"    // the managed users with access
+	sectionPrefixes accessSection = "prefixes" // the folders
+)
+
+// cursorSection is the part of the Access list the cursor is in.
+func (m bucketsModel) cursorSection() accessSection {
 	if m.detailCursor == 0 {
-		return "bucket"
+		return sectionBucket
 	}
 	if m.detailCursor <= len(m.bucketUsers) {
-		return "users"
+		return sectionUsers
 	}
-	return "prefixes"
+	return sectionPrefixes
 }
 
 // setBucketUsers replaces the users with access, keeping the Access cursor
@@ -1039,14 +1049,14 @@ func (m bucketsModel) cursorSection() string {
 func (m *bucketsModel) setBucketUsers(users []bucketUserItem) {
 	section, user, prefix := m.cursorSection(), m.userIndex(), m.prefixIndex()
 	focused := ""
-	if section == "users" {
+	if section == sectionUsers {
 		focused = m.bucketUsers[user].username
 	}
 	m.bucketUsers = users
 	switch section {
-	case "prefixes":
+	case sectionPrefixes:
 		m.detailCursor = 1 + len(users) + prefix
-	case "users":
+	case sectionUsers:
 		m.detailCursor = min(m.detailCursor, len(users))
 		for i, u := range users {
 			if u.username == focused {
@@ -1096,7 +1106,7 @@ func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
 		m.moveAccessCursor(msg.String())
 	case "e", "enter":
-		if m.cursorSection() == "users" {
+		if m.cursorSection() == sectionUsers {
 			idx := m.userIndex()
 			if idx >= 0 && idx < len(m.bucketUsers) {
 				m.pendingUser = m.bucketUsers[idx].username
@@ -1127,7 +1137,7 @@ func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			return userPickerLoadedMsg{bucket: bucket, items: items}
 		}
 	case "x":
-		if m.cursorSection() == "users" && m.userIndex() >= 0 && m.userIndex() < len(m.bucketUsers) {
+		if m.cursorSection() == sectionUsers && m.userIndex() >= 0 && m.userIndex() < len(m.bucketUsers) {
 			m.mode = bucketDetailConfirmRemoveUser
 			return m, m.confirmField.start()
 		}
@@ -1691,7 +1701,7 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		m.pendingBrowseKey = position.key
 		m.browse = position.list
 		if position.filter != "" {
-			m.filterScope = "files"
+			m.filterScope = filterFiles
 			m.filterInput.SetValue(position.filter)
 		}
 		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())

@@ -128,13 +128,13 @@ func (a *App) learn(msg tea.Msg) {
 			return
 		}
 		switch msg.kind {
-		case "create":
+		case resultCreate:
 			s.ObserveSuccess("", "", capManageUsers, capManageKeys)
-		case "delete", "permission", "refresh":
+		case resultDelete, resultPermission, resultRefresh:
 			s.ObserveSuccess("", "", capManageUsers)
-		case "new-key", "key-change":
+		case resultNewKey, resultKeyChange:
 			s.ObserveSuccess("", "", capManageKeys)
-		case "buckets":
+		case resultBuckets:
 			s.ObserveSuccess("", "", capListBuckets)
 		}
 	}
@@ -187,7 +187,7 @@ func (m *bucketsModel) refreshFallbackList() tea.Cmd {
 	m.listNote = note
 	m.fullBuckets = append([]bucketItem{}, items...)
 	m.items = items
-	if m.filterScope == "buckets" {
+	if m.filterScope == filterBuckets {
 		m.applyFilter()
 	}
 	m.list.cursor = 0

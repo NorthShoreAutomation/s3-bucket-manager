@@ -45,9 +45,45 @@ const (
 
 // usersResultMsg belongs to the users model even when another screen is visible.
 // The request and username stop old reads from replacing a newer resource.
+// usersResult is the work a usersResultMsg reports.
+type usersResult string
+
+const (
+	resultList       usersResult = "list"       // the users list
+	resultAccess     usersResult = "access"     // a user's bucket access
+	resultKeys       usersResult = "keys"       // a user's access keys
+	resultBuckets    usersResult = "buckets"    // the bucket picker's buckets
+	resultPermission usersResult = "permission" // a changed grant
+	resultCreate     usersResult = "create"     // a new user and its key
+	resultNewKey     usersResult = "new-key"    // a new key for a user
+	resultKeyChange  usersResult = "key-change" // an activated, deactivated or deleted key
+	resultRefresh    usersResult = "refresh"    // rewritten s3m policies
+	resultDelete     usersResult = "delete"     // a deleted user
+)
+
+// accessAction is the change the bucket-access dialogs make.
+type accessAction string
+
+const (
+	accessAdd    accessAction = "add"
+	accessEdit   accessAction = "edit"
+	accessRemove accessAction = "remove"
+)
+
+// keyAction is the change the access-key dialogs make. Its text is shown
+// in the review.
+type keyAction string
+
+const (
+	keyCreate     keyAction = "create"
+	keyActivate   keyAction = "activate"
+	keyDeactivate keyAction = "deactivate"
+	keyDelete     keyAction = "delete"
+)
+
 type usersResultMsg struct {
 	id       uint64
-	kind     string
+	kind     usersResult
 	username string
 	items    []userItem
 	buckets  []bucketItem
@@ -131,7 +167,7 @@ type usersModel struct {
 	pendingBucket                      string
 	pendingPermission                  model.PermissionLevel
 	pendingAccess                      []model.BucketAccess
-	pendingAction                      string
+	pendingAction                      accessAction
 	pendingOld                         model.PermissionLevel
 	filter, pickerFilter, detailFilter userFilter
 	// The latest read of each list; older results are dropped.
@@ -145,7 +181,7 @@ type usersModel struct {
 	keyLoading          bool
 	keyListKnown        bool
 	keyTarget           model.AccessKey
-	keyAction           string
+	keyAction           keyAction
 	currentSessionKeyID string
 	dialogOffset        int
 	// errs holds the failures on the list line (errUserList, errUserAction),
@@ -297,7 +333,7 @@ func (m *usersModel) init() tea.Cmd {
 		for i, u := range users {
 			items[i] = userItem{name: u.Name, keyCount: u.KeyCount, keyCountKnown: u.KeyCountKnown, created: u.CreateDate.Format("2006-01-02")}
 		}
-		return usersResultMsg{id: id, kind: "list", items: items, err: err}
+		return usersResultMsg{id: id, kind: resultList, items: items, err: err}
 	}
 }
 func (m usersModel) loadUsers() (usersModel, tea.Cmd) { cmd := m.init(); return m, cmd }
@@ -306,7 +342,7 @@ func (m usersModel) loadAccess() (usersModel, tea.Cmd) {
 	id, username, client := m.accessLoad.next(), m.detailUser, m.client
 	return m, func() tea.Msg {
 		access, err := client.GetUserBucketAccess(context.Background(), username)
-		return usersResultMsg{id: id, kind: "access", username: username, access: access, err: err}
+		return usersResultMsg{id: id, kind: resultAccess, username: username, access: access, err: err}
 	}
 }
 func (m usersModel) loadKeys() (usersModel, tea.Cmd) {
@@ -314,7 +350,7 @@ func (m usersModel) loadKeys() (usersModel, tea.Cmd) {
 	id, username, client := m.keyLoad.next(), m.detailUser, m.client
 	return m, func() tea.Msg {
 		keys, err := client.ListAccessKeys(context.Background(), username)
-		return usersResultMsg{id: id, kind: "keys", username: username, keys: keys, err: err}
+		return usersResultMsg{id: id, kind: resultKeys, username: username, keys: keys, err: err}
 	}
 }
 func (m usersModel) loadBucketPicker() (usersModel, tea.Cmd) {
@@ -328,7 +364,7 @@ func (m usersModel) loadBucketPicker() (usersModel, tea.Cmd) {
 		for i, b := range buckets {
 			items[i] = bucketItem{name: b.Name, region: b.Region}
 		}
-		return usersResultMsg{id: id, kind: "buckets", username: username, buckets: items, err: err}
+		return usersResultMsg{id: id, kind: resultBuckets, username: username, buckets: items, err: err}
 	}
 }
 
@@ -440,7 +476,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		}
 	}
 	switch r.kind {
-	case "list":
+	case resultList:
 		if !m.listLoad.current(r.id) {
 			return m, nil
 		}
@@ -454,7 +490,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		case m.errs.get(errUserList) != nil:
 			m.setMessage("")
 		}
-	case "access":
+	case resultAccess:
 		if !m.accessLoad.current(r.id) || r.username != m.detailUser {
 			return m, nil
 		}
@@ -476,11 +512,11 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.clampDetail()
 			if assign {
 				m.mode = usersDetailPickBucket
-				m.pendingAction = "add"
+				m.pendingAction = accessAdd
 				return m.loadBucketPicker()
 			}
 		}
-	case "buckets":
+	case resultBuckets:
 		if !m.pickerLoad.current(r.id) || (m.mode != usersCreateBuckets && m.mode != usersDetailPickBucket) || r.username != m.detailUser {
 			return m, nil
 		}
@@ -499,7 +535,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 				}
 			}
 		}
-	case "permission":
+	case resultPermission:
 		if !m.mutation.current(r.id) || r.username != m.detailUser {
 			return m, nil
 		}
@@ -516,7 +552,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		m.mode = usersDetail
 		m.clampDetail()
 		return m.loadAccess()
-	case "create", "new-key":
+	case resultCreate, resultNewKey:
 		if !m.mutation.current(r.id) {
 			return m, nil
 		}
@@ -525,7 +561,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		m.keyLoading = false
 		if r.err != nil && r.key == nil {
 			m.setMessageError("", r.err)
-			if r.kind == "new-key" {
+			if r.kind == resultNewKey {
 				m.setDetailError(r.err)
 			}
 			var partial *awsClient.PartialUserCreationError
@@ -534,7 +570,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		}
 		if r.key != nil {
 			m.creds = newCredentials(r.username, r.key.AccessKeyID, r.key.SecretAccessKey)
-			m.creds.returnKeys = r.kind == "new-key"
+			m.creds.returnKeys = r.kind == resultNewKey
 			m.mode = usersShowCreds
 			m.setMessage("")
 			if wasCancelled {
@@ -544,7 +580,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 				m.creds.saveErr = r.err
 			}
 		}
-	case "keys":
+	case resultKeys:
 		if !m.keyLoad.current(r.id) || r.username != m.detailUser {
 			return m, nil
 		}
@@ -559,7 +595,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.setDetailMessage("")
 			m.keyList.cursor = max(0, min(m.keyList.cursor, len(m.keys)-1))
 		}
-	case "key-change":
+	case resultKeyChange:
 		if !m.mutation.current(r.id) || r.username != m.detailUser {
 			return m, nil
 		}
@@ -571,7 +607,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		m.mode = usersKeys
 		m.setDetailMessage(r.message)
 		return m.loadKeys()
-	case "refresh":
+	case resultRefresh:
 		if !m.mutation.current(r.id) {
 			return m, nil
 		}
@@ -583,7 +619,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		}
 		m.setMessage(r.message)
 		return m, nil
-	case "delete":
+	case resultDelete:
 		if !m.mutation.current(r.id) {
 			return m, nil
 		}
@@ -800,7 +836,7 @@ func (m usersModel) updateCreateReview(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		client, username, bucket, permission := m.client, strings.TrimSpace(m.nameInput.Value()), m.pendingBucket, m.pendingPermission
 		return m, func() tea.Msg {
 			key, err := client.CreateManagedUser(ctx, username, []model.BucketAccess{{Bucket: bucket, Permission: permission}})
-			return usersResultMsg{id: id, kind: "create", username: username, key: key, err: err}
+			return usersResultMsg{id: id, kind: resultCreate, username: username, key: key, err: err}
 		}
 	}
 	return m, nil
@@ -825,7 +861,7 @@ func (m usersModel) updateRefreshPolicies(msg tea.KeyMsg) (usersModel, tea.Cmd) 
 		if n := len(res.Customised); n > 0 {
 			msg += fmt.Sprintf(" Skipped %s with customised policies (edit in IAM).", plural(n, "user"))
 		}
-		return usersResultMsg{id: id, kind: "refresh", count: res.Updated, message: msg, err: err}
+		return usersResultMsg{id: id, kind: resultRefresh, count: res.Updated, message: msg, err: err}
 	}
 }
 
@@ -843,7 +879,7 @@ func (m usersModel) updateConfirmDelete(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	client, username := m.client, m.deleteUser
 	return m, func() tea.Msg {
 		err := client.DeleteManagedUser(ctx, username)
-		return usersResultMsg{id: id, kind: "delete", username: username, message: fmt.Sprintf("Deleted user %q", username), err: err}
+		return usersResultMsg{id: id, kind: resultDelete, username: username, message: fmt.Sprintf("Deleted user %q", username), err: err}
 	}
 }
 func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
@@ -866,13 +902,13 @@ func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			m.pendingBucket = a.Bucket
 			m.pendingOld = a.Permission
 			m.pendingPermission = a.Permission
-			m.pendingAction = "edit"
+			m.pendingAction = accessEdit
 			m.mode = usersDetailPickPerm
 		}
 	case "a":
 		if !m.detailLoading && (m.detailKnown || m.detailAccess != nil) {
 			m.mode = usersDetailPickBucket
-			m.pendingAction = "add"
+			m.pendingAction = accessAdd
 			return m.loadBucketPicker()
 		}
 	case "x":
@@ -880,7 +916,7 @@ func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			a := m.detailAccess[indices[m.accessList.cursor]]
 			m.pendingBucket = a.Bucket
 			m.pendingOld = a.Permission
-			m.pendingAction = "remove"
+			m.pendingAction = accessRemove
 			m.pendingAccess = copyAccessWithout(m.detailAccess, a.Bucket)
 			m.mode = usersDetailConfirmRemove
 			return m, m.confirmField.start()
@@ -917,7 +953,7 @@ func (m usersModel) updateDetailPickBucket(msg tea.KeyMsg) (usersModel, tea.Cmd)
 		if !m.loading && len(indices) > 0 {
 			m.pendingBucket = m.availableBuckets[indices[m.picker.cursor]].name
 			m.pendingOld = ""
-			m.pendingAction = "add"
+			m.pendingAction = accessAdd
 			m.mode = usersDetailPickPerm
 		}
 	case "esc":
@@ -929,7 +965,7 @@ func (m usersModel) updateDetailPickBucket(msg tea.KeyMsg) (usersModel, tea.Cmd)
 }
 func (m usersModel) updateDetailPickPerm(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if msg.String() == "esc" {
-		if m.pendingAction == "add" {
+		if m.pendingAction == accessAdd {
 			m.mode = usersDetailPickBucket
 		} else {
 			m.mode = usersDetail
@@ -959,7 +995,7 @@ func (m usersModel) updateDetailConfirmRemove(msg tea.KeyMsg) (usersModel, tea.C
 		client, username, access := m.client, m.detailUser, append([]model.BucketAccess(nil), m.pendingAccess...)
 		return m, func() tea.Msg {
 			err := client.SetUserBucketAccess(ctx, username, access)
-			return usersResultMsg{id: id, kind: "permission", username: username, access: access, message: "Permissions updated.", err: err}
+			return usersResultMsg{id: id, kind: resultPermission, username: username, access: access, message: "Permissions updated.", err: err}
 		}
 	}
 	return m, nil
@@ -986,7 +1022,7 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 				m.setDetailError(plainError("Two keys already exist. Deactivate and delete an unused key before creating another."))
 				return m, nil
 			}
-			m.keyAction = "create"
+			m.keyAction = keyCreate
 			m.mode = usersKeyReview
 			return m, m.confirmField.start()
 		case "x", "t":
@@ -999,16 +1035,16 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 					m.setDetailError(plainError("Deactivate this key and verify its replacement before deleting it."))
 					return m, nil
 				}
-				m.keyAction = "delete"
+				m.keyAction = keyDelete
 				m.mode = usersKeyDelete
 				return m, m.confirmField.start()
 			}
 			// t toggles: an active key is deactivated, an inactive one activated.
 			switch m.keyTarget.Status {
 			case "Active":
-				m.keyAction = "deactivate"
+				m.keyAction = keyDeactivate
 			case "Inactive":
-				m.keyAction = "activate"
+				m.keyAction = keyActivate
 			default:
 				return m, nil
 			}
@@ -1028,12 +1064,12 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	ctx, id := m.mutation.start()
 	client, username, action, keyID := m.client, m.detailUser, m.keyAction, m.keyTarget.AccessKeyID
 	return m, func() tea.Msg {
-		if action == "create" {
+		if action == keyCreate {
 			key, err := client.RotateAccessKey(ctx, username)
-			return usersResultMsg{id: id, kind: "new-key", username: username, key: key, err: err}
+			return usersResultMsg{id: id, kind: resultNewKey, username: username, key: key, err: err}
 		}
 		var err error
-		if action == "delete" {
+		if action == keyDelete {
 			keys, listErr := client.ListAccessKeys(ctx, username)
 			if listErr != nil {
 				err = listErr
@@ -1051,9 +1087,9 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 				}
 			}
 		} else {
-			err = client.SetAccessKeyActive(ctx, username, keyID, action == "activate")
+			err = client.SetAccessKeyActive(ctx, username, keyID, action == keyActivate)
 		}
-		return usersResultMsg{id: id, kind: "key-change", username: username, message: fmt.Sprintf("Key %s: %s complete.", keyID, action), err: err}
+		return usersResultMsg{id: id, kind: resultKeyChange, username: username, message: fmt.Sprintf("Key %s: %s complete.", keyID, action), err: err}
 	}
 }
 func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
@@ -1272,7 +1308,7 @@ func (m usersModel) view() string {
 	case usersDetailPickPerm:
 		base := m
 		base.mode = usersDetail
-		if m.pendingAction == "add" {
+		if m.pendingAction == accessAdd {
 			return m.addAccessFrame().render(base.viewDetail(), width, height)
 		}
 		title, body, footer := m.detailDialog()
@@ -1598,12 +1634,12 @@ func (m usersModel) confirmSpec() confirmSpec {
 			"(adds self-read). Each user's access stays the same."}}
 	case usersDetailReview, usersDetailConfirmRemove:
 		lines := []string{"User: " + clean(m.detailUser), "Bucket: " + clean(m.pendingBucket), "Current: " + permissionLabel(m.pendingOld)}
-		if m.mode == usersDetailConfirmRemove || m.pendingAction == "remove" {
+		if m.mode == usersDetailConfirmRemove || m.pendingAction == accessRemove {
 			lines = append(lines, "Requested: Remove bucket access")
 			return confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: lines}
 		}
 		lines = append(lines, "Requested: "+permissionLabel(m.pendingPermission))
-		if m.pendingAction == "add" {
+		if m.pendingAction == accessAdd {
 			// A new grant is safe: a review is enough.
 			return confirmSpec{tier: confirm.Review, title: "Grant access", action: "Grant access", lines: lines}
 		}
@@ -1611,13 +1647,13 @@ func (m usersModel) confirmSpec() confirmSpec {
 	case usersKeyReview, usersKeyDelete:
 		lines := strings.Split(m.keyDialogBody(), "\n")
 		switch m.keyAction {
-		case "create":
+		case keyCreate:
 			return confirmSpec{tier: confirm.Review, title: "Create access key", action: "Create key", lines: lines}
-		case "activate":
+		case keyActivate:
 			return confirmSpec{tier: confirm.Review, title: "Activate access key", action: "Activate key", lines: lines}
-		case "deactivate":
+		case keyDeactivate:
 			return confirmSpec{tier: confirm.TypeYes, title: "Deactivate access key", action: "Deactivate key", lines: lines}
-		case "delete":
+		case keyDelete:
 			return confirmSpec{tier: confirm.TypeName, title: "Delete access key", action: "Delete key", want: lastFour(m.keyTarget.AccessKeyID), lines: lines}
 		}
 	}
@@ -1626,17 +1662,17 @@ func (m usersModel) confirmSpec() confirmSpec {
 
 func (m usersModel) keyDialogBody() string {
 	var s string
-	if m.keyAction == "create" {
+	if m.keyAction == keyCreate {
 		s = "Create new key. Existing keys remain active.\n\n1. Save or copy the new secret.\n2. Update dependent applications.\n3. Select the old key and explicitly deactivate it.\n4. Verify applications before deleting the old key."
 	} else {
 		s = fmt.Sprintf("Selected key: %s\nCurrent status: %s\nAction: %s", clean(m.keyTarget.AccessKeyID), clean(m.keyTarget.Status), m.keyAction)
 		if m.currentSessionKeyID != "" && m.keyTarget.AccessKeyID == m.currentSessionKeyID {
 			s += "\n" + warningStyle.Render("This key is used by the current session. Access may stop.")
 		}
-		if m.keyAction == "deactivate" {
+		if m.keyAction == keyDeactivate {
 			s += "\nConfirm dependent applications use a replacement.\nYou can reactivate this key if needed."
 		}
-		if m.keyAction == "delete" {
+		if m.keyAction == keyDelete {
 			s += "\nVerify the replacement works before deleting this key.\nDeletion cannot be reversed. To confirm, type the key ID's last 4 characters."
 		}
 	}

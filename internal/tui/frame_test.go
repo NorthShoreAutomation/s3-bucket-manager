@@ -251,11 +251,11 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 	// The cursor moves through the bucket, the folders, then the users.
 	a.buckets.prefixes = []prefixItem{{prefix: "clients/"}}
 	step(&a, key("down"))
-	if a.buckets.cursorSection() != "prefixes" {
+	if a.buckets.cursorSection() != sectionPrefixes {
 		t.Fatalf("down from Bucket went to %s", a.buckets.cursorSection())
 	}
 	step(&a, key("down"))
-	if a.buckets.cursorSection() != "users" {
+	if a.buckets.cursorSection() != sectionUsers {
 		t.Fatalf("down from the last folder went to %s", a.buckets.cursorSection())
 	}
 	step(&a, key("x"))

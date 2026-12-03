@@ -229,7 +229,7 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case usersResultMsg:
 		a.users, cmd = a.users.update(msg)
-		if msg.kind == "permission" && msg.err == nil && a.buckets.mode == bucketDetail && len(a.buckets.items) > 0 {
+		if msg.kind == resultPermission && msg.err == nil && a.buckets.mode == bucketDetail && len(a.buckets.items) > 0 {
 			a.buckets.bucketUsersLoading = true
 			cmd = tea.Batch(cmd, a.buckets.loadBucketUsers())
 		}

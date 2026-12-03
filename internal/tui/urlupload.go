@@ -37,11 +37,19 @@ type urlUploadDoneMsg struct {
 	Bytes int64
 }
 
-// urlUploadErrMsg is emitted on failure (including cancellation).
-// The Err.Error() string contains "cancelled" when the user pressed Ctrl-C or Esc.
+// urlUploadErrMsg is emitted on failure, and with errURLUploadCancelled when
+// the user closed the dialog or cancelled the upload.
 type urlUploadErrMsg struct {
 	ID  uint64
 	Err error
+}
+
+// errURLUploadCancelled closes the URL upload dialog without an error.
+var errURLUploadCancelled = errors.New("cancelled")
+
+// closeURLUpload asks the parent to close upload id's dialog.
+func closeURLUpload(id uint64) tea.Cmd {
+	return func() tea.Msg { return urlUploadErrMsg{ID: id, Err: errURLUploadCancelled} }
 }
 
 type urlUploadResolvedMsg struct {
@@ -175,7 +183,7 @@ func (m urlUploadModel) Update(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 			return m, nil
 		}
 		if m.cancelling {
-			return m, func() tea.Msg { return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")} }
+			return m, closeURLUpload(m.id)
 		}
 		m.resolved = event.resolved
 		m.condition = event.condition
@@ -192,7 +200,7 @@ func (m urlUploadModel) Update(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 			return m, nil
 		}
 		if m.cancelling {
-			return m, func() tea.Msg { return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")} }
+			return m, closeURLUpload(m.id)
 		}
 		m.phase = urlUploadPhaseInput
 		m.inputErr = event.err
@@ -236,7 +244,7 @@ func (m urlUploadModel) Update(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 				// Back one step, to the URL with what was typed.
 				return m.backToInput()
 			case "ctrl+c":
-				return m, func() tea.Msg { return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")} }
+				return m, closeURLUpload(m.id)
 			case "r", "tab":
 				m.phase = urlUploadPhaseInput
 				m.activeInput = 1
@@ -277,16 +285,12 @@ func (m urlUploadModel) updateInput(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 				if !discard {
 					return m, nil
 				}
-				return m, func() tea.Msg {
-					return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")}
-				}
+				return m, closeURLUpload(m.id)
 			}
 		}
 		switch msg.String() {
 		case "ctrl+c":
-			return m, func() tea.Msg {
-				return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")}
-			}
+			return m, closeURLUpload(m.id)
 
 		case "tab":
 			m.activeInput = 1 - m.activeInput
@@ -381,7 +385,7 @@ func (m urlUploadModel) startUpload() (urlUploadModel, tea.Cmd) {
 		}})
 		if err != nil {
 			if errors.Is(err, context.Canceled) && !strings.Contains(err.Error(), "cleanup failed") {
-				err = fmt.Errorf("cancelled")
+				err = errURLUploadCancelled
 			}
 			return urlUploadErrMsg{ID: id, Err: err}
 		}
@@ -403,8 +407,7 @@ func (m urlUploadModel) updateProgress(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 			if m.cancel != nil {
 				m.cancel()
 			}
-			// The run goroutine will return urlUploadErrMsg with a context error.
-			// We wrap it so the parent can detect "cancelled" in the message.
+			// The run goroutine returns errURLUploadCancelled once it stops.
 			return m, nil
 		}
 

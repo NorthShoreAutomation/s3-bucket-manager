@@ -7,6 +7,15 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
+// filterScope is the list a filter narrows.
+type filterScope uint8
+
+const (
+	filterNone    filterScope = iota // no filter
+	filterBuckets                    // the bucket list
+	filterFiles                      // the open folder
+)
+
 type browsePosition struct {
 	key, filter string
 	list        listState
@@ -17,18 +26,18 @@ func (m bucketsModel) ownsInput() bool {
 }
 
 func (m *bucketsModel) beginFilter() tea.Cmd {
-	if m.filterScope == "" {
+	if m.filterScope == filterNone {
 		switch m.mode {
 		case bucketsList:
-			m.filterScope = "buckets"
+			m.filterScope = filterBuckets
 		default:
-			m.filterScope = "files"
+			m.filterScope = filterFiles
 		}
 	}
-	if m.filterScope == "buckets" && m.fullBuckets == nil {
+	if m.filterScope == filterBuckets && m.fullBuckets == nil {
 		m.fullBuckets = append([]bucketItem{}, m.items...)
 	}
-	if m.filterScope == "files" && m.fullBrowse == nil {
+	if m.filterScope == filterFiles && m.fullBrowse == nil {
 		m.fullBrowse = append(m.fullBrowse, m.browseItems...)
 	}
 	m.filterActive = true
@@ -40,7 +49,7 @@ func (m *bucketsModel) beginFilter() tea.Cmd {
 func (m *bucketsModel) applyFilter() {
 	query := strings.ToLower(m.filterInput.Value())
 	switch m.filterScope {
-	case "buckets":
+	case filterBuckets:
 		m.items = nil
 		for _, item := range m.fullBuckets {
 			if strings.Contains(strings.ToLower(item.name), query) {
@@ -49,7 +58,7 @@ func (m *bucketsModel) applyFilter() {
 		}
 		m.list.offset = 0
 		m.list.clamp(len(m.items), m.visibleRows())
-	case "files":
+	case filterFiles:
 		m.browseItems = nil
 		for _, item := range m.fullBrowse {
 			if strings.Contains(strings.ToLower(item.Name), query) {
@@ -69,14 +78,14 @@ func (m bucketsModel) updateFilter(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		m.applyFilter()
 		m.filterActive = false
 		m.filterInput.Blur()
-		m.filterScope = ""
+		m.filterScope = filterNone
 		return m, nil
 	case "enter":
 		m.filterActive = false
 		m.filterInput.Blur()
 		return m, nil
 	case "up", "down", "pgup", "pgdown", "home", "end":
-		if m.filterScope == "buckets" {
+		if m.filterScope == filterBuckets {
 			return m.updateList(msg)
 		}
 		return m.updateBrowse(msg)
@@ -89,11 +98,11 @@ func (m bucketsModel) updateFilter(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 }
 
 func (m *bucketsModel) clearFilter() {
-	if m.filterScope != "" {
+	if m.filterScope != filterNone {
 		m.filterInput.SetValue("")
 		m.applyFilter()
 	}
-	m.filterScope = ""
+	m.filterScope = filterNone
 	m.filterActive = false
 	m.filterInput.Blur()
 }

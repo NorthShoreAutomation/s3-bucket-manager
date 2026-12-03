@@ -99,7 +99,7 @@ func (m bucketsModel) view() string {
 // listEmptyDenied reports whether ListBuckets was denied and no other
 // source supplied a bucket.
 func (m bucketsModel) listEmptyDenied() bool {
-	return m.listDenied && len(m.items) == 0 && m.filterScope == ""
+	return m.listDenied && len(m.items) == 0 && m.filterScope == filterNone
 }
 
 // fallbackBuckets lists the buckets known while ListBuckets is denied: the
@@ -146,7 +146,7 @@ func (m bucketsModel) listStatus() string {
 		// The empty state already explains the denial.
 		return ""
 	}
-	if m.filterScope == "buckets" {
+	if m.filterScope == filterBuckets {
 		return m.filterView(len(m.items), len(m.fullBuckets))
 	}
 	return m.statusText()
@@ -200,7 +200,7 @@ func (m bucketsModel) listPanel(width int) panel {
 	}
 	if len(m.items) == 0 {
 		switch {
-		case m.filterScope != "":
+		case m.filterScope != filterNone:
 			p.lines = []string{"", "  No matching buckets. Esc clears the filter."}
 		case m.listEmptyDenied():
 			key := ""
@@ -337,7 +337,7 @@ func (m bucketsModel) filesShowInfo() bool {
 	if width < wideWidth {
 		return false
 	}
-	return len(m.browseItems) > 0 || m.loading || !isDenial(m.errs.get(errBrowse)) || m.filterScope != ""
+	return len(m.browseItems) > 0 || m.loading || !isDenial(m.errs.get(errBrowse)) || m.filterScope != filterNone
 }
 
 func (m bucketsModel) viewList() string {
@@ -614,7 +614,7 @@ func (m bucketsModel) filesStatus() string {
 	if m.cancelling() {
 		return m.statusText()
 	}
-	if m.filterScope == "files" {
+	if m.filterScope == filterFiles {
 		return m.filterView(len(m.browseItems), len(m.fullBrowse))
 	}
 	return clean(m.detailMessage)
@@ -839,14 +839,14 @@ func (m bucketsModel) filesPanel(width int) panel {
 	if len(m.browseItems) == 0 {
 		// No table header over an empty or unlisted folder.
 		p.lines = head
-		if err := m.errs.get(errBrowse); isDenial(err) && m.filterScope == "" {
+		if err := m.errs.get(errBrowse); isDenial(err) && m.filterScope == filterNone {
 			p.lines = append(p.lines, noticeLinesHint(noticeTitle, denialLines(err, ""), inner, m.detailsKey())...)
 			p.lines = append(p.lines, "", "  Press r to retry.")
 			return p
 		}
 		message := "This folder is empty"
 		switch {
-		case m.filterScope != "":
+		case m.filterScope != filterNone:
 			message = "No matches. Esc clears the filter."
 		case m.errs.get(errBrowse) != nil:
 			message = "This folder could not be listed. Press r to retry."
