@@ -44,7 +44,7 @@ func TestCallToActionUsesTheAccentNotTheErrorColour(t *testing.T) {
 	a := sceneApp(t, "buckets-denied", 160, 45)
 	for _, line := range strings.Split(a.View(), "\n") {
 		if strings.Contains(ansi.Strip(line), "Open a bucket") {
-			if !strings.Contains(line, accentStyle.Render("╭")) && !strings.Contains(line, ctaBorderStyle.Render("╭─┤ ")) {
+			if !strings.Contains(line, accentStyle.Render("╭─")) {
 				t.Fatalf("call-to-action border is not the accent: %q", line)
 			}
 			return

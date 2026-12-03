@@ -1445,7 +1445,7 @@ func (m usersModel) accessHead(inner int) []string {
 		head = append(head, noticeLines("Customised policy", []string{
 			"This user's s3m policy was changed outside s3m, so s3m won't edit it.",
 			"Edit it in IAM. The grants s3m wrote are listed below.",
-		}, inner-2)...)
+		}, inner-2, "")...)
 		head = append(head, "")
 	}
 	if line := filterLine(m.detailFilter, len(m.accessIndices()), len(m.detailAccess)); line != "" {

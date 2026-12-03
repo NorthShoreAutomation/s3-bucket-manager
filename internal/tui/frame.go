@@ -49,6 +49,8 @@ func (p panel) border() lipgloss.Style {
 		return noticeBorderStyle
 	case popupWarn:
 		return warnBorderStyle
+	case popupAccent:
+		return accentStyle
 	}
 	return borderStyle
 }
@@ -118,6 +120,12 @@ func (p panel) bodyRows(height int) int {
 		return rows - 1
 	}
 	return rows
+}
+
+// box draws the panel width columns wide and as tall as its body, for a
+// box inside another panel: a notice or a call to action.
+func (p panel) box(width int) []string {
+	return strings.Split(p.render(width, len(p.lines)+2), "\n")
 }
 
 func (p panel) row(line string, inner int) string {
@@ -195,6 +203,19 @@ func (p panel) bottomBorder(width int) string {
 	}
 	fill := max(0, width-4-ansi.StringWidth(middle))
 	return p.border().Render("╰─") + middle + p.border().Render(strings.Repeat("─", fill)+"─╯")
+}
+
+// centre indents s to sit in the middle of width columns.
+func centre(s string, width int) string {
+	return strings.Repeat(" ", max(0, (width-ansi.StringWidth(s))/2)) + s
+}
+
+// indentLines indents each line n columns, for a box inside a section.
+func indentLines(lines []string, n int) []string {
+	for i := range lines {
+		lines[i] = strings.Repeat(" ", n) + lines[i]
+	}
+	return lines
 }
 
 // tableHeader is a table's header line, bold, and a thin dim rule under it
@@ -308,9 +329,10 @@ const (
 type popupTone int
 
 const (
-	popupTask  popupTone = iota // accent: a task
-	popupError                  // red: an error or failure
-	popupWarn                   // amber: a warning, or a secret on show
+	popupTask   popupTone = iota // accent: a task
+	popupError                   // red: an error or failure
+	popupWarn                    // amber: a warning, or a secret on show
+	popupAccent                  // accent border: a call to action
 )
 
 // popupDims is the popup's width and its tallest height in a body width x

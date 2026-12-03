@@ -217,7 +217,7 @@ func (m bucketsModel) listPanel(width int) panel {
 		case m.listEmptyDenied():
 			notice := denialNotice(m.listDeniedErr, "", inner, "!")
 			if notice == nil {
-				notice = noticeLines(noticeTitle, []string{"This key can't list buckets.", "Needs s3:ListAllMyBuckets"}, inner)
+				notice = noticeLines(noticeTitle, []string{"This key can't list buckets.", "Needs s3:ListAllMyBuckets"}, inner, "")
 			}
 			_, height := m.size()
 			body := height - 3 // top bar and the panel borders
@@ -854,10 +854,6 @@ func (m bucketsModel) filesPanel(width int) panel {
 	return p
 }
 
-func centre(s string, width int) string {
-	return strings.Repeat(" ", max(0, (width-ansi.StringWidth(s))/2)) + s
-}
-
 // kvLines is kvBlock with values shortened to fit width.
 func kvLines(pairs []kv, width int) []string {
 	labelWidth := 0
@@ -1054,14 +1050,14 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	lines := []string{section("Public access")}
 	switch err := m.errs.get(errPrefixes); {
 	case isDenial(err):
-		lines = append(lines, indentLines(denialNotice(err, "Public status is shown as unknown.", inner-2, m.detailsKey()))...)
+		lines = append(lines, indentLines(denialNotice(err, "Public status is shown as unknown.", inner-2, m.detailsKey()), 2)...)
 	case !b.policyKnown && m.policyNote != "":
 		notice := []string{"The bucket policy isn't readable with this key."}
 		if action := policyAction(m.policyNote); action != "" {
 			notice = append(notice, "Needs "+action)
 		}
 		notice = append(notice, "Public status is shown as unknown.")
-		lines = append(lines, indentLines(noticeLines(noticeTitle, notice, inner-2))...)
+		lines = append(lines, indentLines(noticeLines(noticeTitle, notice, inner-2, ""), 2)...)
 	}
 
 	// Only public rows carry a dot (amber ◉); private and unknown have none.
@@ -1111,7 +1107,7 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	case m.usersUnavailable():
 		err := m.errs.get(errUsers)
 		if isDenial(err) {
-			lines = append(lines, indentLines(denialNotice(err, "Managed users can't be listed with this key.", inner-2, m.detailsKey()))...)
+			lines = append(lines, indentLines(denialNotice(err, "Managed users can't be listed with this key.", inner-2, m.detailsKey()), 2)...)
 		} else {
 			lines = append(lines, "  "+dimStyle.Render(truncate("Not available — "+errorLine(err), inner-2)))
 		}
@@ -1291,7 +1287,7 @@ func (m bucketsModel) detailsLines(inner int) []string {
 	lines := append([]string{section("Bucket")}, kvLines(bucket, inner)...)
 	// Created is only missing on its own when the bucket list is denied.
 	if b.created == "" && b.region != "" && m.access.lookup("", "", capListBuckets).state == stateDenied {
-		lines = append(lines, indentLines(noticeLines(noticeTitle, []string{"The creation date isn't available with this key.", "Needs s3:ListAllMyBuckets"}, inner-2))...)
+		lines = append(lines, indentLines(noticeLines(noticeTitle, []string{"The creation date isn't available with this key.", "Needs s3:ListAllMyBuckets"}, inner-2, ""), 2)...)
 	}
 
 	lines = append(lines, "", section("Storage"))
@@ -1303,7 +1299,7 @@ func (m bucketsModel) detailsLines(inner int) []string {
 		lines = append(lines, kvBlock([]kv{{"Objects", formatCount(b.objects)}, {"Size", size}})...)
 		lines = append(lines, "  "+dimStyle.Render("Size counts Standard storage; CloudWatch updates daily."))
 	} else if b.statsChecked && isDenial(b.statsErr) {
-		lines = append(lines, indentLines(denialNotice(b.statsErr, "Object count and size are unknown.", inner-2, m.detailsKey()))...)
+		lines = append(lines, indentLines(denialNotice(b.statsErr, "Object count and size are unknown.", inner-2, m.detailsKey()), 2)...)
 	} else {
 		lines = append(lines, "  "+dimStyle.Render(truncate(statsUnavailable(b), inner-2)))
 	}
@@ -1424,14 +1420,6 @@ func (m bucketsModel) filesWidth() int {
 		return width - infoWidth(width)
 	}
 	return width
-}
-
-// indentLines indents each line two columns, for notices inside a section.
-func indentLines(lines []string) []string {
-	for i := range lines {
-		lines[i] = "  " + lines[i]
-	}
-	return lines
 }
 
 // pluralWord is word or word+"s" for n.

@@ -13,7 +13,7 @@ import (
 func TestNoticeBoxBorderTitleAndWrapping(t *testing.T) {
 	lines := []string{"Delete not permitted: these credentials lack s3:DeleteObject.", "Needs s3:DeleteObject", "The file was not deleted and is still in the bucket."}
 	for _, width := range []int{60, 100, 160, 24} {
-		box := noticeBox(noticeTitle, lines, width)
+		box := strings.Join(noticeLines(noticeTitle, lines, width, ""), "\n")
 		plain := strings.Split(ansi.Strip(box), "\n")
 		if !strings.HasPrefix(plain[0], "╭─┤ Not permitted ├─") || !strings.HasSuffix(plain[0], "╮") {
 			t.Fatalf("top border at %d: %q", width, plain[0])

@@ -100,7 +100,7 @@ func denialNotice(err error, means string, width int, key string) []string {
 	if !isDenial(err) {
 		return nil
 	}
-	return noticeLinesHint(noticeTitle, denialLines(unreword(err), means), width, key)
+	return noticeLines(noticeTitle, denialLines(unreword(err), means), width, key)
 }
 
 // sentence ends line with a full stop so another sentence can follow.
