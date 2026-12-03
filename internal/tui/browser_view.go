@@ -66,6 +66,17 @@ func pluralNoun[N ~int | ~int64](n N, word string) string {
 	return word + "s"
 }
 
+// sectionKey is the details key a section's notice about err offers: the
+// screen's key while it opens err itself, or "" while another error is
+// the visible one, so the notice never claims a key that opens something
+// else.
+func (m bucketsModel) sectionKey(err error) string {
+	if visible := m.visibleError(); visible == nil || !sameError(visible, err) {
+		return ""
+	}
+	return m.detailsKey()
+}
+
 // --- Dispatch ---
 
 func (m bucketsModel) view() string {
@@ -820,7 +831,7 @@ func (m bucketsModel) filesPanel(width int) panel {
 		// No table header over an empty or unlisted folder.
 		p.lines = head
 		if err := m.errs.get(errBrowse); isDenial(err) && m.filterScope == filterNone {
-			p.lines = append(p.lines, denialNotice(err, "", inner, m.detailsKey())...)
+			p.lines = append(p.lines, denialNotice(err, "", inner, m.sectionKey(err))...)
 			p.lines = append(p.lines, "", "  Press r to retry.")
 			return p
 		}
@@ -1014,7 +1025,7 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	lines := []string{section("Public access")}
 	switch err := m.errs.get(errPrefixes); {
 	case isDenial(err):
-		lines = append(lines, indentLines(denialNotice(err, "Public status is shown as unknown.", inner-2, m.detailsKey()), 2)...)
+		lines = append(lines, indentLines(denialNotice(err, "Public status is shown as unknown.", inner-2, m.sectionKey(err)), 2)...)
 	case !b.policyKnown && m.policyNote != "":
 		notice := []string{"The bucket policy isn't readable with this key."}
 		if action := policyAction(m.policyNote); action != "" {
@@ -1071,7 +1082,7 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	case m.usersUnavailable():
 		err := m.errs.get(errUsers)
 		if isDenial(err) {
-			lines = append(lines, indentLines(denialNotice(err, "Managed users can't be listed with this key.", inner-2, m.detailsKey()), 2)...)
+			lines = append(lines, indentLines(denialNotice(err, "Managed users can't be listed with this key.", inner-2, m.sectionKey(err)), 2)...)
 		} else {
 			lines = append(lines, "  "+dimStyle.Render(truncate("Not available — "+errorLine(err), inner-2)))
 		}
@@ -1254,7 +1265,7 @@ func (m bucketsModel) detailsLines(inner int) []string {
 		lines = append(lines, kvBlock([]kv{{"Objects", formatCount(b.objects)}, {"Size", size}}, 0)...)
 		lines = append(lines, "  "+dimStyle.Render("Size counts Standard storage; CloudWatch updates daily."))
 	} else if b.statsChecked && isDenial(b.statsErr) {
-		lines = append(lines, indentLines(denialNotice(b.statsErr, "Object count and size are unknown.", inner-2, m.detailsKey()), 2)...)
+		lines = append(lines, indentLines(denialNotice(b.statsErr, "Object count and size are unknown.", inner-2, m.sectionKey(b.statsErr)), 2)...)
 	} else {
 		lines = append(lines, "  "+dimStyle.Render(truncate(statsUnavailable(b), inner-2)))
 	}

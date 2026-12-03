@@ -200,3 +200,29 @@ func TestActionDenialClearsOnTheNextKey(t *testing.T) {
 		t.Fatalf("notice stayed after moving:\n%s", ansi.Strip(a.View()))
 	}
 }
+
+// A section's notice offers "! details" only while ! opens its own error.
+// When another error is on screen, ! opens that one, so the notice must
+// not claim the key.
+func TestSectionNoticeOffersDetailsOnlyForItsOwnError(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		tab  int
+	}{{"managed users", 1}, {"statistics", 2}} {
+		t.Run(c.name, func(t *testing.T) {
+			a := layoutApp(100, 30)
+			a.buckets.detailTab = c.tab
+			if view := ansi.Strip(a.View()); !strings.Contains(view, "╰─ ! details") {
+				t.Fatalf("the notice does not offer its details:\n%s", view)
+			}
+			other := awstest.Err("S3", "GetBucketTagging", 500, "InternalError", "We encountered an internal error.")
+			a.buckets.errs.set(errOther, other)
+			if a.buckets.visibleError() != other {
+				t.Fatal("the other error is not the one ! opens")
+			}
+			if view := ansi.Strip(a.View()); strings.Contains(view, "╰─ ! details") {
+				t.Fatalf("the notice offers ! details while ! opens another error:\n%s", view)
+			}
+		})
+	}
+}
