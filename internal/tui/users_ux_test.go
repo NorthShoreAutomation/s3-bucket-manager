@@ -12,6 +12,7 @@ import (
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
@@ -429,5 +430,39 @@ func TestCreateBucketPickerDoesNotUseDetailAccessFilter(t *testing.T) {
 		buckets: []bucketItem{{name: "bucket-a"}, {name: "bucket-b"}}})
 	if m.loading || len(m.availableBuckets) != 2 {
 		t.Fatalf("create picker: loading=%v buckets=%#v", m.loading, m.availableBuckets)
+	}
+}
+
+// The revealed secret is read by eye when no clipboard works, so it shows
+// whole at narrow widths: wrapped under its label, never cut short.
+// Review: #102 comment 4785344752.
+func TestRevealedSecretShowsWholeAtNarrowWidths(t *testing.T) {
+	const secret = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+	for _, width := range []int{64, 60, 50} {
+		m := newUsersModel(nil)
+		m.width, m.height = width, 30
+		m.mode = usersShowCreds
+		m.creds = credentialsModel{username: "alice", accessKeyID: "EXAMPLEKEYID0001", secretKey: secret, revealed: true}
+		view := ansi.Strip(m.viewCredentials())
+		// Join the rows from the Secret label down, without the borders.
+		var joined string
+		started := false
+		for _, line := range strings.Split(view, "\n") {
+			cell := strings.TrimSpace(strings.Trim(strings.TrimSpace(line), "│"))
+			if strings.HasPrefix(cell, "Secret") {
+				started = true
+				cell = strings.TrimSpace(strings.TrimPrefix(cell, "Secret"))
+			}
+			if !started {
+				continue
+			}
+			if cell == "" {
+				break
+			}
+			joined += cell
+		}
+		if joined != secret || strings.Contains(view, "…") {
+			t.Fatalf("secret not whole at %d columns: %q\n%s", width, joined, view)
+		}
 	}
 }

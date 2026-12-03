@@ -1763,10 +1763,12 @@ func (m usersModel) credentialsFrame() popupFrame {
 	if m.creds.revealed {
 		secret = m.creds.secretKey
 	}
-	lines := kvBlock([]kv{{"User", clean(m.creds.username)}, {"Access key ID", clean(m.creds.accessKeyID)}, {"Secret", secret}}, 0)
-	lines = append(lines, "", warningStyle.Render("Save this secret now. It cannot be retrieved later."))
+	// Values wrap under their label rather than being cut short: without a
+	// working clipboard the user reads the secret by eye.
+	lines := kvBlock([]kv{{"User", clean(m.creds.username)}, {"Access key ID", clean(m.creds.accessKeyID)}, {"Secret", secret}}, inner, kvWrap)
+	lines = append(append(lines, ""), wrap(warningStyle.Render("Save this secret now. It cannot be retrieved later."), inner)...)
 	if m.creds.returnKeys {
-		lines = append(lines, "Existing keys remain active. Update applications first.")
+		lines = append(lines, wrap("Existing keys remain active. Update applications first.", inner)...)
 	}
 	lines = append(lines, errorLines(m.creds.saveErr, "", inner, m.detailsKey())...)
 	if m.creds.message != "" {
