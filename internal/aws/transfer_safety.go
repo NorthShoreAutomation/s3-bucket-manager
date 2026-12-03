@@ -29,11 +29,7 @@ var ErrDestinationUnverifiable = errors.New("destination cannot be verified")
 // wraps both ErrDestinationUnverifiable and the original error. Any other
 // failure is fatal.
 func (c *Client) ObjectWriteCondition(ctx context.Context, bucket, key, region string) (*string, error) {
-	out, err := c.S3.HeadObject(ctx, &s3.HeadObjectInput{Bucket: sdkaws.String(bucket), Key: sdkaws.String(key)}, func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
-	})
+	out, err := c.S3.HeadObject(ctx, &s3.HeadObjectInput{Bucket: sdkaws.String(bucket), Key: sdkaws.String(key)}, withBucketRegion(region))
 	if err != nil {
 		var api smithy.APIError
 		if errors.As(err, &api) && (api.ErrorCode() == "NotFound" || api.ErrorCode() == "NoSuchKey" || api.ErrorCode() == "404") {

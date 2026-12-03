@@ -83,9 +83,7 @@ const probeImpossibleETag = "00000000000000000000000000000000"
 // always a single request.
 func probeOptions(region string) func(*s3.Options) {
 	return func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
+		withBucketRegion(region)(o)
 		o.Retryer = aws.NopRetryer{}
 	}
 }

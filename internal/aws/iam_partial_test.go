@@ -181,15 +181,15 @@ func TestManagedUsersBoundsConcurrency(t *testing.T) {
 	if err != nil || len(users) != 60 {
 		t.Fatalf("got %d users, %v", len(users), err)
 	}
-	if peak := m.peak.Load(); peak > iamWorkers || peak < 2 {
-		t.Fatalf("peak in-flight calls %d, want 2..%d", peak, iamWorkers)
+	if peak := m.peak.Load(); peak > poolWorkers || peak < 2 {
+		t.Fatalf("peak in-flight calls %d, want 2..%d", peak, poolWorkers)
 	}
 	m.peak.Store(0)
 	if _, err := c.ListBucketUsers(context.Background(), "files"); err != nil {
 		t.Fatal(err)
 	}
-	if peak := m.peak.Load(); peak > iamWorkers {
-		t.Fatalf("ListBucketUsers peak in-flight calls %d, want <= %d", peak, iamWorkers)
+	if peak := m.peak.Load(); peak > poolWorkers {
+		t.Fatalf("ListBucketUsers peak in-flight calls %d, want <= %d", peak, poolWorkers)
 	}
 }
 

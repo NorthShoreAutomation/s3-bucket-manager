@@ -7,7 +7,6 @@ import (
 	"io"
 	"math"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/aws/smithy-go"
@@ -46,28 +45,15 @@ func (c *Client) ListBuckets(ctx context.Context) ([]model.Bucket, error) {
 	for i, b := range source {
 		buckets[i] = model.Bucket{Name: aws.ToString(b.Name), CreationDate: aws.ToTime(b.CreationDate), Region: aws.ToString(b.BucketRegion)}
 	}
-	jobs := make(chan int)
-	var workers sync.WaitGroup
-	for range min(8, len(buckets)) {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			for idx := range jobs {
-				b := &buckets[idx]
-				if b.Region == "" {
-					if resolved, err := c.GetBucketRegion(ctx, b.Name); err == nil {
-						b.Region = resolved
-					}
-				}
-				b.IsPublic, b.AccessKnown, _ = c.PublicAccessStatus(ctx, b.Name, b.Region)
+	forEachBounded(len(buckets), func(idx int) {
+		b := &buckets[idx]
+		if b.Region == "" {
+			if resolved, err := c.GetBucketRegion(ctx, b.Name); err == nil {
+				b.Region = resolved
 			}
-		}()
-	}
-	for i := range buckets {
-		jobs <- i
-	}
-	close(jobs)
-	workers.Wait()
+		}
+		b.IsPublic, b.AccessKnown, _ = c.PublicAccessStatus(ctx, b.Name, b.Region)
+	})
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -122,11 +108,7 @@ func (c *Client) CreateBucket(ctx context.Context, name, region string) error {
 // DeleteBucket deletes an S3 bucket. Retries on 409 (BucketNotEmpty) since S3
 // is eventually consistent after emptying - objects may still appear briefly.
 func (c *Client) DeleteBucket(ctx context.Context, name, region string) error {
-	opts := func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
-	}
+	opts := withBucketRegion(region)
 	for attempt := range 5 {
 		_, err := c.S3.DeleteBucket(ctx, &s3.DeleteBucketInput{
 			Bucket: aws.String(name),
@@ -147,11 +129,7 @@ func (c *Client) DeleteBucket(ctx context.Context, name, region string) error {
 
 // DeleteObject deletes a single object from a bucket.
 func (c *Client) DeleteObject(ctx context.Context, bucket, key, region string) error {
-	opts := func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
-	}
+	opts := withBucketRegion(region)
 	_, err := c.S3.DeleteObject(ctx, &s3.DeleteObjectInput{
 		Bucket: aws.String(bucket),
 		Key:    aws.String(key),
@@ -164,11 +142,7 @@ func (c *Client) DeleteObject(ctx context.Context, bucket, key, region string) e
 
 // DeleteObjectKeys deletes object keys in batches of up to S3's 1,000-key limit.
 func (c *Client) DeleteObjectKeys(ctx context.Context, bucket string, keys []string, region string, onProgress func(deleted int64)) (int64, error) {
-	opts := func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
-	}
+	opts := withBucketRegion(region)
 	var deleted int64
 	for start := 0; start < len(keys); start += 1000 {
 		end := min(start+1000, len(keys))
@@ -196,11 +170,7 @@ func (c *Client) DeleteObjectKeys(ctx context.Context, bucket string, keys []str
 
 // CountObjects counts all objects under a given prefix (paginated, real-time).
 func (c *Client) CountObjects(ctx context.Context, bucket, prefix, region string) (int64, error) {
-	opts := func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
-	}
+	opts := withBucketRegion(region)
 	var total int64
 	var continuationToken *string
 	for {
@@ -223,11 +193,7 @@ func (c *Client) CountObjects(ctx context.Context, bucket, prefix, region string
 
 // DeletePrefix deletes all objects under a prefix. Reports progress via onProgress callback.
 func (c *Client) DeletePrefix(ctx context.Context, bucket, prefix, region string, onProgress func(deleted int64)) error {
-	opts := func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
-	}
+	opts := withBucketRegion(region)
 	var totalDeleted int64
 	var continuationToken *string
 	for {
@@ -272,11 +238,7 @@ func (c *Client) DeletePrefix(ctx context.Context, bucket, prefix, region string
 // onProgress is called after each batch with the total number of objects deleted so far.
 // Pass nil to skip progress reporting.
 func (c *Client) EmptyBucket(ctx context.Context, name, region string, onProgress func(deleted int64)) error {
-	opts := func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
-	}
+	opts := withBucketRegion(region)
 
 	var totalDeleted int64
 	var keyMarker, versionMarker *string
@@ -332,11 +294,7 @@ func (c *Client) EmptyBucket(ctx context.Context, name, region string, onProgres
 
 // IsBucketEmpty does a real-time check (not CloudWatch) for objects in a bucket.
 func (c *Client) IsBucketEmpty(ctx context.Context, name, region string) (bool, error) {
-	opts := func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
-	}
+	opts := withBucketRegion(region)
 	output, err := c.listObjectsV2(ctx, &s3.ListObjectsV2Input{
 		Bucket:  aws.String(name),
 		MaxKeys: aws.Int32(1),
@@ -447,11 +405,7 @@ func (c *Client) GetBucketRegion(ctx context.Context, bucket string) (string, er
 
 // ListPrefixes returns top-level prefixes (folders) in a bucket.
 func (c *Client) ListPrefixes(ctx context.Context, bucket, region string) ([]string, error) {
-	opts := func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
-	}
+	opts := withBucketRegion(region)
 	output, err := c.listObjectsV2(ctx, &s3.ListObjectsV2Input{
 		Bucket:    aws.String(bucket),
 		Delimiter: aws.String("/"),
@@ -469,11 +423,7 @@ func (c *Client) ListPrefixes(ctx context.Context, bucket, region string) ([]str
 
 // CreatePrefix persists an empty folder marker object so the prefix appears in S3 listings.
 func (c *Client) CreatePrefix(ctx context.Context, bucket, prefix, region string) error {
-	opts := func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
-	}
+	opts := withBucketRegion(region)
 
 	_, err := c.S3.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(bucket),
@@ -497,11 +447,7 @@ type BrowseItem struct {
 
 // ListContents returns folders and files at a given prefix in a bucket.
 func (c *Client) ListContents(ctx context.Context, bucket, prefix, region string) ([]BrowseItem, error) {
-	opts := func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
-	}
+	opts := withBucketRegion(region)
 
 	var items []BrowseItem
 	var continuationToken *string
@@ -567,11 +513,7 @@ func (c *Client) ListContents(ctx context.Context, bucket, prefix, region string
 // supply a Content-Length). The caller is responsible for closing the
 // returned reader.
 func (c *Client) DownloadObject(ctx context.Context, bucket, key, region string) (io.ReadCloser, int64, error) {
-	opts := func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
-	}
+	opts := withBucketRegion(region)
 	output, err := c.S3.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(bucket),
 		Key:    aws.String(key),
@@ -623,9 +565,7 @@ func (c *Client) DownloadFile(ctx context.Context, bucket, key, region string, d
 	})
 	var downloadOpts []func(*manager.Downloader)
 	if region != "" {
-		downloadOpts = append(downloadOpts, manager.WithDownloaderClientOptions(func(o *s3.Options) {
-			o.Region = region
-		}))
+		downloadOpts = append(downloadOpts, manager.WithDownloaderClientOptions(withBucketRegion(region)))
 	}
 	n, err := downloader.Download(ctx, dest, &s3.GetObjectInput{
 		Bucket: aws.String(bucket),
@@ -640,11 +580,7 @@ func (c *Client) DownloadFile(ctx context.Context, bucket, key, region string, d
 // GetObjectSize returns the size of an S3 object in bytes via HeadObject.
 // Callers use it to seed progress-bar totals before a DownloadFile.
 func (c *Client) GetObjectSize(ctx context.Context, bucket, key, region string) (int64, error) {
-	opts := func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
-	}
+	opts := withBucketRegion(region)
 	output, err := c.S3.HeadObject(ctx, &s3.HeadObjectInput{
 		Bucket: aws.String(bucket),
 		Key:    aws.String(key),
@@ -665,11 +601,7 @@ func (c *Client) UploadObject(ctx context.Context, bucket, key, region string, b
 // UploadObjectSized uploads a file to S3 at the given key, setting
 // Content-Length when size is known.
 func (c *Client) UploadObjectSized(ctx context.Context, bucket, key, region string, body io.Reader, size int64) error {
-	opts := func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
-	}
+	opts := withBucketRegion(region)
 	input := &s3.PutObjectInput{
 		Bucket: aws.String(bucket),
 		Key:    aws.String(key),
@@ -724,21 +656,13 @@ func (c *Client) uploadStream(ctx context.Context, bucket, key, region string, b
 			input.IfMatch = condition
 		}
 	}
-	opts := manager.WithUploaderRequestOptions(func(o *s3.Options) {
-		if region != "" {
-			o.Region = region
-		}
-	})
+	opts := manager.WithUploaderRequestOptions(withBucketRegion(region))
 	_, err := uploader.Upload(ctx, input, opts)
 	if err != nil {
 		var failed manager.MultiUploadFailure
 		if errors.As(err, &failed) && failed.UploadID() != "" {
 			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			_, cleanupErr := c.S3.AbortMultipartUpload(cleanupCtx, &s3.AbortMultipartUploadInput{Bucket: aws.String(bucket), Key: aws.String(key), UploadId: aws.String(failed.UploadID())}, func(o *s3.Options) {
-				if region != "" {
-					o.Region = region
-				}
-			})
+			_, cleanupErr := c.S3.AbortMultipartUpload(cleanupCtx, &s3.AbortMultipartUploadInput{Bucket: aws.String(bucket), Key: aws.String(key), UploadId: aws.String(failed.UploadID())}, withBucketRegion(region))
 			cancel()
 			if cleanupErr != nil {
 				return fmt.Errorf("could not upload %q: %w; multipart cleanup failed: %v", key, err, cleanupErr)

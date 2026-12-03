@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -37,29 +36,6 @@ func isAccessDenied(err error) bool {
 	return f != nil && f.Kind == KindDenied
 }
 
-// iamWorkers bounds concurrent per-user IAM requests, as ListBuckets does for S3.
-const iamWorkers = 8
-
-// forEachBounded calls fn for every index in [0, n) using at most iamWorkers goroutines.
-func forEachBounded(n int, fn func(idx int)) {
-	jobs := make(chan int)
-	var workers sync.WaitGroup
-	for range min(iamWorkers, n) {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			for idx := range jobs {
-				fn(idx)
-			}
-		}()
-	}
-	for i := range n {
-		jobs <- i
-	}
-	close(jobs)
-	workers.Wait()
-}
-
 // SummaryError reports that one kind of request failed for Count users.
 // It unwraps to the first failure, so Explain and errors.Is/As still see the
 // original error.
@@ -87,7 +63,7 @@ func summarize(what string, errs []error) error {
 }
 
 // ListManagedUsers returns IAM users tagged with s3m:managed=true.
-// Tag checks and key counts are fetched concurrently, at most iamWorkers at a time.
+// Tag checks and key counts are fetched concurrently, at most poolWorkers at a time.
 // When some reads fail, the users that could be read are returned together with
 // at most one summarised error per kind of read (tags, access keys).
 func (c *Client) ListManagedUsers(ctx context.Context) ([]model.User, error) {
