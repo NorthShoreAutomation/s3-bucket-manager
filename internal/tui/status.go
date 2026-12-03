@@ -87,10 +87,10 @@ func (m bucketsModel) visibleError() error {
 	case m.transferReview != nil:
 		return m.transferReview.err
 	case m.share != nil:
-		return m.share.err
+		return detailsOf(m.share.err)
 	case m.urlUpload != nil:
 		if m.urlUpload.phase == urlUploadPhaseInput {
-			return m.urlUpload.inputErr
+			return detailsOf(m.urlUpload.inputErr)
 		}
 		return nil
 	}

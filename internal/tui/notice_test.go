@@ -172,7 +172,6 @@ func TestDialogsShowDenialsAsNotices(t *testing.T) {
 		t.Fatal("s did not open share")
 	}
 	a.buckets.share.err = awstest.Denied("S3", "GetObject", "s3:GetObject")
-	a.buckets.share.errText = errorLine(a.buckets.share.err)
 	if view := a.View(); noticeCount(view) != 1 || strings.Contains(ansi.Strip(view), "Error:") {
 		t.Fatalf("share:\n%s", ansi.Strip(view))
 	}

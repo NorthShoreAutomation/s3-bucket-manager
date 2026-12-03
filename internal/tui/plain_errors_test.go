@@ -46,7 +46,6 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		a.users.setMessageError("", &awsClient.PartialUserDeletionError{Username: "sample-user", Step: "removing policy \"s3m-bucket-access\"", Err: iamDenied})
 		a.users.setDetailError(iamDenied)
 		a.users.errs.set(errUserPicker, denied("ListBuckets", "s3:ListAllMyBuckets"))
-		a.users.creds.saveError = errorLine(iamDenied)
 		a.users.creds.saveErr = iamDenied
 		// The access record holds denials whose raw errors carry IDs and ARNs.
 		for _, err := range []error{

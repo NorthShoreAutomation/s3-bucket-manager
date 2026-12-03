@@ -148,7 +148,7 @@ func TestURLUploadResolveFailureKeepsInputs(t *testing.T) {
 	m.urlInput.SetValue("https://example.com/file")
 	m, _ = m.Update(key("enter"))
 	m, _ = m.Update(urlUploadResolveFailedMsg{ID: m.id, err: errors.New("access denied")})
-	if m.phase != urlUploadPhaseInput || m.urlInput.Value() == "" || m.inputError == "" {
+	if m.phase != urlUploadPhaseInput || m.urlInput.Value() == "" || shownLine(m.inputErr) == "" {
 		t.Fatal("failed check lost source or error")
 	}
 }
@@ -169,7 +169,7 @@ func TestURLUploadFailureKeepsRetryInputs(t *testing.T) {
 	m.keyInput.SetValue("destination")
 	m.phase = urlUploadPhaseProgress
 	m = m.failed(errors.New("destination changed"))
-	if m.phase != urlUploadPhaseInput || m.urlInput.Value() == "" || m.keyInput.Value() != "destination" || m.inputError != "destination changed" {
+	if m.phase != urlUploadPhaseInput || m.urlInput.Value() == "" || m.keyInput.Value() != "destination" || shownLine(m.inputErr) != "destination changed" {
 		t.Fatal("upload failure lost editable retry state")
 	}
 }

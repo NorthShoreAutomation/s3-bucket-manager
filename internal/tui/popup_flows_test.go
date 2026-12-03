@@ -412,7 +412,7 @@ func TestCredentialsPopupRevealCopyAndSave(t *testing.T) {
 	step(&a, key("n"))
 	step(&a, key("enter"))
 	if !a.users.creds.saved || a.users.creds.savePath != path {
-		t.Fatalf("save failed: %q", a.users.creds.saveError)
+		t.Fatalf("save failed: %q", a.users.creds.saveLine())
 	}
 	step(&a, key("enter"))
 	if a.users.mode != usersList || a.users.creds.secretKey != "" {
@@ -538,7 +538,7 @@ func TestErrorDetailsOpenOverAPopupAndReturnToIt(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("s"))
 	denied := awstest.Denied("S3", "GetObject", "s3:GetObject")
-	a.buckets.share.err, a.buckets.share.errText = denied, errorLine(denied)
+	a.buckets.share.err = denied
 	view := ansi.Strip(a.View())
 	if !strings.Contains(view, "Not permitted") || !strings.Contains(view, "! details") {
 		t.Fatalf("the denial is not a notice inside the popup:\n%s", view)

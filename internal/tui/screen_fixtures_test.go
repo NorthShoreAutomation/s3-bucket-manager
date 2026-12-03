@@ -170,7 +170,7 @@ func TestCredentialDialogStatesKeepTheirActionsVisible(t *testing.T) {
 					a.users.creds.confirmExit = true
 					action = "a I captured it"
 				case "copy-failed":
-					a.users.creds.saveError = "Copy failed. No clipboard is available."
+					a.users.creds.saveErr = plainError("Copy failed. No clipboard is available.")
 					a.users.creds.message = "The secret remains available. Press c to retry."
 				case "saved":
 					a.users.creds.saved = true

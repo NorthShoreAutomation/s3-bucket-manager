@@ -56,8 +56,7 @@ type shareModel struct {
 	result      awsClient.PresignedDownload
 	copyText    func(string) error
 	copyStatus  string
-	errText     string
-	err         error // the failure behind errText, when there is one
+	err         error // the failure or refusal shown above the body
 	bodyOffset  int
 	linkOffset  int
 	// downloadDenied is set when these credentials are known not to be
@@ -98,12 +97,12 @@ func (m shareModel) Update(msg tea.Msg) (shareModel, tea.Cmd) {
 		}
 		m.cancel = nil
 		if typed.err != nil {
-			m.errText, m.err = errorLine(typed.err), typed.err
+			m.err = typed.err
 			m.stage = shareReview
 			return m, nil
 		}
 		if typed.plan == nil {
-			m.errText, m.err = "Could not prepare the download link. Try again.", nil
+			m.err = plainError("Could not prepare the download link. Try again.")
 			m.stage = shareReview
 			return m, nil
 		}
@@ -125,7 +124,7 @@ func (m shareModel) Update(msg tea.Msg) (shareModel, tea.Cmd) {
 			if errors.Is(typed.err, awsClient.ErrPresignedDurationNeedsConfirmation) {
 				return m.beginPrepare()
 			}
-			m.errText, m.err = errorLine(typed.err), typed.err
+			m.err = typed.err
 			m.stage = shareReview
 			return m, nil
 		}
@@ -165,7 +164,7 @@ func (m shareModel) updateKey(key tea.KeyMsg) (shareModel, tea.Cmd) {
 				return m, textinput.Blink
 			}
 			m.stage = shareReview
-			m.errText, m.err = "", nil
+			m.err = nil
 		}
 	case shareCustom:
 		if handled, discard := m.discard.key(pressed, m.customInput.Value() != ""); handled {
@@ -173,7 +172,7 @@ func (m shareModel) updateKey(key tea.KeyMsg) (shareModel, tea.Cmd) {
 				m.customInput.Blur()
 				m.customInput.SetValue("")
 				m.stage = shareChoose
-				m.errText, m.err = "", nil
+				m.err = nil
 			}
 			return m, nil
 		}
@@ -181,13 +180,13 @@ func (m shareModel) updateKey(key tea.KeyMsg) (shareModel, tea.Cmd) {
 		case "enter":
 			duration, err := awsClient.ParsePresignedDuration(m.customInput.Value())
 			if err != nil {
-				m.errText, m.err = errorLine(err), nil
+				m.err = plainError(errorLine(err))
 				return m, nil
 			}
 			m.customInput.Blur()
 			m.duration = duration
 			m.stage = shareReview
-			m.errText, m.err = "", nil
+			m.err = nil
 		default:
 			var cmd tea.Cmd
 			m.customInput, cmd = m.customInput.Update(key)
@@ -197,7 +196,7 @@ func (m shareModel) updateKey(key tea.KeyMsg) (shareModel, tea.Cmd) {
 		switch pressed {
 		case "esc", "left":
 			m.stage = shareChoose
-			m.errText, m.err = "", nil
+			m.err = nil
 			m.bodyOffset = 0
 		case "enter", "g":
 			return m.beginPrepare()
@@ -225,7 +224,7 @@ func (m shareModel) updateKey(key tea.KeyMsg) (shareModel, tea.Cmd) {
 			m.copyStatus = ""
 			m.stage = shareChoose
 			m.bodyOffset = 0
-			m.errText, m.err = "A new link does not revoke the previous link.", nil
+			m.err = plainError("A new link does not revoke the previous link.")
 		case "g":
 			m.result = awsClient.PresignedDownload{}
 			m.copyStatus = ""
@@ -274,7 +273,7 @@ func (m shareModel) beginPrepare() (shareModel, tea.Cmd) {
 	request := m.request.next()
 	m.stage = sharePreparing
 	m.plan = nil
-	m.errText, m.err = "", nil
+	m.err = nil
 	m.bodyOffset = 0
 	client, bucket, key, region, duration := m.client, m.bucket, m.key, m.region, m.duration
 	return m, func() tea.Msg {
@@ -326,7 +325,7 @@ func (m shareModel) close() (shareModel, tea.Cmd) {
 	m.plan = nil
 	m.result = awsClient.PresignedDownload{}
 	m.copyStatus = ""
-	m.errText, m.err = "", nil
+	m.err = nil
 	m.bodyOffset = 0
 	m.customInput.SetValue("")
 	return m, func() tea.Msg { return shareClosedMsg{} }
@@ -393,11 +392,11 @@ func (m shareModel) frame(width, height int) popupFrame {
 	if m.downloadDenied && m.stage != shareLink {
 		body = warningStyle.Render(shareDeniedWarning) + "\n\n" + body
 	}
-	if m.errText != "" && isDenial(m.err) {
+	if isDenial(m.err) {
 		body = noticeBoxHint(noticeTitle, denialLines(m.err, ""), inner, m.detailsKey()) + "\n\n" + body
-	} else if m.errText != "" {
-		line := errorStyle.Render(truncate("Error: "+clean(m.errText), max(1, inner-10)))
-		if m.err != nil {
+	} else if text := shownLine(m.err); text != "" {
+		line := errorStyle.Render(truncate("Error: "+clean(text), max(1, inner-10)))
+		if hasDetails(m.err) {
 			line += detailsHint(m.detailsKey())
 		}
 		body = line + "\n\n" + body

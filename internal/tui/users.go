@@ -150,12 +150,9 @@ type usersModel struct {
 	dialogOffset        int
 	// errs holds the failures on the list line (errUserList, errUserAction),
 	// the detail line (errUserDetail) and the bucket picker (errUserPicker).
-	errs errorSet
-	// messagePrefix is the words shown before the list line's error, such as
-	// "Partial user list: ".
-	messagePrefix string
-	inspectText   string
-	errView       *errorDetailsView // the open error details
+	errs        errorSet
+	inspectText string
+	errView     *errorDetailsView // the open error details
 	// assignAfterLoad opens the add-bucket picker when the user's access loads.
 	assignAfterLoad bool
 	// discard asks before Esc drops a typed new user name.
@@ -188,14 +185,14 @@ func (m usersModel) ownsInput() bool {
 }
 
 // messageErr is the failure on the users list line, or nil.
-func (m usersModel) messageErr() error { return m.errs.get(errUserList, errUserAction) }
+func (m usersModel) messageErr() error { return unreword(m.errs.get(errUserList, errUserAction)) }
 
 // detailErr is the failure on the access and keys line, or nil.
 func (m usersModel) detailErr() error { return m.errs.get(errUserDetail) }
 
 // setMessage shows text on the users list line, replacing any error.
 func (m *usersModel) setMessage(text string) {
-	m.message, m.messagePrefix = text, ""
+	m.message = text
 	m.errs.clear(errUserList, errUserAction)
 }
 
@@ -207,15 +204,16 @@ func (m *usersModel) setMessageError(prefix string, err error) {
 
 func (m *usersModel) setListLineError(kind errKind, prefix string, err error) {
 	m.setMessage("")
-	m.messagePrefix = prefix
+	if prefix != "" {
+		err = reword(prefix+shownLine(err), err)
+	}
 	m.errs.set(kind, err)
 }
 
-// messageText is the users list line: the error after its prefix, or the
-// message.
+// messageText is the users list line: the error's line, or the message.
 func (m usersModel) messageText() string {
-	if err := m.messageErr(); err != nil {
-		return m.messagePrefix + errorLine(err)
+	if err := m.errs.get(errUserList, errUserAction); err != nil {
+		return shownLine(err)
 	}
 	return m.message
 }
@@ -236,7 +234,7 @@ func (m *usersModel) setDetailError(err error) {
 // detailText is the access and keys line: the error, or the message.
 func (m usersModel) detailText() string {
 	if err := m.detailErr(); err != nil {
-		return errorLine(err)
+		return shownLine(err)
 	}
 	return m.detailMessage
 }
@@ -245,7 +243,7 @@ func (m usersModel) detailText() string {
 func (m usersModel) visibleError() error {
 	switch m.mode {
 	case usersShowCreds:
-		return m.creds.saveErr
+		return detailsOf(m.creds.saveErr)
 	case usersCreateBuckets, usersDetailPickBucket:
 		if err := m.errs.get(errUserPicker); err != nil {
 			return err
@@ -543,7 +541,6 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 				m.creds.message = "Key creation completed before cancellation. Save this secret."
 			}
 			if r.err != nil {
-				m.creds.saveError = errorLine(r.err)
 				m.creds.saveErr = r.err
 			}
 		}
@@ -1073,18 +1070,15 @@ func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		case "enter":
 			path := strings.TrimSpace(m.creds.pathInput.Value())
 			if path == "" {
-				m.creds.saveError = "Enter a destination path."
-				m.creds.saveErr = nil
+				m.creds.saveErr = plainError("Enter a destination path.")
 				return m, nil
 			}
 			if err := saveCredentialsAt(path, m.creds.username, m.creds.accessKeyID, m.creds.secretKey); err != nil {
-				m.creds.saveError = errorLine(err)
 				m.creds.saveErr = err
 				return m, nil
 			}
 			m.creds.saved = true
 			m.creds.savePath = path
-			m.creds.saveError = ""
 			m.creds.saveErr = nil
 			m.creds.editingPath = false
 			m.creds.message = "Credentials saved."
@@ -1115,11 +1109,9 @@ func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		}
 		data := fmt.Sprintf("AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s", m.creds.accessKeyID, m.creds.secretKey)
 		if err := writer(data); err != nil {
-			m.creds.saveError = "Copy failed: " + errorLine(err)
-			m.creds.saveErr = err
+			m.creds.saveErr = reword("Copy failed: "+errorLine(err), err)
 			m.creds.message = "The secret remains available. Press c to retry."
 		} else {
-			m.creds.saveError = ""
 			m.creds.saveErr = nil
 			m.creds.message = copiedSecretNote + " Save the credentials before leaving."
 		}
@@ -1727,11 +1719,7 @@ func (m usersModel) credentialsFrame() popupFrame {
 	if m.creds.returnKeys {
 		lines = append(lines, "Existing keys remain active. Update applications first.")
 	}
-	saveErr := m.creds.saveErr
-	if saveErr == nil && m.creds.saveError != "" {
-		saveErr = plainError(m.creds.saveError)
-	}
-	for _, line := range []string{strings.TrimSuffix(m.errorNotice(m.creds.saveError, saveErr), "\n"), strings.TrimSuffix(m.notice(m.creds.message, false), "\n")} {
+	for _, line := range []string{strings.TrimSuffix(m.errorNotice(m.creds.saveLine(), m.creds.saveErr), "\n"), strings.TrimSuffix(m.notice(m.creds.message, false), "\n")} {
 		if line != "" {
 			lines = append(lines, strings.Split(wrapPopupText(line, inner), "\n")...)
 		}

@@ -218,7 +218,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				m.width = size[0]
 				m.phase = phase
 				m.resolved = httpcopy.Resolved{URL: "https://example.com/" + hostileText, Key: hostile("upload"), BytesTotal: 1024}
-				m.inputError, m.inputErr = hostileText, hostileError()
+				m.inputErr = reword(hostileText, hostileError())
 				m.denial = hostileText
 				m.lastSnap = &progressSnapshot{phase: "uploading", key: hostile("upload"), done: 1, total: 2}
 				a.buckets.urlUpload = &m
@@ -231,7 +231,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				m.stage = stage
 				m.plan = &aws.PresignedDownloadPlan{AvailableDuration: 30 * time.Minute}
 				m.result = aws.PresignedDownload{URL: "https://example.com/x", EffectiveDuration: time.Hour}
-				m.err, m.errText = hostileError(), errorLine(hostileError())
+				m.err = hostileError()
 				a.buckets.share = &m
 				assertNoHostileRunes(t, a.render())
 			}

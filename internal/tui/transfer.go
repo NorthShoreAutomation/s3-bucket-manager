@@ -278,7 +278,7 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 	if r.err != nil && isDenial(r.err) {
 		body += "\n" + noticeBoxHint(noticeTitle, append(denialLines(r.err, ""), "Use r to edit and retry."), inner, m.detailsKey())
 	} else if r.err != nil {
-		body += "\n" + errorStyle.Render("Error: "+clean(uploadFailureText(r.err, r.unverifiable))) + detailsHint(m.detailsKey()) + "\nUse r to edit and retry."
+		body += "\n" + errorStyle.Render("Error: "+clean(shownLine(uploadFailure(r.err, r.unverifiable)))) + detailsHint(m.detailsKey()) + "\nUse r to edit and retry."
 	} else if !r.editing && !r.checked {
 		body += "\nChecking destination..."
 	}
@@ -305,13 +305,13 @@ func unverifiableNotice(denial string) string {
 	return "Can't check whether the destination exists.\n" + clean(denial) + "\nUpload will fail rather than overwrite an existing object."
 }
 
-// uploadFailureText describes an upload failure. When the destination was
+// uploadFailure is an upload failure as shown. When the destination was
 // unverifiable, a failed precondition means If-None-Match found an object.
-func uploadFailureText(err error, unverifiable bool) string {
+func uploadFailure(err error, unverifiable bool) error {
 	if unverifiable && awsClient.Explain(err).Kind == awsClient.KindPrecondition {
-		return "An object already exists at this key. Nothing was overwritten."
+		return reword("An object already exists at this key. Nothing was overwritten.", err)
 	}
-	return errorLine(err)
+	return err
 }
 
 // reviewRow is one aligned "Label  value" line of a transfer review. A long

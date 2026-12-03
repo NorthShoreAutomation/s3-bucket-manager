@@ -207,7 +207,7 @@ func TestURLUploadUnverifiableDestinationUploadsWithoutOverwrite(t *testing.T) {
 	stub := &writeOnlyS3{}
 	m := urlUploadToReview(t, stub)
 	if m.phase != urlUploadPhaseReview || m.condition != nil {
-		t.Fatalf("denied check did not reach review: phase=%d error=%q", m.phase, m.inputError)
+		t.Fatalf("denied check did not reach review: phase=%d error=%q", m.phase, shownLine(m.inputErr))
 	}
 	view := strings.Join(strings.Fields(strings.ReplaceAll(m.View(), "│", "")), " ")
 	for _, want := range []string{"Can't check whether the destination exists", "s3:GetObject", "fail rather than overwrite", "Enter upload anyway"} {
@@ -237,8 +237,8 @@ func TestURLUploadUnverifiableDestinationExistsFailsWithoutOverwrite(t *testing.
 		t.Fatal("refused upload reported success")
 	}
 	m = m.failed(failure.Err)
-	if m.phase != urlUploadPhaseInput || !strings.Contains(m.inputError, "already exists") || !strings.Contains(m.inputError, "Nothing was overwritten") {
-		t.Fatalf("refusal not explained: phase=%d error=%q", m.phase, m.inputError)
+	if m.phase != urlUploadPhaseInput || !strings.Contains(shownLine(m.inputErr), "already exists") || !strings.Contains(shownLine(m.inputErr), "Nothing was overwritten") {
+		t.Fatalf("refusal not explained: phase=%d error=%q", m.phase, shownLine(m.inputErr))
 	}
 }
 
@@ -266,8 +266,8 @@ func TestURLUploadRefusesPrivateAddress(t *testing.T) {
 		t.Fatalf("loopback source was not refused: %#v", msg)
 	}
 	m, _ = m.Update(msg)
-	if !strings.Contains(m.inputError, "private, loopback or link-local") || strings.Contains(m.inputError, "--allow") {
-		t.Fatalf("message: %q", m.inputError)
+	if !strings.Contains(shownLine(m.inputErr), "private, loopback or link-local") || strings.Contains(shownLine(m.inputErr), "--allow") {
+		t.Fatalf("message: %q", shownLine(m.inputErr))
 	}
 }
 
@@ -288,7 +288,7 @@ func TestURLUploadErrorRedactsURL(t *testing.T) {
 		})
 		m, _ = m.Update(msg)
 		// The URL field itself keeps what the user pasted, so it can be edited.
-		for _, text := range []string{m.inputError, errorDetails(m.inputErr)} {
+		for _, text := range []string{shownLine(m.inputErr), errorDetails(m.inputErr)} {
 			if strings.Contains(text, "SECRET") || strings.Contains(text, "pass") {
 				t.Fatalf("%s: URL secret shown: %q", raw, text)
 			}

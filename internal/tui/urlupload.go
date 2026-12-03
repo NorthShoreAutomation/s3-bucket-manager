@@ -85,8 +85,7 @@ type urlUploadModel struct {
 	condition  *string
 	denial     string       // non-empty: destination unverifiable; upload uses If-None-Match: *
 	overwrite  confirmField // the typed "yes" an existing destination needs
-	inputError string
-	inputErr   error // the failure behind inputError, for the details view
+	inputErr   error        // the failure shown under the inputs
 	cancelling bool
 	aws        *awsClient.Client
 	bucket     string
@@ -196,7 +195,7 @@ func (m urlUploadModel) Update(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 			return m, func() tea.Msg { return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")} }
 		}
 		m.phase = urlUploadPhaseInput
-		m.inputError, m.inputErr = errorLine(event.err), event.err
+		m.inputErr = event.err
 		m.cancel = nil
 		m.cancelling = false
 		return m, textinput.Blink
@@ -314,7 +313,7 @@ func (m urlUploadModel) updateInput(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 			ctx, cancel := context.WithCancel(context.Background())
 			m.cancel = cancel
 			m.phase = urlUploadPhaseResolve
-			m.inputError, m.inputErr = "", nil
+			m.inputErr = nil
 			m.cancelling = false
 			uploader, bucket, region, id, httpClient := m.aws, m.bucket, m.region, m.id, m.httpClient
 			return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
@@ -348,7 +347,7 @@ func (m urlUploadModel) updateInput(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 // failed preserves editable inputs after a rejected or failed upload.
 func (m urlUploadModel) failed(err error) urlUploadModel {
 	m.phase = urlUploadPhaseInput
-	m.inputError, m.inputErr = uploadFailureText(err, m.denial != ""), err
+	m.inputErr = uploadFailure(err, m.denial != "")
 	m.denial = ""
 	m.cancel = nil
 	m.cancelling = false
@@ -481,11 +480,11 @@ func (m urlUploadModel) frame(width, _ int) popupFrame {
 		m.keyInput.Width = max(8, inner-4)
 		lines = append(lines, dimStyle.Render(middleTruncate(clean("To s3://"+m.bucket+"/"+m.prefix), inner)), "",
 			"URL:", m.urlInput.View(), "", "File name or path (optional):", m.keyInput.View())
-		if inputError := clean(m.inputError); inputError != "" {
+		if inputError := clean(shownLine(m.inputErr)); inputError != "" {
 			lines = append(lines, "")
-			if m.inputErr != nil && isDenial(m.inputErr) {
-				lines = append(lines, noticeLinesHint(noticeTitle, denialLines(m.inputErr, ""), inner, "ctrl+o")...)
-			} else if m.inputErr != nil {
+			if isDenial(m.inputErr) {
+				lines = append(lines, noticeLinesHint(noticeTitle, denialLines(unreword(m.inputErr), ""), inner, "ctrl+o")...)
+			} else if hasDetails(m.inputErr) {
 				lines = append(lines, errorStyle.Render(truncate(inputError, max(10, inner-15)))+detailsHint("ctrl+o"))
 			} else {
 				lines = append(lines, errorStyle.Render(truncate(inputError, inner)))
