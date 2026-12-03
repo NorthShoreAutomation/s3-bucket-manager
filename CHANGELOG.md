@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- A `credential_process` helper never reads the terminal while the TUI runs. When expired credentials need a helper that prompts (SSO, MFA, a password), the request fails at once and says to refresh them outside s3m and press r, naming the profile. Before, the helper fought the TUI for keystrokes or hung. Command-line commands still let it prompt. Not yet on Windows, where the TUI needs the console as its standard input. Fixes #112.
+- A `credential_process` helper never reads the terminal while the TUI runs. When expired credentials need a helper that prompts (SSO, MFA, a password), the request fails at once and says to refresh them outside s3m and press r, naming the profile. Before, the helper fought the TUI for keystrokes or hung. Command-line commands still let it prompt. Not yet on Windows, where the TUI needs the console as its standard input. If the TUI crashes, the stack trace is printed after the terminal is restored. Fixes #112.
 - The `p` dialog sends no request for a profile whose settings can't be read; its row says so. Before, it signed in to it as if it had no `credential_process`.
 
 ## [1.0.0] - 2026-12-03
