@@ -28,8 +28,8 @@ import (
 // selectors, Hangul fillers, Khmer inherent vowels and Mongolian free
 // variation selectors. Any of them can hide inside a name.
 //
-// Clean and Terminal keep a variation selector U+FE0E or U+FE0F straight
-// after an emoji, where it only picks the emoji's style.
+// Clean and Terminal keep a few of these where the text around them shows
+// they are doing their ordinary job: see unsafeAt.
 func Unsafe(r rune) bool {
 	switch {
 	case r < 0x20, r == 0x7f, r >= 0x80 && r <= 0x9f:
@@ -86,27 +86,61 @@ func isEmoji(r rune) bool {
 }
 
 // unsafeAt reports whether r, which starts at byte i of s, must be
-// escaped there. It is Unsafe(r) with one exception that depends on the
-// neighbours: a variation selector U+FE0E/U+FE0F straight after an emoji.
+// escaped there. It is Unsafe(r) with exceptions that depend on the
+// neighbours:
+//   - a variation selector U+FE0E/U+FE0F straight after an emoji;
+//   - ZWNJ or ZWJ between two letters or marks of the same script, other
+//     than Latin, Common and Inherited, as Persian and Indic spelling use
+//     them;
+//   - ZWJ between two emoji (an emoji's own variation selector may come
+//     between it and the ZWJ), as in emoji ZWJ sequences.
+//
+// Between Latin letters, digits or punctuation a joiner changes nothing
+// visible, so it is escaped there.
 func unsafeAt(s string, i int, r rune) bool {
 	if !Unsafe(r) {
 		return false
 	}
+	prev, _ := utf8.DecodeLastRuneInString(s[:i])
 	switch r {
 	case 0xfe0e, 0xfe0f:
-		prev, _ := utf8.DecodeLastRuneInString(s[:i])
 		return !isEmoji(prev)
+	case 0x200c, 0x200d:
+		next, _ := utf8.DecodeRuneInString(s[i+utf8.RuneLen(r):])
+		if sc := joiningScript(prev); sc != nil && sc == joiningScript(next) {
+			return false
+		}
+		if r == 0x200d {
+			if prev == 0xfe0e || prev == 0xfe0f {
+				prev, _ = utf8.DecodeLastRuneInString(s[:i-utf8.RuneLen(prev)])
+			}
+			return !isEmoji(prev) || !isEmoji(next)
+		}
 	}
 	return true
+}
+
+// joiningScript is the script table of r when r is a letter or mark of a
+// script other than Latin, Common or Inherited, or nil.
+func joiningScript(r rune) *unicode.RangeTable {
+	if r == utf8.RuneError || !(unicode.IsLetter(r) || unicode.IsMark(r)) ||
+		unicode.In(r, unicode.Latin, unicode.Common, unicode.Inherited) {
+		return nil
+	}
+	for _, t := range unicode.Scripts {
+		if unicode.Is(t, r) {
+			return t
+		}
+	}
+	return nil
 }
 
 // Clean returns s with every unsafe rune replaced by a visible escape:
 // \t, \n, \r, \xHH for other C0 controls and DEL, \uHHHH for C1, format
 // and default-ignorable runes, and \UHHHHHHHH for those past U+FFFF.
 // Invalid UTF-8 becomes U+FFFD. Other text, including accents, CJK and
-// emoji with their variation selectors, is unchanged (an emoji ZWJ
-// sequence shows its joiner escaped). Clean does not allocate when s is
-// already safe.
+// emoji sequences, and joiners in Persian or Indic words, is unchanged.
+// Clean does not allocate when s is already safe.
 func Clean(s string) string {
 	i := firstUnsafe(s)
 	if i < 0 {

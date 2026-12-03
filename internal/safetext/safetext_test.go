@@ -101,8 +101,48 @@ func TestCleanKeepsVariationSelectorAfterEmoji(t *testing.T) {
 	}
 }
 
+// ZWNJ and ZWJ are part of ordinary Persian and Indic spelling and of
+// emoji sequences, so they are kept between two letters or marks of the
+// same script (not Latin, Common or Inherited) and ZWJ between two emoji.
+// Anywhere else they only hide something, and are escaped.
+func TestCleanJoinersOnlyWhereTheyJoin(t *testing.T) {
+	keep := []string{
+		r(0x0645) + r(0x06cc) + r(0x200c) + r(0x062e) + ".pdf",                       // Persian "mi-kh", ZWNJ
+		r(0x0915) + r(0x094d) + r(0x200d) + r(0x0937),                                // Devanagari half form, ZWJ after virama
+		r(0x1f468) + r(0x200d) + r(0x1f469) + r(0x200d) + r(0x1f467) + ".jpg",        // family
+		r(0x1f3f3) + r(0xfe0f) + r(0x200d) + r(0x1f308),                              // rainbow flag
+		r(0x1f469) + r(0x1f3fd) + r(0x200d) + r(0x1f4bb),                             // technologist, skin tone
+		r(0x1f469) + r(0x200d) + r(0x2764) + r(0xfe0f) + r(0x200d) + r(0x1f468) + "", // couple with heart
+	}
+	for _, s := range keep {
+		if got := Clean(s); got != s {
+			t.Errorf("Clean(%q) = %q, want unchanged", s, got)
+		}
+		if got := Terminal(s); got != s {
+			t.Errorf("Terminal(%q) = %q, want unchanged", s, got)
+		}
+	}
+	escape := []string{
+		"in" + r(0x200b) + "voice", "in" + r(0x200d) + "voice", "in" + r(0x200c) + "voice",
+		r(0x200d) + r(0x0645), r(0x0645) + r(0x200c), r(0x0645) + r(0x200c) + "a",
+		r(0x0645) + r(0x200c) + r(0x0915),                        // two different scripts
+		r(0x1f468) + r(0x200c) + r(0x1f469),                      // ZWNJ is not an emoji joiner
+		r(0x1f468) + r(0x200d) + "a",                             // emoji then a letter
+		"1" + r(0x200d) + "2", "a" + r(0x0301) + r(0x200d) + "b", // Common, Inherited
+	}
+	for _, s := range escape {
+		got := Clean(s)
+		if !strings.Contains(got, e(0x200c)) && !strings.Contains(got, e(0x200d)) && !strings.Contains(got, e(0x200b)) {
+			t.Errorf("Clean(%q) = %q, want the joiner escaped", s, got)
+		}
+		if Terminal(s) != got {
+			t.Errorf("Terminal(%q) = %q, want %q", s, Terminal(s), got)
+		}
+	}
+}
+
 func TestCleanLeavesNormalTextUntouched(t *testing.T) {
-	for _, s := range []string{"", "plain.txt", "résumé.pdf", "資料/報告.xlsx", "emoji 🎉" + r(0x1f469) + r(0x1f4bb) + ".png", "back\\slash", "日本語 テキスト"} {
+	for _, s := range []string{"", "plain.txt", "résumé.pdf", "資料/報告.xlsx", "emoji 🎉" + r(0x1f469) + r(0x200d) + r(0x1f4bb) + ".png", "back\\slash", "日本語 テキスト"} {
 		if got := Clean(s); got != s {
 			t.Errorf("Clean(%q) = %q, want unchanged", s, got)
 		}

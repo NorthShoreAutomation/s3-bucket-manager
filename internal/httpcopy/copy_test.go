@@ -505,3 +505,25 @@ func TestDeriveKeyRefusesDefaultIgnorableNames(t *testing.T) {
 		t.Error("unsafeName refused a heart emoji with its variation selector")
 	}
 }
+
+// TestRun_keepsPersianNameWithZWNJ checks that an ordinary Persian name,
+// which needs ZWNJ, is still taken from the source.
+func TestRun_keepsPersianNameWithZWNJ(t *testing.T) {
+	up := &fakeUploader{}
+	rt := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		h := http.Header{}
+		h.Set("Content-Disposition", `attachment; filename*=UTF-8''%D9%85%DB%8C%E2%80%8C%D8%AE.pdf`)
+		return makeResponse(http.StatusOK, "x", h), nil
+	})
+	if _, err := Run(context.Background(), up, Options{URL: "https://cdn.example.com/d", Bucket: "b", Key: "in/", HTTPClient: &http.Client{Transport: rt}}); err != nil {
+		t.Fatal(err)
+	}
+	if want := "in/\u0645\u06cc\u200c\u062e.pdf"; up.key != want {
+		t.Fatalf("key = %q, want %q", up.key, want)
+	}
+	for _, name := range []string{"in\u200bvoice.pdf", "in\u200dvoice.pdf", "in\u200cvoice.pdf"} {
+		if !unsafeName(name) {
+			t.Errorf("unsafeName(%q) = false", name)
+		}
+	}
+}
