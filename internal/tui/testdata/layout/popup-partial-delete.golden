@@ -1,0 +1,30 @@
+s3m dev                                          demo-uploader · not permitted · profile dev-profile
+╭─┤ Files ├─ Access ─ Details ─────────────────────────────────────────────────────────────────────╮
+│                                                                                                  │
+│     s3://demo-media-archive/clients/acme                                                         │
+│                                                                                                  │
+│ ⣾  Loading...                                                                                    │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│             ╭─┤ Deletion stopped partway ├─────────────────────────────────────────╮             │
+│             │ Done: 1,200 objects were removed. They can't be restored.            │             │
+│             │                                                                      │             │
+│             │ Not done: the remaining objects were not deleted. Delete not         │             │
+│             │ permitted: these credentials lack s3:DeleteObject.                   │             │
+│             │                                                                      │             │
+│             │ Next: the folder reloads to show what remains. Fix the cause, then   │             │
+│             │ delete again.                                                        │             │
+│             ╰─ Enter ok ─ ! details ───────────────────────────────────────────────╯             │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│ Delete stopped. Deleting folder... 1,200 objects removed                                         │
+╰─ d download ─ u upload ─ s share ─ n folder ─ / filter ─ Space select ─ i path ─ ? commands ─────╯

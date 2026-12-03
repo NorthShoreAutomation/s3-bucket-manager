@@ -1,0 +1,30 @@
+s3m dev                                              demo-uploader · 3 buckets · profile dev-profile
+╭─┤ Buckets ├────────────────────────────────────────────────────────────────────────── 3 buckets ─╮
+│ From your s3m access policy and buckets you've opened                                            │
+│   NAME                      REGION          ACCESS                                               │
+│   ────────────────────────────────────────────────────────────────────────────────────────────   │
+│ ▸ demo-media-archive                        ● Read + Write                                       │
+│   app-review-drop                           ● Read                                               │
+│   app-logs                  us-west-2                                                            │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ Enter open ─ o open by name ─ p profile ─ q quit ─ ? commands ──────────────────────────────────╯

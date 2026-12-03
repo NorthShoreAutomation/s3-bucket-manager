@@ -1,0 +1,30 @@
+s3m dev                                                          demo-uploader · profile dev-profile
+╭─ Files ─┤ Access ├─ Details ─────────────────────────────────────────────────────────────────────╮
+│                                                                                                  │
+│     s3://demo-media-archive                                                                      │
+│                                                                                                  │
+│ PUBLIC ACCESS                                                                                    │
+│ ▸   Bucket     Private · public settings blocked · no managed public grant                       │
+│     clients/   Private · no managed public grant                                                 │
+│     public/    Private · no managed public grant                                                 │
+│                                                                                                  │
+│ MANAGED USERS                                                                                    │
+│   No managed╭─┤ Make public ├──────────────────────────────────────────────────────╮             │
+│             │ Add managed public read grant for s3://demo-media-archive/? This     │             │
+│             │ changes the bucket policy and public settings. Other grants may      │             │
+│             │ still apply.                                                         │             │
+│             │                                                                      │             │
+│             │ Type yes to confirm:                                                 │             │
+│             │ >                                                                    │             │
+│             ╰─ Enter: Make public  Esc: Cancel ────────────────────────────────────╯             │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ Enter edit ─ a add user ─ Tab details ─ r refresh ─ ? commands ─────────────────────────────────╯

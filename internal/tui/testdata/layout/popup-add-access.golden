@@ -1,0 +1,30 @@
+s3m dev                                               demo-uploader · 1 bucket · profile dev-profile
+╭─┤ Bucket access · demo-uploader ├───────────────────────────────────────────────────── 1 bucket ─╮
+│   BUCKET                    PERMISSION                                                           │
+│   ────────────────────────────────────────────────────────────────────────────────────────────   │
+│ ▸ demo-media-archive        Read and upload                                                      │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│             ╭─┤ Add bucket access · 1/2 ├──────────────────────────────────────────╮             │
+│             │ For demo-uploader                                                    │             │
+│             │ 2 entries  /: filter                                                 │             │
+│             │ ▸ app-logs                                            us-west-2      │             │
+│             │   app-review-drop                                     us-east-1      │             │
+│             │ Showing 1-2 of 2                                                     │             │
+│             ╰─ Enter select ─ / filter ─ r refresh ─ Esc back ─────────────────────╯             │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ e edit ─ a add ─ x remove ─ K keys ─ / filter ─ Esc back ─ ? commands ──────────────────────────╯

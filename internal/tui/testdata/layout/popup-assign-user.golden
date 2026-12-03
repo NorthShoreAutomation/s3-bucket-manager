@@ -1,0 +1,30 @@
+s3m dev                                                          demo-uploader · profile dev-profile
+╭─ Files ─┤ Access ├─ Details ─────────────────────────────────────────────────────────────────────╮
+│                                                                                                  │
+│     s3://demo-media-archive                                                                      │
+│                                                                                                  │
+│ PUBLIC ACCESS                                                                                    │
+│   ╭─┤ Not permitted ├──────────────────────────────────────────────────────────────────────────╮ │
+│   │ The bucket policy isn't readable with this key.                                            │ │
+│   │ Needs s3:GetBucketPolicy                                                                   │ │
+│   │ Public status is shown as unknown.                                                         │ │
+│   ╰────────────────────────────────────────────────────────────────────────────────────────────╯ │
+│ ▸   Bucket     Unknown                                                                           │
+│     clients/╭─┤ Assign user · 1/2 ├────────────────────────────────────────────────╮             │
+│     public/ │ To s3://demo-media-archive                                           │             │
+│             │ 3 entries  /: filter                                                 │             │
+│ MANAGED USER│ ▸ demo-uploader                                                      │             │
+│   No managed│   reviewer                                                           │             │
+│             │   render-farm                                                        │             │
+│             ╰─ Enter select ─ / filter ─ Esc cancel ───────────────────────────────╯             │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ a add user ─ Tab details ─ r refresh ─ ? commands ──────────────────────────────────────────────╯

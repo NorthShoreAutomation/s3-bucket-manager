@@ -1,0 +1,30 @@
+s3m dev                                               demo-uploader · 1 bucket · profile dev-profile
+╭─┤ Bucket access · reviewer ├─────────────────────────────────────────────────────────────────────╮
+│                                                                                                  │
+│   Current bucket access is unavailable. Press r to retry.                                        │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│             ╭─┤ Grant access ├─────────────────────────────────────────────────────╮             │
+│             │ User: reviewer                                                       │             │
+│             │ Bucket: app-logs                                                     │             │
+│             │ Current: None                                                        │             │
+│             │ Requested: Read                                                      │             │
+│             ╰─ Enter: Grant access  Esc: Cancel ───────────────────────────────────╯             │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ r retry ─ K keys ─ Esc back ─ ? commands ───────────────────────────────────────────────────────╯

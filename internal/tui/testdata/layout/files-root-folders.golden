@@ -1,0 +1,30 @@
+s3m dev                                                          demo-uploader · profile dev-profile
+╭─┤ Files ├─ Access ─ Details ─────────────────────────────────────────────────────────── 2 items ─╮
+│                                                                                                  │
+│     s3://demo-media-archive                                                                      │
+│                                                                                                  │
+│     NAME                            SIZE  MODIFIED                                               │
+│     ────────────────────────────────────────────────────────────────────────────────────────     │
+│ ▸   clients/                           —  —                                                      │
+│     public/                            —  —                                                      │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ d download ─ u upload ─ s share ─ x delete ─ n folder ─ / filter ─ Space select ─ ? commands ───╯

@@ -1,0 +1,30 @@
+s3m dev                                                          demo-uploader · profile dev-profile
+╭─┤ Files ├─ Access ─ Details ─────────────────────────────────────────────────────────── 4 items ─╮
+│                                                                                                  │
+│     s3://demo-media-archive/clients/acme                                                         │
+│         ╭─┤ Error details ├────────────────────────────────────────────────────────────╮         │
+│     NAME│ WHAT HAPPENED                                                                │         │
+│     ────│   AWS is throttling requests. Wait and press r.                              │────     │
+│     arch│                                                                              │         │
+│ ▸   2026│ WHY                                                                          │02 13:28 │
+│     ACME│   AWS is limiting the rate of requests.                                      │31 13:28 │
+│     note│                                                                              │30 13:28 │
+│         │ WHAT YOU CAN DO                                                              │         │
+│         │   • Wait a moment, then press r.                                             │         │
+│         │                                                                              │         │
+│         │ TECHNICAL                                                                    │         │
+│         │   Service     S3                                                             │         │
+│         │   Operation   PutObject                                                      │         │
+│         │   Action      s3:PutObject                                                   │         │
+│         │   Code        SlowDown   (HTTP 503)                                          │         │
+│         │   Request ID  0EXAMPLE0REQ0ID0                                               │         │
+│         │                                                                              │         │
+│         │ FULL MESSAGE                                                                 │         │
+│         │   operation error S3: PutObject, https response error StatusCode: 503,       │         │
+│         │   RequestID: 0EXAMPLE0REQ0ID0, api error SlowDown: Please reduce your        │         │
+│         │   request rate.                                                              │         │
+│         ╰─ c copy ─ Esc close ─────────────────────────────────────────────────────────╯         │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ d download ─ u upload ─ s share ─ x delete ─ n folder ─ / filter ─ Space select ─ ? commands ───╯

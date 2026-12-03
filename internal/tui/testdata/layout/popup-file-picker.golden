@@ -1,0 +1,30 @@
+s3m dev                                                          demo-uploader · profile dev-profile
+╭─┤ Files ├─ Access ─ Details ─────────────────────────────────────────────────────────── 4 items ─╮
+│                                                                                                  │
+│     s3://demo-media-archive/clients/acme                                                         │
+│         ╭─┤ Upload to s3://demo-media-archive/clients/acme/ ├──────────────────────────╮         │
+│     NAME│ From /home/editor/renders/acme                                               │         │
+│     ────│ Filter:   (4 of 4)                                                           │────     │
+│     arch│   NAME                                                                  SIZE │         │
+│ ▸   2026│   ────────────────────────────────────────────────────────────────────────   │02 13:28 │
+│     ACME│   drafts/                                                             Folder │31 13:28 │
+│     note│ ▸ 2026-11-2_ACM_v1.zip                                               54.1 MB │30 13:28 │
+│         │   ACME-spot-final-30s.mov                                           912.0 MB │         │
+│         │   notes.txt                                                            912 B │         │
+│         │                                                                              │         │
+│         │                                                                              │         │
+│         │                                                                              │         │
+│         │                                                                              │         │
+│         │                                                                              │         │
+│         │                                                                              │         │
+│         │                                                                              │         │
+│         │                                                                              │         │
+│         │                                                                              │         │
+│         │                                                                              │         │
+│         │                                                                              │         │
+│         │                                                                              │         │
+│         │                                                                              │         │
+│         ╰─ Enter select/open ─ ← parent ─ / filter ─ p path ─ . hidden ─ Esc cancel ───╯         │
+│                                                                                                  │
+│                                                                                                  │
+╰─ d download ─ u upload ─ s share ─ x delete ─ n folder ─ / filter ─ Space select ─ ? commands ───╯

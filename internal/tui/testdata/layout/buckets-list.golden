@@ -1,0 +1,30 @@
+s3m dev                                              demo-uploader · 3 buckets · profile dev-profile
+╭─┤ Buckets ├────────────────────────────────────────────────────────────────────────── 3 buckets ─╮
+│   NAME                       REGION                                                              │
+│   ────────────────────────────────────────────────────────────────────────────────────────────   │
+│ ▸ demo-media-archive         us-west-2                                                           │
+│   app-render-farm-scratch    us-east-1                                                           │
+│   app-logs                   us-west-2                                                           │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ Enter open ─ o open by name ─ / filter ─ c create ─ x delete ─ U users ─ ? commands ────────────╯

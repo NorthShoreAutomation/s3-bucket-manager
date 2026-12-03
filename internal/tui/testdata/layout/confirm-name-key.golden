@@ -1,0 +1,30 @@
+s3m dev                                               demo-uploader · 1 bucket · profile dev-profile
+╭─┤ Access keys · demo-uploader ├───────────────────────────────────────────────────────── 2 keys ─╮
+│   KEY ID                    STATUS      CREATED                                                  │
+│   ────────────────────────────────────────────────────────────────────────────────────────────   │
+│   EXAMPLEKEYID0001          ● Active    2026-06-30                                               │
+│ ▸ EXAMPLEKEYID0002          ○ Inactive  2026-01-02                                               │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│             ╭─┤ Delete access key ├────────────────────────────────────────────────╮             │
+│             │ Selected key: EXAMPLEKEYID0002                                       │             │
+│             │ Current status: Inactive                                             │             │
+│             │ Action: delete                                                       │             │
+│             │ Verify the replacement works before deleting this key.               │             │
+│             │ Deletion cannot be reversed. To confirm, type the key ID's last 4    │             │
+│             │ characters.                                                          │             │
+│             │                                                                      │             │
+│             │ Type 0002 to confirm:                                                │             │
+│             │ >                                                                    │             │
+│             ╰─ Enter: Delete key  Esc: Cancel ─────────────────────────────────────╯             │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ c create key ─ t toggle active ─ x delete ─ r refresh ─ Esc back ─ ? commands ──────────────────╯

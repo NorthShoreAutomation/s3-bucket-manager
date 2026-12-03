@@ -1,0 +1,30 @@
+s3m dev                                                          demo-uploader · profile dev-profile
+╭─┤ Files ├─ Access ─ Details ─────────────────────────────────────────────────────────── 4 items ─╮
+│                                                                                                  │
+│     s3://demo-media-archive/clients/acme                                                         │
+│         ╭─┤ Error details ├────────────────────────────────────────────────────────────╮         │
+│     NAME│ WHAT HAPPENED                                                                │         │
+│     ────│   Upload not permitted: these credentials lack s3:PutObject.                 │────     │
+│     arch│                                                                              │         │
+│ ▸   2026│ WHY                                                                          │02 13:28 │
+│     ACME│   No identity-based policy allows s3:PutObject here.                         │31 13:28 │
+│     note│                                                                              │30 13:28 │
+│         │ WHAT YOU CAN DO                                                              │         │
+│         │   • Ask an admin to allow s3:PutObject (Read + Write) on example-bucket.     │         │
+│         │   • Or switch to a profile that can (p).                                     │         │
+│         │                                                                              │         │
+│         │ TECHNICAL                                                                    │         │
+│         │   Service     S3                                                             │         │
+│         │   Operation   PutObject                                                      │         │
+│         │   Action      s3:PutObject                                                   │         │
+│         │   Resource    arn:aws:s3:::example-bucket                                    │         │
+│         │   Code        AccessDenied   (HTTP 403)                                      │         │
+│         │   Request ID  REQ1234567890ABCD                                              │         │
+│         │                                                                              │         │
+│         │ FULL MESSAGE                                                                 │         │
+│         │   operation error S3: PutObject, https response error StatusCode: 403,       │         │
+│         │   RequestID: REQ1234567890ABCD, api error AccessDenied: User:                │         │
+│         ╰─ c copy ─ ↑/↓ scroll ─ Esc close ────────────────────────────────────────────╯         │
+│                                                                                                  │
+│                                                                                                  │
+╰─ d download ─ u upload ─ s share ─ x delete ─ n folder ─ / filter ─ Space select ─ ? commands ───╯

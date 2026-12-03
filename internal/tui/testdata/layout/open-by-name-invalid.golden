@@ -1,0 +1,30 @@
+s3m dev                                               demo-uploader · 1 bucket · profile dev-profile
+╭─┤ Buckets ├─────────────────────────────────────────────────────────────────────────── 1 bucket ─╮
+│   NAME                      REGION                                                               │
+│   ────────────────────────────────────────────────────────────────────────────────────────────   │
+│ ▸ demo-media-archive        us-west-2                                                            │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│             ╭─┤ Open bucket ├──────────────────────────────────────────────────────╮             │
+│             │ > My_Bucket                                                          │             │
+│             │ use 3-63 lowercase letters, numbers, dots, or hyphens; start and end │             │
+│             │ with a letter or number                                              │             │
+│             ╰─ Enter open ─ Esc cancel ────────────────────────────────────────────╯             │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ Enter open ─ o open by name ─ / filter ─ c create ─ x delete ─ U users ─ ? commands ────────────╯

@@ -132,17 +132,36 @@ var layoutScenes = []layoutScene{
 		a.users.keyCursor = 1
 		step(a, key("x"))
 	}},
+	{"confirm-name-bucket", func(a *App) { setupBucketsList(a); step(a, key("x")) }},
+	{"confirm-yes-remove-bucket-user", func(a *App) {
+		accessReadableScene(a)
+		for range 3 { // past the bucket and both folders to the first user
+			step(a, key("j"))
+		}
+		step(a, key("x"))
+	}},
+	{"confirm-name-user", func(a *App) { usersListScene(a); step(a, key("x")) }},
+	{"confirm-name-refresh", func(a *App) { usersListScene(a); step(a, key("R")) }},
+	{"confirm-yes-remove-user-access", func(a *App) { userAccessScene(a); step(a, key("x")) }},
+	{"confirm-yes-change-user-access", func(a *App) {
+		userAccessScene(a)
+		a.users.mode = usersDetailReview
+		a.users.pendingAction, a.users.pendingBucket = "edit", "app-logs"
+		a.users.pendingOld, a.users.pendingPermission = model.PermRead, model.PermReadWrite
+		a.users.confirmField.start()
+	}},
+	{"confirm-review-create-key", func(a *App) {
+		setupUserKeys(a)
+		a.users.keys = a.users.keys[:1]
+		step(a, key("c"))
+	}},
+	{"confirm-review-activate-key", func(a *App) { setupUserKeys(a); a.users.keyCursor = 1; step(a, key("t")) }},
+	{"confirm-yes-deactivate-key", func(a *App) { setupUserKeys(a); step(a, key("t")) }},
 	{"file-panel", func(a *App) { step(a, tea.KeyMsg{Type: tea.KeyEnter}) }},
 	{"upload-chooser", func(a *App) { step(a, key("u")) }},
 	{"commands-files", func(a *App) { step(a, key("?")) }},
 	{"access-unreadable-iam-denied", func(a *App) { step(a, tea.KeyMsg{Type: tea.KeyTab}) }},
-	{"access-readable-users", func(a *App) {
-		a.buckets.items[0].policyKnown = true
-		a.buckets.prefixes[1].isPublic = true
-		a.buckets.clearError("users")
-		a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermReadWrite}, {"reviewer", model.PermRead}}
-		step(a, tea.KeyMsg{Type: tea.KeyTab})
-	}},
+	{"access-readable-users", accessReadableScene},
 	{"commands-access", func(a *App) { step(a, tea.KeyMsg{Type: tea.KeyTab}); step(a, key("?")) }},
 	{"details-stats-denied", func(a *App) { a.buckets.detailTab = 2 }},
 	{"details-stats-known", func(a *App) {
@@ -233,18 +252,8 @@ var layoutScenes = []layoutScene{
 		a.buckets.loading = true
 		step(a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load(), err: expiredErr()})
 	}},
-	{"users-list", func(a *App) {
-		a.screen = screenUsers
-		a.users.loading = false
-		a.users.items = []userItem{{name: "demo-uploader", keyCount: 1, keyCountKnown: true, created: "2026-06-30"}, {name: "reviewer", keyCount: 2, keyCountKnown: true, created: "2026-07-14"}}
-	}},
-	{"user-access", func(a *App) {
-		a.screen = screenUsers
-		a.users.mode = usersDetail
-		a.users.detailUser = "demo-uploader"
-		a.users.detailKnown = true
-		a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}, {Bucket: "app-logs", Permission: model.PermRead}}
-	}},
+	{"users-list", usersListScene},
+	{"user-access", userAccessScene},
 	{"user-keys", setupUserKeys},
 	{"popup-share", func(a *App) { step(a, key("s")) }},
 	{"popup-path", func(a *App) { step(a, key("i")) }},
@@ -271,6 +280,25 @@ func setupBucketsList(a *App) {
 	a.buckets.items = append(a.buckets.items, bucketItem{name: "app-render-farm-scratch", region: "us-east-1", created: "2025-02-11"}, bucketItem{name: "app-logs", region: "us-west-2"})
 	a.buckets.fullBuckets = append([]bucketItem(nil), a.buckets.items...)
 	a.buckets.clearError(bucketErrorKinds...)
+}
+
+// accessReadableScene is the Access tab of a bucket whose policy and users
+// were read: one public prefix and two users.
+func accessReadableScene(a *App) {
+	a.buckets.items[0].policyKnown = true
+	a.buckets.prefixes[1].isPublic = true
+	a.buckets.clearError("users")
+	a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermReadWrite}, {"reviewer", model.PermRead}}
+	step(a, tea.KeyMsg{Type: tea.KeyTab})
+}
+
+// userAccessScene is a user's bucket access list.
+func userAccessScene(a *App) {
+	a.screen = screenUsers
+	a.users.mode = usersDetail
+	a.users.detailUser = "demo-uploader"
+	a.users.detailKnown = true
+	a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}, {Bucket: "app-logs", Permission: model.PermRead}}
 }
 
 func setupUserKeys(a *App) {

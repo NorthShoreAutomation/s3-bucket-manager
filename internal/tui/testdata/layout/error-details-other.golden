@@ -1,0 +1,30 @@
+s3m dev                                                          demo-uploader · profile dev-profile
+╭─┤ Files ├─ Access ─ Details ─────────────────────────────────────────────────────────── 4 items ─╮
+│                                                                                                  │
+│     s3://demo-media-archive/clients/acme                                                         │
+│                                                                                                  │
+│     NAME                                                                  SIZE  MODIFIED         │
+│     ────────────────────────────────────────────────────────────────────────────────────────     │
+│     archive/                                                                 —  —                │
+│ ▸   2026-11-2_ACM_v1.zip                                               54.1 MB  2026-11-02 13:28 │
+│     ACME╭─┤ Error details ├────────────────────────────────────────────────────────────╮31 13:28 │
+│     note│ WHAT HAPPENED                                                                │30 13:28 │
+│         │   upload clients/acme/notes.txt: dial tcp: lookup s3.us-west-                │         │
+│         │   2.amazonaws.com: no such host                                              │         │
+│         │                                                                              │         │
+│         │ WHAT YOU CAN DO                                                              │         │
+│         │   • Check your network connection, then press r.                             │         │
+│         │                                                                              │         │
+│         │ FULL MESSAGE                                                                 │         │
+│         │   upload clients/acme/notes.txt: dial tcp: lookup s3.us-west-                │         │
+│         │   2.amazonaws.com: no such host                                              │         │
+│         ╰─ c copy ─ Esc close ─────────────────────────────────────────────────────────╯         │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ d download ─ u upload ─ s share ─ x delete ─ n folder ─ / filter ─ Space select ─ ? commands ───╯
