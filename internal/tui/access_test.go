@@ -277,3 +277,33 @@ func TestProbeBookkeeping(t *testing.T) {
 		t.Fatal("level label")
 	}
 }
+
+// The s3m inline policy is not the key's only possible grant: a group or
+// managed policy may add PutObject to a Read key. An upload that works must
+// show as allowed everywhere, not as "not permitted (policy: Read)".
+// Review: #97 comment 4785342417.
+func TestExtraGrantBeyondTheS3mPolicyIsAllowed(t *testing.T) {
+	s := fixedAccess()
+	s.recordPolicy([]model.BucketAccess{{Bucket: "b", Permission: model.PermRead}})
+	assertState(t, s, "b", "", capUpload, stateUnknown, sourceNone)
+	s.observeSuccess("b", "", capUpload)
+	s.observeSuccess("b", "x/", capUpload)
+	assertState(t, s, "b", "", capUpload, stateAllowed, sourceObserved)
+	assertState(t, s, "b", "x/", capUpload, stateAllowed, sourceObserved)
+
+	// The top bar does not call the bucket read-only once an upload worked.
+	if got := s.summary("b", "x/"); got.label != "Read + Write" || got.tone != toneGood {
+		t.Fatalf("summary = %q tone %d, want Read + Write", got.label, got.tone)
+	}
+	// The border hint and the Commands panel offer the upload.
+	hints := fmt.Sprint(screenHints(screenIDFiles, s, "b", "x/", "u"))
+	if !strings.Contains(hints, "upload") {
+		t.Fatalf("upload hint hidden: %s", hints)
+	}
+	c := newCommandsPanel(screenIDFiles, anyRow, s, "b", "x/")
+	for i, a := range c.items {
+		if a.need == capUpload && c.statusAt(i).state != stateAllowed {
+			t.Fatalf("Commands lists %q as %v", a.label, c.statusAt(i).state)
+		}
+	}
+}

@@ -488,8 +488,8 @@ func (a accessSummary) String() string { return a.label }
 var missingWords = map[capability]string{capDownload: "no download", capUpload: "no upload", capDelete: "no delete"}
 
 // summary describes what these credentials may do in bucket, at prefix:
-// the s3m policy level, else the level the checks found, with what is
-// missing in brackets, or "checking…" while checks run. Empty outside a
+// the s3m policy level, else (or once more than that level is known allowed)
+// the level the checks found, with what is missing in brackets, or "checking…" while checks run. Empty outside a
 // bucket and when nothing is known.
 func (s *sessionAccess) summary(bucket, prefix string) accessSummary {
 	if s == nil || bucket == "" {
@@ -501,7 +501,20 @@ func (s *sessionAccess) summary(bucket, prefix string) accessSummary {
 		}
 		return label + " (" + strings.Join(missing, ", ") + ")"
 	}
-	if level, ok := s.policyLevels[bucket]; ok {
+	state := func(c capability) accessState { return s.lookup(bucket, prefix, c).state }
+	// The s3m policy is a floor, not a ceiling: another policy may grant
+	// more. Once something beyond its level is known allowed here, the
+	// checks describe the bucket instead.
+	level, ok := s.policyLevels[bucket]
+	if ok {
+		grants := policyGrants(level)
+		for _, c := range []capability{capUpload, capDelete} {
+			if !grants[c] && state(c) == stateAllowed {
+				ok = false
+			}
+		}
+	}
+	if ok {
 		grants := policyGrants(level)
 		var missing []string
 		for _, c := range []capability{capDownload, capUpload, capDelete} {
@@ -524,7 +537,6 @@ func (s *sessionAccess) summary(bucket, prefix string) accessSummary {
 	if s.anyChecking(bucket) {
 		return accessSummary{label: "checking…", tone: toneDim}
 	}
-	state := func(c capability) accessState { return s.lookup(bucket, prefix, c).state }
 	read, write := state(capDownload) == stateAllowed, state(capUpload) == stateAllowed
 	var label string
 	var missing []string
