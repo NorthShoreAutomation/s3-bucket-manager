@@ -78,7 +78,12 @@ func (m bucketsModel) updateFilter(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		m.applyFilter()
 		m.filterActive = false
 		m.filterInput.Blur()
+		wasBuckets := m.filterScope == filterBuckets
 		m.filterScope = filterNone
+		if wasBuckets {
+			// The whole list is back, scrolled to rows not checked yet.
+			return m, m.checkBucketList()
+		}
 		return m, nil
 	case "enter":
 		m.filterActive = false

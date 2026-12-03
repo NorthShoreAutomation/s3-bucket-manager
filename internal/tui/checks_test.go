@@ -307,3 +307,58 @@ func TestBucketListChecksOnlyVisibleRowsPlusAPage(t *testing.T) {
 		t.Fatal("checked a row that never came into view")
 	}
 }
+
+func manyBuckets(t *testing.T, n int) (*accessApp, *accessS3) {
+	t.Helper()
+	s := newAccessS3()
+	a := newAccessApp(t, s, nil)
+	a.app.buckets.loading = false
+	items := make([]bucketItem, n)
+	for i := range items {
+		items[i] = bucketItem{name: fmt.Sprintf("example-bucket-%03d", i), region: "us-east-1"}
+	}
+	a.feed(a.step(bucketsLoadedMsg{request: uint64(a.app.buckets.listLoad), buckets: items}))
+	return a, s
+}
+
+func assertVisibleRowsClaimed(t *testing.T, a *accessApp, when string) {
+	t.Helper()
+	m := a.app.buckets
+	start, end := m.list.window(len(m.items), m.visibleRows())
+	for _, b := range m.items[start:end] {
+		if !a.app.access.isClaimed(b.name, "", capListFiles) {
+			t.Fatalf("%s: visible row %q was never checked", when, b.name)
+		}
+	}
+}
+
+// Every way back to the bucket list checks the rows it shows: leaving a
+// bucket opened from far down a filtered list, and Esc out of a filter.
+// Review: #101 comment 4785344374 (follow-up).
+func TestReturningToTheBucketListChecksVisibleRows(t *testing.T) {
+	old := focusCheckDelay
+	focusCheckDelay = time.Millisecond
+	defer func() { focusCheckDelay = old }()
+
+	a, _ := manyBuckets(t, 500)
+	a.feed(a.step(key("/")))
+	for _, r := range "499" {
+		a.feed(a.step(key(string(r))))
+	}
+	a.feed(a.step(key("enter")))
+	a.feed(a.step(key("enter")))
+	if a.app.buckets.mode != bucketDetail {
+		t.Fatalf("did not open the bucket: mode %d", a.app.buckets.mode)
+	}
+	a.feed(a.step(key("esc")))
+	assertVisibleRowsClaimed(t, a, "after leaving a bucket")
+
+	b, _ := manyBuckets(t, 500)
+	b.feed(b.step(key("/")))
+	b.feed(b.step(key("1")))
+	for range 80 {
+		b.feed(b.step(key("down")))
+	}
+	b.feed(b.step(key("esc")))
+	assertVisibleRowsClaimed(t, b, "after Esc out of the filter")
+}

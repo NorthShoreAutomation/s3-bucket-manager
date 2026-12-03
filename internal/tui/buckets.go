@@ -1190,7 +1190,8 @@ func (m bucketsModel) leaveBucket() (bucketsModel, tea.Cmd) {
 		return m, tea.Quit
 	}
 	cmd := m.refreshFallbackList()
-	return m, cmd
+	// The list may now show rows no check has reached yet.
+	return m, tea.Batch(cmd, m.checkBucketList())
 }
 
 func (m bucketsModel) updateBucketDetailPickUser(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
