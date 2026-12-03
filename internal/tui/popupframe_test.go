@@ -166,3 +166,20 @@ func TestPopupToneColoursTheBorder(t *testing.T) {
 		}
 	}
 }
+
+func TestWrapPathBreaksAfterSlashes(t *testing.T) {
+	got := wrapPath("s3://demo-media-archive/clients/acme-second-client-001/2026-09-17_slt_v4.zip", 40)
+	want := "s3://demo-media-archive/clients/\nacme-second-client-001/\n2026-09-17_slt_v4.zip"
+	if got != want {
+		t.Fatalf("wrapPath:\n%s\nwant:\n%s", got, want)
+	}
+	long := wrapPath("s3://b/"+strings.Repeat("x", 25), 10)
+	for _, line := range strings.Split(long, "\n") {
+		if ansi.StringWidth(line) > 10 {
+			t.Fatalf("line wider than 10: %q", line)
+		}
+	}
+	if strings.ReplaceAll(long, "\n", "") != "s3://b/"+strings.Repeat("x", 25) {
+		t.Fatalf("wrapPath lost text: %q", long)
+	}
+}

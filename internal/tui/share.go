@@ -342,7 +342,7 @@ func (m shareModel) View(width, height int) string { return m.frame(width, heigh
 // with c to copy.
 func (m shareModel) frame(width, height int) popupFrame {
 	inner := popupInner(popupMedium, width)
-	path := clean("s3://" + m.bucket + "/" + m.key)
+	path := wrapPath(clean("s3://"+m.bucket+"/"+m.key), inner)
 	copyStatus := clean(m.copyStatus)
 	f := popupFrame{title: "Share link", size: popupMedium, keepLast: true, cursor: -1}
 	var body string
@@ -357,27 +357,27 @@ func (m shareModel) frame(width, height int) popupFrame {
 			}
 			lines = append(lines, "  "+choice)
 		}
-		body = "File: " + path + "\n\nChoose how long the link should work:\n" + strings.Join(lines, "\n")
+		body = "File:\n" + path + "\n\nChoose how long the link should work:\n" + strings.Join(lines, "\n")
 		f.hints = []keyHint{{"↑/↓", "choose"}, {"Enter", "review"}, {"Esc", "cancel"}}
 	case shareCustom:
-		body = "File: " + path + "\n\nDuration: " + m.customInput.View() + "\nUse a whole number of minutes, hours, or days. Range: 1m to 7d."
+		body = "File:\n" + path + "\n\nDuration: " + m.customInput.View() + "\nUse a whole number of minutes, hours, or days. Range: 1m to 7d."
 		f.hints = []keyHint{{"Enter", "review"}, {"Esc", "duration choices"}}
 	case shareReview:
-		body = "File: " + path + "\nDuration: " + describeShareDuration(m.duration) + "\n\nGenerate and copy a temporary download link?\nAnyone with the link may download while it works.\nExisting public access stays as it is."
+		body = "File:\n" + path + "\nDuration: " + describeShareDuration(m.duration) + "\n\nGenerate and copy a temporary download link?\nAnyone with the link may download while it works.\nExisting public access stays as it is."
 		f.hints = []keyHint{{"Enter", "generate and copy"}, {"↑/↓", "scroll"}, {"Esc", "duration choices"}}
 		f.offset = m.bodyOffset
 	case sharePreparing:
-		body = "File: " + path + "\n\nChecking signing credentials and session lifetime..."
+		body = "File:\n" + path + "\n\nChecking signing credentials and session lifetime..."
 		f.hints = []keyHint{{"Esc", "cancel and close"}}
 	case shareShorter:
-		body = "File: " + path + "\nRequested: " + describeShareDuration(m.duration) + "\nAvailable session time: " + describeShareDuration(m.plan.AvailableDuration) + "\nCredential expiry: " + formatShareTime(m.plan.KnownCredentialExpiry) + "\n\nUse available session time or cancel?"
+		body = "File:\n" + path + "\nRequested: " + describeShareDuration(m.duration) + "\nAvailable session time: " + describeShareDuration(m.plan.AvailableDuration) + "\nCredential expiry: " + formatShareTime(m.plan.KnownCredentialExpiry) + "\n\nUse available session time or cancel?"
 		f.hints = []keyHint{{"Enter", "use available session time"}, {"↑/↓", "scroll"}, {"Esc", "cancel"}}
 		f.offset = m.bodyOffset
 	case shareGenerating:
-		body = "File: " + path + "\n\nGenerating a temporary download link..."
+		body = "File:\n" + path + "\n\nGenerating a temporary download link..."
 		f.hints = []keyHint{{"Esc", "cancel and close"}}
 	case shareResult:
-		body = "File: " + path + "\nLink lifetime: " + describeShareDuration(m.result.EffectiveDuration) + "\nEnds no later than: " + formatShareTime(m.result.ExpiresAt) + "\n\n" + copyStatus
+		body = "File:\n" + path + "\nLink lifetime: " + describeShareDuration(m.result.EffectiveDuration) + "\nEnds no later than: " + formatShareTime(m.result.ExpiresAt) + "\n\n" + copyStatus
 		if m.result.SessionExpiryUnknown {
 			body += "\nThe session token may expire sooner."
 		}

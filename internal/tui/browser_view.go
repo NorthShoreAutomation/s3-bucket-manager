@@ -492,6 +492,11 @@ func (m bucketsModel) inspectFrame() popupFrame {
 		title = "File details"
 	}
 	body := m.inspectText
+	size := popupSmall
+	if m.inspectPath != "" {
+		size = popupMedium
+		body = "Full object path\n" + wrapPath(clean(m.inspectPath), popupInner(popupMedium, m.width))
+	}
 	if m.inspectNote != "" {
 		body += "\n\n" + successStyle.Render(m.inspectNote)
 	}
@@ -499,7 +504,7 @@ func (m bucketsModel) inspectFrame() popupFrame {
 	if m.inspectPath != "" {
 		hints = []keyHint{{"c", "copy"}, {"Esc", "close"}}
 	}
-	return popupFrame{title: title, size: popupSmall, body: body, hints: hints, keepLast: true, offset: m.dialogOffset, cursor: -1}
+	return popupFrame{title: title, size: size, body: body, hints: hints, keepLast: true, offset: m.dialogOffset, cursor: -1}
 }
 
 // transferProgressFrame is the small popup over the files while a

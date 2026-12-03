@@ -715,3 +715,30 @@ func meterBar(fraction float64, width int) string {
 	done := int(fraction * float64(cells))
 	return accentStyle.Render(strings.Repeat("■", done)) + dimStyle.Render(strings.Repeat("□", cells-done)) + " " + fmt.Sprintf("%3.0f%%", fraction*100)
 }
+
+// wrapPath breaks a path into lines of at most width columns after a "/",
+// so folder and file names stay whole. A single segment wider than width
+// is broken where it must be.
+func wrapPath(path string, width int) string {
+	width = max(8, width)
+	var lines []string
+	line := ""
+	for _, part := range strings.SplitAfter(path, "/") {
+		if part == "" {
+			continue
+		}
+		if line != "" && ansi.StringWidth(line)+ansi.StringWidth(part) > width {
+			lines = append(lines, line)
+			line = ""
+		}
+		line += part
+		for ansi.StringWidth(line) > width {
+			lines = append(lines, ansi.Truncate(line, width, ""))
+			line = ansi.TruncateLeft(line, width, "")
+		}
+	}
+	if line != "" {
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
