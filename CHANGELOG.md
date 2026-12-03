@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New layout: bordered panels with an Info panel beside the list, key hints in panel borders, and task dialogs as popups over the screen they came from.
 - **Keys changed.** `d` downloads, `u` uploads (from this computer or a URL), `x` deletes, `p` switches profile, and `U` opens Managed users.
 - **Confirmations by risk.** Anything that can't be undone asks you to type its name; for an access key, its last 4 characters. Changes that break access, such as deactivating a key, removing access or changing public access, ask you to type `yes`. Safe actions need only Enter. `s3m user delete` and `s3m bucket delete` also ask for the name; `--yes` still skips the prompt.
-- **Sizes and speeds use binary units** (KiB, MiB, GiB), matching the 1024-based maths. The AWS console labels the same numbers MB and GB.
+- **Sizes and speeds use binary units** (KiB, MiB, GiB, TiB), matching the 1024-based maths, in the TUI and the CLI. The AWS console labels the same numbers MB and GB. CLI output changes with it: a terabyte now reads `1.0 TiB` where it used to read `1024.0 GiB`, and a value just under a unit boundary rounds up into the larger unit (`1.0 MiB`, not `1024.0 KiB`).
 - A policy edited outside s3m is shown, never rewritten: "Customised policy — edit in IAM". A public folder whose grant was edited outside s3m shows as "Public (customised)".
 - s3m changes only IAM users tagged `s3m:managed=true`, and refuses when it can't read the tags.
 - Public folders must end with `/`. Wildcards and policy variables are refused. Making a folder public is refused while the bucket policy has other public statements. Removing the last public grant turns the public access block back on.
