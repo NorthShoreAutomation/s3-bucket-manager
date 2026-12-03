@@ -635,3 +635,55 @@ func TestRefreshManagedPoliciesStopsWhenUsersUnreadable(t *testing.T) {
 		t.Fatalf("must not write anything when users are unreadable: %d, %v", res.Updated, err)
 	}
 }
+
+// cancelIAM cancels the refresh while the policy of cancelOn is written.
+type cancelIAM struct {
+	*refreshIAM
+	cancelOn string
+	cancel   context.CancelFunc
+	reads    []string
+}
+
+func (m *cancelIAM) GetUserPolicy(ctx context.Context, p *iam.GetUserPolicyInput, o ...func(*iam.Options)) (*iam.GetUserPolicyOutput, error) {
+	m.reads = append(m.reads, awssdk.ToString(p.UserName))
+	return m.refreshIAM.GetUserPolicy(ctx, p, o...)
+}
+
+func (m *cancelIAM) PutUserPolicy(ctx context.Context, p *iam.PutUserPolicyInput, o ...func(*iam.Options)) (*iam.PutUserPolicyOutput, error) {
+	out, err := m.refreshIAM.PutUserPolicy(ctx, p, o...)
+	if awssdk.ToString(p.UserName) == m.cancelOn {
+		m.cancel()
+	}
+	return out, err
+}
+
+func TestRefreshManagedPoliciesStopsWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := &cancelIAM{refreshIAM: newRefreshIAM(), cancelOn: "s3m-a", cancel: cancel}
+	res, err := (&Client{IAM: m}).RefreshManagedPolicies(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want a cancellation", err)
+	}
+	if res.Updated != 1 || len(res.Skipped) != 0 {
+		t.Fatalf("res %+v; want 1 updated and no untried user listed as skipped", res)
+	}
+	if !reflect.DeepEqual(m.puts, []string{"s3m-a"}) || !reflect.DeepEqual(m.reads, []string{"s3m-a"}) {
+		t.Fatalf("users after the cancel were tried: reads %v, puts %v", m.reads, m.puts)
+	}
+	if !strings.Contains(err.Error(), "1 updated") {
+		t.Fatalf("the error must keep the updated count: %v", err)
+	}
+}
+
+// A request cut short by the cancel is not a per-user failure either.
+func TestRefreshManagedPoliciesCancelledMidRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := &cancelIAM{refreshIAM: newRefreshIAM(), cancelOn: "s3m-b", cancel: cancel}
+	m.putErrOn = "s3m-b"
+	res, err := (&Client{IAM: m}).RefreshManagedPolicies(ctx)
+	if !errors.Is(err, context.Canceled) || res.Updated != 1 || len(res.Skipped) != 0 {
+		t.Fatalf("res %+v, err %v; want a cancellation with 1 updated, none skipped", res, err)
+	}
+}

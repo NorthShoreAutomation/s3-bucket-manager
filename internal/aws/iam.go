@@ -651,7 +651,9 @@ type RefreshResult struct {
 // and listed in the result; the others are still refreshed. A user whose
 // policy cannot be read or written is skipped too and the refresh goes on,
 // because each user is independent; the error then names every skipped user
-// and wraps the first failure, so it is still classified.
+// and wraps the first failure, so it is still classified. When ctx is
+// cancelled it stops at once and returns an error wrapping ctx.Err() with
+// the count updated so far; the users not yet tried are not listed.
 func (c *Client) RefreshManagedPolicies(ctx context.Context) (RefreshResult, error) {
 	var res RefreshResult
 	users, err := c.listManagedUsers(ctx, false)
@@ -659,6 +661,13 @@ func (c *Client) RefreshManagedPolicies(ctx context.Context) (RefreshResult, err
 		return res, fmt.Errorf("could not list managed users: %w", err)
 	}
 	var first error
+	cancelled := func() (RefreshResult, error) {
+		if len(res.Skipped) > 0 {
+			return res, fmt.Errorf("refresh cancelled after %d updated, with %s skipped (%s): %w",
+				res.Updated, plural(len(res.Skipped), "user"), quotedNames(res.Skipped, 5), ctx.Err())
+		}
+		return res, fmt.Errorf("refresh cancelled after %d updated: %w", res.Updated, ctx.Err())
+	}
 	skip := func(name string, err error) {
 		res.Skipped = append(res.Skipped, name)
 		if first == nil {
@@ -666,10 +675,16 @@ func (c *Client) RefreshManagedPolicies(ctx context.Context) (RefreshResult, err
 		}
 	}
 	for _, u := range users {
+		if ctx.Err() != nil {
+			return cancelled()
+		}
 		accesses, found, err := c.readBucketAccess(ctx, u.Name)
 		if errors.Is(err, ErrCustomisedPolicy) {
 			res.Customised = append(res.Customised, u.Name)
 			continue
+		}
+		if err != nil && ctx.Err() != nil {
+			return cancelled()
 		}
 		if err != nil {
 			skip(u.Name, err)
@@ -679,6 +694,11 @@ func (c *Client) RefreshManagedPolicies(ctx context.Context) (RefreshResult, err
 			continue
 		}
 		written, err := c.writeBucketAccess(ctx, u.Name, accesses)
+		if err != nil && ctx.Err() != nil {
+			// The write may or may not have landed; either way the user's
+			// access is unchanged, so it is neither updated nor skipped.
+			return cancelled()
+		}
 		if err != nil {
 			skip(u.Name, err)
 			continue
