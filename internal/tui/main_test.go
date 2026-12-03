@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -19,6 +20,10 @@ func TestMain(m *testing.M) {
 	buildinfo.Version = "dev"
 	// Progress ticks fire at once, so transfer tests do not wait 250ms.
 	progressTickInterval = 0
+	// A press with no hinted action is a bug every view test catches.
+	missingHint = func(s screenID, row rowKind, press string) {
+		panic(fmt.Sprintf("no hint for %q on screen %d, row kind %d", press, s, row))
+	}
 	dir, err := os.MkdirTemp("", "s3m-tui-config-")
 	if err != nil {
 		panic(err)
