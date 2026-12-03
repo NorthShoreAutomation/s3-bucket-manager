@@ -166,7 +166,7 @@ func TestTransferReviewOpensOverFilesAndOverwriteNeedsYes(t *testing.T) {
 	view := a.View()
 	assertPopupOver(t, view, "Upload file", "Files")
 	text := strings.Join(popupLines(t, view, "Upload file"), " ")
-	for _, want := range []string{"From: /home/editor/renders/2026-11-2_ACM_v1.zip", "→  s3://demo-media-archive/clients/acme/2026-11-2_ACM_v1.zip", "Destination exists", "yes"} {
+	for _, want := range []string{"From  /home/editor/renders/2026-11-2_ACM_v1.zip", "To    s3://demo-media-archive/clients/acme/2026-11-2_ACM_v1.zip", "Destination exists", "yes"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("review missing %q:\n%s", want, ansi.Strip(view))
 		}
@@ -714,5 +714,19 @@ func TestShareChoiceStaysInViewOnASmallTerminal(t *testing.T) {
 	}
 	if !strings.Contains(ansi.Strip(a.View()), "> Custom") {
 		t.Fatalf("the chosen duration scrolled out of view:\n%s", ansi.Strip(a.View()))
+	}
+}
+
+func TestTransferReviewKeepsPathsOnOneLine(t *testing.T) {
+	a := layoutApp(60, 12)
+	transferScene(&a, true)
+	text := ansi.Strip(a.View())
+	if !strings.Contains(text, "ACM_v1.zip") || strings.Contains(text, "→") {
+		t.Fatalf("destination path must stay on one line with its file name:\n%s", text)
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(strings.Trim(line, "│ ")) == "zip" {
+			t.Fatalf("path wrapped mid-name:\n%s", text)
+		}
 	}
 }

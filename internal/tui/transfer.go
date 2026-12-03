@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/charmbracelet/x/ansi"
 	"io"
 	"os"
 	"path/filepath"
@@ -268,15 +269,15 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 	}
 	var body string
 	if r.upload {
-		body = "From: " + clean(r.source) + "\n  →  " + to + "\n"
+		body = reviewRow("From", clean(r.source), inner) + reviewRow("To", to, inner)
 		if r.editing {
-			body += "     in " + clean("s3://"+m.currentBucketName()+"/") + "\n"
+			body += reviewRow("In", clean("s3://"+m.currentBucketName()+"/"), inner)
 		}
 	} else {
-		body = "From: " + clean("s3://"+m.currentBucketName()+"/"+r.key) + "\n  →  " + to + "\n"
+		body = reviewRow("From", clean("s3://"+m.currentBucketName()+"/"+r.key), inner) + reviewRow("To", to, inner)
 	}
 	if r.size >= 0 {
-		body += "Size: " + formatSize(r.size) + "\n"
+		body += reviewRow("Size", formatSize(r.size), inner)
 	}
 	if r.err != nil && isDenial(r.err) {
 		body += "\n" + noticeBoxHint(noticeTitle, append(denialLines(r.err, ""), "Use r to edit and retry."), inner, m.detailsKey())
@@ -315,4 +316,16 @@ func uploadFailureText(err error, unverifiable bool) string {
 		return "An object already exists at this key. Nothing was overwritten."
 	}
 	return errorLine(err)
+}
+
+// reviewRow is one aligned "Label  value" line of a transfer review. A long
+// path is shortened in the middle so it stays on one line and keeps its
+// file name; the full path is in the destination field when editing.
+func reviewRow(label, value string, inner int) string {
+	const labelWidth = 6
+	room := max(8, inner-labelWidth)
+	if ansi.StringWidth(value) > room {
+		value = middleTruncate(value, room)
+	}
+	return dimStyle.Render(pad(label, labelWidth)) + value + "\n"
 }
