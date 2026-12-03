@@ -438,7 +438,7 @@ func wrap(s string, width int) []string {
 				cur = candidate
 			}
 			if ansi.StringWidth(cur) > width {
-				parts := strings.Split(ansi.Hardwrap(cur, width, true), "\n")
+				parts := breakLong(cur, width)
 				out = append(out, parts[:len(parts)-1]...)
 				cur = parts[len(parts)-1]
 			}
@@ -446,6 +446,21 @@ func wrap(s string, width int) []string {
 		out = append(out, cur)
 	}
 	return out
+}
+
+// breakLong breaks a line wider than width. A path breaks after a "/" and
+// its continuation lines keep the line's indent; anything else breaks hard.
+func breakLong(s string, width int) []string {
+	if !strings.Contains(ansi.Strip(s), "/") {
+		return strings.Split(ansi.Hardwrap(s, width, true), "\n")
+	}
+	body := strings.TrimLeft(s, " ")
+	indent := s[:len(s)-len(body)]
+	parts := strings.Split(wrapPath(body, max(1, width-len(indent))), "\n")
+	for i := range parts {
+		parts[i] = indent + parts[i]
+	}
+	return parts
 }
 
 // bodyRows is how many body lines show in a popup of size at its tallest,
