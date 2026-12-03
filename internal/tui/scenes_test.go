@@ -102,10 +102,8 @@ var layoutScenes = []layoutScene{
 		a.access.setChecking("demo-media-archive", "clients/acme/archive/", true, capDownload, capShare, capUpload, capNewFolder, capDelete)
 	}},
 	{"confirm-name-folder", func(a *App) {
-		a.buckets.mode = bucketDetailDeleteFolder
-		a.buckets.folderDeleteKey, a.buckets.folderDeleteCnt, a.buckets.folderDeleteKnown = "clients/acme/archive/", 1200, true
-		a.buckets.confirmField.start()
-		a.buckets.confirmField.input.SetValue("archiv")
+		a.buckets.askDeleteFolder(folderDeletePlan{key: "clients/acme/archive/", count: 1200, known: true})
+		a.buckets.confirm.field.input.SetValue("archiv")
 	}},
 	{"confirm-name-selection", func(a *App) {
 		a.buckets.browseSelected = map[string]bool{"clients/acme/notes.txt": true, "clients/acme/archive/": true}
@@ -242,7 +240,7 @@ var layoutScenes = []layoutScene{
 			}}
 	}},
 	{"popup-partial-delete", func(a *App) {
-		a.buckets.bulkDelete = task{running: true, id: 9}
+		a.buckets.bulkDelete.task = task{running: true, id: 9}
 		step(a, folderDeleteProgressMsg{deleted: 1200})
 		step(a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive", task: 9})
 	}},

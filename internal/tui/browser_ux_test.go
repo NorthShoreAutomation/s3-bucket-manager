@@ -111,9 +111,9 @@ func TestBucketFilesAndDialogsFitSupportedTerminalSizes(t *testing.T) {
 			files = append(files, awsClient.BrowseItem{Name: strings.Repeat("資料", 30), Key: fmt.Sprint(i)})
 		}
 		setBrowse(&m, files...)
+		m.browsePrefix = strings.Repeat("long path/", 30)
 		for _, mode := range []bucketsMode{bucketDetail, bucketDetailAddFolder, bucketDetailConfirm, bucketDetailDeleteSelection} {
-			m.mode = mode
-			m.confirmAction = strings.Repeat("long path ", 30)
+			enterMode(&m, mode)
 			v := m.view()
 			width := 0
 			for _, line := range strings.Split(v, "\n") {

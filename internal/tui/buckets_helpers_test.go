@@ -58,3 +58,32 @@ func pickerOpen(m bucketsModel) bool { return m.showFilePicker }
 
 // openItem is the open bucket, for a test to change what is known about it.
 func openItem(m *bucketsModel) *bucketItem { return &m.open.bucket }
+
+// enterMode puts m in mode. A confirmation mode is opened the way its key
+// opens it, from what m holds: the bucket under the list cursor, the folder
+// plan, the selection, the user under the Access cursor, or the file under
+// the Files cursor. Text already typed in the confirmation is kept.
+func enterMode(m *bucketsModel, mode bucketsMode) {
+	typed := m.confirm.field.input.Value()
+	switch mode {
+	case bucketsConfirmDeleteNonEmpty:
+		m.deleteBucket = m.cursorItem()
+		m.ask(mode, m.deleteBucketSpec(), nil)
+	case bucketDetailDeleteFolder:
+		m.askDeleteFolder(m.bulkDelete.folder)
+	case bucketDetailDeleteSelection:
+		m.askDeleteSelection()
+	case bucketDetailConfirmRemoveUser:
+		m.askRemoveUser()
+	case bucketDetailConfirm:
+		file := awsClient.BrowseItem{Name: "example.txt", Key: m.browsePrefix + "example.txt"}
+		if m.browse.cursor >= 0 && m.browse.cursor < len(m.browseItems) {
+			file = m.browseItems[m.browse.cursor]
+		}
+		m.askDeleteFile(file)
+	default:
+		m.mode = mode
+		return
+	}
+	m.confirm.field.input.SetValue(typed)
+}

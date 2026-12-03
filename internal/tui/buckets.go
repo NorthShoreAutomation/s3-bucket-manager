@@ -58,7 +58,7 @@ const (
 	bucketsConfirmDeleteNonEmpty              // type the bucket name to delete it and its contents
 	bucketDetail                              // viewing a single bucket's details
 	bucketDetailAddFolder                     // typing a new folder name while browsing inside a prefix
-	bucketDetailConfirm                       // confirm pendingConfirm (file delete, access or public change)
+	bucketDetailConfirm                       // confirm a file delete, an access or a public change
 	bucketDetailDeleteFolder                  // type the folder name to delete it
 	bucketDetailDeleteSelection               // type "delete N items" to delete the selection
 	bucketDetailPickUser                      // selecting a user to add
@@ -93,17 +93,19 @@ type bucketsModel struct {
 	filterPause          latest         // the latest bucket-filter pause
 	parentPositions      map[string]browsePosition
 	pendingBrowseKey     string
-	pendingDelete        []awsClient.BrowseItem
 	// open is the bucket the detail view shows; zero on the list.
 	open openBucket
 	// The changes on their way: a single change, a transfer, a bulk delete.
-	mutation, transfer, bulkDelete task
-	quitAfterCancel                bool
-	share                          *shareModel
-	transferReview                 *transferReview
-	deleteBucket                   bucketItem
-	userPickerSource               []userItem
-	userPickerFilter               userFilter
+	mutation, transfer task
+	bulkDelete         bulkDelete
+	// confirm is the open confirmation of the confirm modes.
+	confirm          confirmation
+	quitAfterCancel  bool
+	share            *shareModel
+	transferReview   *transferReview
+	deleteBucket     bucketItem
+	userPickerSource []userItem
+	userPickerFilter userFilter
 	// discard asks before Esc drops a typed bucket, folder or open name.
 	discard discardPrompt
 	// permFromPicker is set when the permission choice is step 2 of
@@ -118,20 +120,14 @@ type bucketsModel struct {
 	height         int
 	mode           bucketsMode
 	nameInput      textinput.Model
-	confirmField   confirmField // the typed text of the open confirmation
 	message        string
 	spinner        spinner.Model
-	deleteProgress string // shown during bucket emptying
-	deleteRemoved  int64  // objects removed so far by the running bulk delete
 
 	// Detail view fields
-	detailCursor   int             // cursor position in detail view (0 = bucket row, 1+ = users, then prefixes)
-	prefixInput    textinput.Model // for adding new prefixes
-	pendingConfirm confirmSpec     // the bucketDetailConfirm confirmation
-	confirmAction  string          // description of what will happen
-	confirmFunc    func(context.Context) taskResult
-	detailMessage  string // status message in detail view
-	accessNote     string // boxed note on Access: the self-read note of the last edit
+	detailCursor  int             // cursor position in detail view (0 = bucket row, 1+ = users, then prefixes)
+	prefixInput   textinput.Model // for adding new prefixes
+	detailMessage string          // status message in detail view
+	accessNote    string          // boxed note on Access: the self-read note of the last edit
 	// accessNoteErr is the users reload failure that followed the save the
 	// note belongs to: only its notice carries the note.
 	accessNoteErr error
@@ -142,15 +138,10 @@ type bucketsModel struct {
 	pendingUser    string // user selected in picker, awaiting permission
 
 	// File browser fields
-	browsePrefix       string                 // current prefix being browsed (empty = root)
-	browseItems        []awsClient.BrowseItem // folders + files at current prefix
-	browse             listState              // cursor and scroll in browse view
-	browseSelected     map[string]bool        // selected keys in the current browse listing
-	folderDeleteKey    string                 // key of folder being deleted
-	folderDeleteBucket bucketItem             // bucket captured when the folder count began
-	folderDeleteCnt    int64                  // object count for folder delete confirm
-	folderDeletePublic bool                   // whether the folder being deleted also has public access
-	folderDeleteKnown  bool                   // whether folderDeletePublic was read from the bucket policy
+	browsePrefix   string                 // current prefix being browsed (empty = root)
+	browseItems    []awsClient.BrowseItem // folders + files at current prefix
+	browse         listState              // cursor and scroll in browse view
+	browseSelected map[string]bool        // selected keys in the current browse listing
 
 	// File picker fields
 	filePicker     filePickerModel
@@ -211,7 +202,7 @@ func newBucketsModel(client *awsClient.Client) bucketsModel {
 	return bucketsModel{
 		client:          client,
 		nameInput:       ti,
-		confirmField:    newConfirmField(),
+		confirm:         confirmation{field: newConfirmField()},
 		prefixInput:     pi,
 		loading:         true,
 		spinner:         sp,
@@ -433,15 +424,15 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		if msg.kind == errDeleteBucket && m.bulkDelete.current(msg.task) {
 			m.loading = false
 			m.bulkDelete.finish()
-			m.message = "Bucket deletion stopped. Completed deletions remain. " + m.deleteProgress
-			if m.deleteRemoved > 0 && !errors.Is(msg.err, context.Canceled) {
+			m.message = "Bucket deletion stopped. Completed deletions remain. " + m.bulkDelete.progress
+			if m.bulkDelete.removed > 0 && !errors.Is(msg.err, context.Canceled) {
 				// The bucket the delete was started for, carried in its
 				// error: r may have reloaded the list and moved the cursor.
 				name := msg.bucket
 				if name == "" {
 					name = m.deleteBucket.name
 				}
-				m.errs.set(errDeleteBucket, &stoppedDeleteError{bucket: name, removed: m.deleteRemoved, err: msg.err})
+				m.errs.set(errDeleteBucket, &stoppedDeleteError{bucket: name, removed: m.bulkDelete.removed, err: msg.err})
 			}
 			return m, nil
 		}
@@ -473,7 +464,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.errs.clear(errBuckets)
 		m.loading = false
 		m.message = ""
-		m.deleteProgress = ""
+		m.bulkDelete.progress = ""
 		if m.list.cursor >= len(m.items) {
 			m.list.cursor = max(0, len(m.items)-1)
 		}
@@ -488,7 +479,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.bulkDelete.finish()
 		m.errs.clear(errDeleteBucket)
 		m.message = msg.message
-		m.deleteProgress = ""
+		m.bulkDelete.progress = ""
 		cmd := m.init()
 		return m, cmd
 	case bucketStatsMsg:
@@ -527,7 +518,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.errs.clear(mutationErrorKinds...)
 		m.message = msg.message
 		m.setDetailMessage(msg.message)
-		m.deleteProgress = ""
+		m.bulkDelete.progress = ""
 		m.bulkDelete.finish()
 		// If we were browsing files, reload the current directory
 		if m.mode == bucketDetail || m.mode == bucketDetailConfirm || m.browsePrefix != "" || len(m.browseItems) > 0 {
@@ -545,8 +536,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		return m, cmd
 
 	case deleteProgressMsg:
-		m.deleteRemoved = msg.deleted
-		m.deleteProgress = fmt.Sprintf("Emptying bucket... %s objects removed", formatWithCommas(msg.deleted))
+		m.bulkDelete.progressed("Emptying bucket", msg.deleted)
 		return m, nil
 
 	case prefixesLoadedMsg:
@@ -621,13 +611,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		}
 		m.loading = false
 		m.errs.clear(errFolderCount)
-		m.folderDeleteBucket = msg.bucket
-		m.folderDeleteKey = msg.key
-		m.folderDeleteCnt = msg.count
-		m.folderDeletePublic = msg.isPublic
-		m.folderDeleteKnown = msg.publicKnown
-		m.mode = bucketDetailDeleteFolder
-		return m, m.confirmField.start()
+		return m, m.askDeleteFolder(folderDeletePlan{bucket: msg.bucket, key: msg.key, count: msg.count, public: msg.isPublic, known: msg.publicKnown})
 
 	case bucketUsersLoadedMsg:
 		if msg.bucket != m.currentBucketName() || !m.open.usersLoad.current(msg.request) {
@@ -711,13 +695,11 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		return m, nil
 
 	case folderDeleteProgressMsg:
-		m.deleteRemoved = msg.deleted
-		m.deleteProgress = fmt.Sprintf("Deleting folder... %s objects removed", formatWithCommas(msg.deleted))
+		m.bulkDelete.progressed("Deleting folder", msg.deleted)
 		return m, nil
 
 	case selectionDeleteProgressMsg:
-		m.deleteRemoved = msg.deleted
-		m.deleteProgress = fmt.Sprintf("Deleting selected items... %s objects removed", formatWithCommas(msg.deleted))
+		m.bulkDelete.progressed("Deleting selected items", msg.deleted)
 		return m, nil
 
 	case downloadDoneMsg:
@@ -731,7 +713,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.transferLabel = ""
 		m.loading = false
 		m.setDetailMessage(fmt.Sprintf("Downloaded %s to %s", msg.filename, msg.path))
-		m.deleteProgress = ""
+		m.bulkDelete.progress = ""
 		return m, nil
 
 	case uploadDoneMsg:
@@ -745,7 +727,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.transferLabel = ""
 		m.loading = false
 		m.setDetailMessage(fmt.Sprintf("Uploaded %s", msg.filename))
-		m.deleteProgress = ""
+		m.bulkDelete.progress = ""
 		// Reload the browse view to show the new file
 		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
 		return m, cmd
@@ -801,7 +783,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			return m.updateDetail(msg)
 		case bucketDetailAddFolder:
 			return m.updateBrowseAddFolder(msg)
-		case bucketDetailConfirm:
+		case bucketDetailConfirm, bucketDetailConfirmRemoveUser:
 			return m.updateDetailConfirm(msg)
 		case bucketDetailDeleteFolder:
 			return m.updateDeleteFolder(msg)
@@ -811,8 +793,6 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			return m.updateBucketDetailPickUser(msg)
 		case bucketDetailPickPerm:
 			return m.updateBucketDetailPickPerm(msg)
-		case bucketDetailConfirmRemoveUser:
-			return m.updateBucketDetailConfirmRemoveUser(msg)
 		case bucketsOpenByName:
 			return m.updateOpenByName(msg)
 		}
@@ -869,16 +849,16 @@ func (m bucketsModel) failRun(err error, id uint64) (bucketsModel, tea.Cmd) {
 		return m, nil
 	}
 	if m.bulkDelete.current(id) {
-		completed := m.deleteProgress
+		completed := m.bulkDelete.progress
 		m.bulkDelete.finish()
 		m.browseSelected = nil
-		m.deleteProgress = ""
+		m.bulkDelete.progress = ""
 		m.setDetailMessage("Delete stopped. " + completed)
 		m.errs.clear(errOther)
 		var stopped error = &annotatedError{prefix: completed + "; ", err: err}
-		if m.deleteRemoved > 0 {
+		if m.bulkDelete.removed > 0 {
 			// The popup states the count itself.
-			stopped = &stoppedDeleteError{removed: m.deleteRemoved, err: err}
+			stopped = &stoppedDeleteError{removed: m.bulkDelete.removed, err: err}
 		}
 		m.errs.set(errDelete, stopped)
 		if errors.Is(err, context.Canceled) {
@@ -916,9 +896,8 @@ func (m bucketsModel) updateList(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		}
 		if len(m.items) > 0 {
 			m.errs.clear(errDeleteBucket)
-			m.mode = bucketsConfirmDeleteNonEmpty
 			m.deleteBucket = m.items[m.list.cursor]
-			return m, m.confirmField.start()
+			return m, m.ask(bucketsConfirmDeleteNonEmpty, m.deleteBucketSpec(), nil)
 		}
 	case "r":
 		m.loading = true
@@ -976,40 +955,6 @@ func (m bucketsModel) updateCreate(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		m.nameInput, cmd = m.nameInput.Update(msg)
 		return m, cmd
 	}
-}
-
-func (m bucketsModel) updateConfirmDeleteNonEmpty(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	result, cmd := m.confirmSpec().handle(&m.confirmField, msg)
-	switch result {
-	case confirmAccepted:
-		bucket := m.deleteBucket
-		if bucket.name == "" {
-			bucket = m.cursorItem()
-			m.deleteBucket = bucket
-		}
-		ctx, id := m.bulkDelete.start()
-		m.loading = true
-		m.deleteRemoved = 0
-		m.mode = bucketsList
-		m.deleteProgress = "Deleting bucket contents... 0 objects removed"
-		return m, withTask(id, func() taskResult {
-			err := m.client.EmptyBucket(ctx, bucket.name, bucket.region, func(deleted int64) {
-				if prog != nil {
-					prog.Send(deleteProgressMsg{deleted: deleted})
-				}
-			})
-			if err != nil {
-				return bucketErrorMsg{err: err, kind: errDeleteBucket, bucket: bucket.name}
-			}
-			if err := m.client.DeleteBucket(ctx, bucket.name, bucket.region); err != nil {
-				return bucketErrorMsg{err: err, kind: errDeleteBucket, bucket: bucket.name}
-			}
-			return bucketDeleteCompleteMsg{message: fmt.Sprintf("Deleted bucket %s and its contents", bucket.name)}
-		})
-	case confirmCancelled:
-		m.mode = bucketsList
-	}
-	return m, cmd
 }
 
 // --- Detail view updates ---
@@ -1137,8 +1082,7 @@ func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		}
 	case "x":
 		if m.cursorSection() == sectionUsers && m.userIndex() >= 0 && m.userIndex() < len(m.open.users) {
-			m.mode = bucketDetailConfirmRemoveUser
-			return m, m.confirmField.start()
+			return m, m.askRemoveUser()
 		}
 	}
 	return m, nil
@@ -1210,19 +1154,17 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 			old = u.permission
 		}
 	}
-	m.confirmAction = fmt.Sprintf("Apply access for %s on s3://%s? Current: %s. Requested: %s.", username, bucket.name, permissionLabel(old), permissionLabel(perm))
 	// The rows and level names of the Bucket access review.
 	lines := kvBlock([]kv{{"User", clean(username)}, {"Bucket", clean(bucket.name)}, {"Current", permissionLabel(old)}, {"Requested", permissionLabel(perm)}}, popupInner(popupSmall, m.width))
 	// A new grant needs a review; changing one a user relies on needs yes.
-	m.pendingConfirm = confirmSpec{tier: confirm.Review, title: "Grant access", action: "Grant access", lines: lines}
+	spec := confirmSpec{tier: confirm.Review, title: "Grant access", action: "Grant access", lines: lines}
 	if old != "" {
-		m.pendingConfirm = confirmSpec{tier: confirm.TypeYes, title: "Change access", action: "Change access", lines: lines}
+		spec = confirmSpec{tier: confirm.TypeYes, title: "Change access", action: "Change access", lines: lines}
 	}
-	m.mode = bucketDetailConfirm
 	m.permFromPicker = false
-	blink := m.confirmField.start()
-	m.confirmFunc = func(ctx context.Context) taskResult {
-		access, err := m.client.GetUserBucketAccess(ctx, username)
+	client := m.client
+	return m, m.ask(bucketDetailConfirm, spec, func(ctx context.Context) taskResult {
+		access, err := client.GetUserBucketAccess(ctx, username)
 		if err != nil {
 			return bucketErrorMsg{err: err, kind: errAccess, bucket: bucket.name}
 		}
@@ -1236,7 +1178,7 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 		if !found {
 			access = append(access, model.BucketAccess{Bucket: bucket.name, Permission: perm})
 		}
-		written, err := m.client.SetUserBucketAccessReport(ctx, username, access)
+		written, err := client.SetUserBucketAccessReport(ctx, username, access)
 		if err != nil {
 			return bucketErrorMsg{err: err, kind: errAccess, bucket: bucket.name}
 		}
@@ -1244,69 +1186,53 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 		if written.SelfReadOmitted {
 			note = selfReadNote(username)
 		}
-		users, err := m.client.ListBucketUsers(ctx, bucket.name)
+		users, err := client.ListBucketUsers(ctx, bucket.name)
 		if err != nil {
 			return bucketErrorMsg{err: &annotatedError{prefix: "Access saved; refresh failed: ", err: err}, kind: errAccess, bucket: bucket.name, note: note}
 		}
 		return bucketAccessUpdatedMsg{bucket: bucket.name, users: users, message: fmt.Sprintf("Applied %s access for %s", perm, username), note: note}
-	}
-	return m, blink
+	})
 }
 
-func (m bucketsModel) updateBucketDetailConfirmRemoveUser(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
-	switch result {
-	case confirmOpen:
-		return m, typed
-	case confirmAccepted:
-		idx := m.userIndex()
-		if idx >= 0 && idx < len(m.open.users) {
-			u := m.open.users[idx]
-			bucket := m.open.bucket
-			username := u.username
-			m.loading = true
-			m.mode = bucketDetail
-			ctx, id := m.mutation.start()
-			return m, withTask(id, func() taskResult {
-				// Get user's full access, remove entry for this bucket
-				access, err := m.client.GetUserBucketAccess(ctx, username)
-				if err != nil {
-					return bucketErrorMsg{err: err, kind: errAccess}
-				}
-				updated := make([]model.BucketAccess, 0, len(access))
-				for _, a := range access {
-					if a.Bucket != bucket.name {
-						updated = append(updated, a)
-					}
-				}
-				written, err := m.client.SetUserBucketAccessReport(ctx, username, updated)
-				if err != nil {
-					return bucketErrorMsg{err: err, kind: errAccess}
-				}
-				note := ""
-				if written.SelfReadOmitted {
-					note = selfReadNote(username)
-				}
-				users := make([]model.UserPermission, 0, len(m.open.users)-1)
-				for _, item := range m.open.users {
-					if item.username == username {
-						continue
-					}
-					users = append(users, model.UserPermission{Username: item.username, Permission: item.permission})
-				}
-				return bucketAccessUpdatedMsg{
-					bucket:  bucket.name,
-					message: fmt.Sprintf("Removed %s access to %s", username, bucket.name),
-					users:   users,
-					note:    note,
-				}
-			})
-		}
-		m.mode = bucketDetail
-	default:
-		m.mode = bucketDetail
+// askRemoveUser asks for yes before removing the access of the user under
+// the Access cursor.
+func (m *bucketsModel) askRemoveUser() tea.Cmd {
+	idx := m.userIndex()
+	if idx < 0 || idx >= len(m.open.users) {
+		return nil
 	}
-	return m, nil
+	bucket, username, client := m.open.bucket, m.open.users[idx].username, m.client
+	remaining := make([]model.UserPermission, 0, len(m.open.users)-1)
+	for _, item := range m.open.users {
+		if item.username != username {
+			remaining = append(remaining, model.UserPermission{Username: item.username, Permission: item.permission})
+		}
+	}
+	spec := confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: []string{
+		"Remove " + m.open.users[idx].label() + "'s access to " + clean("s3://"+bucket.name) + "?",
+		"They can be given access again later."}}
+	return m.ask(bucketDetailConfirmRemoveUser, spec, func(ctx context.Context) taskResult {
+		// Get user's full access, remove entry for this bucket
+		access, err := client.GetUserBucketAccess(ctx, username)
+		if err != nil {
+			return bucketErrorMsg{err: err, kind: errAccess}
+		}
+		updated := make([]model.BucketAccess, 0, len(access))
+		for _, a := range access {
+			if a.Bucket != bucket.name {
+				updated = append(updated, a)
+			}
+		}
+		written, err := client.SetUserBucketAccessReport(ctx, username, updated)
+		if err != nil {
+			return bucketErrorMsg{err: err, kind: errAccess}
+		}
+		note := ""
+		if written.SelfReadOmitted {
+			note = selfReadNote(username)
+		}
+		return bucketAccessUpdatedMsg{bucket: bucket.name, message: fmt.Sprintf("Removed %s access to %s", username, bucket.name), users: remaining, note: note}
+	})
 }
 
 func (m bucketsModel) toggleSelected() (bucketsModel, tea.Cmd) {
@@ -1329,14 +1255,15 @@ func (m bucketsModel) toggleSelected() (bucketsModel, tea.Cmd) {
 	if current {
 		action, title = "Remove managed public read grant", "Make private"
 	}
-	m.confirmAction = fmt.Sprintf("%s for s3://%s/%s? This changes the bucket policy and public settings. Other grants may still apply.", action, bucket.name, prefix)
-	m.confirmFunc = func(ctx context.Context) taskResult {
+	question := fmt.Sprintf("%s for s3://%s/%s? This changes the bucket policy and public settings. Other grants may still apply.", action, bucket.name, prefix)
+	client := m.client
+	return m, m.ask(bucketDetailConfirm, confirmSpec{tier: confirm.TypeYes, title: title, action: title, lines: []string{clean(question)}}, func(ctx context.Context) taskResult {
 		var err error
 		removed := true
 		if current {
-			removed, err = m.client.RemovePublicGrant(ctx, bucket.name, prefix, bucket.region)
+			removed, err = client.RemovePublicGrant(ctx, bucket.name, prefix, bucket.region)
 		} else {
-			err = m.client.SetPrefixPublic(ctx, bucket.name, prefix, bucket.region)
+			err = client.SetPrefixPublic(ctx, bucket.name, prefix, bucket.region)
 		}
 		if err != nil {
 			return bucketErrorMsg{err: err, kind: errAccess, bucket: bucket.name}
@@ -1345,10 +1272,7 @@ func (m bucketsModel) toggleSelected() (bucketsModel, tea.Cmd) {
 			return operationDoneMsg{message: fmt.Sprintf("No s3m public grant existed for s3://%s/%s; nothing changed.", bucket.name, prefix), bucket: bucket.name}
 		}
 		return operationDoneMsg{message: "Applied public access change. Refresh Access to inspect current settings.", bucket: bucket.name, caps: []capability{capChangePublic}}
-	}
-	m.pendingConfirm = confirmSpec{tier: confirm.TypeYes, title: title, action: title, lines: []string{clean(m.confirmAction)}}
-	m.mode = bucketDetailConfirm
-	return m, m.confirmField.start()
+	})
 }
 
 func (m bucketsModel) updateBrowseAddFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
@@ -1408,27 +1332,23 @@ func (m bucketsModel) updateBrowseAddFolder(msg tea.KeyMsg) (bucketsModel, tea.C
 }
 
 func (m bucketsModel) updateDetailConfirm(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
+	result, typed := m.confirm.handle(msg)
 	switch result {
 	case confirmAccepted:
-		if m.confirmFunc == nil {
+		if m.confirm.run == nil {
 			m.mode = bucketDetail
 			return m, nil
 		}
 		m.loading = true
 		m.mode = bucketDetail
 		ctx, id := m.mutation.start()
-		action := m.confirmFunc
+		action := m.confirm.run
 		return m, withTask(id, func() taskResult { return action(ctx) })
 	case confirmCancelled:
 		m.mode = bucketDetail
 	}
 	return m, typed
 }
-
-// publicGrantCheckWarning is appended to a successful delete when the
-// post-delete grant cleanup could not read the bucket policy.
-const publicGrantCheckWarning = "could not check public grants (bucket policy not readable)"
 
 // renderTransferProgress returns the multi-line progress block shown
 // during an in-flight upload or download. Returns "" when no transfer
@@ -1606,55 +1526,13 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	case "x":
 		if m.browse.cursor < len(m.browseItems) {
 			if len(m.browseSelected) > 0 {
-				files, folders := m.selectedBrowseCounts()
-				m.confirmAction = fmt.Sprintf("Delete %s?", describeBrowseSelection(files, folders))
-				m.pendingDelete = nil
-				for _, item := range m.browseItems {
-					if m.browseSelected[item.Key] {
-						m.pendingDelete = append(m.pendingDelete, item)
-					}
-				}
-				m.mode = bucketDetailDeleteSelection
-				return m, m.confirmField.start()
+				return m, m.askDeleteSelection()
 			}
 			item := m.browseItems[m.browse.cursor]
-			bucket := m.open.bucket
 			if item.IsFolder {
-				// Folder delete - count objects first (with spinner)
-				m.loading = true
-				m.deleteProgress = "Counting objects..."
-				request := m.browseLoad.next()
-				prefix := m.browsePrefix
-				return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
-					ctx := context.Background()
-					count, err := m.client.CountObjects(ctx, bucket.name, item.Key, bucket.region)
-					if err != nil {
-						return bucketErrorMsg{err: err, kind: errFolderCount, bucket: bucket.name, prefix: prefix, request: request}
-					}
-					accesses, err := m.client.GetPrefixAccessStatus(ctx, bucket.name, bucket.region, []string{item.Key})
-					if err != nil && !errors.Is(err, awsClient.ErrPolicyUnreadable) {
-						return bucketErrorMsg{err: err, kind: errFolderCount, bucket: bucket.name, prefix: prefix, request: request}
-					}
-					// An unreadable policy leaves the public state unknown; deletion may still proceed.
-					known := err == nil && len(accesses) > 0 && accesses[0].Known
-					isPublic := known && accesses[0].IsPublic
-					return folderCountedMsg{bucket: bucket, prefix: prefix, request: request, name: item.Name, key: item.Key, count: count, isPublic: isPublic, publicKnown: known}
-				})
+				return m.countFolder(item)
 			}
-			// File delete
-			prefix := m.browsePrefix
-			m.confirmAction = "Delete " + clean("s3://"+bucket.name+"/"+item.Key) + "?"
-			m.pendingConfirm = confirmSpec{tier: confirm.TypeName, title: "Delete file", action: "Delete", want: item.Name,
-				lines: []string{m.confirmAction, "This cannot be undone."}}
-			m.confirmFunc = func(ctx context.Context) taskResult {
-				err := m.client.DeleteObject(ctx, bucket.name, item.Key, bucket.region)
-				if err != nil {
-					return bucketErrorMsg{err: err, kind: errDelete}
-				}
-				return operationDoneMsg{message: fmt.Sprintf("Deleted %s", item.Name), bucket: bucket.name, prefix: prefix, caps: []capability{capDelete}}
-			}
-			m.mode = bucketDetailConfirm
-			return m, m.confirmField.start()
+			return m, m.askDeleteFile(item)
 		}
 	case "d":
 		if m.browse.cursor >= 0 && m.browse.cursor < len(m.browseItems) && !m.browseItems[m.browse.cursor].IsFolder {
@@ -1755,170 +1633,6 @@ func (m bucketsModel) copy(text string) error {
 		copyText = clipboard.WriteAll
 	}
 	return copyText(text)
-}
-
-func (m bucketsModel) selectedBrowseCounts() (files, folders int) {
-	for _, item := range m.browseItems {
-		if !m.browseSelected[item.Key] {
-			continue
-		}
-		if item.IsFolder {
-			folders++
-		} else {
-			files++
-		}
-	}
-	return files, folders
-}
-
-func describeBrowseSelection(files, folders int) string {
-	parts := make([]string, 0, 2)
-	if files > 0 {
-		parts = append(parts, plural(files, "file"))
-	}
-	if folders > 0 {
-		parts = append(parts, plural(folders, "folder"))
-	}
-	return strings.Join(parts, " and ")
-}
-
-func (m bucketsModel) updateDeleteSelection(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
-	switch result {
-	case confirmAccepted:
-
-		if m.open.bucket.name == "" {
-			m.mode = bucketDetail
-			m.setDetailMessage("Delete cancelled: bucket is no longer available")
-			return m, nil
-		}
-		bucket := m.open.bucket
-		selected := append([]awsClient.BrowseItem{}, m.pendingDelete...)
-		if m.pendingDelete == nil {
-			for _, item := range m.browseItems {
-				if m.browseSelected[item.Key] {
-					selected = append(selected, item)
-				}
-			}
-		}
-		if len(selected) == 0 {
-			m.mode = bucketDetail
-			m.browseSelected = nil
-			m.setDetailMessage("Delete cancelled: selection is no longer available")
-			return m, nil
-		}
-		ctx, id := m.bulkDelete.start()
-		m.loading = true
-		m.mode = bucketDetail
-		m.deleteProgress = "Deleting selected items..."
-		m.deleteRemoved = 0
-		return m, withTask(id, func() taskResult {
-			var deleted int64
-			fileKeys := make([]string, 0, len(selected))
-			folderKeys := make([]string, 0, len(selected))
-			for _, item := range selected {
-				if item.IsFolder {
-					folderKeys = append(folderKeys, item.Key)
-				} else {
-					fileKeys = append(fileKeys, item.Key)
-				}
-			}
-			fileDeleted, err := m.client.DeleteObjectKeys(ctx, bucket.name, fileKeys, bucket.region, func(count int64) {
-				if prog != nil {
-					prog.Send(selectionDeleteProgressMsg{deleted: count})
-				}
-			})
-			if err != nil {
-				return bucketErrorMsg{err: err, kind: errDelete}
-			}
-			deleted = fileDeleted
-			deletedFolders := make([]string, 0, len(folderKeys))
-			for _, folderKey := range folderKeys {
-				before := deleted
-				if err := m.client.DeletePrefix(ctx, bucket.name, folderKey, bucket.region, func(folderDeleted int64) {
-					deleted = before + folderDeleted
-					if prog != nil {
-						prog.Send(selectionDeleteProgressMsg{deleted: deleted})
-					}
-				}); err != nil {
-					if len(deletedFolders) > 0 {
-						cleanupCtx := context.WithoutCancel(ctx)
-						if cleanupErr := m.client.SetPrefixesPrivate(cleanupCtx, bucket.name, deletedFolders, bucket.region); cleanupErr != nil {
-							if errors.Is(cleanupErr, awsClient.ErrPolicyUnreadable) {
-								return bucketErrorMsg{err: &annotatedError{err: err, suffix: "; " + publicGrantCheckWarning}, kind: errDelete}
-							}
-							return bucketErrorMsg{err: errors.Join(err, &annotatedError{prefix: "public-access cleanup also failed: ", err: cleanupErr}), kind: errDelete}
-						}
-					}
-					return bucketErrorMsg{err: err, kind: errDelete}
-				}
-				deletedFolders = append(deletedFolders, folderKey)
-			}
-			message := fmt.Sprintf(
-				"Deleted %s objects across %s selected items",
-				formatWithCommas(deleted), formatWithCommas(int64(len(selected))),
-			)
-			if len(deletedFolders) > 0 {
-				if err := m.client.SetPrefixesPrivate(ctx, bucket.name, deletedFolders, bucket.region); err != nil {
-					if !errors.Is(err, awsClient.ErrPolicyUnreadable) {
-						return bucketErrorMsg{err: err, kind: errDelete}
-					}
-					message += "; " + publicGrantCheckWarning
-				}
-			}
-			return operationDoneMsg{message: message, bucket: bucket.name, caps: []capability{capDelete}}
-		})
-	case confirmCancelled:
-		m.mode = bucketDetail
-	}
-	return m, typed
-}
-
-func (m bucketsModel) updateDeleteFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
-	switch result {
-	case confirmAccepted:
-		bucket := m.folderDeleteBucket
-		if bucket.name == "" || bucket.name != m.currentBucketName() {
-			m.mode = bucketDetail
-			m.setDetailMessage("Delete cancelled: the original bucket is no longer selected.")
-			return m, nil
-		}
-		m.loading = true
-		m.deleteProgress = "Deleting folder... 0 objects removed"
-		m.mode = bucketDetail
-		folderKey := m.folderDeleteKey
-		ctx, id := m.bulkDelete.start()
-		m.deleteRemoved = 0
-		return m, withTask(id, func() taskResult {
-			err := m.client.DeletePrefix(ctx, bucket.name, folderKey, bucket.region, func(deleted int64) {
-				if prog != nil {
-					prog.Send(folderDeleteProgressMsg{deleted: deleted})
-				}
-			})
-			if err != nil {
-				return bucketErrorMsg{err: err, kind: errDelete}
-			}
-			message := fmt.Sprintf("Deleted folder %s and all its contents", folderKey)
-			// When the grant state is unknown, still try the cleanup in case the policy became readable.
-			if m.folderDeletePublic || !m.folderDeleteKnown {
-				err = m.client.SetPrefixPrivate(ctx, bucket.name, folderKey, bucket.region)
-				if err != nil {
-					if !errors.Is(err, awsClient.ErrPolicyUnreadable) {
-						return bucketErrorMsg{err: err, kind: errDelete}
-					}
-					message += "; " + publicGrantCheckWarning
-				}
-			}
-			return operationDoneMsg{message: message, bucket: bucket.name, caps: []capability{capDelete}}
-		})
-	case confirmCancelled:
-		m.deleteProgress = ""
-		m.folderDeletePublic = false
-		m.folderDeleteKnown = false
-		m.mode = bucketDetail
-	}
-	return m, typed
 }
 
 // clearActionDenial clears the notice of an action that just failed with a

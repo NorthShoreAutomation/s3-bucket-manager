@@ -48,7 +48,7 @@ func TestDeletingAFileNeedsItsExactName(t *testing.T) {
 	}
 	for _, typed := range []string{"", "y", "yes", "report.pdf", "Report"} {
 		attempt := m
-		attempt.confirmField.input.SetValue(typed)
+		attempt.confirm.field.input.SetValue(typed)
 		attempt, cmd := attempt.update(key("enter"))
 		if cmd != nil || attempt.mode != bucketDetailConfirm || attempt.mutation.running {
 			t.Fatalf("%q deleted the file", typed)
@@ -73,7 +73,7 @@ func TestAHostileNameCanBeTypedAsShown(t *testing.T) {
 	if !strings.Contains(ansi.Strip(m.view()), "Type "+shown) {
 		t.Fatalf("the name to type is not shown escaped:\n%s", ansi.Strip(m.view()))
 	}
-	m.confirmField.input.SetValue(shown)
+	m.confirm.field.input.SetValue(shown)
 	if _, cmd := m.update(key("enter")); cmd == nil {
 		t.Fatal("the name as shown did not confirm")
 	}
@@ -81,12 +81,9 @@ func TestAHostileNameCanBeTypedAsShown(t *testing.T) {
 
 func TestDeletingAFolderOrSelectionNeedsItsName(t *testing.T) {
 	m := filesModel("a.txt")
-	m.mode = bucketDetailDeleteFolder
-	m.folderDeleteBucket = m.items[0]
-	m.folderDeleteKey = "docs/old/"
-	m.confirmField.start()
+	m.askDeleteFolder(folderDeletePlan{bucket: m.items[0], key: "docs/old/"})
 	for _, typed := range []string{"delete", "y", "Old", "old/"} {
-		m.confirmField.input.SetValue(typed)
+		m.confirm.field.input.SetValue(typed)
 		if _, cmd := m.update(key("enter")); cmd != nil {
 			t.Fatalf("%q deleted the folder", typed)
 		}
@@ -94,7 +91,7 @@ func TestDeletingAFolderOrSelectionNeedsItsName(t *testing.T) {
 	if view := ansi.Strip(m.view()); !strings.Contains(view, "Type old to confirm:") || !strings.Contains(view, "Enter delete folder") {
 		t.Fatalf("folder dialog:\n%s", view)
 	}
-	m.confirmField.input.SetValue("old")
+	m.confirm.field.input.SetValue("old")
 	if _, cmd := m.update(key("enter")); cmd == nil {
 		t.Fatal("the folder name did not delete")
 	}
@@ -106,12 +103,12 @@ func TestDeletingAFolderOrSelectionNeedsItsName(t *testing.T) {
 		t.Fatalf("selection dialog:\n%s", ansi.Strip(s.view()))
 	}
 	for _, typed := range []string{"delete", "Delete 2 items", "delete 1 items"} {
-		s.confirmField.input.SetValue(typed)
+		s.confirm.field.input.SetValue(typed)
 		if _, cmd := s.update(key("enter")); cmd != nil {
 			t.Fatalf("%q deleted the selection", typed)
 		}
 	}
-	s.confirmField.input.SetValue("delete 2 items")
+	s.confirm.field.input.SetValue("delete 2 items")
 	if _, cmd := s.update(key("enter")); cmd == nil {
 		t.Fatal("delete 2 items did not delete")
 	}
@@ -127,11 +124,11 @@ func TestDeletingOneSelectedItemUsesTheSingular(t *testing.T) {
 	if s.mode != bucketDetailDeleteSelection || !strings.Contains(view, "Type delete 1 item to confirm:") {
 		t.Fatalf("selection dialog:\n%s", view)
 	}
-	s.confirmField.input.SetValue("delete 1 items")
+	s.confirm.field.input.SetValue("delete 1 items")
 	if _, cmd := s.update(key("enter")); cmd != nil {
 		t.Fatal("delete 1 items deleted the selection")
 	}
-	s.confirmField.input.SetValue("delete 1 item")
+	s.confirm.field.input.SetValue("delete 1 item")
 	if _, cmd := s.update(key("enter")); cmd == nil {
 		t.Fatal("delete 1 item did not delete")
 	}
@@ -143,7 +140,7 @@ func TestDeletingABucketNeedsItsName(t *testing.T) {
 	setBuckets(&m, []bucketItem{{name: "media-archive", region: "us-west-2"}}...)
 	m, _ = m.update(key("x"))
 	for _, typed := range []string{"y", "yes", "Media-Archive"} {
-		m.confirmField.input.SetValue(typed)
+		m.confirm.field.input.SetValue(typed)
 		if next, cmd := m.update(key("enter")); cmd != nil || next.mode != bucketsConfirmDeleteNonEmpty {
 			t.Fatalf("%q deleted the bucket", typed)
 		}
@@ -151,7 +148,7 @@ func TestDeletingABucketNeedsItsName(t *testing.T) {
 	if view := ansi.Strip(m.view()); !strings.Contains(view, "Enter delete bucket") {
 		t.Fatalf("bucket dialog:\n%s", view)
 	}
-	m.confirmField.input.SetValue("media-archive")
+	m.confirm.field.input.SetValue("media-archive")
 	if _, cmd := m.update(key("enter")); cmd == nil {
 		t.Fatal("the bucket name did not delete")
 	}
@@ -173,7 +170,7 @@ func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 	if view := ansi.Strip(m.view()); !strings.Contains(view, "Type yes to confirm:") || !strings.Contains(view, "Enter remove access") {
 		t.Fatalf("remove dialog:\n%s", view)
 	}
-	m.confirmField.input.SetValue("YES")
+	m.confirm.field.input.SetValue("YES")
 	if next, cmd := m.update(key("enter")); cmd == nil || !next.mutation.running {
 		t.Fatal("YES did not remove access")
 	}
@@ -189,7 +186,7 @@ func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 	if _, cmd := p.update(key("enter")); cmd != nil {
 		t.Fatal("Enter alone made the bucket public")
 	}
-	p.confirmField.input.SetValue(" yes ")
+	p.confirm.field.input.SetValue(" yes ")
 	if _, cmd := p.update(key("enter")); cmd == nil {
 		t.Fatal("yes did not confirm")
 	}

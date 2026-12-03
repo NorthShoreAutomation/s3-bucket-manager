@@ -9,7 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
-	"github.com/dcorbell/s3m/internal/confirm"
 	"github.com/dcorbell/s3m/internal/model"
 	"github.com/dcorbell/s3m/internal/progress"
 )
@@ -212,8 +211,8 @@ func (m bucketsModel) listPanel(width int) panel {
 	inner := innerWidth(width)
 	if m.loading {
 		body := "Loading buckets..."
-		if m.deleteProgress != "" {
-			body = clean(m.deleteProgress)
+		if m.bulkDelete.progress != "" {
+			body = clean(m.bulkDelete.progress)
 		}
 		p.lines = []string{m.spinner.View() + " " + body}
 		return p
@@ -394,7 +393,7 @@ func (m bucketsModel) viewListDialog() string {
 		}
 		return f.render(backdrop, width, height)
 	case bucketsConfirmDeleteNonEmpty:
-		return m.confirmSpec().render(m.confirmField, backdrop, width, height, popupMedium, m.dialogOffset, m.dialogStatus(popupInner(popupMedium, width)))
+		return m.confirm.render(backdrop, width, height, popupMedium, m.dialogOffset, m.dialogStatus(popupInner(popupMedium, width)))
 	case bucketsOpenByName:
 		f.title = "Open bucket"
 		f.body = m.openInput.View()
@@ -468,7 +467,7 @@ func (m bucketsModel) detailScreen() string {
 	width, height := m.size()
 	if m.bulkDelete.running {
 		tabsPanel := panel{tabs: detailTabs, active: m.open.tab}
-		tabsPanel.lines = []string{"  " + clean(m.deleteProgress)}
+		tabsPanel.lines = []string{"  " + clean(m.bulkDelete.progress)}
 		tabsPanel.status = m.statusText()
 		tabsPanel.hints = cancelWaitHints
 		return tabsPanel.render(width, height)
@@ -539,55 +538,7 @@ func (m bucketsModel) viewDetailDialog() string {
 		}
 		return f.render(backdrop, width, height)
 	}
-	return m.confirmSpec().render(m.confirmField, backdrop, width, height, popupMedium, m.dialogOffset, m.dialogStatus(popupInner(popupMedium, width)))
-}
-
-// confirmSpec is the confirmation the current mode asks for.
-func (m bucketsModel) confirmSpec() confirmSpec {
-	bucket := m.currentBucketName()
-	switch m.mode {
-	case bucketsConfirmDeleteNonEmpty:
-		name := m.deleteBucket.name
-		if name == "" {
-			name = bucket
-		}
-		return confirmSpec{tier: confirm.TypeName, title: "Delete bucket", action: "Delete bucket", want: name, lines: []string{
-			"Delete this bucket and everything in it?",
-			"  " + clean("s3://"+name),
-			"Deletes the bucket and all object versions. This cannot be undone."}}
-	case bucketDetailDeleteFolder:
-		lines := []string{
-			"Delete " + formatCount(m.folderDeleteCnt) + " current " + pluralNoun(m.folderDeleteCnt, "object") + " under:",
-			"  " + clean("s3://"+bucket+"/"+m.folderDeleteKey),
-			"Previous versions may remain. Deletion cannot be undone here."}
-		if !m.folderDeleteKnown {
-			lines = append(lines, "Public grant status unknown (bucket policy not readable).")
-		}
-		return confirmSpec{tier: confirm.TypeName, title: "Delete folder", action: "Delete folder", want: folderName(m.folderDeleteKey), lines: lines}
-	case bucketDetailDeleteSelection:
-		n := len(m.pendingDelete)
-		if n == 0 {
-			n = len(m.browseSelected)
-		}
-		return confirmSpec{tier: confirm.TypeName, title: "Delete selection", action: "Delete", want: "delete " + plural(n, "item"), lines: []string{
-			clean(m.confirmAction),
-			"In:",
-			"  " + clean("s3://"+bucket+"/"+m.browsePrefix),
-			"Deletes current objects recursively. Previous versions may remain. This cannot be undone."}}
-	case bucketDetailConfirmRemoveUser:
-		user := ""
-		if idx := m.userIndex(); idx >= 0 && idx < len(m.open.users) {
-			user = m.open.users[idx].label()
-		}
-		return confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: []string{
-			"Remove " + user + "'s access to " + clean("s3://"+bucket) + "?",
-			"They can be given access again later."}}
-	}
-	spec := m.pendingConfirm
-	if spec.title == "" {
-		spec = confirmSpec{tier: confirm.TypeYes, title: "Confirm", action: "Apply", lines: []string{clean(m.confirmAction)}}
-	}
-	return spec
+	return m.confirm.render(backdrop, width, height, popupMedium, m.dialogOffset, m.dialogStatus(popupInner(popupMedium, width)))
 }
 
 // folderName is the last segment of a folder key, without its slash.
@@ -1156,7 +1107,7 @@ func (m bucketsModel) viewAccessDialog() string {
 	case m.mode == bucketDetailPickPerm:
 		return m.editPermissionFrame().render(backdrop, width, height)
 	default:
-		return m.confirmSpec().render(m.confirmField, backdrop, width, height, popupSmall, 0, "")
+		return m.confirm.render(backdrop, width, height, popupSmall, 0, "")
 	}
 }
 

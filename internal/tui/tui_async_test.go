@@ -212,8 +212,8 @@ func TestBrowseDeleteUsesOneBulkConfirmationForSelection(t *testing.T) {
 	if updated.mode != bucketDetailDeleteSelection {
 		t.Fatalf("expected one bulk-delete confirmation mode, got %v", updated.mode)
 	}
-	if !strings.Contains(updated.confirmAction, "1 file and 1 folder") {
-		t.Fatalf("expected confirmation to summarize selection, got %q", updated.confirmAction)
+	if !strings.Contains(strings.Join(updated.confirm.spec.lines, "\n"), "1 file and 1 folder") {
+		t.Fatalf("expected confirmation to summarize selection, got %q", updated.confirm.spec.lines)
 	}
 }
 
@@ -238,13 +238,13 @@ func TestBrowseBulkDeleteRunsFilesAndFoldersAfterOneConfirmation(t *testing.T) {
 	m := newBucketsModel(&awsClient.Client{S3: s3Client})
 	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	openListed(&m)
-	m.mode = bucketDetailDeleteSelection
 	setBrowse(&m, []awsClient.BrowseItem{
 		{Name: "folder/", Key: "folder/", IsFolder: true},
 		{Name: "file.txt", Key: "file.txt"},
 	}...)
 	m.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
-	m.confirmField.input.SetValue("delete 2 items")
+	enterMode(&m, bucketDetailDeleteSelection)
+	m.confirm.field.input.SetValue("delete 2 items")
 
 	updated, cmd := m.updateDeleteSelection(key("enter"))
 	if cmd == nil {
@@ -271,22 +271,21 @@ func TestBrowseBulkDeleteRunsFilesAndFoldersAfterOneConfirmation(t *testing.T) {
 
 func TestBulkDeleteProgressUpdatesAndClears(t *testing.T) {
 	m := bucketsModel{
-		items:          []bucketItem{{name: "bucket-a"}},
-		open:           openBucket{bucket: bucketItem{name: "bucket-a"}},
-		mode:           bucketDetail,
-		browseItems:    []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
-		deleteProgress: "Deleting selected items...",
-		bulkDelete:     task{running: true, id: 5},
+		items:       []bucketItem{{name: "bucket-a"}},
+		open:        openBucket{bucket: bucketItem{name: "bucket-a"}},
+		mode:        bucketDetail,
+		browseItems: []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
+		bulkDelete:  bulkDelete{task: task{running: true, id: 5}, progress: "Deleting selected items..."},
 	}
 
 	updated, _ := m.update(selectionDeleteProgressMsg{deleted: 1200})
-	if updated.deleteProgress != "Deleting selected items... 1,200 objects removed" {
-		t.Fatalf("expected live bulk-delete progress, got %q", updated.deleteProgress)
+	if updated.bulkDelete.progress != "Deleting selected items... 1,200 objects removed" {
+		t.Fatalf("expected live bulk-delete progress, got %q", updated.bulkDelete.progress)
 	}
 
 	updated, _ = updated.update(operationDoneMsg{message: "Deleted 1,200 objects", task: 5})
-	if updated.deleteProgress != "" {
-		t.Fatalf("expected completed operation to clear deletion progress, got %q", updated.deleteProgress)
+	if updated.bulkDelete.progress != "" {
+		t.Fatalf("expected completed operation to clear deletion progress, got %q", updated.bulkDelete.progress)
 	}
 }
 
@@ -299,7 +298,7 @@ func TestBulkDeleteCanBeCancelledAndRefreshesAfterFailure(t *testing.T) {
 		mode:           bucketDetail,
 		browseItems:    []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
 		browseSelected: map[string]bool{"file.txt": true},
-		bulkDelete:     task{running: true, cancel: func() { cancelled = true }},
+		bulkDelete:     bulkDelete{task: task{running: true, cancel: func() { cancelled = true }}},
 	}
 
 	updated, cmd := m.updateBrowse(key("esc"))
@@ -321,7 +320,7 @@ func TestAppDoesNotRecordBulkDeleteCancellationAsGlobalError(t *testing.T) {
 		items:       []bucketItem{{name: "bucket-a"}},
 		open:        openBucket{bucket: bucketItem{name: "bucket-a"}},
 		browseItems: []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
-		bulkDelete:  task{running: true, id: 7},
+		bulkDelete:  bulkDelete{task: task{running: true, id: 7}},
 	}
 
 	next, _ := App{screen: screenBucketDetail, buckets: m}.Update(bucketErrorMsg{err: context.Canceled, kind: errDelete, task: 7})
@@ -333,7 +332,7 @@ func TestAppDoesNotRecordBulkDeleteCancellationAsGlobalError(t *testing.T) {
 func TestAppConfirmsBulkDeleteCancellationAndWaitsBeforeQuitting(t *testing.T) {
 	cancelled := false
 	app := App{screen: screenBuckets, buckets: bucketsModel{
-		bulkDelete: task{running: true, cancel: func() { cancelled = true }},
+		bulkDelete: bulkDelete{task: task{running: true, cancel: func() { cancelled = true }}},
 	}}
 
 	next, cmd := app.Update(key("q"))

@@ -99,8 +99,8 @@ func TestStaleFolderCountCannotOpenDeleteInAnotherBucket(t *testing.T) {
 	t.Log("4. Down then Enter opens bucket-b; current browseLoadedMsg finishes B listing")
 
 	step(&app, lateCount)
-	if app.buckets.mode != bucketDetail || app.buckets.currentBucketName() != "bucket-b" || app.buckets.folderDeleteKey != "" {
-		t.Fatalf("obsolete folder count changed current bucket state: mode=%v bucket=%s target=%s", app.buckets.mode, app.buckets.currentBucketName(), app.buckets.folderDeleteKey)
+	if app.buckets.mode != bucketDetail || app.buckets.currentBucketName() != "bucket-b" || app.buckets.bulkDelete.folder.key != "" {
+		t.Fatalf("obsolete folder count changed current bucket state: mode=%v bucket=%s target=%s", app.buckets.mode, app.buckets.currentBucketName(), app.buckets.bulkDelete.folder.key)
 	}
 }
 
@@ -123,8 +123,8 @@ func TestFolderCountResultsAndFailuresIgnoreNewerBrowse(t *testing.T) {
 			m.browsePrefix = "other/"
 			m.loading = true
 			m, _ = m.update(result)
-			if !m.loading || m.mode != bucketDetail || m.errs.last() != nil || m.folderDeleteKey != "" {
-				t.Fatalf("obsolete folder count result changed newer browse: mode=%v loading=%v err=%v target=%s", m.mode, m.loading, m.errs.last(), m.folderDeleteKey)
+			if !m.loading || m.mode != bucketDetail || m.errs.last() != nil || m.bulkDelete.folder.key != "" {
+				t.Fatalf("obsolete folder count result changed newer browse: mode=%v loading=%v err=%v target=%s", m.mode, m.loading, m.errs.last(), m.bulkDelete.folder.key)
 			}
 		})
 	}
@@ -140,10 +140,10 @@ func TestFolderCountKeepsCurrentDeletionWorking(t *testing.T) {
 	m, cmd := m.updateBrowse(key("x"))
 	batch := cmd().(tea.BatchMsg)
 	m, _ = m.update(batch[1]())
-	if m.mode != bucketDetailDeleteFolder || m.folderDeleteKey != "folder/" || m.folderDeleteCnt != 3 {
+	if m.mode != bucketDetailDeleteFolder || m.bulkDelete.folder.key != "folder/" || m.bulkDelete.folder.count != 3 {
 		t.Fatal("current count should open the correct delete review")
 	}
-	m.confirmField.input.SetValue("folder")
+	m.confirm.field.input.SetValue("folder")
 	m, cmd = m.updateDeleteFolder(key("enter"))
 	if cmd == nil || !m.bulkDelete.running {
 		t.Fatal("confirmed current folder should queue deletion")

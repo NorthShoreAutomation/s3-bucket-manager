@@ -105,8 +105,8 @@ func TestBangIsTypedIntoFocusedFields(t *testing.T) {
 	step(&a, key("x"))
 	a.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&a, key("!"))
-	if detailsOpen(a) || a.buckets.confirmField.input.Value() != "!" {
-		t.Fatalf("confirmation: details %v, value %q", detailsOpen(a), a.buckets.confirmField.input.Value())
+	if detailsOpen(a) || a.buckets.confirm.field.input.Value() != "!" {
+		t.Fatalf("confirmation: details %v, value %q", detailsOpen(a), a.buckets.confirm.field.input.Value())
 	}
 	if view := ansi.Strip(a.View()); !strings.Contains(view, "ctrl+o details") {
 		t.Fatalf("dialog does not say ctrl+o:\n%s", view)

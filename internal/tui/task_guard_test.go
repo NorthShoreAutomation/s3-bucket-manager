@@ -34,9 +34,9 @@ func TestReadFailureLeavesRunningTasksAlone(t *testing.T) {
 	t.Run("bulk delete", func(t *testing.T) {
 		m := taskTestModel()
 		ctx, _ := m.bulkDelete.start()
-		m.deleteProgress = "Deleting selected items..."
+		m.bulkDelete.progress = "Deleting selected items..."
 		m, _ = m.update(readFailure(&m))
-		if ctx.Err() != nil || !m.bulkDelete.running || m.deleteProgress == "" {
+		if ctx.Err() != nil || !m.bulkDelete.running || m.bulkDelete.progress == "" {
 			t.Fatalf("read failure ended the bulk delete: running=%v ctx=%v", m.bulkDelete.running, ctx.Err())
 		}
 	})

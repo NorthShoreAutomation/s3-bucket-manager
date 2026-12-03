@@ -19,7 +19,7 @@ func TestBulkDeletePreservesCompletedCountAfterStop(t *testing.T) {
 				app.buckets.width, app.buckets.height = 100, 25
 				setBuckets(&app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 				openListed(&app.buckets)
-				app.buckets.bulkDelete = task{running: true, id: 9, cancel: func() {}}
+				app.buckets.bulkDelete.task = task{running: true, id: 9, cancel: func() {}}
 				app.buckets.loading = true
 				if kind == "folder" {
 					step(&app, folderDeleteProgressMsg{deleted: 1200})
@@ -37,7 +37,7 @@ func TestBulkDeletePreservesCompletedCountAfterStop(t *testing.T) {
 				if step(&app, bucketErrorMsg{err: failureErr, bucket: "bucket-a", task: 9}) == nil {
 					t.Fatal("failure must queue browser refresh")
 				}
-				if app.buckets.bulkDelete.running || !app.buckets.loading || app.buckets.deleteProgress != "" {
+				if app.buckets.bulkDelete.running || !app.buckets.loading || app.buckets.bulkDelete.progress != "" {
 					t.Fatal("expected stopped delete with cleared progress and pending refresh")
 				}
 				if !strings.Contains(app.View(), "1,200 objects removed") {

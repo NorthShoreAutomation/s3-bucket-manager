@@ -94,12 +94,11 @@ func hostilize(a *App) {
 	for i := range b.recent {
 		b.recent[i].Name = hostile(b.recent[i].Name)
 	}
-	b.folderDeleteKey = b.browsePrefix + hostile("old") + "/"
+	b.bulkDelete.folder.key = b.browsePrefix + hostile("old") + "/"
 	b.pendingUser = hostile("pending")
-	b.confirmAction = "Review changes to " + hostileText
 	b.message = hostile("message")
 	b.detailMessage = hostile("detail message")
-	b.deleteProgress = hostile("progress")
+	b.bulkDelete.progress = hostile("progress")
 	b.listNote = hostile("note")
 	b.open.policyNote = hostile("policy note")
 	b.filePanelNote = hostile("file note")
@@ -174,9 +173,10 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 			for tab := 0; tab < 3; tab++ {
 				t.Run(fmt.Sprintf("%dx%d/buckets-%d-%d", size[0], size[1], mode, tab), func(t *testing.T) {
 					a := screenFixture(size[0], size[1])
-					a.buckets.mode = mode
 					goToTab(&a.buckets, tab)
 					hostilize(&a)
+					// Confirmations are built from the hostile names.
+					enterMode(&a.buckets, mode)
 					a.buckets.errs.set(errOpen, hostileError())
 					assertNoHostileRunes(t, a.render())
 				})

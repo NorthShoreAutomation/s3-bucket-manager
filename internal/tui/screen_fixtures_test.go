@@ -25,13 +25,12 @@ func screenFixture(width, height int) App {
 	setBuckets(&a.buckets, []bucketItem{{name: "example-bucket", region: "us-west-2", created: "2026-01-02", statsKnown: true, accessKnown: true}}...)
 	*openItem(&a.buckets) = a.buckets.items[0] // the bucket the detail modes show
 	a.buckets.browsePrefix = "資料/" + strings.Repeat("long-folder/", 3)
-	a.buckets.folderDeleteKey = a.buckets.browsePrefix + "old/"
-	a.buckets.folderDeleteCnt = 50
-	a.buckets.confirmAction = "Review changes to s3://example-bucket/" + a.buckets.browsePrefix
+	a.buckets.bulkDelete.folder.key = a.buckets.browsePrefix + "old/"
+	a.buckets.bulkDelete.folder.count = 50
 	a.buckets.pendingUser = "sample-user"
 	a.buckets.prefixInput.SetValue("new-folder")
 	a.buckets.nameInput.SetValue("new-example-bucket")
-	a.buckets.confirmField.input.SetValue("example-bucket")
+	a.buckets.confirm.field.input.SetValue("example-bucket")
 	a.buckets.detailCursor = 1
 	a.users.detailUser = "sample-user"
 	a.users.detailKnown = true
@@ -129,7 +128,7 @@ func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
 		{bucketsConfirmDeleteNonEmpty, 0, "Enter delete bucket"},
 		{bucketDetail, 0, "d download"}, {bucketDetail, 1, "Enter edit"}, {bucketDetail, 2, "Tab files"},
 		{bucketDetailAddFolder, 0, "Enter create folder"},
-		{bucketDetailConfirm, 0, "Enter apply"}, {bucketDetailDeleteFolder, 0, "Enter delete folder"},
+		{bucketDetailConfirm, 0, "Enter delete"}, {bucketDetailDeleteFolder, 0, "Enter delete folder"},
 		{bucketDetailDeleteSelection, 0, "Enter delete"}, {bucketDetailPickUser, 0, "Enter select"},
 		{bucketDetailPickPerm, 0, "1/2/3 choose"}, {bucketDetailConfirmRemoveUser, 1, "Enter remove access"},
 		{bucketsOpenByName, 0, "Enter open"},
@@ -143,7 +142,7 @@ func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
 		for _, c := range cases {
 			t.Run(fmt.Sprintf("%dx%d/mode-%d/tab-%d", size[0], size[1], c.mode, c.tab), func(t *testing.T) {
 				a := screenFixture(size[0], size[1])
-				a.buckets.mode = c.mode
+				enterMode(&a.buckets, c.mode)
 				goToTab(&a.buckets, c.tab)
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])

@@ -158,14 +158,14 @@ func TestUnreadablePolicyFolderDeleteReachesConfirm(t *testing.T) {
 		t.Fatalf("unreadable policy blocked folder delete: %#v", counted)
 	}
 	step(app, counted)
-	if app.buckets.mode != bucketDetailDeleteFolder || app.buckets.folderDeleteCnt != 2 {
-		t.Fatalf("confirm dialog not shown: mode=%v count=%d", app.buckets.mode, app.buckets.folderDeleteCnt)
+	if app.buckets.mode != bucketDetailDeleteFolder || app.buckets.bulkDelete.folder.count != 2 {
+		t.Fatalf("confirm dialog not shown: mode=%v count=%d", app.buckets.mode, app.buckets.bulkDelete.folder.count)
 	}
 	if view := app.buckets.view(); !strings.Contains(view, "Public grant status unknown") {
 		t.Fatalf("confirm dialog does not say public status is unknown:\n%s", view)
 	}
 
-	app.buckets.confirmField.input.SetValue("folder")
+	app.buckets.confirm.field.input.SetValue("folder")
 	cmd := step(app, key("enter"))
 	done, ok := unstamp(cmd()).(operationDoneMsg)
 	if !ok {
@@ -182,10 +182,10 @@ func TestUnreadablePolicyFolderDeleteReachesConfirm(t *testing.T) {
 func TestUnreadablePolicySelectionDeleteWarnsInsteadOfFailing(t *testing.T) {
 	stub := &unreadablePolicyS3{objects: []string{"folder/a.txt", "folder/b.txt"}}
 	app := unreadablePolicyApp(stub, "bucket-a")
-	app.buckets.mode = bucketDetailDeleteSelection
 	setBrowse(&app.buckets, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}, {Name: "file.txt", Key: "file.txt"}}...)
 	app.buckets.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
-	app.buckets.confirmField.input.SetValue("delete 2 items")
+	enterMode(&app.buckets, bucketDetailDeleteSelection)
+	app.buckets.confirm.field.input.SetValue("delete 2 items")
 
 	cmd := step(app, key("enter"))
 	if cmd == nil {

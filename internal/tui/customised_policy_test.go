@@ -61,10 +61,10 @@ func TestPrivateToggleWithoutGrantSaysNothingChanged(t *testing.T) {
 	m.open.prefixes = []prefixItem{{prefix: "docs/", isPublic: true}} // stale: the grant is already gone
 	m.detailCursor = 1
 	m, _ = m.toggleSelected()
-	if m.confirmFunc == nil {
+	if m.confirm.run == nil {
 		t.Fatal("toggle did not reach its confirmation")
 	}
-	done, ok := m.confirmFunc(context.Background()).(operationDoneMsg)
+	done, ok := m.confirm.run(context.Background()).(operationDoneMsg)
 	if !ok || !strings.Contains(done.message, "nothing changed") || len(done.caps) != 0 {
 		t.Fatalf("message must say nothing changed, got %#v", done)
 	}

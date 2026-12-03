@@ -150,7 +150,7 @@ func (m bucketsModel) textFocused() bool {
 	case bucketsCreate, bucketsOpenByName, bucketDetailAddFolder:
 		return true
 	case bucketsConfirmDeleteNonEmpty, bucketDetailConfirm, bucketDetailDeleteFolder, bucketDetailDeleteSelection, bucketDetailConfirmRemoveUser:
-		return m.confirmSpec().tier != confirm.Review
+		return m.confirm.spec.tier != confirm.Review
 	}
 	return false
 }

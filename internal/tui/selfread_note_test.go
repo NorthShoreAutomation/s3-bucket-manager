@@ -117,7 +117,7 @@ func TestBucketAccessRemovalShowsTheSelfReadNote(t *testing.T) {
 	if a.buckets.mode != bucketDetailConfirmRemoveUser {
 		t.Fatalf("mode %d", a.buckets.mode)
 	}
-	a.buckets.confirmField.input.SetValue("yes")
+	a.buckets.confirm.field.input.SetValue("yes")
 	runApp(&a, step(&a, key("enter")))
 	if a.buckets.mode != bucketDetail || a.buckets.loading {
 		t.Fatalf("removal did not finish: mode %d", a.buckets.mode)
