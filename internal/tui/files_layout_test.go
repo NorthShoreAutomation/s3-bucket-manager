@@ -140,7 +140,7 @@ func TestTheLastRowIsReachableAtSmallHeights(t *testing.T) {
 		for i := range items {
 			items[i] = awsClient.BrowseItem{Name: fmt.Sprintf("file-%02d.txt", i), Key: fmt.Sprintf("clients/acme/file-%02d.txt", i), Size: 1}
 		}
-		a.buckets.browseItems, a.buckets.fullBrowse = items, items
+		setBrowse(&a.buckets, items...)
 		a.buckets.browseCursor = 0
 		for i := 0; i < 29; i++ { // down wraps at the end
 			step(&a, key("j"))

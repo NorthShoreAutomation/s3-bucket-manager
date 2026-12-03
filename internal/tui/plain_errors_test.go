@@ -209,8 +209,7 @@ func deniedApp(t *testing.T) *App {
 	t.Helper()
 	app := NewApp(&awsClient.Client{S3: browseDeniedS3{}, IAM: usersDeniedIAM{}})
 	step(&app, tea.WindowSizeMsg{Width: 100, Height: 30})
-	app.buckets.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
-	app.buckets.fullBuckets = append([]bucketItem(nil), app.buckets.items...)
+	setBuckets(&app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	app.buckets.mode = bucketDetail
 	app.buckets.loading = false
 	app.buckets.bucketUsersLoading = false

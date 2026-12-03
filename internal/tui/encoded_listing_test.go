@@ -30,8 +30,7 @@ func (encodedS3) ListObjectsV2(_ context.Context, in *s3.ListObjectsV2Input, _ .
 func TestEncodedKeyListsAndShowsAsEscape(t *testing.T) {
 	app := NewApp(&awsClient.Client{S3: encodedS3{}})
 	step(&app, tea.WindowSizeMsg{Width: 100, Height: 30})
-	app.buckets.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
-	app.buckets.fullBuckets = append([]bucketItem(nil), app.buckets.items...)
+	setBuckets(&app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	app.buckets.mode = bucketDetail
 	app.buckets.loading = true
 	app.buckets.bucketUsersLoading = false

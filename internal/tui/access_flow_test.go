@@ -218,8 +218,7 @@ func (a *accessApp) typeText(text string) { typeText(&a.app, text) }
 // openBucket puts bucket under the cursor and opens it through Enter.
 func (a *accessApp) openBucket(name string) {
 	a.app.buckets.loading = false
-	a.app.buckets.items = []bucketItem{{name: name, region: "us-west-2"}}
-	a.app.buckets.fullBuckets = append([]bucketItem{}, a.app.buckets.items...)
+	setBuckets(&a.app.buckets, []bucketItem{{name: name, region: "us-west-2"}}...)
 	a.app.buckets.cursor = 0
 	a.feed(a.step(key("enter")))
 }

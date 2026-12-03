@@ -53,7 +53,7 @@ func manyFiles(a *App, n int) {
 		name := fmt.Sprintf("file-%02d.txt", i)
 		a.buckets.browseItems = append(a.buckets.browseItems, awsClient.BrowseItem{Name: name, Key: "clients/acme/" + name, Size: 1})
 	}
-	a.buckets.fullBrowse = append([]awsClient.BrowseItem(nil), a.buckets.browseItems...)
+	setBrowse(&a.buckets, a.buckets.browseItems...)
 	a.buckets.browseCursor, a.buckets.browseOffset = 0, 0
 }
 

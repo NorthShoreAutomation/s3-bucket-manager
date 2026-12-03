@@ -35,7 +35,7 @@ func layoutApp(width, height int) App {
 	b.loading = false
 	b.items = []bucketItem{{name: "demo-media-archive", region: "us-west-2", created: "2026-06-30", accessKnown: true, statsChecked: true,
 		statsErr: awstest.Denied("CloudWatch", "GetMetricStatistics", "cloudwatch:GetMetricStatistics")}}
-	b.fullBuckets = append([]bucketItem(nil), b.items...)
+	setBuckets(b, b.items...)
 	b.mode = bucketDetail
 	b.browsePrefix = "clients/acme/"
 	modified := time.Date(2026, 11, 2, 13, 28, 0, 0, time.Local)
@@ -45,7 +45,7 @@ func layoutApp(width, height int) App {
 		{Name: "ACME quarterly reconciliation export with all regional subsidiaries FINAL (3).xlsx", Key: "clients/acme/ACME quarterly reconciliation export with all regional subsidiaries FINAL (3).xlsx", Size: 4812, LastModified: modified.Add(-48 * time.Hour)},
 		{Name: "notes.txt", Key: "clients/acme/notes.txt", Size: 912, LastModified: modified.Add(-72 * time.Hour)},
 	}
-	b.fullBrowse = append([]awsClient.BrowseItem(nil), b.browseItems...)
+	setBrowse(b, b.browseItems...)
 	b.browseCursor = 1
 	b.prefixes = []prefixItem{{prefix: "clients/"}, {prefix: "public/"}}
 	b.policyNote = policyUnreadableNote(awstest.Denied("S3", "GetBucketPolicy", "s3:GetBucketPolicy"))
@@ -70,7 +70,7 @@ var layoutScenes = []layoutScene{
 		a.buckets.browseItems = []awsClient.BrowseItem{{Name: "clients/", Key: "clients/", IsFolder: true}, {Name: "public/", Key: "public/", IsFolder: true}}
 		a.buckets.browseCursor = 0
 	}},
-	{"empty-folder", func(a *App) { a.buckets.browseItems, a.buckets.fullBrowse = nil, nil; a.buckets.browseCursor = 0 }},
+	{"empty-folder", func(a *App) { setBrowse(&a.buckets); a.buckets.browseCursor = 0 }},
 	{"files-list-denied", func(a *App) {
 		a.buckets.browseItems = nil
 		a.buckets.setError("browse", awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"))
@@ -183,7 +183,7 @@ var layoutScenes = []layoutScene{
 	{"buckets-denied", func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
-		a.buckets.items, a.buckets.fullBuckets = nil, nil
+		setBuckets(&a.buckets)
 		a.buckets.clearError(bucketErrorKinds...)
 		a.buckets.listDenied = true
 		a.buckets.listDeniedErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
@@ -193,7 +193,7 @@ var layoutScenes = []layoutScene{
 		// Denied, the s3m policy names no bucket, nothing opened before.
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
-		a.buckets.items, a.buckets.fullBuckets = nil, nil
+		setBuckets(&a.buckets)
 		a.buckets.clearError(bucketErrorKinds...)
 		a.buckets.listDenied = true
 		a.buckets.ownBuckets, a.buckets.recent = nil, nil
@@ -212,7 +212,7 @@ var layoutScenes = []layoutScene{
 	{"open-by-name", func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
-		a.buckets.items, a.buckets.fullBuckets = nil, nil
+		setBuckets(&a.buckets)
 		a.buckets.clearError(bucketErrorKinds...)
 		a.buckets.listDenied = true
 		a.buckets.refreshFallbackList()
@@ -283,7 +283,7 @@ func setupBucketsList(a *App) {
 	a.screen = screenBuckets
 	a.buckets.mode = bucketsList
 	a.buckets.items = append(a.buckets.items, bucketItem{name: "app-render-farm-scratch", region: "us-east-1", created: "2025-02-11"}, bucketItem{name: "app-logs", region: "us-west-2"})
-	a.buckets.fullBuckets = append([]bucketItem(nil), a.buckets.items...)
+	setBuckets(&a.buckets, a.buckets.items...)
 	a.buckets.clearError(bucketErrorKinds...)
 }
 

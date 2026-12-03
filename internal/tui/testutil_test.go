@@ -13,6 +13,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
+
+	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
 
 // namedKeys are the key names key turns into real key types.
@@ -141,4 +143,18 @@ func TestIsTickMatchesOnlySelfRearmingMessages(t *testing.T) {
 			t.Errorf("%T is treated as a tick", msg)
 		}
 	}
+}
+
+// setBuckets makes items the bucket list, filtered and unfiltered alike.
+// Tests use it so a change to how the model keeps its lists is one edit.
+func setBuckets(m *bucketsModel, items ...bucketItem) {
+	m.items = items
+	m.fullBuckets = append([]bucketItem(nil), items...)
+}
+
+// setBrowse makes items the open folder's listing, filtered and
+// unfiltered alike.
+func setBrowse(m *bucketsModel, items ...awsClient.BrowseItem) {
+	m.browseItems = items
+	m.fullBrowse = append([]awsClient.BrowseItem(nil), items...)
 }

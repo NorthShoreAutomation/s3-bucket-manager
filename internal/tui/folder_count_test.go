@@ -49,8 +49,7 @@ func (s *folderCountReviewS3) DeleteObjects(_ context.Context, _ *s3.DeleteObjec
 func TestStaleFolderCountCannotOpenDeleteInAnotherBucket(t *testing.T) {
 	stub := &folderCountReviewS3{t: t}
 	app := NewApp(&awsClient.Client{S3: stub})
-	app.buckets.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}, {name: "bucket-b", region: "us-west-2"}}
-	app.buckets.fullBuckets = append([]bucketItem(nil), app.buckets.items...)
+	setBuckets(&app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}, {name: "bucket-b", region: "us-west-2"}}...)
 	app.buckets.mode = bucketDetail
 	app.buckets.loading = false
 	app.buckets.width = 100

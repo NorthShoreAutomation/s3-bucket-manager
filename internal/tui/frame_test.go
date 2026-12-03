@@ -208,7 +208,7 @@ func TestOpenBucketByName(t *testing.T) {
 	a := layoutApp(100, 30)
 	a.screen = screenBuckets
 	a.buckets.mode = bucketsList
-	a.buckets.items, a.buckets.fullBuckets = nil, nil
+	setBuckets(&a.buckets)
 	a.buckets.clearError(bucketErrorKinds...)
 	step(&a, key("o"))
 	if a.buckets.mode != bucketsOpenByName {

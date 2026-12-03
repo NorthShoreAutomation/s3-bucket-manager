@@ -68,14 +68,14 @@ func hostilize(a *App) {
 		b.items[i].region = hostile("region")
 		b.items[i].access = hostile("level")
 	}
-	b.fullBuckets = append([]bucketItem(nil), b.items...)
+	setBuckets(b, b.items...)
 	b.browsePrefix = hostile("folder") + "/" + hostile("sub") + "/"
 	for i := range b.browseItems {
 		name := hostile(b.browseItems[i].Name)
 		b.browseItems[i].Name = name
 		b.browseItems[i].Key = b.browsePrefix + name
 	}
-	b.fullBrowse = append([]aws.BrowseItem(nil), b.browseItems...)
+	setBrowse(b, b.browseItems...)
 	for i := range b.prefixes {
 		b.prefixes[i].prefix = hostile(b.prefixes[i].prefix) + "/"
 	}

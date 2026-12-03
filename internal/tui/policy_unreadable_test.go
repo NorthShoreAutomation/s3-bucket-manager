@@ -80,7 +80,7 @@ func unreadablePolicyApp(stub *unreadablePolicyS3, buckets ...string) *App {
 	for _, b := range buckets {
 		app.buckets.items = append(app.buckets.items, bucketItem{name: b, region: "us-west-2"})
 	}
-	app.buckets.fullBuckets = append([]bucketItem(nil), app.buckets.items...)
+	setBuckets(&app.buckets, app.buckets.items...)
 	app.buckets.mode = bucketDetail
 	app.buckets.loading = false
 	app.buckets.width = 100

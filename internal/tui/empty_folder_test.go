@@ -11,7 +11,7 @@ import (
 
 func TestEmptyFolderShowsOnlyTheMessageAndFolderActions(t *testing.T) {
 	a := layoutApp(100, 30)
-	a.buckets.browseItems, a.buckets.fullBrowse = nil, nil
+	setBrowse(&a.buckets)
 	a.buckets.browseCursor = 0
 	view := ansi.Strip(a.View())
 	if !strings.Contains(view, "This folder is empty") || strings.Contains(view, "NAME") {
@@ -32,7 +32,7 @@ func TestEmptyFolderShowsOnlyTheMessageAndFolderActions(t *testing.T) {
 
 func TestInfoPanelDescribesTheFolderWhenNothingIsFocused(t *testing.T) {
 	a := layoutApp(140, 30)
-	a.buckets.browseItems, a.buckets.fullBrowse = nil, nil
+	setBrowse(&a.buckets)
 	a.access.Record("demo-media-archive", "clients/acme/", capListFiles, stateAllowed, sourceProbe, "")
 	view := ansi.Strip(a.View())
 	for _, want := range []string{"acme/", "0 items", "YOUR ACCESS", "List files"} {
