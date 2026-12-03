@@ -310,3 +310,32 @@ func TestLineScrubsIdentifiersAcrossWrapBoundaries(t *testing.T) {
 		}
 	}
 }
+
+// Context wrapped around a sentinel's error survives; only the node that
+// carries the sentinel gets the sentinel's wording.
+func TestLineKeepsWrapperTextAroundSentinels(t *testing.T) {
+	denied := &smithy.GenericAPIError{Code: "AccessDenied", Message: "denied"}
+	cases := map[string]error{
+		"iam":    fmt.Errorf("refresh stopped after 2 updated: %w", fmt.Errorf("%w: %w", aws.ErrIAMAccessDenied, denied)),
+		"policy": fmt.Errorf("refresh stopped after 2 updated: %w", fmt.Errorf("could not read bucket policy for %q: %w: %w", "example-bucket", aws.ErrPolicyUnreadable, denied)),
+		"dest":   fmt.Errorf("refresh stopped after 2 updated: %w", fmt.Errorf("cannot check destination %q: %w: %w", "k", aws.ErrDestinationUnverifiable, denied)),
+	}
+	want := map[string]string{
+		"iam":    aws.ErrIAMAccessDenied.Error(),
+		"policy": "Bucket policy not readable",
+		"dest":   "Can't check the destination",
+	}
+	for name, err := range cases {
+		got := Line(err, "retry")
+		if !strings.HasPrefix(got, "refresh stopped after 2 updated: ") || !strings.Contains(got, want[name]) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+func TestLineKeepsWrapperTextAroundABareSentinel(t *testing.T) {
+	got := Line(fmt.Errorf("listing users for alice: %w", aws.ErrIAMAccessDenied), "retry")
+	if got != "listing users for alice: "+aws.ErrIAMAccessDenied.Error() {
+		t.Fatalf("%q", got)
+	}
+}

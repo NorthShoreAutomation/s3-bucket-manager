@@ -43,12 +43,12 @@ func line(err error, retry string) string {
 		}
 		return strings.Join(lines, "; ")
 	}
-	switch {
-	case errors.Is(err, aws.ErrIAMAccessDenied):
+	switch carriedSentinel(err) {
+	case aws.ErrIAMAccessDenied:
 		return aws.ErrIAMAccessDenied.Error()
-	case errors.Is(err, aws.ErrPolicyUnreadable):
+	case aws.ErrPolicyUnreadable:
 		return PolicyUnreadable(err) + "."
-	case errors.Is(err, aws.ErrDestinationUnverifiable):
+	case aws.ErrDestinationUnverifiable:
 		return "Can't check the destination: " + Message(err, retry)
 	}
 	if text, ok := typed(err, retry); ok {
@@ -64,6 +64,26 @@ func line(err error, retry string) string {
 		return Message(err, retry)
 	}
 	return scrub(err.Error())
+}
+
+var sentinels = []error{aws.ErrIAMAccessDenied, aws.ErrPolicyUnreadable, aws.ErrDestinationUnverifiable}
+
+// carriedSentinel returns the sentinel err is, or pairs with its cause (as
+// in fmt.Errorf("…: %w: %w", sentinel, cause)), or nil. It does not search
+// the whole chain, so context wrapped further out is kept by peel.
+func carriedSentinel(err error) error {
+	parts := []error{err}
+	if multi, ok := err.(interface{ Unwrap() []error }); ok {
+		parts = append(parts, multi.Unwrap()...)
+	}
+	for _, part := range parts {
+		for _, s := range sentinels {
+			if part == s {
+				return s
+			}
+		}
+	}
+	return nil
 }
 
 // typed words s3m's own error types. It looks at err itself, not its chain,
