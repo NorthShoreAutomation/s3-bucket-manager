@@ -2,8 +2,10 @@ package tui
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -220,6 +222,22 @@ func TestDownloadPathFieldFollowsTheCursor(t *testing.T) {
 // Narrowing the terminal with the cursor inside the field's view refits
 // the field: the To row is never cut and the cursor's text stays in view.
 // Review: #111-7.
+// A local failure in the transfer review is shown whole, wrapped in the
+// panel: the cause at the end of a long path is never cut off.
+// Review: 4785341704.
+func TestTransferReviewShowsALongLocalErrorWhole(t *testing.T) {
+	a := layoutApp(80, 24)
+	step(&a, key("d"))
+	long := "/home/alice/exports/clients/example/quarterly/2026/final/reports/report.pdf"
+	a.buckets.transferReview.err = &os.PathError{Op: "write", Path: long, Err: syscall.ENOSPC}
+	view := ansi.Strip(a.View())
+	for _, want := range []string{"Error: write", "device"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("review is missing %q:\n%s", want, view)
+		}
+	}
+}
+
 func TestDownloadPathFieldRefitsOnResize(t *testing.T) {
 	// Fits the field at 80 columns, not at 60.
 	long := "/home/alice/exports/clients/acme/report-HERE.pdf"
