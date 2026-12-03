@@ -79,24 +79,26 @@ func editUsersDraft(m *usersModel, edit func(d *usersDraft)) {
 func pickerCursor(m usersModel) int { return m.picker.cursor }
 
 // pickerBuckets is the buckets the bucket picker offers.
-func pickerBuckets(m usersModel) []bucketItem { return m.availableBuckets }
+func pickerBuckets(m usersModel) []bucketItem { return m.picker.items }
 
 // pickerLoading reports whether the bucket picker is loading.
-func pickerLoading(m usersModel) bool { return m.loading }
+func pickerLoading(m usersModel) bool { return m.picker.loading }
 
 // pickerRequest is the bucket picker's newest request.
-func pickerRequest(m usersModel) uint64 { return uint64(m.pickerLoad) }
+func pickerRequest(m usersModel) uint64 { return uint64(m.picker.load) }
 
 // setPickerBuckets shows buckets in the bucket picker, loaded.
 func setPickerBuckets(m *usersModel, buckets ...bucketItem) {
-	m.loading = false
-	m.availableBuckets = buckets
+	m.picker.loading = false
+	m.picker.items = buckets
 }
 
-// setPickerRequest makes id the bucket picker's newest request, loading.
+// setPickerRequest makes id the bucket picker's newest request, for the
+// open user's buckets, loading.
 func setPickerRequest(m *usersModel, id uint64) {
-	m.pickerLoad = latest(id)
-	m.loading = true
+	m.picker.load = latest(id)
+	m.picker.user = m.detailUser
+	m.picker.loading = true
 }
 
 // fillUsersDialog gives the dialog open over the users screens sample

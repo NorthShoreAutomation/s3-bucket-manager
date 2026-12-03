@@ -154,17 +154,16 @@ type usersModel struct {
 	detailLoading    bool
 	detailKnown      bool
 	// detailMessage is the access and keys status line when it shows no error.
-	detailMessage                      string
-	availableBuckets                   []bucketItem
-	picker                             listState
-	pendingBucket                      string
-	pendingPermission                  model.PermissionLevel
-	pendingAccess                      []model.BucketAccess
-	pendingAction                      accessAction
-	pendingOld                         model.PermissionLevel
-	filter, pickerFilter, detailFilter userFilter
+	detailMessage        string
+	picker               bucketPicker
+	pendingBucket        string
+	pendingPermission    model.PermissionLevel
+	pendingAccess        []model.BucketAccess
+	pendingAction        accessAction
+	pendingOld           model.PermissionLevel
+	filter, detailFilter userFilter
 	// The latest read of each list; older results are dropped.
-	listLoad, accessLoad, pickerLoad latest
+	listLoad, accessLoad latest
 	// mutation is the change on its way; Esc or Ctrl+C asks to cancel it.
 	mutation      task
 	partialCreate bool
@@ -253,7 +252,7 @@ func (m usersModel) screenID() screenID {
 }
 
 func (m usersModel) ownsInput() bool {
-	return m.popup != nil || m.errView != nil || m.mutation.running || m.filter.active || m.pickerFilter.active || m.detailFilter.active || (m.mode != usersList && m.mode != usersDetail)
+	return m.popup != nil || m.errView != nil || m.mutation.running || m.filter.active || m.picker.filter.active || m.detailFilter.active || (m.mode != usersList && m.mode != usersDetail)
 }
 
 // messageErr is the failure on the users list line, or nil.
@@ -326,7 +325,7 @@ func (m usersModel) visibleError() error {
 // focus and takes "!" as a character.
 func (m usersModel) detailsKey() string {
 	switch {
-	case m.filter.active, m.pickerFilter.active, m.detailFilter.active:
+	case m.filter.active, m.picker.filter.active, m.detailFilter.active:
 		return "ctrl+o"
 	case m.popup != nil && m.popup.typing(m):
 		return "ctrl+o"
@@ -359,20 +358,6 @@ func (m usersModel) loadAccess() (usersModel, tea.Cmd) {
 	return m, func() tea.Msg {
 		access, err := client.GetUserBucketAccess(context.Background(), username)
 		return usersResultMsg{id: id, kind: resultAccess, username: username, access: access, err: err}
-	}
-}
-func (m usersModel) loadBucketPicker() (usersModel, tea.Cmd) {
-	m.loading = true
-	m.picker = listState{}
-	m.pickerFilter = userFilter{}
-	id, username, client := m.pickerLoad.next(), m.detailUser, m.client
-	return m, func() tea.Msg {
-		buckets, err := client.ListBuckets(context.Background())
-		items := make([]bucketItem, len(buckets))
-		for i, b := range buckets {
-			items[i] = bucketItem{name: b.Name, region: b.Region}
-		}
-		return usersResultMsg{id: id, kind: resultBuckets, username: username, buckets: items, err: err}
 	}
 }
 
@@ -526,27 +511,19 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			if assign {
 				m.mode = usersDetailPickBucket
 				m.pendingAction = accessAdd
-				return m.loadBucketPicker()
+				return m, m.picker.start(m, m.detailUser)
 			}
 		}
 	case resultBuckets:
-		if !m.pickerLoad.current(r.id) || (m.mode != usersCreateBuckets && m.mode != usersDetailPickBucket) || r.username != m.detailUser {
+		if !m.picker.accepts(r) || (m.mode != usersCreateBuckets && m.mode != usersDetailPickBucket) {
 			return m, nil
 		}
-		m.loading = false
 		m.errs.set(errUserPicker, r.err)
-		if r.err != nil {
-			m.availableBuckets = nil
-		} else {
-			m.setAvailableBuckets(r.buckets)
+		if m.mode == usersCreateBuckets {
 			// Back in the wizard, the bucket chosen before stays chosen.
-			if m.mode == usersCreateBuckets && m.pendingBucket != "" {
-				for i, idx := range m.bucketIndices() {
-					if m.availableBuckets[idx].name == m.pendingBucket {
-						m.picker.cursor = i
-					}
-				}
-			}
+			m.picker.apply(r, nil, m.pendingBucket)
+		} else {
+			m.picker.apply(r, m.detailAccess, "")
 		}
 	case resultPermission:
 		if !m.mutation.current(r.id) || r.username != m.detailUser {
@@ -676,33 +653,10 @@ func (m *usersModel) replaceUsers(items []userItem) {
 		}
 	}
 }
-func (m *usersModel) setAvailableBuckets(items []bucketItem) {
-	m.availableBuckets = nil
-	assigned := map[string]bool{}
-	if m.mode == usersDetailPickBucket {
-		for _, a := range m.detailAccess {
-			assigned[a.Bucket] = true
-		}
-	}
-	for _, b := range items {
-		if !assigned[b.name] {
-			m.availableBuckets = append(m.availableBuckets, b)
-		}
-	}
-}
 func (m usersModel) userIndices() []int {
 	var out []int
 	for i, u := range m.items {
 		if m.filter.matches(u.name) {
-			out = append(out, i)
-		}
-	}
-	return out
-}
-func (m usersModel) bucketIndices() []int {
-	var out []int
-	for i, b := range m.availableBuckets {
-		if m.pickerFilter.matches(b.name) {
 			out = append(out, i)
 		}
 	}
@@ -799,7 +753,7 @@ func (m usersModel) updateCreateName(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			return m, nil
 		}
 		m.mode = usersCreateBuckets
-		return m.loadBucketPicker()
+		return m, m.picker.start(m, m.detailUser)
 	default:
 		var cmd tea.Cmd
 		m.nameInput, cmd = m.nameInput.Update(msg)
@@ -807,16 +761,14 @@ func (m usersModel) updateCreateName(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	}
 }
 func (m usersModel) updateCreateBuckets(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	if m.pickerFilter.key(msg) {
-		m.picker = listState{}
+	who, err := m.pickerFor(true)
+	if m.picker.key(msg, m.pickerRows(m.picker, who, err)) {
 		return m, nil
 	}
-	indices := m.bucketIndices()
-	m.picker.move(msg.String(), len(indices), m.pickerRows())
 	switch msg.String() {
 	case "enter":
-		if !m.loading && len(indices) > 0 {
-			m.pendingBucket = m.availableBuckets[indices[m.picker.cursor]].name
+		if b, ok := m.picker.selected(); ok && !m.picker.loading {
+			m.pendingBucket = b.name
 			m.mode = usersCreatePerm
 		}
 	case "esc":
@@ -824,7 +776,7 @@ func (m usersModel) updateCreateBuckets(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		m.nameInput.Focus()
 		return m, textinput.Blink
 	case "r":
-		return m.loadBucketPicker()
+		return m, m.picker.start(m, m.detailUser)
 	}
 	return m, nil
 }
@@ -961,7 +913,7 @@ func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		if !m.detailLoading && (m.detailKnown || m.detailAccess != nil) {
 			m.mode = usersDetailPickBucket
 			m.pendingAction = accessAdd
-			return m.loadBucketPicker()
+			return m, m.picker.start(m, m.detailUser)
 		}
 	case "x":
 		if !m.detailLoading && len(indices) > 0 {
@@ -994,16 +946,14 @@ func copyAccessWithout(access []model.BucketAccess, bucket string) []model.Bucke
 	return out
 }
 func (m usersModel) updateDetailPickBucket(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	if m.pickerFilter.key(msg) {
-		m.picker = listState{}
+	who, err := m.pickerFor(false)
+	if m.picker.key(msg, m.pickerRows(m.picker, who, err)) {
 		return m, nil
 	}
-	indices := m.bucketIndices()
-	m.picker.move(msg.String(), len(indices), m.pickerRows())
 	switch msg.String() {
 	case "enter":
-		if !m.loading && len(indices) > 0 {
-			m.pendingBucket = m.availableBuckets[indices[m.picker.cursor]].name
+		if b, ok := m.picker.selected(); ok && !m.picker.loading {
+			m.pendingBucket = b.name
 			m.pendingOld = ""
 			m.pendingAction = accessAdd
 			m.mode = usersDetailPickPerm
@@ -1011,7 +961,7 @@ func (m usersModel) updateDetailPickBucket(msg tea.KeyMsg) (usersModel, tea.Cmd)
 	case "esc":
 		m.mode = usersDetail
 	case "r":
-		return m.loadBucketPicker()
+		return m, m.picker.start(m, m.detailUser)
 	}
 	return m, nil
 }
@@ -1500,8 +1450,9 @@ func (m usersModel) newUserFrame() popupFrame {
 	case usersCreateBuckets:
 		f.step = 2
 		f.offset = 0
-		f.lines = m.bucketPickerLines(true)
-		f.hints = m.pickerHints()
+		who, err := m.pickerFor(true)
+		f.lines = m.pickerLines(m.picker, who, err)
+		f.hints = m.pickerHints(m.picker)
 	case usersCreatePerm:
 		f.step = 3
 		f.lines = permissionPicker(strings.TrimSpace(m.nameInput.Value()), m.pendingBucket, "", m.pendingPermission, inner)
@@ -1532,67 +1483,13 @@ func (m usersModel) viewPickBucket() string {
 	return m.addAccessFrame().render(base.viewDetail(), width, height)
 }
 
-// pickerHead is the lines above the bucket list in a bucket picker popup:
-// who it is for, any error, and the filter.
-func (m usersModel) pickerHead(create bool, inner int) []string {
-	who := "For " + clean(m.detailUser)
+// pickerFor is whom the bucket picker is for, and the error shown above
+// it: the New user wizard's, or Add bucket access's.
+func (m usersModel) pickerFor(create bool) (string, error) {
 	if create {
-		who = "Choose a bucket for " + clean(strings.TrimSpace(m.nameInput.Value()))
+		return "Choose a bucket for " + clean(strings.TrimSpace(m.nameInput.Value())), m.listErr()
 	}
-	head := []string{dimStyle.Render(middleTruncate(who, inner))}
-	if create {
-		head = append(head, errorLines(m.listErr(), "", inner, m.detailsKey())...)
-	}
-	head = append(head, errorLines(m.errs.get(errUserPicker), "", inner, m.detailsKey())...)
-	return append(head, m.pickerFilter.view(len(m.bucketIndices()), len(m.availableBuckets)))
-}
-
-// pickerRows is how many buckets show in a bucket picker popup.
-func (m usersModel) pickerRows() int {
-	width, height := m.size()
-	create := m.mode == usersCreateBuckets
-	return max(1, bodyRows(popupMedium, width, height, false)-len(m.pickerHead(create, popupInner(popupMedium, width)))-1)
-}
-
-// bucketPickerLines is a bucket picker's body: the head, then the buckets
-// around the cursor and where the list is.
-func (m usersModel) bucketPickerLines(create bool) []string {
-	width, _ := m.size()
-	inner := popupInner(popupMedium, width)
-	lines := m.pickerHead(create, inner)
-	if m.loading || m.detailLoading {
-		return append(lines, "Loading buckets...")
-	}
-	indices := m.bucketIndices()
-	switch {
-	case len(indices) == 0 && m.errs.get(errUserPicker) != nil && len(m.availableBuckets) == 0:
-		return append(lines, viewBucketsUnavailable(m.errs.get(errUserPicker)))
-	case len(indices) == 0:
-		return append(lines, "No matching buckets. Clear the filter or create a bucket.")
-	}
-	nameWidth := max(10, inner-2-2-14)
-	start, end := m.picker.window(len(indices), m.pickerRows())
-	for row := start; row < end; row++ {
-		b := m.availableBuckets[indices[row]]
-		line := pad(middleTruncate(b.label(), nameWidth), nameWidth) + "  " + clean(b.region)
-		if row == m.picker.cursor {
-			lines = append(lines, cursorRow(line, inner))
-			continue
-		}
-		lines = append(lines, "  "+line)
-	}
-	return append(lines, dimStyle.Render(fmt.Sprintf("Showing %d-%d of %d", start+1, end, len(indices))))
-}
-
-// pickerHints are a bucket picker's keys.
-func (m usersModel) pickerHints() []keyHint {
-	if hints := filterHints(m.pickerFilter.active); hints != nil {
-		return hints
-	}
-	if m.loading || m.detailLoading {
-		return []keyHint{{"r", "retry"}, {"Esc", "back"}}
-	}
-	return []keyHint{{"Enter", "select"}, {"/", "filter"}, {"r", "refresh"}, {"Esc", "back"}}
+	return "For " + clean(m.detailUser), nil
 }
 
 // addAccessFrame is Add bucket access: step 1 picks a bucket from a
@@ -1606,8 +1503,9 @@ func (m usersModel) addAccessFrame() popupFrame {
 		f.hints = permissionHints
 		return f
 	}
-	f.lines = m.bucketPickerLines(false)
-	f.hints = m.pickerHints()
+	who, err := m.pickerFor(false)
+	f.lines = m.pickerLines(m.picker, who, err)
+	f.hints = m.pickerHints(m.picker)
 	return f
 }
 
