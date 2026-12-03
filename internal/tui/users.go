@@ -1387,8 +1387,9 @@ func (m usersModel) listChrome(width int) panel {
 	p := panel{tabs: []string{"Managed users"}, keepLast: true, status: m.messageStatus()}
 	if len(m.items) > 0 || m.messageErr() == nil {
 		// A refresh's notes go in its denial notice, else in a note box.
-		p.notice = pinned(denialNotice(m.listErr(), clean(m.note), innerWidth(width), m.detailsKey()), m.note, innerWidth(width))
+		p.notice = denialNotice(m.listErr(), clean(m.note), innerWidth(width), m.detailsKey())
 	}
+	p.note = noteBox(m.note, innerWidth(width))
 	return p
 }
 
@@ -1470,8 +1471,8 @@ func (m usersModel) keyRows() int {
 // detailChrome is a user's bucket access or keys panel without its body:
 // its title, status and pinned notice.
 func (m usersModel) detailChrome(title string, width int) panel {
-	notice := pinned(denialNotice(m.detailErr(), "", innerWidth(width), m.detailsKey()), m.detailNote, innerWidth(width))
-	return panel{tabs: []string{title + " · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: notice}
+	return panel{tabs: []string{title + " · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(),
+		notice: denialNotice(m.detailErr(), "", innerWidth(width), m.detailsKey()), note: noteBox(m.detailNote, innerWidth(width))}
 }
 
 // accessHead is the lines above a user's bucket access table: the

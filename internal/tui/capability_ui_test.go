@@ -264,10 +264,16 @@ func TestSelectionHintsFollowDeletePermission(t *testing.T) {
 // runRefresh types REFRESH on the users list and delivers the result.
 func runRefresh(t *testing.T, fake *fakeIAM) usersModel {
 	t.Helper()
+	return runRefreshAt(t, fake, 160, 30)
+}
+
+// runRefreshAt is runRefresh on a width x height screen.
+func runRefreshAt(t *testing.T, fake *fakeIAM, width, height int) usersModel {
+	t.Helper()
 	m := newUsersModel(&awsClient.Client{IAM: fake})
 	m.loading = false
 	m.items = []userItem{{name: "alice"}, {name: "bob"}}
-	m.width, m.height = 160, 30
+	m.width, m.height = width, height
 	m, _ = m.update(key("R"))
 	m.confirmField.input.SetValue("REFRESH")
 	m, cmd := m.update(key("enter"))
@@ -306,11 +312,22 @@ func TestRefreshNamesUsersWithoutSelfRead(t *testing.T) {
 		return nil
 	}}
 	m := runRefresh(t, fake)
-	if m.message != "Refreshed s3m policies for 2 managed users." {
-		t.Fatalf("message = %q", m.message)
+	// The status line and the note box both show: the note is boxed under
+	// the list, whole, since a status line would cut it.
+	view := m.view()
+	assertOnScreen(t, view, "Refreshed s3m policies for 2 managed users.")
+	assertNoteShown(t, view, `"alice"`)
+}
+
+// assertOnScreen checks that the rendered view holds want on one line.
+func assertOnScreen(t *testing.T, view, want string) {
+	t.Helper()
+	for _, line := range strings.Split(ansi.Strip(view), "\n") {
+		if strings.Contains(line, want) {
+			return
+		}
 	}
-	// The note is boxed under the list, whole: a status line would cut it.
-	assertNoteShown(t, m.view(), `"alice"`)
+	t.Fatalf("%q is not on screen:\n%s", want, ansi.Strip(view))
 }
 
 // assertNoteShown checks that view holds the self-read note in full,

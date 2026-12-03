@@ -1122,8 +1122,8 @@ func policyAction(note string) string {
 
 func (m bucketsModel) accessPanel(width int) panel {
 	inner := innerWidth(width)
-	notice := pinned(denialNotice(m.noticeErr(), "", innerWidth(width), m.detailsKey()), m.accessNote, innerWidth(width))
-	p := panel{tabs: detailTabs, active: 1, hints: m.accessHints(), keepLast: true, status: m.statusText(), notice: notice}
+	p := panel{tabs: detailTabs, active: 1, hints: m.accessHints(), keepLast: true, status: m.statusText(),
+		notice: denialNotice(m.noticeErr(), "", innerWidth(width), m.detailsKey()), note: noteBox(m.accessNote, innerWidth(width))}
 	lines, cursorLine := m.accessLines(inner)
 	head := m.locationHead(m.currentBucketName(), "", inner)
 	_, height := m.size()

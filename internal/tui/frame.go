@@ -34,7 +34,10 @@ type panel struct {
 	// notice is a permission notice (noticeLines at the inner width) pinned
 	// above the bottom border in place of status.
 	notice []string
-	hints  []keyHint
+	// note is a boxed note (noteBox) pinned above the status line; unlike
+	// a notice it does not replace the status. A notice, when set, wins.
+	note  []string
+	hints []keyHint
 	// keepLast keeps the last hint when hints are dropped to fit.
 	keepLast bool
 	// tone colours the border and title; popups use it, panels keep the
@@ -80,6 +83,7 @@ func (p panel) render(width, height int) string {
 	out := make([]string, 0, height)
 	out = append(out, p.topBorder(width))
 	notice := p.pinnedNotice(rows)
+	note := p.pinnedNote(rows)
 	bodyRows := p.bodyRows(height)
 	for i := 0; i < bodyRows; i++ {
 		line := ""
@@ -92,8 +96,13 @@ func (p panel) render(width, height int) string {
 		for _, line := range notice {
 			out = append(out, p.row(line, inner))
 		}
-	} else if bodyRows < rows {
-		out = append(out, p.row(p.status, inner))
+	} else {
+		for _, line := range note {
+			out = append(out, p.row(line, inner))
+		}
+		if bodyRows+len(note) < rows {
+			out = append(out, p.row(p.status, inner))
+		}
 	}
 	out = append(out, p.bottomBorder(width))
 	return strings.Join(out, "\n")
@@ -108,18 +117,36 @@ func (p panel) pinnedNotice(rows int) []string {
 	return p.notice
 }
 
+// pinnedNote is the note when no notice shows and it fits in rows with a
+// body line and the status line to spare; a panel too small shows none.
+func (p panel) pinnedNote(rows int) []string {
+	if len(p.pinnedNotice(rows)) > 0 {
+		return nil
+	}
+	spare := 1
+	if p.status != "" {
+		spare++
+	}
+	if len(p.note) > rows-spare {
+		return nil
+	}
+	return p.note
+}
+
 // bodyRows is how many body lines the panel shows at height: the rows
-// between the borders, less the pinned notice or the status line. Lists
-// size their window with it, so the cursor row never sits under a notice.
+// between the borders, less the pinned notice, or the pinned note and the
+// status line. Lists size their window with it, so the cursor row never
+// sits under a notice.
 func (p panel) bodyRows(height int) int {
 	rows := max(2, height) - 2
-	switch notice := p.pinnedNotice(rows); {
-	case len(notice) > 0:
+	if notice := p.pinnedNotice(rows); len(notice) > 0 {
 		return rows - len(notice)
-	case p.status != "" && rows > 0:
-		return rows - 1
 	}
-	return rows
+	used := len(p.pinnedNote(rows))
+	if p.status != "" && rows > 0 {
+		used++
+	}
+	return rows - used
 }
 
 // box draws the panel width columns wide and as tall as its body, for a

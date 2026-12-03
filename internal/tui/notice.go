@@ -22,14 +22,6 @@ func noteBox(note string, width int) []string {
 	return p.box(width)
 }
 
-// pinned is the denial notice when there is one, else the note box.
-func pinned(denial []string, note string, width int) []string {
-	if denial != nil {
-		return denial
-	}
-	return noteBox(note, width)
-}
-
 // selfReadNote is the note for writes that left out self-read for names
 // (one user's write passes just that user), or "".
 func selfReadNote(names ...string) string {
