@@ -400,8 +400,8 @@ func TestRun_sanitizesContentDispositionFilename(t *testing.T) {
 }
 
 // TestRun_refusesUnsafeDerivedName asserts that a server-chosen name holding
-// control, text-direction or invisible characters is refused, not cleaned, because it
-// would become the object key.
+// control, invisible, text-direction or backslash characters is refused,
+// not cleaned, because it would become the object key.
 func TestRun_refusesUnsafeDerivedName(t *testing.T) {
 	cases := map[string]struct{ header, url string }{
 		"escape in filename*": {`attachment; filename*=UTF-8''%1b%5d0%3bPWNED%07report.pdf`, "https://cdn.example.com/d"},
@@ -560,5 +560,15 @@ func TestRun_weTransferShortLinkTokenIsNotAKey(t *testing.T) {
 	})
 	if _, err := Run(context.Background(), up, Options{URL: "https://we.tl/t-SecretToken", Bucket: "b", Key: "in/", HTTPClient: &http.Client{Transport: rt}}); err != nil || up.key != "in/photos.zip" {
 		t.Fatalf("err = %v, key = %q, want in/photos.zip", err, up.key)
+	}
+}
+
+// The refusal names every kind of character unsafeName refuses, so the
+// user can see why a name with, say, a backslash was not used.
+func TestErrUnsafeSourceNameNamesEveryRefusedKind(t *testing.T) {
+	for _, word := range []string{"control", "invisible", "text-direction", "backslash", "invalid UTF-8", "destination key"} {
+		if !strings.Contains(ErrUnsafeSourceName.Error(), word) {
+			t.Errorf("ErrUnsafeSourceName = %q, missing %q", ErrUnsafeSourceName, word)
+		}
 	}
 }

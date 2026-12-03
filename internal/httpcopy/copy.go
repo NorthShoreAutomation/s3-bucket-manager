@@ -265,9 +265,11 @@ func statusError(resp *http.Response) error {
 }
 
 // ErrUnsafeSourceName is returned when the file name the source supplies
-// contains control, text-direction or invisible characters. Such a name
-// would become the object key, so it is refused rather than altered.
-var ErrUnsafeSourceName = errors.New("the source's file name contains control, text-direction or invisible characters; give an explicit destination key")
+// holds anything safetext.Clean would escape: control, invisible or
+// text-direction characters, a backslash, or invalid UTF-8. Such a name
+// would become the object key and could not be shown as it is, so it is
+// refused rather than altered.
+var ErrUnsafeSourceName = errors.New("the source's file name contains control, invisible, text-direction or backslash characters, or invalid UTF-8; give an explicit destination key")
 
 // unsafeName reports whether name holds a rune that could drive a
 // terminal or disguise the name, or invalid UTF-8.
@@ -286,8 +288,8 @@ func unsafeName(name string) bool {
 //     (we.tl or an unresolved wetransfer.com URL), whose path is a secret.
 //
 // The base is then appended to the opt.Key prefix and the result is sanitized
-// by stripping any leading "/". A derived name holding a control,
-// text-direction or invisible character is refused with ErrUnsafeSourceName.
+// by stripping any leading "/". A derived name that safetext.Clean would
+// change is refused with ErrUnsafeSourceName.
 func deriveKey(optKey, contentDisposition, resolverFilename, directURL string) (string, error) {
 	// Verbatim key: non-empty and does not end with "/".
 	if optKey != "" && !strings.HasSuffix(optKey, "/") {
