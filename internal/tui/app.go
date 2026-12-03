@@ -202,8 +202,8 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
-	switch msg.(type) {
-	case profilesLoadedMsg, profileIdentityMsg, profileSwitchedMsg:
+	switch a.route(msg) {
+	case toProfiles:
 		if id, ok := msg.(profileIdentityMsg); ok && a.profiles == nil {
 			// Cached for the next time the dialog opens.
 			if a.profileCache != nil {
@@ -218,25 +218,21 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	a.learn(msg)
 	var cmd tea.Cmd
-	switch msg := msg.(type) {
-	case ownAccessMsg:
-		if msg.err == nil && msg.access.Managed {
+	switch a.route(msg) {
+	case toApp:
+		if msg, ok := msg.(ownAccessMsg); ok && msg.err == nil && msg.access.Managed {
 			cmd = a.buckets.setOwnBuckets(msg.access.Buckets)
 		}
-	case probeResultMsg, listCheckMsg:
-		// Recorded by learn.
-	case recentLoadedMsg, bucketRegionMsg, bucketOpenResolvedMsg, folderFocusMsg, filterPauseMsg:
-		a.buckets, cmd = a.buckets.update(msg)
-	case bucketDeleteCompleteMsg, bucketsLoadedMsg, bucketStatsMsg, deleteProgressMsg, prefixesLoadedMsg, browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg, downloadDoneMsg, uploadDoneMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg, directBucketMetadataLoadedMsg, bucketErrorMsg, operationDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, sharePreparedMsg, shareGeneratedMsg, shareClosedMsg, transferTickMsg, transferCheckedMsg:
+	case toBuckets:
 		a.buckets, cmd = a.buckets.update(msg)
 		if result, ok := msg.(bucketAccessUpdatedMsg); ok && result.bucket == a.buckets.currentBucketName() && a.users.detail.user != "" {
 			var refresh tea.Cmd
 			a.users, refresh = a.users.loadAccess()
 			cmd = tea.Batch(cmd, refresh)
 		}
-	case usersResultMsg:
+	case toUsers:
 		a.users, cmd = a.users.update(msg)
-		if msg.kind == resultPermission && msg.err == nil && a.buckets.mode == bucketDetail {
+		if msg, ok := msg.(usersResultMsg); ok && msg.kind == resultPermission && msg.err == nil && a.buckets.mode == bucketDetail {
 			cmd = tea.Batch(cmd, a.buckets.reloadBucketUsers())
 		}
 	default:
@@ -259,6 +255,34 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, tea.Quit
 	}
 	return a, cmd
+}
+
+// target is the model a message goes to.
+type target int
+
+const (
+	toScreen   target = iota // the visible screen
+	toBuckets                // the bucket screens, whatever is showing
+	toUsers                  // the users screens
+	toProfiles               // the profile dialog
+	toApp                    // App itself: the access record
+)
+
+// route is where msg goes.
+func (a App) route(msg tea.Msg) target {
+	switch msg.(type) {
+	case profilesLoadedMsg, profileIdentityMsg, profileSwitchedMsg:
+		return toProfiles
+	case ownAccessMsg, probeResultMsg, listCheckMsg:
+		return toApp
+	case recentLoadedMsg, bucketRegionMsg, bucketOpenResolvedMsg, folderFocusMsg, filterPauseMsg:
+		return toBuckets
+	case bucketDeleteCompleteMsg, bucketsLoadedMsg, bucketStatsMsg, deleteProgressMsg, prefixesLoadedMsg, browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg, downloadDoneMsg, uploadDoneMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg, directBucketMetadataLoadedMsg, bucketErrorMsg, operationDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, sharePreparedMsg, shareGeneratedMsg, shareClosedMsg, transferTickMsg, transferCheckedMsg:
+		return toBuckets
+	case usersResultMsg:
+		return toUsers
+	}
+	return toScreen
 }
 
 func (a App) operationActive() bool {
