@@ -136,9 +136,9 @@ func (f userFilter) matches(name string) bool {
 }
 func (f userFilter) view(count, total int) string {
 	if f.query != "" || f.active {
-		return fmt.Sprintf("Filter: %s  (%d of %d)  esc: clear\n", clean(f.query), count, total)
+		return fmt.Sprintf("Filter: %s  (%d of %d)  esc: clear", clean(f.query), count, total)
 	}
-	return fmt.Sprintf("%d entries  /: filter\n", total)
+	return fmt.Sprintf("%d entries  /: filter", total)
 }
 
 type usersModel struct {
@@ -245,14 +245,6 @@ func (m *usersModel) setListLineError(kind errKind, prefix string, err error) {
 	m.errs.set(kind, err)
 }
 
-// messageText is the users list line: the error's line, or the message.
-func (m usersModel) messageText() string {
-	if err := m.errs.get(errUserList, errUserAction); err != nil {
-		return shownLine(err)
-	}
-	return m.message
-}
-
 // setDetailMessage shows text on the access and keys line, replacing any
 // error.
 func (m *usersModel) setDetailMessage(text string) {
@@ -264,14 +256,6 @@ func (m *usersModel) setDetailMessage(text string) {
 func (m *usersModel) setDetailError(err error) {
 	m.detailMessage = ""
 	m.errs.set(errUserDetail, err)
-}
-
-// detailText is the access and keys line: the error, or the message.
-func (m usersModel) detailText() string {
-	if err := m.detailErr(); err != nil {
-		return shownLine(err)
-	}
-	return m.detailMessage
 }
 
 // visibleError is the failure behind the error line the current screen shows.
@@ -309,18 +293,6 @@ func (m usersModel) detailsKey() string {
 		}
 	}
 	return "!"
-}
-
-// errorNotice renders a message line, with the details key when err is set.
-// errorNotice is a status line: text in the error style with the details
-// hint when err has details, in the error style alone for a plainError, and
-// in the success style when err is nil.
-func (m usersModel) errorNotice(text string, err error) string {
-	text = clean(text)
-	if text == "" || !hasDetails(err) {
-		return m.notice(text, err != nil)
-	}
-	return errorStyle.Render(text) + detailsHint(m.detailsKey()) + "\n"
 }
 
 func (m *usersModel) init() tea.Cmd {
@@ -1232,16 +1204,6 @@ func permissionPicker(user, bucket string, current, selected model.PermissionLev
 	}
 	return lines
 }
-func (m usersModel) notice(text string, isError bool) string {
-	text = clean(text)
-	if text == "" {
-		return ""
-	}
-	if isError {
-		return errorStyle.Render(text) + "\n"
-	}
-	return successStyle.Render(text) + "\n"
-}
 
 // size is the area the users screens draw in, below the top bar.
 func (m usersModel) size() (int, int) {
@@ -1255,38 +1217,52 @@ func (m usersModel) size() (int, int) {
 	return width, height
 }
 
+// listErr is the failure on the users list line, as shown (a rewording
+// keeps its words), or nil.
+func (m usersModel) listErr() error { return m.errs.get(errUserList, errUserAction) }
+
 // messageStatus is the users list status line.
 func (m usersModel) messageStatus() string {
-	if m.mutation.running {
-		return warningStyle.Render(m.mutationStatus())
-	}
-	if isDenial(m.messageErr()) {
-		return "" // shown as a permission notice (userNotice)
-	}
-	return strings.TrimSuffix(m.errorNotice(m.messageText(), m.messageErr()), "\n")
-}
-
-// userNotice is the permission notice for a denied users-screen action,
-// pinned above the bottom border, or inside a dialog of width dw.
-func (m usersModel) userNotice(err error, dw int) []string {
-	if !isDenial(err) {
-		return nil
-	}
-	return noticeLinesHint(noticeTitle, denialLines(err, ""), innerWidth(dw), m.detailsKey())
+	return m.statusLine(m.listErr(), m.message)
 }
 
 // detailStatus is the status line of a user's access and keys screens.
 func (m usersModel) detailStatus() string {
-	if m.mutation.running {
-		return warningStyle.Render(m.mutationStatus())
-	}
-	if isDenial(m.detailErr()) {
-		return "" // shown as a permission notice (userNotice)
-	}
 	if m.customisedPolicy() {
 		return "" // shown as the customised-policy notice above the list
 	}
-	return strings.TrimSuffix(m.errorNotice(m.detailText(), m.detailErr()), "\n")
+	return m.statusLine(m.detailErr(), m.detailMessage)
+}
+
+// statusLine is a users screen's status line: the running change, err
+// (a denial is pinned as a notice instead), or message.
+func (m usersModel) statusLine(err error, message string) string {
+	width, _ := m.size()
+	switch {
+	case m.mutation.running:
+		return warningStyle.Render(m.mutationStatus())
+	case isDenial(err):
+		return ""
+	case err != nil:
+		return errorStatus(err, m.detailsKey(), innerWidth(width))
+	case message != "":
+		return successStyle.Render(clean(message))
+	}
+	return ""
+}
+
+// dialogStatus is the lines under a users dialog's body, inner columns
+// wide: the running change, err (errorLines), or message.
+func (m usersModel) dialogStatus(err error, message string, inner int) []string {
+	switch {
+	case m.mutation.running:
+		return []string{warningStyle.Render(m.mutationStatus())}
+	case err != nil:
+		return errorLines(err, "", inner, m.detailsKey())
+	case message != "":
+		return []string{successStyle.Render(clean(message))}
+	}
+	return nil
 }
 
 // customisedPolicy reports whether the user's s3m policy holds statements s3m
@@ -1300,7 +1276,7 @@ func filterLine(f userFilter, count, total int) string {
 	if f.query == "" && !f.active {
 		return ""
 	}
-	return strings.TrimSuffix(f.view(count, total), "\n")
+	return f.view(count, total)
 }
 
 func filterHints(f userFilter) []keyHint {
@@ -1329,12 +1305,9 @@ func (m usersModel) view() string {
 		base := m
 		base.mode = usersList
 		extra := ""
-		if m.mutation.running {
-			extra += "\n\n" + m.mutationStatus()
-		} else if status := m.messageStatus(); status != "" {
-			extra += "\n\n" + status
+		if lines := m.dialogStatus(m.listErr(), m.message, innerWidth(dialogWidth(width, 64))); lines != nil {
+			extra = "\n\n" + strings.Join(lines, "\n")
 		}
-		extra += m.userDialogNotice(m.messageErr())
 		return m.confirmSpec().render(m.confirmField, base.viewList(), width, height, 64, m.dialogOffset, extra)
 	case usersDetail:
 		return m.viewDetail()
@@ -1377,7 +1350,7 @@ func (m usersModel) listRows() int {
 func (m usersModel) listChrome(width int) panel {
 	p := panel{tabs: []string{"Managed users"}, keepLast: true, status: m.messageStatus()}
 	if len(m.items) > 0 || m.messageErr() == nil {
-		p.notice = m.userNotice(m.messageErr(), width)
+		p.notice = denialNotice(m.listErr(), "", innerWidth(width), m.detailsKey())
 	}
 	return p
 }
@@ -1410,7 +1383,7 @@ func (m usersModel) viewList() string {
 		switch {
 		case len(m.items) == 0 && isDenial(m.messageErr()):
 			p.lines = append(p.lines, "")
-			p.lines = append(p.lines, noticeLinesHint(noticeTitle, denialLines(m.messageErr(), "Managed users can't be shown."), inner, m.detailsKey())...)
+			p.lines = append(p.lines, denialNotice(m.listErr(), "Managed users can't be shown.", inner, m.detailsKey())...)
 			p.lines = append(p.lines, "", "  Press r to retry.")
 		case len(m.items) == 0 && m.messageErr() != nil:
 			p.lines = append(p.lines, "", "  User list is unavailable. Press r to retry.")
@@ -1461,7 +1434,7 @@ func (m usersModel) keyRows() int {
 // detailChrome is a user's bucket access or keys panel without its body:
 // its title, status and pinned notice.
 func (m usersModel) detailChrome(title string, width int) panel {
-	return panel{tabs: []string{title + " · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr(), width)}
+	return panel{tabs: []string{title + " · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: denialNotice(m.detailErr(), "", innerWidth(width), m.detailsKey())}
 }
 
 // accessHead is the lines above a user's bucket access table: the
@@ -1536,11 +1509,8 @@ func (m usersModel) newUserFrame() popupFrame {
 	inner := popupInner(popupMedium, width)
 	f := popupFrame{title: "New user", steps: 4, size: popupMedium, keepLast: true, cursor: -1, offset: m.dialogOffset}
 	notice := func() []string {
-		if lines := m.userNotice(m.messageErr(), dialogWidth(width, 72)); lines != nil {
+		if lines := m.dialogStatus(m.listErr(), m.message, inner); lines != nil {
 			return append([]string{""}, lines...)
-		}
-		if status := m.messageStatus(); status != "" {
-			return []string{"", status}
 		}
 		return nil
 	}
@@ -1597,21 +1567,11 @@ func (m usersModel) pickerHead(create bool, inner int) []string {
 		who = "Choose a bucket for " + clean(strings.TrimSpace(m.nameInput.Value()))
 	}
 	head := []string{dimStyle.Render(middleTruncate(who, inner))}
-	if err := m.messageErr(); create && err != nil {
-		if isDenial(err) {
-			head = append(head, noticeLinesHint(noticeTitle, denialLines(err, ""), inner, m.detailsKey())...)
-		} else if line := strings.TrimSuffix(m.errorNotice(m.messageText(), err), "\n"); line != "" {
-			head = append(head, truncate(line, inner))
-		}
+	if create {
+		head = append(head, errorLines(m.listErr(), "", inner, m.detailsKey())...)
 	}
-	if err := m.errs.get(errUserPicker); err != nil {
-		if isDenial(err) {
-			head = append(head, noticeLinesHint(noticeTitle, denialLines(err, ""), inner, m.detailsKey())...)
-		} else {
-			head = append(head, truncate(strings.TrimSuffix(m.errorNotice("Error: "+errorLine(err), err), "\n"), inner))
-		}
-	}
-	return append(head, strings.TrimSuffix(m.pickerFilter.view(len(m.bucketIndices()), len(m.availableBuckets)), "\n"))
+	head = append(head, errorLines(m.errs.get(errUserPicker), "", inner, m.detailsKey())...)
+	return append(head, m.pickerFilter.view(len(m.bucketIndices()), len(m.availableBuckets)))
 }
 
 // pickerRows is how many buckets show in a bucket picker popup.
@@ -1686,13 +1646,18 @@ func (m usersModel) editPermissionFrame() popupFrame {
 		lines: permissionPicker(m.detailUser, m.pendingBucket, m.pendingOld, "", popupInner(popupMedium, width)), hints: permissionHints}
 }
 
-// detailExtra is the status and notice under a users dialog.
+// detailExtra is the status or failure under a user's access or keys
+// dialog.
 func (m usersModel) detailExtra() string {
-	extra := ""
-	if status := m.detailStatus(); status != "" {
-		extra += "\n\n" + status
+	width, _ := m.size()
+	err := m.detailErr()
+	if m.customisedPolicy() {
+		err = nil // shown as the customised-policy notice on the screen
 	}
-	return extra + m.userDialogNotice(m.detailErr())
+	if lines := m.dialogStatus(err, m.detailMessage, innerWidth(dialogWidth(width, 64))); lines != nil {
+		return "\n\n" + strings.Join(lines, "\n")
+	}
+	return ""
 }
 
 // confirmSpec is the confirmation the current mode asks for.
@@ -1751,16 +1716,6 @@ func (m usersModel) keyDialogBody() string {
 		}
 	}
 	return s
-}
-
-// userDialogNotice is a permission notice inside a 64-column dialog, or "".
-func (m usersModel) userDialogNotice(err error) string {
-	width, _ := m.size()
-	lines := m.userNotice(err, dialogWidth(width, 64))
-	if lines == nil {
-		return ""
-	}
-	return "\n\n" + strings.Join(lines, "\n")
 }
 
 func (m usersModel) viewKeys() string {
@@ -1829,10 +1784,9 @@ func (m usersModel) credentialsFrame() popupFrame {
 	if m.creds.returnKeys {
 		lines = append(lines, "Existing keys remain active. Update applications first.")
 	}
-	for _, line := range []string{strings.TrimSuffix(m.errorNotice(m.creds.saveLine(), m.creds.saveErr), "\n"), strings.TrimSuffix(m.notice(m.creds.message, false), "\n")} {
-		if line != "" {
-			lines = append(lines, strings.Split(wrapPopupText(line, inner), "\n")...)
-		}
+	lines = append(lines, errorLines(m.creds.saveErr, "", inner, m.detailsKey())...)
+	if m.creds.message != "" {
+		lines = append(lines, strings.Split(wrapPopupText(successStyle.Render(clean(m.creds.message)), inner), "\n")...)
 	}
 	if m.creds.saved {
 		lines = append(lines, strings.Split(wrapPopupText("Saved: "+clean(m.creds.savePath), inner), "\n")...)

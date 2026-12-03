@@ -112,9 +112,9 @@ func TestInlineNoticesReplaceTheMissingContent(t *testing.T) {
 			a.buckets.errs.set(errBrowse, awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"))
 		}, []string{"List files not permitted", "Press r to retry."}},
 		{"access policy and users", func(a *App) { step(a, key("tab")) },
-			[]string{"bucket policy isn't readable", "Needs s3:GetBucketPolicy", "Managed users can't be listed", "Needs iam:ListUsers"}},
+			[]string{"bucket policy isn't readable", "Needs s3:GetBucketPolicy", "Managed users can't be listed", "lack iam:ListUsers"}},
 		{"details stats", func(a *App) { a.buckets.detailTab = 2 },
-			[]string{"Storage statistics aren't available", "Needs cloudwatch:GetMetricStatistics"}},
+			[]string{"lack cloudwatch:GetMetricStatistics", "Object count and size are unknown."}},
 		{"users list", func(a *App) {
 			a.screen = screenUsers
 			a.users.loading = false

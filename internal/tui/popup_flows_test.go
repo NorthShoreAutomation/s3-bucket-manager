@@ -411,7 +411,7 @@ func TestCredentialsPopupRevealCopyAndSave(t *testing.T) {
 	step(&a, key("n"))
 	step(&a, key("enter"))
 	if !a.users.creds.saved || a.users.creds.savePath != path {
-		t.Fatalf("save failed: %q", a.users.creds.saveLine())
+		t.Fatalf("save failed: %q", shownLine(a.users.creds.saveErr))
 	}
 	step(&a, key("enter"))
 	if a.users.mode != usersList || a.users.creds.secretKey != "" {

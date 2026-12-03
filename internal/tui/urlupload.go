@@ -437,15 +437,8 @@ func (m urlUploadModel) frame(width, _ int) popupFrame {
 		m.keyInput.Width = max(8, inner-4)
 		lines = append(lines, dimStyle.Render(middleTruncate(clean("To s3://"+m.bucket+"/"+m.prefix), inner)), "",
 			"URL:", m.urlInput.View(), "", "File name or path (optional):", m.keyInput.View())
-		if inputError := clean(shownLine(m.inputErr)); inputError != "" {
-			lines = append(lines, "")
-			if isDenial(m.inputErr) {
-				lines = append(lines, noticeLinesHint(noticeTitle, denialLines(unreword(m.inputErr), ""), inner, "ctrl+o")...)
-			} else if hasDetails(m.inputErr) {
-				lines = append(lines, errorStyle.Render(truncate(inputError, max(10, inner-15)))+detailsHint("ctrl+o"))
-			} else {
-				lines = append(lines, errorStyle.Render(truncate(inputError, inner)))
-			}
+		if m.inputErr != nil {
+			lines = append(append(lines, ""), errorLines(m.inputErr, "", inner, "ctrl+o")...)
 		}
 		f.hints = []keyHint{{"Enter", "review"}, {"Tab", "next field"}, {"Esc", "cancel"}}
 	case urlUploadPhaseResolve:

@@ -13,8 +13,8 @@ s3m dev                                               demo-uploader · 1 bucket 
 │                                                                                                  │
 │             ╭─┤ Open bucket ├──────────────────────────────────────────────────────╮             │
 │             │ > My_Bucket                                                          │             │
-│             │ use 3-63 lowercase letters, numbers, dots, or hyphens; start and end │             │
-│             │ with a letter or number                                              │             │
+│             │ Error: use 3-63 lowercase letters, numbers, dots, or hyphens; start  │             │
+│             │ and end with a letter or number  ctrl+o details                      │             │
 │             ╰─ Enter open ─ Esc cancel ────────────────────────────────────────────╯             │
 │                                                                                                  │
 │                                                                                                  │

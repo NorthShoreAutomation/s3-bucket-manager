@@ -196,7 +196,7 @@ func (fp filePickerModel) lines(inner int) []string {
 		lines = append(lines, fmt.Sprintf("Filter: %s  (%d of %d)", clean(fp.filter), len(fp.items), len(fp.allItems)))
 	}
 	if fp.err != nil {
-		return append(lines, "", errorStyle.Render(truncate("Cannot read folder: "+clean(fp.err.Error()), width)))
+		return append(lines, "", errorStyle.Render(truncate("Cannot read folder: "+errorLine(fp.err), width)))
 	}
 	if len(fp.items) == 0 {
 		if fp.filter != "" {

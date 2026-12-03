@@ -122,11 +122,11 @@ func TestCredentialCopyFailureKeepsSecretForRetry(t *testing.T) {
 		return nil
 	}
 	m, _ = m.update(key("c"))
-	if m.creds.secretKey != "secret" || m.creds.saveLine() == "" {
+	if m.creds.secretKey != "secret" || shownLine(m.creds.saveErr) == "" {
 		t.Fatal("failed copy lost access to secret")
 	}
 	m, _ = m.update(key("c"))
-	if calls != 2 || m.creds.saveLine() != "" || m.creds.secretKey != "secret" {
+	if calls != 2 || shownLine(m.creds.saveErr) != "" || m.creds.secretKey != "secret" {
 		t.Fatal("retry must reuse the same secret")
 	}
 }

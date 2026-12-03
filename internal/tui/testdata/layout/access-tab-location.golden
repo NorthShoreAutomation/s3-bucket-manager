@@ -15,9 +15,9 @@ s3m dev                                                          demo-uploader �
 │                                                                                                  │
 │ MANAGED USERS                                                                                    │
 │   ╭─┤ Not permitted ├──────────────────────────────────────────────────────────────────────────╮ │
+│   │ List users not permitted: these credentials lack iam:ListUsers.                            │ │
 │   │ Managed users can't be listed with this key.                                               │ │
-│   │ Needs iam:ListUsers                                                                        │ │
-│   ╰────────────────────────────────────────────────────────────────────────────────────────────╯ │
+│   ╰─ ! details ────────────────────────────────────────────────────────────────────────────────╯ │
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │

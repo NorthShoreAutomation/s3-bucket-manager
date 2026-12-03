@@ -3,24 +3,24 @@ s3m dev                                                          demo-uploader �
 │                                                                                                  │
 │     s3://demo-media-archive                                                                      │
 │         ╭─┤ Commands — Access ├────────────────────────────────────────────────────────╮         │
-│ PUBLIC A│ ACCESS                                                                       │         │
-│   ╭─┤ No│ ▸ Enter | e    Review edit   unknown                                         │───────╮ │
-│   │ The │   a            Add user      unknown                                         │       │ │
-│   │ Need│   x            Remove user   unknown                                         │       │ │
-│   │ Publ│                                                                              │       │ │
-│   ╰─────│ NAVIGATION                                                                   │───────╯ │
-│ ▸   Buck│   ↑ | k        Up (wraps)                                                    │         │
-│     clie│   ↓ | j        Down (wraps)                                                  │         │
-│     publ│   Home / End   First / last                                                  │         │
-│         │   Esc | ← | h  Back                                                          │         │
-│ MANAGED │   Tab          Next view                                                     │         │
-│   ╭─┤ No│   r            Refresh                                                       │───────╮ │
-│   │ Mana│   p            Switch profile                                                │       │ │
-│   │ Need│   U            Managed users                                                 │       │ │
-│   ╰─────│   q            Quit                                                          │───────╯ │
-│         │                                                                              │         │
-│         │                                                                              │         │
-│         │                                                                              │         │
+│ PUBLIC A│ ERROR                                                                        │         │
+│   ╭─┤ No│ ▸ !            Error details                                                 │───────╮ │
+│   │ The │                                                                              │       │ │
+│   │ Need│ ACCESS                                                                       │       │ │
+│   │ Publ│   Enter | e    Review edit   unknown                                         │       │ │
+│   ╰─────│   a            Add user      unknown                                         │───────╯ │
+│ ▸   Buck│   x            Remove user   unknown                                         │         │
+│     clie│                                                                              │         │
+│     publ│ NAVIGATION                                                                   │         │
+│         │   ↑ | k        Up (wraps)                                                    │         │
+│ MANAGED │   ↓ | j        Down (wraps)                                                  │         │
+│   ╭─┤ No│   Home / End   First / last                                                  │───────╮ │
+│   │ List│   Esc | ← | h  Back                                                          │       │ │
+│   │ Mana│   Tab          Next view                                                     │       │ │
+│   ╰─ ! d│   r            Refresh                                                       │───────╯ │
+│         │   p            Switch profile                                                │         │
+│         │   U            Managed users                                                 │         │
+│         │   q            Quit                                                          │         │
 │         │                                                                              │         │
 │         │                                                                              │         │
 │         │ ● allowed  ● not permitted  ◉ public  ○ inactive                             │         │

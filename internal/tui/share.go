@@ -374,14 +374,8 @@ func (m shareModel) frame(width, height int) popupFrame {
 	if m.downloadDenied && m.stage != shareLink {
 		body = warningStyle.Render(shareDeniedWarning) + "\n\n" + body
 	}
-	if isDenial(m.err) {
-		body = noticeBoxHint(noticeTitle, denialLines(m.err, ""), inner, m.detailsKey()) + "\n\n" + body
-	} else if text := shownLine(m.err); text != "" {
-		line := errorStyle.Render(truncate("Error: "+clean(text), max(1, inner-10)))
-		if hasDetails(m.err) {
-			line += detailsHint(m.detailsKey())
-		}
-		body = line + "\n\n" + body
+	if m.err != nil {
+		body = strings.Join(errorLines(m.err, "", inner, m.detailsKey()), "\n") + "\n\n" + body
 	}
 	if m.discard.asking {
 		f.status = m.discard.status()

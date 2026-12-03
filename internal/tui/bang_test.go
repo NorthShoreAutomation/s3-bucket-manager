@@ -30,7 +30,9 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 	}{
 		{"files", func(a *App) { a.buckets.errs.set(errDelete, denied) }, "Delete not permitted", "DeleteObject"},
 		{"files listing denied", func(a *App) { layoutSceneNamed(t, "files-list-denied").setup(a) }, "List files not permitted", "ListObjectsV2"},
-		{"bucket list denied", func(a *App) { layoutSceneNamed(t, "buckets-denied").setup(a) }, "This key can't list buckets.", "ListBuckets"},
+		{"bucket list denied", func(a *App) { layoutSceneNamed(t, "buckets-denied").setup(a) }, "List buckets not permitted", "ListBuckets"},
+		{"access users denied", func(a *App) { a.buckets.detailTab = 1 }, "List users not permitted", "ListUsers"},
+		{"details stats denied", func(a *App) { a.buckets.detailTab = 2 }, "lack cloudwatch:GetMetricStatistics", "GetMetricStatistics"},
 		{"access", func(a *App) { a.buckets.detailTab = 1; a.buckets.errs.set(errPrefixes, denied) }, "", "DeleteObject"},
 		{"access listing denied", func(a *App) {
 			a.buckets.detailTab = 1

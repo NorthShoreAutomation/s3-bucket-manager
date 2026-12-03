@@ -224,7 +224,7 @@ func TestDeniedListBucketsSuggestsOpeningABucket(t *testing.T) {
 	}
 	step(app, msg)
 	plain := ansi.Strip(app.View())
-	for _, want := range []string{"Not permitted", "This key can't list buckets.", "Needs s3:ListAllMyBuckets", "Press  o  to open a bucket by name", "o open by name"} {
+	for _, want := range []string{"Not permitted", "List buckets not permitted", "lack s3:ListAllMyBuckets", "Press  o  to open a bucket by name", "o open by name"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q:\n%s", want, plain)
 		}

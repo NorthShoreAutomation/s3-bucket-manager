@@ -106,6 +106,19 @@ func (m bucketsModel) visibleError() error {
 	if m.mode == bucketsList && m.listEmptyDenied() {
 		return m.listDeniedErr
 	}
+	// Denials explained in a section's own notice, with its details key.
+	if m.mode == bucketDetail {
+		switch b := m.currentItem(); m.detailTab {
+		case 1:
+			if err := m.errs.get(errUsers); isDenial(err) {
+				return err
+			}
+		case 2:
+			if !b.statsKnown && b.statsChecked && isDenial(b.statsErr) {
+				return b.statsErr
+			}
+		}
+	}
 	return nil
 }
 

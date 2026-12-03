@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -272,10 +273,8 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 	if r.size >= 0 {
 		body += reviewRow("Size", formatSize(r.size), inner)
 	}
-	if r.err != nil && isDenial(r.err) {
-		body += "\n" + noticeBoxHint(noticeTitle, append(denialLines(r.err, ""), "Use r to edit and retry."), inner, m.detailsKey())
-	} else if r.err != nil {
-		body += "\n" + errorStyle.Render("Error: "+clean(shownLine(uploadFailure(r.err, r.unverifiable)))) + detailsHint(m.detailsKey()) + "\nUse r to edit and retry."
+	if r.err != nil {
+		body += "\n" + strings.Join(errorLines(uploadFailure(r.err, r.unverifiable), "Use r to edit and retry.", inner, m.detailsKey()), "\n")
 	} else if !r.editing && !r.checked {
 		body += "\nChecking destination..."
 	}
