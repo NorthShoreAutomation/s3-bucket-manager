@@ -624,6 +624,7 @@ type userPickerLoadedMsg struct {
 type bucketAccessUpdatedMsg struct {
 	bucket  string
 	message string
+	note    string // the self-read note, when the new policy left it out
 	users   []model.UserPermission
 	task    uint64
 }

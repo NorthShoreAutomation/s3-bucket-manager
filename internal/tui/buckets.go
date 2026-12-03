@@ -132,6 +132,7 @@ type bucketsModel struct {
 	confirmAction  string          // description of what will happen
 	confirmFunc    func(context.Context) tea.Msg
 	detailMessage  string // status message in detail view
+	accessNote     string // boxed note on Access: the self-read note of the last edit
 
 	// Bucket user access
 	bucketUsers        []bucketUserItem // users with access to current bucket
@@ -416,6 +417,9 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			forget = m.forgetIfGone(msg.bucket, msg.prefix, msg.err)
 		}
 		m.errs.set(msg.kind, msg.err)
+		if msg.kind == errAccess {
+			m.accessNote = ""
+		}
 		if msg.kind == errPrefixes && m.list.cursor >= 0 && m.list.cursor < len(m.items) {
 			m.items[m.list.cursor].policyKnown = false
 			m.policyNote = ""
@@ -707,6 +711,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.setBucketUsers(userPermsToItems(msg.users))
 		m.errs.clear(errAccess, errPicker, errUsers, errOther)
 		m.detailMessage = msg.message
+		m.accessNote = msg.note
 		m.loading = false
 		return m, nil
 
@@ -1191,6 +1196,7 @@ func (m bucketsModel) leaveBucket() (bucketsModel, tea.Cmd) {
 	m.fullBrowse = nil
 	m.browseSelected = nil
 	m.detailMessage = ""
+	m.accessNote = ""
 	m.resetPrefixState()
 	m.errs.clear(bucketErrorKinds...)
 	if m.directBucket {
@@ -1286,14 +1292,19 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 		if !found {
 			access = append(access, model.BucketAccess{Bucket: bucket.name, Permission: perm})
 		}
-		if err := m.client.SetUserBucketAccess(ctx, username, access); err != nil {
+		written, err := m.client.SetUserBucketAccessReport(ctx, username, access)
+		if err != nil {
 			return bucketErrorMsg{err: err, kind: errAccess, bucket: bucket.name}
+		}
+		note := ""
+		if written.SelfReadOmitted {
+			note = selfReadNote(username)
 		}
 		users, err := m.client.ListBucketUsers(ctx, bucket.name)
 		if err != nil {
 			return bucketErrorMsg{err: &annotatedError{prefix: "Access saved; refresh failed: ", err: err}, kind: errAccess, bucket: bucket.name}
 		}
-		return bucketAccessUpdatedMsg{bucket: bucket.name, users: users, message: fmt.Sprintf("Applied %s access for %s", perm, username)}
+		return bucketAccessUpdatedMsg{bucket: bucket.name, users: users, message: fmt.Sprintf("Applied %s access for %s", perm, username), note: note}
 	}
 	return m, blink
 }
@@ -1324,9 +1335,13 @@ func (m bucketsModel) updateBucketDetailConfirmRemoveUser(msg tea.KeyMsg) (bucke
 						updated = append(updated, a)
 					}
 				}
-				err = m.client.SetUserBucketAccess(ctx, username, updated)
+				written, err := m.client.SetUserBucketAccessReport(ctx, username, updated)
 				if err != nil {
 					return bucketErrorMsg{err: err, kind: errAccess}
+				}
+				note := ""
+				if written.SelfReadOmitted {
+					note = selfReadNote(username)
 				}
 				users := make([]model.UserPermission, 0, len(m.bucketUsers)-1)
 				for _, item := range m.bucketUsers {
@@ -1339,6 +1354,7 @@ func (m bucketsModel) updateBucketDetailConfirmRemoveUser(msg tea.KeyMsg) (bucke
 					bucket:  bucket.name,
 					message: fmt.Sprintf("Removed %s access to %s", username, bucket.name),
 					users:   users,
+					note:    note,
 				}
 			})
 		}

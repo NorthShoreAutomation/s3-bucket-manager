@@ -67,6 +67,14 @@ func (f *fakeIAM) PutUserPolicy(ctx context.Context, in *iam.PutUserPolicyInput,
 	return &iam.PutUserPolicyOutput{}, nil
 }
 
+func (f *fakeIAM) CreateUser(_ context.Context, in *iam.CreateUserInput, _ ...func(*iam.Options)) (*iam.CreateUserOutput, error) {
+	return &iam.CreateUserOutput{User: &iamtypes.User{UserName: in.UserName}}, nil
+}
+
+func (f *fakeIAM) TagUser(context.Context, *iam.TagUserInput, ...func(*iam.Options)) (*iam.TagUserOutput, error) {
+	return &iam.TagUserOutput{}, nil
+}
+
 func (f *fakeIAM) ListAccessKeys(context.Context, *iam.ListAccessKeysInput, ...func(*iam.Options)) (*iam.ListAccessKeysOutput, error) {
 	return &iam.ListAccessKeysOutput{AccessKeyMetadata: f.keys}, nil
 }

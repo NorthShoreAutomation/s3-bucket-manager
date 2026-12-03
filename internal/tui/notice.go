@@ -10,6 +10,35 @@ import (
 
 const noticeTitle = "Not permitted"
 
+// noteBox is a boxed note pinned under a screen's list, for text a status
+// line would cut short (the self-read note), or nil when note is "". It is
+// in the warning tone and wraps, like a permission notice.
+func noteBox(note string, width int) []string {
+	if note == "" {
+		return nil
+	}
+	width = max(12, width)
+	p := panel{tabs: []string{"Note"}, tone: popupWarn, lines: wrap(clean(note), innerWidth(width))}
+	return p.box(width)
+}
+
+// pinned is the denial notice when there is one, else the note box.
+func pinned(denial []string, note string, width int) []string {
+	if denial != nil {
+		return denial
+	}
+	return noteBox(note, width)
+}
+
+// selfReadNote is the note for writes that left out self-read for names
+// (one user's write passes just that user), or "".
+func selfReadNote(names ...string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	return "Self-read left out for " + quoteNames(names) + ". " + awsClient.SelfReadOmittedNote
+}
+
 // noticeLines is a permission notice exactly width columns wide: a panel
 // in the error tone, as tall as its text, with title in the top border and
 // lines wrapped (never truncated) inside one column of padding. The first

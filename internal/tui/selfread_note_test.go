@@ -1,0 +1,124 @@
+package tui
+
+import (
+	"context"
+	"testing"
+
+	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/iam"
+	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
+	tea "github.com/charmbracelet/bubbletea"
+
+	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
+	"github.com/dcorbell/s3m/internal/model"
+)
+
+// tooBigOnce is a fakeIAM whose first PutUserPolicy per user fails with
+// LimitExceeded, so the client writes the policy again without self-read.
+func tooBigOnce() *fakeIAM {
+	tries := map[string]int{}
+	return &fakeIAM{users: []string{"demo-uploader", "reviewer"}, policy: rwPolicy, putUser: func(user string) error {
+		tries[user]++
+		if tries[user] == 1 {
+			return awstest.APIErr("IAM", "PutUserPolicy", "LimitExceeded", "Maximum policy size exceeded")
+		}
+		return nil
+	}}
+}
+
+// runApp runs cmd and feeds every message it yields back into a.
+func runApp(a *App, cmd tea.Cmd) {
+	queue := drain(cmd)
+	for i := 0; i < len(queue) && i < 50; i++ {
+		if isTick(unstamp(queue[i])) {
+			continue
+		}
+		queue = append(queue, drain(step(a, queue[i]))...)
+	}
+}
+
+// Integration item B: each TUI write of a user's access shows the
+// self-read note when the policy had to leave self-read out.
+
+// keyMakingIAM is a fakeIAM that creates access keys.
+type keyMakingIAM struct{ *fakeIAM }
+
+func (k keyMakingIAM) CreateAccessKey(_ context.Context, in *iam.CreateAccessKeyInput, _ ...func(*iam.Options)) (*iam.CreateAccessKeyOutput, error) {
+	return &iam.CreateAccessKeyOutput{AccessKey: &iamtypes.AccessKey{UserName: in.UserName, AccessKeyId: sdkaws.String("EXAMPLEKEYID0001"), SecretAccessKey: sdkaws.String("example-secret"), Status: iamtypes.StatusTypeActive}}, nil
+}
+
+func TestCreateUserShowsTheSelfReadNote(t *testing.T) {
+	m := newUsersModel(&awsClient.Client{IAM: keyMakingIAM{tooBigOnce()}})
+	m.width, m.height = 100, 40
+	m.loading = false
+	m.mode = usersCreateReview
+	m.nameInput.SetValue("new-user")
+	m.pendingBucket, m.pendingPermission = "demo-media-archive", model.PermRead
+	m, cmd := m.update(key("enter"))
+	if cmd == nil {
+		t.Fatal("Enter did not create the user")
+	}
+	m, _ = m.update(cmd())
+	if m.mode != usersShowCreds {
+		t.Fatalf("mode %v, error %v", m.mode, m.errs.get(errUserAction))
+	}
+	assertNoteShown(t, m.viewCredentials(), awsClient.SelfReadOmittedNote)
+}
+
+func TestUserPermissionEditShowsTheSelfReadNote(t *testing.T) {
+	fake := tooBigOnce()
+	m := newUsersModel(&awsClient.Client{IAM: fake})
+	m.width, m.height = 100, 30
+	m.mode = usersDetailReview
+	m.detailUser = "demo-uploader"
+	m.detailKnown = true
+	m.detailAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}
+	m.pendingAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermReadWrite}}
+	m.confirmField.input.SetValue("yes")
+	m, cmd := m.update(key("enter"))
+	if cmd == nil {
+		t.Fatal("Enter did not apply")
+	}
+	m, _ = m.update(cmd())
+	if m.mode != usersDetail {
+		t.Fatalf("mode %v", m.mode)
+	}
+	assertNoteShown(t, m.view(), `"demo-uploader"`)
+}
+
+func TestBucketAccessGrantShowsTheSelfReadNote(t *testing.T) {
+	a := layoutApp(100, 40)
+	a.buckets.client.IAM = tooBigOnce()
+	assignScene(&a)
+	step(&a, key("j"))
+	step(&a, key("enter"))
+	step(&a, key("1"))
+	if a.buckets.mode != bucketDetailConfirm {
+		t.Fatalf("mode %d", a.buckets.mode)
+	}
+	runApp(&a, step(&a, key("enter")))
+	if a.buckets.mode != bucketDetail {
+		t.Fatalf("grant did not finish: mode %d\n%s", a.buckets.mode, a.View())
+	}
+	assertNoteShown(t, a.View(), `"reviewer"`)
+}
+
+func TestBucketAccessRemovalShowsTheSelfReadNote(t *testing.T) {
+	a := layoutApp(100, 40)
+	a.buckets.client.IAM = tooBigOnce()
+	accessReadableScene(&a)
+	for range 3 { // past the bucket and both folders to the first user
+		step(&a, key("j"))
+	}
+	step(&a, key("x"))
+	if a.buckets.mode != bucketDetailConfirmRemoveUser {
+		t.Fatalf("mode %d", a.buckets.mode)
+	}
+	a.buckets.confirmField.input.SetValue("yes")
+	runApp(&a, step(&a, key("enter")))
+	if a.buckets.mode != bucketDetail || a.buckets.loading {
+		t.Fatalf("removal did not finish: mode %d", a.buckets.mode)
+	}
+	assertNoteShown(t, a.View(), `"demo-uploader"`)
+}

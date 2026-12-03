@@ -93,6 +93,7 @@ type usersResultMsg struct {
 	message  string
 	count    int    // users updated, for "refresh"
 	notes    string // sentences added to the result line, for "refresh"
+	note     string // the self-read note, for "create", "permission" and "refresh"
 	err      error
 }
 
@@ -154,13 +155,16 @@ type usersModel struct {
 	nameInput     textinput.Model
 	confirmField  confirmField // the typed text of the open confirmation
 	// message is the users list status line when it shows no error.
-	message       string
-	creds         credentialsModel
-	detailUser    string
-	detailAccess  []model.BucketAccess
-	accessList    listState
-	detailLoading bool
-	detailKnown   bool
+	message string
+	// note is a boxed note under the users list (a refresh's self-read
+	// note); detailNote is the same under a user's access.
+	note, detailNote string
+	creds            credentialsModel
+	detailUser       string
+	detailAccess     []model.BucketAccess
+	accessList       listState
+	detailLoading    bool
+	detailKnown      bool
 	// detailMessage is the access and keys status line when it shows no error.
 	detailMessage                      string
 	availableBuckets                   []bucketItem
@@ -229,6 +233,7 @@ func (m usersModel) detailErr() error { return m.errs.get(errUserDetail) }
 // setMessage shows text on the users list line, replacing any error.
 func (m *usersModel) setMessage(text string) {
 	m.message = text
+	m.note = ""
 	m.errs.clear(errUserList, errUserAction)
 }
 
@@ -250,12 +255,14 @@ func (m *usersModel) setListLineError(kind errKind, prefix string, err error) {
 // error.
 func (m *usersModel) setDetailMessage(text string) {
 	m.detailMessage = text
+	m.detailNote = ""
 	m.errs.clear(errUserDetail)
 }
 
 // setDetailError shows err on the access and keys line.
 func (m *usersModel) setDetailError(err error) {
 	m.detailMessage = ""
+	m.detailNote = ""
 	m.errs.set(errUserDetail, err)
 }
 
@@ -519,6 +526,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		m.detailAccess = append([]model.BucketAccess(nil), r.access...)
 		m.detailKnown = true
 		m.setDetailMessage(r.message)
+		m.detailNote = r.note
 		m.pendingAccess = nil
 		m.mode = usersDetail
 		m.clampDetail()
@@ -542,6 +550,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		if r.key != nil {
 			m.creds = newCredentials(r.username, r.key.AccessKeyID, r.key.SecretAccessKey)
 			m.creds.returnKeys = r.kind == resultNewKey
+			m.creds.note = r.note
 			m.mode = usersShowCreds
 			m.setMessage("")
 			if wasCancelled {
@@ -594,11 +603,12 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			if isDenial(r.err) {
 				// A denial shows as a notice of its own, without the
 				// rewording; the notes go in it as its last sentences.
-				m.message = strings.TrimSpace(r.notes)
+				r.note = strings.TrimSpace(r.notes + " " + r.note)
 			}
 		default:
 			m.setMessage(r.message + r.notes)
 		}
+		m.note = r.note
 		return m, nil
 	case resultDelete:
 		if !m.mutation.current(r.id) {
@@ -816,8 +826,12 @@ func (m usersModel) updateCreateReview(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		ctx, id := m.mutation.start()
 		client, username, bucket, permission := m.client, strings.TrimSpace(m.nameInput.Value()), m.pendingBucket, m.pendingPermission
 		return m, func() tea.Msg {
-			key, err := client.CreateManagedUser(ctx, username, []model.BucketAccess{{Bucket: bucket, Permission: permission}})
-			return usersResultMsg{id: id, kind: resultCreate, username: username, key: key, err: err}
+			key, written, err := client.CreateManagedUserReport(ctx, username, []model.BucketAccess{{Bucket: bucket, Permission: permission}})
+			note := ""
+			if written.SelfReadOmitted {
+				note = awsClient.SelfReadOmittedNote
+			}
+			return usersResultMsg{id: id, kind: resultCreate, username: username, key: key, note: note, err: err}
 		}
 	}
 	return m, nil
@@ -839,20 +853,17 @@ func (m usersModel) updateRefreshPolicies(msg tea.KeyMsg) (usersModel, tea.Cmd) 
 	return m, func() tea.Msg {
 		res, err := client.RefreshManagedPolicies(ctx)
 		msg := fmt.Sprintf("Refreshed s3m policies for %s.", plural(res.Updated, "managed user"))
-		return usersResultMsg{id: id, kind: resultRefresh, count: res.Updated, message: msg, notes: refreshNotes(res), err: err}
+		return usersResultMsg{id: id, kind: resultRefresh, count: res.Updated, message: msg, notes: refreshNotes(res), note: selfReadNote(res.SelfReadOmitted...), err: err}
 	}
 }
 
 // refreshNotes are the sentences a refresh adds to its result line: users
-// left alone for their customised policies, and users whose policy left
-// out self-read, or "".
+// left alone for their customised policies, or "". Users whose policy left
+// out self-read are named in the note box (selfReadNote).
 func refreshNotes(res awsClient.RefreshResult) string {
 	var notes string
 	if n := len(res.Customised); n > 0 {
 		notes += fmt.Sprintf(" Skipped %s with customised policies (edit in IAM).", plural(n, "user"))
-	}
-	if len(res.SelfReadOmitted) > 0 {
-		notes += " Self-read left out for " + quoteNames(res.SelfReadOmitted) + ": " + awsClient.SelfReadOmittedNote
 	}
 	return notes
 }
@@ -1000,8 +1011,12 @@ func (m usersModel) updateDetailConfirmRemove(msg tea.KeyMsg) (usersModel, tea.C
 		ctx, id := m.mutation.start()
 		client, username, access := m.client, m.detailUser, append([]model.BucketAccess(nil), m.pendingAccess...)
 		return m, func() tea.Msg {
-			err := client.SetUserBucketAccess(ctx, username, access)
-			return usersResultMsg{id: id, kind: resultPermission, username: username, access: access, message: "Permissions updated.", err: err}
+			written, err := client.SetUserBucketAccessReport(ctx, username, access)
+			note := ""
+			if written.SelfReadOmitted {
+				note = selfReadNote(username)
+			}
+			return usersResultMsg{id: id, kind: resultPermission, username: username, access: access, message: "Permissions updated.", note: note, err: err}
 		}
 	}
 	return m, nil
@@ -1371,8 +1386,8 @@ func (m usersModel) listRows() int {
 func (m usersModel) listChrome(width int) panel {
 	p := panel{tabs: []string{"Managed users"}, keepLast: true, status: m.messageStatus()}
 	if len(m.items) > 0 || m.messageErr() == nil {
-		// A message next to a denial (a refresh's notes) goes in the notice.
-		p.notice = denialNotice(m.listErr(), clean(m.message), innerWidth(width), m.detailsKey())
+		// A refresh's notes go in its denial notice, else in a note box.
+		p.notice = pinned(denialNotice(m.listErr(), clean(m.note), innerWidth(width), m.detailsKey()), m.note, innerWidth(width))
 	}
 	return p
 }
@@ -1455,7 +1470,8 @@ func (m usersModel) keyRows() int {
 // detailChrome is a user's bucket access or keys panel without its body:
 // its title, status and pinned notice.
 func (m usersModel) detailChrome(title string, width int) panel {
-	return panel{tabs: []string{title + " · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: denialNotice(m.detailErr(), "", innerWidth(width), m.detailsKey())}
+	notice := pinned(denialNotice(m.detailErr(), "", innerWidth(width), m.detailsKey()), m.detailNote, innerWidth(width))
+	return panel{tabs: []string{title + " · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: notice}
 }
 
 // accessHead is the lines above a user's bucket access table: the
@@ -1810,6 +1826,9 @@ func (m usersModel) credentialsFrame() popupFrame {
 	}
 	if m.creds.returnKeys {
 		lines = append(lines, wrap("Existing keys remain active. Update applications first.", inner)...)
+	}
+	if m.creds.note != "" {
+		lines = append(append(lines, ""), wrap(clean(m.creds.note), inner)...)
 	}
 	lines = append(lines, errorLines(m.creds.saveErr, "", inner, m.detailsKey())...)
 	if m.creds.message != "" {

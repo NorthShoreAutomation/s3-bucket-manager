@@ -306,8 +306,22 @@ func TestRefreshNamesUsersWithoutSelfRead(t *testing.T) {
 		return nil
 	}}
 	m := runRefresh(t, fake)
-	if !strings.Contains(m.message, "Refreshed s3m policies for 2 managed users.") || !strings.Contains(m.message, `"alice"`) || !strings.Contains(m.message, awsClient.SelfReadOmittedNote) {
+	if m.message != "Refreshed s3m policies for 2 managed users." {
 		t.Fatalf("message = %q", m.message)
+	}
+	// The note is boxed under the list, whole: a status line would cut it.
+	assertNoteShown(t, m.view(), `"alice"`)
+}
+
+// assertNoteShown checks that view holds the self-read note in full,
+// naming want.
+func assertNoteShown(t *testing.T, view, want string) {
+	t.Helper()
+	flat := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(view), "│", " ")), " ")
+	for _, s := range []string{want, awsClient.SelfReadOmittedNote} {
+		if !strings.Contains(flat, s) {
+			t.Fatalf("missing %q:\n%s", s, ansi.Strip(view))
+		}
 	}
 }
 
