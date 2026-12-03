@@ -101,7 +101,7 @@ var layoutScenes = []layoutScene{
 	}},
 	{"checking-folder", func(a *App) {
 		a.buckets.browseCursor = 0
-		a.access.setChecking("demo-media-archive", "clients/acme/archive/", true, folderProbeCapabilities...)
+		a.access.setChecking("demo-media-archive", "clients/acme/archive/", true, capDownload, capShare, capUpload, capNewFolder, capDelete)
 	}},
 	{"confirm-name-folder", func(a *App) {
 		a.buckets.mode = bucketDetailDeleteFolder
@@ -458,7 +458,7 @@ func allUsersModes() []usersMode {
 // complete.
 func allBucketModes() []bucketsMode {
 	return []bucketsMode{bucketsList, bucketsCreate, bucketsConfirmDeleteNonEmpty,
-		bucketDetail, bucketDetailAddPrefix, bucketDetailAddFolder, bucketDetailConfirm, bucketDetailDeleteFolder,
+		bucketDetail, bucketDetailAddFolder, bucketDetailConfirm, bucketDetailDeleteFolder,
 		bucketDetailDeleteSelection, bucketDetailPickUser, bucketDetailPickPerm, bucketDetailConfirmRemoveUser, bucketsOpenByName}
 }
 

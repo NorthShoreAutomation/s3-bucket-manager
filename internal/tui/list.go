@@ -21,8 +21,6 @@ func (m *bucketsModel) beginFilter() tea.Cmd {
 		switch m.mode {
 		case bucketsList:
 			m.filterScope = "buckets"
-		case bucketDetailPickUser:
-			m.filterScope = "users"
 		default:
 			m.filterScope = "files"
 		}

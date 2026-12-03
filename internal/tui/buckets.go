@@ -59,7 +59,6 @@ const (
 	bucketsCreate                             // typing a new bucket name
 	bucketsConfirmDeleteNonEmpty              // type the bucket name to delete it and its contents
 	bucketDetail                              // viewing a single bucket's details
-	bucketDetailAddPrefix                     // typing a new prefix name
 	bucketDetailAddFolder                     // typing a new folder name while browsing inside a prefix
 	bucketDetailConfirm                       // confirm pendingConfirm (file delete, access or public change)
 	bucketDetailDeleteFolder                  // type the folder name to delete it
@@ -177,8 +176,7 @@ type bucketsModel struct {
 	// Transfer progress (upload via p, download via g).
 	// transferSnap is non-nil while a transfer is in flight.
 	transferSnap  *atomic.Pointer[progress.Snapshot]
-	transferBar   bubprogress.Model // bubbles progress bar
-	transferLabel string            // e.g. "Uploading photo.jpg"
+	transferLabel string // e.g. "Uploading photo.jpg"
 	// cancelAsk is set while the progress popup asks whether Esc should
 	// cancel the transfer.
 	cancelAsk        bool
@@ -222,10 +220,6 @@ func newBucketsModel(client *awsClient.Client) bucketsModel {
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 	sp.Style = lipgloss.NewStyle().Foreground(colorPrimary)
-	transferBar := bubprogress.New(
-		bubprogress.WithDefaultGradient(),
-		bubprogress.WithoutPercentage(),
-	)
 	oi := textinput.New()
 	oi.Placeholder = "bucket-name or s3://bucket/path"
 	oi.CharLimit = 255
@@ -236,7 +230,6 @@ func newBucketsModel(client *awsClient.Client) bucketsModel {
 		prefixInput:      pi,
 		loading:          true,
 		spinner:          sp,
-		transferBar:      transferBar,
 		filterInput:      textinput.New(),
 		browseRequests:   &atomic.Uint64{},
 		prefixRequests:   &atomic.Uint64{},
@@ -660,11 +653,6 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			return m, nil
 		}
 		m.setError("users", msg.err)
-		if msg.err != nil {
-			m.bucketUsers = userPermsToItems(msg.users)
-			m.bucketUsersLoading = false
-			return m, nil
-		}
 		m.bucketUsers = userPermsToItems(msg.users)
 		m.bucketUsersLoading = false
 		return m, nil
@@ -810,22 +798,8 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			}
 			m.transferLastDone = snap.Done
 			m.transferLastTime = now
-			var barCmd tea.Cmd
-			if snap.Total > 0 {
-				pct := float64(snap.Done) / float64(snap.Total)
-				if pct > 1.0 {
-					pct = 1.0
-				}
-				barCmd = m.transferBar.SetPercent(pct)
-			}
-			return m, tea.Batch(barCmd, transferTick())
 		}
 		return m, transferTick()
-
-	case bubprogress.FrameMsg:
-		model, cmd := m.transferBar.Update(msg)
-		m.transferBar = model.(bubprogress.Model)
-		return m, cmd
 
 	case tea.KeyMsg:
 		switch m.mode {
@@ -837,8 +811,6 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			return m.updateConfirmDeleteNonEmpty(msg)
 		case bucketDetail:
 			return m.updateDetail(msg)
-		case bucketDetailAddPrefix:
-			return m.updateDetailAddPrefix(msg)
 		case bucketDetailAddFolder:
 			return m.updateBrowseAddFolder(msg)
 		case bucketDetailConfirm:
@@ -1388,52 +1360,6 @@ func (m bucketsModel) toggleSelected() (bucketsModel, tea.Cmd) {
 	m.pendingConfirm = confirmSpec{tier: confirm.TypeYes, title: title, action: title, lines: []string{clean(m.confirmAction)}}
 	m.mode = bucketDetailConfirm
 	return m, m.confirmField.start()
-}
-
-func (m bucketsModel) updateDetailAddPrefix(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	if handled, discard := m.discard.key(msg.String(), strings.TrimSpace(m.prefixInput.Value()) != ""); handled {
-		if !discard {
-			return m, nil
-		}
-		msg = tea.KeyMsg{Type: tea.KeyEsc}
-	}
-	switch msg.String() {
-	case "enter":
-		name := strings.TrimSpace(m.prefixInput.Value())
-		if name == "" {
-			return m, nil
-		}
-		// Ensure trailing slash
-		if !strings.HasSuffix(name, "/") {
-			name += "/"
-		}
-		// Check for duplicates
-		for _, p := range m.prefixes {
-			if p.prefix == name {
-				m.detailMessage = fmt.Sprintf("Prefix %s already exists", name)
-				m.mode = bucketDetail
-				return m, nil
-			}
-		}
-		bucket := m.items[m.cursor]
-		m.loading = true
-		m.mode = bucketDetail
-		return m, func() tea.Msg {
-			ctx := context.Background()
-			err := m.client.CreatePrefix(ctx, bucket.name, name, bucket.region)
-			if err != nil {
-				return bucketErrorMsg{err: err, kind: "prefix"}
-			}
-			return operationDoneMsg{message: fmt.Sprintf("Added prefix %s (private by default)", name), bucket: bucket.name, caps: []capability{capNewFolder}}
-		}
-	case "esc":
-		m.mode = bucketDetail
-		return m, nil
-	default:
-		var cmd tea.Cmd
-		m.prefixInput, cmd = m.prefixInput.Update(msg)
-		return m, cmd
-	}
 }
 
 func (m bucketsModel) updateBrowseAddFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {

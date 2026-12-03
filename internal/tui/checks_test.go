@@ -108,7 +108,7 @@ func TestFolderFocusIsCheckedAfterAPauseOnce(t *testing.T) {
 		t.Fatal("a stale pause checked the folder")
 	}
 	pending := a.step(latest())
-	if !a.app.access.Checking("bucket-a", "sub/", capDownload) {
+	if !a.app.access.View("bucket-a", "sub/", capDownload).checking {
 		t.Fatal("the focused folder's checks are not marked pending")
 	}
 	if body := a.body(); !strings.Contains(body, "checking…") {

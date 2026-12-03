@@ -251,22 +251,21 @@ func TestSummary(t *testing.T) {
 
 func TestProbeBookkeeping(t *testing.T) {
 	s := fixedAccess()
-	if !s.needsProbe("b", "docs/") {
+	if s.isClaimed("b", "docs/", capDownload) || !s.claim("b", "docs/", capDownload) {
 		t.Fatal("new folder needs probing")
 	}
-	s.markProbed("b", "docs/")
-	if s.needsProbe("b", "docs/") {
+	if s.claim("b", "docs/", capDownload) || !s.isClaimed("b", "docs/", capDownload) {
 		t.Fatal("folder probed twice")
 	}
-	if !s.needsProbe("b", "") {
+	if s.isClaimed("b", "", capDownload) {
 		t.Fatal("probes are per folder")
 	}
 	s.forgetProbe("b", "docs/")
-	if !s.needsProbe("b", "docs/") {
+	if s.isClaimed("b", "docs/", capDownload) {
 		t.Fatal("r must re-run probes")
 	}
 	var nilAccess *sessionAccess
-	if nilAccess.needsProbe("b", "") || nilAccess.Summary("b", "").String() != "" {
+	if nilAccess.claim("b", "", capDownload) || nilAccess.Summary("b", "").String() != "" {
 		t.Fatal("nil record must be inert")
 	}
 	nilAccess.Record("b", "", capDelete, stateDenied, sourceProbe, "")

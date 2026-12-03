@@ -38,7 +38,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 	denied := func(op, action string) error { return awstest.Denied("S3", op, action) }
 	iamDenied := awstest.Denied("IAM", "DeleteUserPolicy", "iam:DeleteUserPolicy")
 	withErrors := func(a App) App {
-		for _, kind := range []string{"buckets", "delete-bucket", "create", "browse", "folder", "folder-count", "delete", "transfer", "prefix", "prefixes", "users", "picker", "access", "metadata", "open", "other"} {
+		for _, kind := range []string{"buckets", "delete-bucket", "create", "browse", "folder", "folder-count", "delete", "transfer", "prefixes", "users", "picker", "access", "open", "other"} {
 			a.buckets.setError(kind, denied("ListObjectsV2", "s3:ListBucket"))
 		}
 		a.buckets.setError("create", &awsClient.PartialBucketCreationError{Bucket: "example-bucket", Err: denied("PutPublicAccessBlock", "s3:PutBucketPublicAccessBlock")})

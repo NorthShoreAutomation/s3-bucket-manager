@@ -127,7 +127,7 @@ func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
 		{bucketsList, 0, "Enter open"}, {bucketsCreate, 0, "Enter: Continue"},
 		{bucketsConfirmDeleteNonEmpty, 0, "Enter: Delete bucket"},
 		{bucketDetail, 0, "d download"}, {bucketDetail, 1, "Tab details"}, {bucketDetail, 2, "Tab files"},
-		{bucketDetailAddPrefix, 0, "Enter: Create folder"}, {bucketDetailAddFolder, 0, "Enter: Create folder"},
+		{bucketDetailAddFolder, 0, "Enter: Create folder"},
 		{bucketDetailConfirm, 0, "Enter: Apply"}, {bucketDetailDeleteFolder, 0, "Enter: Delete folder"},
 		{bucketDetailDeleteSelection, 0, "Enter: Delete"}, {bucketDetailPickUser, 0, "Enter select"},
 		{bucketDetailPickPerm, 0, "Press 1, 2, or 3"}, {bucketDetailConfirmRemoveUser, 1, "Enter: Remove access"},

@@ -369,31 +369,6 @@ func (s *sessionAccess) ObserveError(bucket, prefix string, err error) {
 	}
 }
 
-// folderProbeCapabilities are the capabilities a folder's probes settle,
-// besides List files, which its listing settles.
-var folderProbeCapabilities = []capability{capDownload, capShare, capUpload, capNewFolder, capDelete}
-
-// needsProbe reports whether any of the folder's probes has not been sent
-// this session.
-func (s *sessionAccess) needsProbe(bucket, prefix string) bool {
-	if s == nil {
-		return false
-	}
-	for _, c := range folderProbeCapabilities {
-		if !s.claimed[accessKey{bucket: bucket, prefix: prefix, cap: c}] {
-			return true
-		}
-	}
-	return false
-}
-
-// markProbed claims every probe of the folder.
-func (s *sessionAccess) markProbed(bucket, prefix string) {
-	for _, c := range folderProbeCapabilities {
-		s.claim(bucket, prefix, c)
-	}
-}
-
 // claim reports whether c in bucket/prefix has not been checked this
 // session, and marks it checked. Each {bucket, prefix, capability} is checked
 // at most once per session unless r forgets the folder.
@@ -441,11 +416,6 @@ func (s *sessionAccess) setChecking(bucket, prefix string, on bool, caps ...capa
 			delete(s.checking, key)
 		}
 	}
-}
-
-// Checking reports whether a check of c in exactly bucket/prefix is on its way.
-func (s *sessionAccess) Checking(bucket, prefix string, c capability) bool {
-	return s != nil && s.checking[accessKey{bucket: bucket, prefix: prefix, cap: c}]
 }
 
 // anyChecking reports whether any check in bucket (any bucket when bucket

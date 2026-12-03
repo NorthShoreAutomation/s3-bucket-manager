@@ -21,10 +21,6 @@ const (
 	screenBuckets screen = iota
 	screenBucketDetail
 	screenUsers
-	screenUserDetail
-	screenCreateBucket
-	screenCreateUser
-	screenCredentials
 )
 
 // App is the root Bubble Tea model.
@@ -244,7 +240,7 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = tea.Batch(cmd, a.buckets.loadBucketUsers())
 		}
 	default:
-		if a.screen == screenUsers || a.screen == screenUserDetail || a.screen == screenCreateUser || a.screen == screenCredentials {
+		if a.usersScreen() {
 			if k, ok := msg.(tea.KeyMsg); ok && (k.String() == "esc" || k.String() == "left" || k.String() == "h") && a.users.mode == usersList && !a.users.ownsInput() && a.users.filter.query == "" {
 				a.screen = screenBuckets
 				return a, nil
@@ -294,7 +290,7 @@ func (a *App) cancelOperation() tea.Cmd {
 }
 
 func (a App) usersScreen() bool {
-	return a.screen == screenUsers || a.screen == screenUserDetail || a.screen == screenCreateUser || a.screen == screenCredentials
+	return a.screen == screenUsers
 }
 
 // View is the frame Bubble Tea draws. render builds it from screens that
@@ -548,7 +544,7 @@ func (a App) currentScreenID() screenID {
 }
 
 func (a App) isTextInputActive() bool {
-	if a.screen == screenUsers || a.screen == screenUserDetail || a.screen == screenCreateUser || a.screen == screenCredentials {
+	if a.usersScreen() {
 		return a.users.ownsInput()
 	}
 	return a.buckets.ownsInput()

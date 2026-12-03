@@ -24,16 +24,15 @@ type scopedError struct {
 // Error kinds, grouped by the view that shows them. "other" covers a failure
 // sent without a kind and is shown everywhere.
 var (
-	listErrorKinds    = []string{"buckets", "delete-bucket", "open"}
-	filesErrorKinds   = []string{"browse", "folder", "folder-count", "delete", "transfer", "prefix"}
-	accessErrorKinds  = []string{"prefixes", "users", "picker", "access"}
-	detailsErrorKinds = []string{"metadata"}
+	listErrorKinds   = []string{"buckets", "delete-bucket", "open"}
+	filesErrorKinds  = []string{"browse", "folder", "folder-count", "delete", "transfer"}
+	accessErrorKinds = []string{"prefixes", "users", "picker", "access"}
 	// filesMutationKinds clear when the browsed folder changes.
-	filesMutationKinds = []string{"folder", "folder-count", "delete", "transfer", "prefix", "other"}
+	filesMutationKinds = []string{"folder", "folder-count", "delete", "transfer", "other"}
 	// mutationErrorKinds clear when any later change succeeds.
-	mutationErrorKinds = []string{"create", "delete-bucket", "delete", "access", "folder", "prefix", "transfer", "other"}
+	mutationErrorKinds = []string{"create", "delete-bucket", "delete", "access", "folder", "transfer", "other"}
 	// bucketErrorKinds belong to the open bucket and clear when it changes.
-	bucketErrorKinds = append(append(append(append([]string{}, filesErrorKinds...), accessErrorKinds...), detailsErrorKinds...), "other")
+	bucketErrorKinds = append(append(append([]string{}, filesErrorKinds...), accessErrorKinds...), "other")
 )
 
 // setError records err under kind, replacing any earlier error of that kind.
@@ -108,7 +107,7 @@ func (m bucketsModel) errorScope() []string {
 				kinds = withoutKind(kinds, "users")
 			}
 		case 2:
-			kinds = detailsErrorKinds
+			kinds = nil // the Details tab shows only "other"
 		default:
 			kinds = filesErrorKinds
 		}
@@ -182,7 +181,7 @@ func (m bucketsModel) textFocused() bool {
 		return m.share.typing()
 	}
 	switch m.mode {
-	case bucketsCreate, bucketsOpenByName, bucketDetailAddPrefix, bucketDetailAddFolder:
+	case bucketsCreate, bucketsOpenByName, bucketDetailAddFolder:
 		return true
 	case bucketsConfirmDeleteNonEmpty, bucketDetailConfirm, bucketDetailDeleteFolder, bucketDetailDeleteSelection, bucketDetailConfirmRemoveUser:
 		return m.confirmSpec().tier != confirm.Review

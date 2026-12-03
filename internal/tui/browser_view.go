@@ -531,7 +531,7 @@ func (m bucketsModel) viewDetailDialog() string {
 	// The dialog reports its own errors; the backdrop does not repeat them.
 	base.clearError(withoutKind(withoutKind(withoutKind(m.errorScope(), "browse"), "prefixes"), "users")...)
 	backdrop := base.viewDetail()
-	if m.mode == bucketDetailAddPrefix || m.mode == bucketDetailAddFolder {
+	if m.mode == bucketDetailAddFolder {
 		body := "Folder name: " + m.prefixInput.View() + "\nDestination: " + clean("s3://"+b.name+"/"+m.browsePrefix)
 		if status := m.statusText(); status != "" {
 			body += "\n" + status
