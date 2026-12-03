@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -440,21 +441,28 @@ func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
 			step(a, msg)
 		}
 	}
+	// The download path starts as the file's name in the working directory.
+	downloadPath, err := filepath.Abs("2026-11-2_ACM_v1.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
 	cases := []struct {
 		name    string
 		open    func(a *App)
+		initial string             // the field's value when it opens
 		text    string             // typed after opening
+		afterN  string             // typed after n keeps the text
 		inField func(a App) bool   // the field is open
 		value   func(a App) string // the field's value
 		left    func(a App) bool   // where leaving the field lands
 	}{
-		{"open by name", func(a *App) { setupBucketsList(a); step(a, key("o")) }, "abc",
+		{"open by name", func(a *App) { setupBucketsList(a); step(a, key("o")) }, "", "abc", "d",
 			func(a App) bool { return a.buckets.mode == bucketsOpenByName }, func(a App) string { return a.buckets.openInput.Value() },
 			func(a App) bool { return a.buckets.mode == bucketsList }},
-		{"create bucket", func(a *App) { setupBucketsList(a); step(a, key("c")) }, "abc",
+		{"create bucket", func(a *App) { setupBucketsList(a); step(a, key("c")) }, "", "abc", "d",
 			func(a App) bool { return a.buckets.mode == bucketsCreate }, func(a App) string { return a.buckets.nameInput.Value() },
 			func(a App) bool { return a.buckets.mode == bucketsList }},
-		{"new folder", func(a *App) { step(a, key("n")) }, "abc",
+		{"new folder", func(a *App) { step(a, key("n")) }, "", "abc", "d",
 			func(a App) bool { return a.buckets.mode == bucketDetailAddFolder }, func(a App) string { return a.buckets.prefixInput.Value() },
 			func(a App) bool { return a.buckets.mode == bucketDetail }},
 		// Leaving the duration steps back to the choices, with the text gone.
@@ -467,7 +475,7 @@ func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
 				step(a, key("down"))
 			}
 			step(a, key("enter"))
-		}, "2",
+		}, "", "2", "0",
 			func(a App) bool {
 				return a.buckets.share != nil && a.buckets.share.active && a.buckets.share.stage == shareCustom
 			},
@@ -476,14 +484,14 @@ func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
 				return a.buckets.share.active && a.buckets.share.stage == shareChoose && a.buckets.share.customInput.Value() == ""
 			}},
 		// The suggested path counts as untouched.
-		{"download path", func(a *App) { step(a, key("d")) }, "x",
+		{"download path", func(a *App) { step(a, key("d")) }, downloadPath, "x", "y",
 			func(a App) bool { return a.buckets.transferReview != nil }, func(a App) string { return a.buckets.transferReview.path.Value() },
 			func(a App) bool { return a.buckets.transferReview == nil }},
-		{"upload from URL", func(a *App) { urlScene(a, "") }, "https://x",
+		{"upload from URL", func(a *App) { urlScene(a, "") }, "", "https://x", "/a",
 			func(a App) bool { return a.buckets.urlUpload != nil }, func(a App) string { return a.buckets.urlUpload.urlInput.Value() },
 			func(a App) bool { return a.buckets.urlUpload == nil }},
 		// Letters, ! and vim keys type into the name.
-		{"new user name", func(a *App) { usersListScene(a); step(a, key("c")) }, "editor-jo!jkhl",
+		{"new user name", func(a *App) { usersListScene(a); step(a, key("c")) }, "", "editor-jo", "!jkhl",
 			func(a App) bool { return a.users.mode == usersCreate }, func(a App) string { return a.users.nameInput.Value() },
 			func(a App) bool { return a.users.mode == usersList }},
 	}
@@ -491,8 +499,8 @@ func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			a := layoutApp(100, 30)
 			c.open(&a)
-			if !c.inField(a) {
-				t.Fatalf("did not open:\n%s", ansi.Strip(a.View()))
+			if !c.inField(a) || c.value(a) != c.initial {
+				t.Fatalf("did not open with %q:\n%s", c.initial, ansi.Strip(a.View()))
 			}
 			press(&a, "esc")
 			if !c.left(a) {
@@ -500,18 +508,26 @@ func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
 			}
 			c.open(&a)
 			typeText(&a, c.text)
-			if !strings.HasSuffix(c.value(a), c.text) {
-				t.Fatalf("field took %q, want it to end with %q", c.value(a), c.text)
+			if got, want := c.value(a), c.initial+c.text; got != want {
+				t.Fatalf("field holds %q, want %q", got, want)
 			}
 			press(&a, "esc")
 			if !c.inField(a) || !strings.Contains(ansi.Strip(a.View()), discardQuestion) {
 				t.Fatalf("Esc with typed text must ask:\n%s", ansi.Strip(a.View()))
 			}
 			press(&a, "n")
-			if !c.inField(a) || !strings.HasSuffix(c.value(a), c.text) {
-				t.Fatalf("n keeps the text, got %q", c.value(a))
+			if got, want := c.value(a), c.initial+c.text; !c.inField(a) || got != want {
+				t.Fatalf("n keeps the text: field holds %q, want %q", got, want)
+			}
+			// Editing goes on where it stopped.
+			typeText(&a, c.afterN)
+			if got, want := c.value(a), c.initial+c.text+c.afterN; got != want {
+				t.Fatalf("typing after n: field holds %q, want %q", got, want)
 			}
 			press(&a, "esc")
+			if !strings.Contains(ansi.Strip(a.View()), discardQuestion) {
+				t.Fatalf("Esc asks again:\n%s", ansi.Strip(a.View()))
+			}
 			press(&a, "y")
 			if !c.left(a) {
 				t.Fatalf("y discards and leaves the field:\n%s", ansi.Strip(a.View()))
