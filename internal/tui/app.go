@@ -326,12 +326,13 @@ func Run(profile, region, bucket string, noProbe bool) error {
 	app = app.withNoProbe(noProbe)
 	// Signing in above may prompt: the terminal is still the user's. From
 	// here on it is the TUI's. The change is not undone on exit: requests
-	// still running then must not reach the terminal either.
+	// still running then must not reach the terminal either. Not on
+	// Windows: see awsClient.DetachCredentialProcesses.
 	input, _, err := detachTerminal()
 	if err != nil {
 		return err
 	}
-	p := tea.NewProgram(app, tea.WithAltScreen(), input)
+	p := tea.NewProgram(app, append([]tea.ProgramOption{tea.WithAltScreen()}, input...)...)
 	prog = p
 	_, err = p.Run()
 	return err

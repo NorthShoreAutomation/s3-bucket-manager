@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"sync/atomic"
 
@@ -15,6 +16,10 @@ import (
 // processDetached is set while credential_process helpers are kept off the
 // terminal; see DetachCredentialProcesses.
 var processDetached atomic.Bool
+
+// detachSupported is false on Windows, where Bubble Tea reads console
+// events (window resizes) only from the handle that is os.Stdin.
+var detachSupported = runtime.GOOS != "windows"
 
 // CredentialProcessError is a profile's credential_process failing while
 // helpers are kept off the terminal: most often it needed input (an MFA
@@ -42,7 +47,14 @@ func (e *CredentialProcessError) Unwrap() error { return e.Err }
 // os.Stderr themselves are pointed at the null device. Call it before the
 // TUI starts any request. It returns the terminal input, for the TUI to
 // read, and a function that undoes the change.
+//
+// On Windows it does nothing and returns a nil terminal: Bubble Tea reads
+// console events there (window resizes) only from the handle that is
+// os.Stdin, so a helper may still prompt on the console while the TUI runs.
 func DetachCredentialProcesses() (terminal *os.File, restore func(), err error) {
+	if !detachSupported {
+		return nil, func() {}, nil
+	}
 	null, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
 	if err != nil {
 		return nil, nil, fmt.Errorf("detach credential_process from the terminal: %w", err)

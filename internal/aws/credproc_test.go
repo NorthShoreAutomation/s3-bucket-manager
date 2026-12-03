@@ -150,3 +150,21 @@ func TestRestoreGivesTheTerminalBack(t *testing.T) {
 		t.Fatalf("helper saw %q", got)
 	}
 }
+
+// TestNoDetachWhereUnsupported: on Windows Bubble Tea reads console events
+// (resizes) only from the handle that is os.Stdin, so there stdin and
+// stderr are left alone and no terminal is returned.
+func TestNoDetachWhereUnsupported(t *testing.T) {
+	saved := detachSupported
+	detachSupported = false
+	t.Cleanup(func() { detachSupported = saved })
+	stdin, stderr := os.Stdin, os.Stderr
+	terminal, restore, err := DetachCredentialProcesses()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restore()
+	if terminal != nil || os.Stdin != stdin || os.Stderr != stderr || processDetached.Load() {
+		t.Fatal("detached where it is not supported")
+	}
+}
