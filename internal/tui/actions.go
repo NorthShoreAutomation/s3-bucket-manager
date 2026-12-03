@@ -63,10 +63,9 @@ const (
 func on(screens ...screenID) []screenID { return screens }
 
 var (
-	allScreens    = on(screenIDBuckets, screenIDFiles, screenIDAccess, screenIDDetails, screenIDUsers, screenIDUserAccess, screenIDUserKeys)
-	listScreens   = on(screenIDBuckets, screenIDFiles, screenIDAccess, screenIDUsers, screenIDUserAccess, screenIDUserKeys)
-	pagedScreens  = on(screenIDBuckets, screenIDFiles, screenIDUsers, screenIDUserAccess)
-	bucketScreens = on(screenIDFiles, screenIDAccess, screenIDDetails)
+	allScreens   = on(screenIDBuckets, screenIDFiles, screenIDAccess, screenIDDetails, screenIDUsers, screenIDUserAccess, screenIDUserKeys)
+	listScreens  = on(screenIDBuckets, screenIDFiles, screenIDAccess, screenIDUsers, screenIDUserAccess, screenIDUserKeys)
+	pagedScreens = on(screenIDBuckets, screenIDFiles, screenIDUsers, screenIDUserAccess)
 )
 
 // actionTable is every command, in priority order within its group.
