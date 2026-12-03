@@ -29,10 +29,6 @@ const (
 	usersConfirmDelete
 	usersShowCreds
 	usersDetail
-	usersDetailPickBucket
-	usersDetailPickPerm
-	usersDetailConfirmRemove
-	usersDetailReview
 	usersKeys
 	usersRefreshPolicies
 )
@@ -53,15 +49,6 @@ const (
 	resultKeyChange  usersResult = "key-change" // an activated, deactivated or deleted key
 	resultRefresh    usersResult = "refresh"    // rewritten s3m policies
 	resultDelete     usersResult = "delete"     // a deleted user
-)
-
-// accessAction is the change the bucket-access dialogs make.
-type accessAction string
-
-const (
-	accessAdd    accessAction = "add"
-	accessEdit   accessAction = "edit"
-	accessRemove accessAction = "remove"
 )
 
 type usersResultMsg struct {
@@ -150,12 +137,6 @@ type usersModel struct {
 	detailKnown      bool
 	// detailMessage is the access and keys status line when it shows no error.
 	detailMessage        string
-	picker               bucketPicker
-	pendingBucket        string
-	pendingPermission    model.PermissionLevel
-	pendingAccess        []model.BucketAccess
-	pendingAction        accessAction
-	pendingOld           model.PermissionLevel
 	filter, detailFilter userFilter
 	// The latest read of each list; older results are dropped.
 	listLoad, accessLoad latest
@@ -188,8 +169,6 @@ func (m *usersModel) resetDetailState() {
 	m.detailLoading = false
 	m.detailKnown = false
 	m.setDetailMessage("")
-	m.pendingBucket = ""
-	m.pendingAccess = nil
 	m.detailFilter = userFilter{}
 }
 
@@ -241,7 +220,7 @@ func (m usersModel) screenID() screenID {
 }
 
 func (m usersModel) ownsInput() bool {
-	return m.popup != nil || m.errView != nil || m.mutation.running || m.filter.active || m.picker.filter.active || m.detailFilter.active || (m.mode != usersList && m.mode != usersDetail)
+	return m.popup != nil || m.errView != nil || m.mutation.running || m.filter.active || m.detailFilter.active || (m.mode != usersList && m.mode != usersDetail)
 }
 
 // messageErr is the failure on the users list line, or nil.
@@ -294,14 +273,9 @@ func (m usersModel) visibleError() error {
 	switch m.mode {
 	case usersShowCreds:
 		return detailsOf(m.creds.saveErr)
-	case usersDetailPickBucket:
-		if err := m.errs.get(errUserPicker); err != nil {
-			return err
-		}
-		return nil
 	case usersList, usersConfirmDelete, usersRefreshPolicies:
 		return detailsOf(m.messageErr())
-	case usersDetail, usersDetailReview, usersDetailConfirmRemove, usersKeys:
+	case usersDetail, usersKeys:
 		return detailsOf(m.detailErr())
 	}
 	return nil
@@ -311,13 +285,13 @@ func (m usersModel) visibleError() error {
 // focus and takes "!" as a character.
 func (m usersModel) detailsKey() string {
 	switch {
-	case m.filter.active, m.picker.filter.active, m.detailFilter.active:
+	case m.filter.active, m.detailFilter.active:
 		return "ctrl+o"
 	case m.popup != nil && m.popup.typing(m):
 		return "ctrl+o"
 	case m.mode == usersShowCreds && m.creds.editingPath:
 		return "ctrl+o"
-	case m.mode == usersConfirmDelete, m.mode == usersRefreshPolicies, m.mode == usersDetailReview, m.mode == usersDetailConfirmRemove:
+	case m.mode == usersConfirmDelete, m.mode == usersRefreshPolicies:
 		if m.confirmSpec().tier != confirm.Review {
 			return "ctrl+o"
 		}
@@ -409,7 +383,7 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 			m.popup = next
 			return m, cmd
 		}
-		if m.mode != usersList && m.mode != usersDetail && m.mode != usersKeys && m.mode != usersDetailPickBucket && !m.creds.editingPath {
+		if m.mode != usersList && m.mode != usersDetail && m.mode != usersKeys && !m.creds.editingPath {
 			if msg.String() == "pgdown" {
 				m.dialogOffset += max(1, m.height-3)
 				return m, nil
@@ -430,12 +404,6 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 			return m.updateShowCreds(msg)
 		case usersDetail:
 			return m.updateDetail(msg)
-		case usersDetailPickBucket:
-			return m.updateDetailPickBucket(msg)
-		case usersDetailPickPerm:
-			return m.updateDetailPickPerm(msg)
-		case usersDetailReview, usersDetailConfirmRemove:
-			return m.updateDetailConfirmRemove(msg)
 		case usersKeys:
 			return m.updateKeys(msg)
 		}
@@ -470,7 +438,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			return m, nil
 		}
 		m.detailLoading = false
-		assign := m.assignAfterLoad && m.mode == usersDetail
+		assign := m.assignAfterLoad && m.popup == nil && m.mode == usersDetail
 		m.assignAfterLoad = false
 		if errors.Is(r.err, awsClient.ErrCustomisedPolicy) {
 			// Read-only: the s3m grants plus the "edit in IAM" note. The
@@ -486,21 +454,16 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.setDetailMessage("")
 			m.clampDetail()
 			if assign {
-				m.mode = usersDetailPickBucket
-				m.pendingAction = accessAdd
-				return m, m.picker.start(m, m.detailUser)
+				return m, m.addAccess()
 			}
 		}
 	case resultBuckets:
-		if w, ok := m.popup.(newUserWizard); ok {
-			m.popup = w.applyBuckets(&m, r)
-			return m, nil
+		switch p := m.popup.(type) {
+		case newUserWizard:
+			m.popup = p.applyBuckets(&m, r)
+		case accessEdit:
+			m.popup = p.applyBuckets(&m, r)
 		}
-		if !m.picker.accepts(r) || m.mode != usersDetailPickBucket {
-			return m, nil
-		}
-		m.errs.set(errUserPicker, r.err)
-		m.picker.apply(r, m.detailAccess, "")
 	case resultPermission:
 		if !m.mutation.current(r.id) || r.username != m.detailUser {
 			return m, nil
@@ -515,7 +478,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		m.detailKnown = true
 		m.setDetailMessage(r.message)
 		m.detailNote = r.note
-		m.pendingAccess = nil
+		m.popup = nil
 		m.mode = usersDetail
 		m.clampDetail()
 		return m.loadAccess()
@@ -799,26 +762,16 @@ func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	case "enter", "e":
 		if !m.detailLoading && len(indices) > 0 {
 			a := m.detailAccess[indices[m.accessList.cursor]]
-			m.pendingBucket = a.Bucket
-			m.pendingOld = a.Permission
-			m.pendingPermission = a.Permission
-			m.pendingAction = accessEdit
-			m.mode = usersDetailPickPerm
+			m.popup = accessEdit{action: editChange, step: editPickPermission, bucket: a.Bucket, old: a.Permission, permission: a.Permission}
 		}
 	case "a":
 		if !m.detailLoading && (m.detailKnown || m.detailAccess != nil) {
-			m.mode = usersDetailPickBucket
-			m.pendingAction = accessAdd
-			return m, m.picker.start(m, m.detailUser)
+			return m, m.addAccess()
 		}
 	case "x":
 		if !m.detailLoading && len(indices) > 0 {
 			a := m.detailAccess[indices[m.accessList.cursor]]
-			m.pendingBucket = a.Bucket
-			m.pendingOld = a.Permission
-			m.pendingAction = accessRemove
-			m.pendingAccess = copyAccessWithout(m.detailAccess, a.Bucket)
-			m.mode = usersDetailConfirmRemove
+			m.popup = accessEdit{action: editRemove, step: editReview, bucket: a.Bucket, old: a.Permission, access: copyAccessWithout(m.detailAccess, a.Bucket)}
 			return m, m.confirmField.start()
 		}
 	case "r":
@@ -832,77 +785,6 @@ func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	}
 	return m, nil
 }
-func copyAccessWithout(access []model.BucketAccess, bucket string) []model.BucketAccess {
-	var out []model.BucketAccess
-	for _, a := range access {
-		if a.Bucket != bucket {
-			out = append(out, a)
-		}
-	}
-	return out
-}
-func (m usersModel) updateDetailPickBucket(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	who, err := m.pickerFor()
-	if m.picker.key(msg, m.pickerRows(m.picker, who, err)) {
-		return m, nil
-	}
-	switch msg.String() {
-	case "enter":
-		if b, ok := m.picker.selected(); ok && !m.picker.loading {
-			m.pendingBucket = b.name
-			m.pendingOld = ""
-			m.pendingAction = accessAdd
-			m.mode = usersDetailPickPerm
-		}
-	case "esc":
-		m.mode = usersDetail
-	case "r":
-		return m, m.picker.start(m, m.detailUser)
-	}
-	return m, nil
-}
-func (m usersModel) updateDetailPickPerm(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	if msg.String() == "esc" {
-		if m.pendingAction == accessAdd {
-			m.mode = usersDetailPickBucket
-		} else {
-			m.mode = usersDetail
-		}
-		return m, nil
-	}
-	if p, ok := permissionKey(msg.String()); ok {
-		m.pendingPermission = p
-		m.pendingAccess = copyAccessWithout(m.detailAccess, m.pendingBucket)
-		m.pendingAccess = append(m.pendingAccess, model.BucketAccess{Bucket: m.pendingBucket, Permission: p})
-		m.mode = usersDetailReview
-		return m, m.confirmField.start()
-	}
-	return m, nil
-}
-func (m usersModel) updateDetailConfirmRemove(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
-	switch result {
-	case confirmCancelled:
-		m.pendingAccess = nil
-		m.mode = usersDetail
-		return m, nil
-	case confirmOpen:
-		return m, typed
-	case confirmAccepted:
-		ctx, id := m.mutation.start()
-		client, username, access := m.client, m.detailUser, append([]model.BucketAccess(nil), m.pendingAccess...)
-		return m, func() tea.Msg {
-			written, err := client.SetUserBucketAccessReport(ctx, username, access)
-			note := ""
-			if written.SelfReadOmitted {
-				note = selfReadNote(username)
-			}
-			return usersResultMsg{id: id, kind: resultPermission, username: username, access: access, message: "Permissions updated.", note: note, err: err}
-		}
-	}
-	return m, nil
-}
-
 func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.creds.editingPath {
 		// Esc stops editing; a path the user changed asks first.
@@ -1135,23 +1017,6 @@ func (m usersModel) view() string {
 		return m.confirmSpec().render(m.confirmField, base.viewList(), width, height, popupMedium, m.dialogOffset, extra)
 	case usersDetail:
 		return m.viewDetail()
-	case usersDetailPickBucket:
-		return m.viewPickBucket()
-	case usersDetailPickPerm:
-		base := m
-		base.mode = usersDetail
-		if m.pendingAction == accessAdd {
-			return m.addAccessFrame().render(base.viewDetail(), width, height)
-		}
-		return m.editPermissionFrame().render(base.viewDetail(), width, height)
-	case usersDetailReview, usersDetailConfirmRemove:
-		base := m
-		base.mode = usersDetail
-		f := m.confirmSpec().frame(m.confirmField, popupMedium, m.dialogOffset, m.detailExtra())
-		if m.mutation.running {
-			f.hints = cancelWaitHints
-		}
-		return f.render(base.viewDetail(), width, height)
 	case usersKeys:
 		return m.viewKeys()
 	}
@@ -1315,45 +1180,6 @@ func (m usersModel) viewDetail() string {
 	return p.render(width, height)
 }
 
-// viewPickBucket draws Add bucket access over the user's access.
-func (m usersModel) viewPickBucket() string {
-	width, height := m.size()
-	base := m
-	base.mode = usersDetail
-	return m.addAccessFrame().render(base.viewDetail(), width, height)
-}
-
-// pickerFor is whom Add bucket access's picker is for, and the error
-// shown above it.
-func (m usersModel) pickerFor() (string, error) {
-	return "For " + clean(m.detailUser), nil
-}
-
-// addAccessFrame is Add bucket access: step 1 picks a bucket from a
-// filtered list, step 2 chooses the permission, in the same popup.
-func (m usersModel) addAccessFrame() popupFrame {
-	f := popupFrame{title: "Add bucket access", step: 1, steps: 2, size: popupMedium, keepLast: true, cursor: -1}
-	if m.mode == usersDetailPickPerm {
-		f.step = 2
-		width, _ := m.size()
-		f.lines = permissionPicker(m.detailUser, m.pendingBucket, "", "", popupInner(popupMedium, width))
-		f.hints = permissionHints
-		return f
-	}
-	who, err := m.pickerFor()
-	f.lines = m.pickerLines(m.picker, who, err)
-	f.hints = m.pickerHints(m.picker)
-	return f
-}
-
-// editPermissionFrame changes a grant: the permission choice over the
-// access list.
-func (m usersModel) editPermissionFrame() popupFrame {
-	width, _ := m.size()
-	return popupFrame{title: "Change access", size: popupMedium, keepLast: true, cursor: -1, offset: m.dialogOffset,
-		lines: permissionPicker(m.detailUser, m.pendingBucket, m.pendingOld, "", popupInner(popupMedium, width)), hints: permissionHints}
-}
-
 // detailExtra is the status or failure under a user's access or keys
 // dialog.
 func (m usersModel) detailExtra() string {
@@ -1379,19 +1205,6 @@ func (m usersModel) confirmSpec() confirmSpec {
 		return confirmSpec{tier: confirm.TypeName, title: "Refresh s3m policies", action: "Refresh", want: "REFRESH", lines: []string{
 			fmt.Sprintf("Re-apply current access for %s", plural(len(m.items), "managed user")),
 			"(adds self-read). Each user's access stays the same."}}
-	case usersDetailReview, usersDetailConfirmRemove:
-		width, _ := m.size()
-		rows := []kv{{"User", clean(m.detailUser)}, {"Bucket", clean(m.pendingBucket)}, {"Current", permissionLabel(m.pendingOld)}}
-		if m.mode == usersDetailConfirmRemove || m.pendingAction == accessRemove {
-			rows = append(rows, kv{"Requested", "Remove bucket access"})
-			return confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: kvBlock(rows, popupInner(popupMedium, width))}
-		}
-		lines := kvBlock(append(rows, kv{"Requested", permissionLabel(m.pendingPermission)}), popupInner(popupMedium, width))
-		if m.pendingAction == accessAdd {
-			// A new grant is safe: a review is enough.
-			return confirmSpec{tier: confirm.Review, title: "Grant access", action: "Grant access", lines: lines}
-		}
-		return confirmSpec{tier: confirm.TypeYes, title: "Change access", action: "Change access", lines: lines}
 	}
 	return confirmSpec{tier: confirm.TypeYes, title: "Confirm", action: "Apply"}
 }

@@ -335,7 +335,7 @@ func TestUsersAssignOpensPickerAfterAccessLoads(t *testing.T) {
 		t.Fatal("a did not load the user's access first")
 	}
 	m, _ = m.update(usersResultMsg{id: uint64(m.accessLoad), kind: "access", username: "alice", access: []model.BucketAccess{{Bucket: "b", Permission: model.PermRead}}})
-	if usersModeOf(m) != usersDetailPickBucket || draftOf(m).action != accessAdd {
+	if usersModeOf(m) != usersDetailPickBucket || draftOf(m).action != editAdd {
 		t.Fatalf("picker did not open after access loaded: mode=%v", usersModeOf(m))
 	}
 }

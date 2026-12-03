@@ -71,11 +71,14 @@ func TestUserPermissionEditShowsTheSelfReadNote(t *testing.T) {
 	fake := tooBigOnce()
 	m := newUsersModel(&awsClient.Client{IAM: fake})
 	m.width, m.height = 100, 30
-	m.mode = usersDetailReview
+	setUsersMode(&m, usersDetailReview)
 	m.detailUser = "demo-uploader"
 	m.detailKnown = true
 	m.detailAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}
-	m.pendingAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermReadWrite}}
+	editUsersDraft(&m, func(d *usersDraft) {
+		d.action, d.bucket, d.old, d.permission = editChange, "files", model.PermRead, model.PermReadWrite
+		d.access = []model.BucketAccess{{Bucket: "files", Permission: model.PermReadWrite}}
+	})
 	m.confirmField.input.SetValue("yes")
 	m, cmd := m.update(key("enter"))
 	if cmd == nil {

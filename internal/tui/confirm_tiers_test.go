@@ -248,14 +248,14 @@ func TestGrantingIsAReviewAndChangingNeedsYes(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{})
 	setUsersMode(&m, usersDetailReview)
 	m.detailUser = "alice"
-	editUsersDraft(&m, func(d *usersDraft) { d.action, d.bucket, d.permission = accessAdd, "files", model.PermRead })
+	editUsersDraft(&m, func(d *usersDraft) { d.action, d.bucket, d.permission = editAdd, "files", model.PermRead })
 	if !strings.Contains(ansi.Strip(m.view()), "Enter grant access") {
 		t.Fatalf("grant dialog:\n%s", ansi.Strip(m.view()))
 	}
 	if _, cmd := m.update(key("enter")); cmd == nil {
 		t.Fatal("Enter did not grant")
 	}
-	editUsersDraft(&m, func(d *usersDraft) { d.action, d.old = accessEdit, model.PermReadWrite })
+	editUsersDraft(&m, func(d *usersDraft) { d.action, d.old = editChange, model.PermReadWrite })
 	if _, cmd := m.update(key("enter")); cmd != nil {
 		t.Fatal("Enter alone changed a grant")
 	}

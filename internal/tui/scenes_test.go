@@ -127,7 +127,7 @@ var layoutScenes = []layoutScene{
 		a.screen = screenUsers
 		setUsersMode(&a.users, usersDetailReview)
 		a.users.detailUser = "reviewer"
-		editUsersDraft(&a.users, func(d *usersDraft) { d.action, d.bucket, d.permission = accessAdd, "app-logs", model.PermRead })
+		editUsersDraft(&a.users, func(d *usersDraft) { d.action, d.bucket, d.permission = editAdd, "app-logs", model.PermRead })
 		a.users.confirmField.start()
 	}},
 	{"confirm-name-key", func(a *App) {
@@ -150,7 +150,7 @@ var layoutScenes = []layoutScene{
 		userAccessScene(a)
 		setUsersMode(&a.users, usersDetailReview)
 		editUsersDraft(&a.users, func(d *usersDraft) {
-			d.action, d.bucket, d.old, d.permission = accessEdit, "app-logs", model.PermRead, model.PermReadWrite
+			d.action, d.bucket, d.old, d.permission = editChange, "app-logs", model.PermRead, model.PermReadWrite
 		})
 		a.users.confirmField.start()
 	}},

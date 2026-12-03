@@ -56,11 +56,14 @@ func TestUserAccessShowsStatusAndNote(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m := newUsersModel(&awsClient.Client{IAM: tooBigOnce()})
 			m.width, m.height = size[0], size[1]
-			m.mode = usersDetailReview
+			setUsersMode(&m, usersDetailReview)
 			m.detailUser = "demo-uploader"
 			m.detailKnown = true
 			m.detailAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}
-			m.pendingAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermReadWrite}}
+			editUsersDraft(&m, func(d *usersDraft) {
+				d.action, d.bucket, d.old, d.permission = editChange, "files", model.PermRead, model.PermReadWrite
+				d.access = []model.BucketAccess{{Bucket: "files", Permission: model.PermReadWrite}}
+			})
 			m.confirmField.input.SetValue("yes")
 			m, cmd := m.update(key("enter"))
 			m, _ = m.update(cmd())

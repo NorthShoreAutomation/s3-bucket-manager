@@ -9,16 +9,21 @@ import "github.com/dcorbell/s3m/internal/model"
 // The places a dialog is open over a users screen. usersModel keeps the
 // dialog in its popup, not its mode, so these are the tests' own.
 const (
-	usersKeyReview     usersMode = 100 + iota // a key change's review, over the keys
-	usersKeyDelete                            // deleting a key, over the keys
-	usersCreate                               // New user: the name
-	usersCreateBuckets                        // New user: the bucket
-	usersCreatePerm                           // New user: the permission
-	usersCreateReview                         // New user: the review
+	usersKeyReview           usersMode = 100 + iota // a key change's review, over the keys
+	usersKeyDelete                                  // deleting a key, over the keys
+	usersCreate                                     // New user: the name
+	usersCreateBuckets                              // New user: the bucket
+	usersCreatePerm                                 // New user: the permission
+	usersCreateReview                               // New user: the review
+	usersDetailPickBucket                           // Add bucket access: the bucket
+	usersDetailPickPerm                             // Add or change access: the level
+	usersDetailReview                               // Add or change access: the review
+	usersDetailConfirmRemove                        // Remove access: the review
 )
 
 // usersDialogs are the tests' own places.
-var usersDialogs = []usersMode{usersKeyReview, usersKeyDelete, usersCreate, usersCreateBuckets, usersCreatePerm, usersCreateReview}
+var usersDialogs = []usersMode{usersKeyReview, usersKeyDelete, usersCreate, usersCreateBuckets, usersCreatePerm, usersCreateReview,
+	usersDetailPickBucket, usersDetailPickPerm, usersDetailReview, usersDetailConfirmRemove}
 
 // wizardModes are the New user wizard's steps as places.
 var wizardModes = map[wizardStep]usersMode{stepName: usersCreate, stepBucket: usersCreateBuckets, stepPermission: usersCreatePerm, stepReview: usersCreateReview}
@@ -33,6 +38,16 @@ func usersModeOf(m usersModel) usersMode {
 		return usersKeyReview
 	case newUserWizard:
 		return wizardModes[p.step]
+	case accessEdit:
+		switch {
+		case p.step == editPickBucket:
+			return usersDetailPickBucket
+		case p.step == editPickPermission:
+			return usersDetailPickPerm
+		case p.action == editRemove:
+			return usersDetailConfirmRemove
+		}
+		return usersDetailReview
 	}
 	return m.mode
 }
@@ -59,6 +74,18 @@ func setUsersMode(m *usersModel, mode usersMode) {
 			m.keys.action = keyDeactivate
 		}
 		m.popup = keyChange{}
+	case usersDetailPickBucket:
+		m.mode = usersDetail
+		m.popup = accessEdit{action: editAdd, step: editPickBucket}
+	case usersDetailPickPerm:
+		m.mode = usersDetail
+		m.popup = accessEdit{action: editChange, step: editPickPermission}
+	case usersDetailReview:
+		m.mode = usersDetail
+		m.popup = accessEdit{action: editChange, step: editReview}
+	case usersDetailConfirmRemove:
+		m.mode = usersDetail
+		m.popup = accessEdit{action: editRemove, step: editReview}
 	default:
 		m.mode = mode
 	}
@@ -71,17 +98,19 @@ type usersDraft struct {
 	bucket     string
 	permission model.PermissionLevel // the level chosen
 	old        model.PermissionLevel // the level being changed
-	action     accessAction
+	action     editAction
 	access     []model.BucketAccess // the user's access once the change applies
 	deleteUser string
 }
 
 // draftOf is what m's dialogs hold.
 func draftOf(m usersModel) usersDraft {
-	d := usersDraft{bucket: m.pendingBucket, permission: m.pendingPermission, old: m.pendingOld,
-		action: m.pendingAction, access: m.pendingAccess, deleteUser: m.deleteUser}
-	if w, ok := m.popup.(newUserWizard); ok {
-		d.name, d.bucket, d.permission = w.name.Value(), w.bucket, w.permission
+	d := usersDraft{deleteUser: m.deleteUser}
+	switch p := m.popup.(type) {
+	case newUserWizard:
+		d.name, d.bucket, d.permission = p.name.Value(), p.bucket, p.permission
+	case accessEdit:
+		d.bucket, d.permission, d.old, d.action, d.access = p.bucket, p.permission, p.old, p.action, p.access
 	}
 	return d
 }
@@ -90,34 +119,41 @@ func draftOf(m usersModel) usersDraft {
 func editUsersDraft(m *usersModel, edit func(d *usersDraft)) {
 	d := draftOf(*m)
 	edit(&d)
-	if w, ok := m.popup.(newUserWizard); ok {
-		if d.name != w.name.Value() {
-			w.name.SetValue(d.name)
+	switch p := m.popup.(type) {
+	case newUserWizard:
+		if d.name != p.name.Value() {
+			p.name.SetValue(d.name)
 		}
-		w.bucket, w.permission = d.bucket, d.permission
-		m.popup = w
-	} else {
-		m.pendingBucket, m.pendingPermission = d.bucket, d.permission
+		p.bucket, p.permission = d.bucket, d.permission
+		m.popup = p
+	case accessEdit:
+		p.bucket, p.permission, p.old, p.action, p.access = d.bucket, d.permission, d.old, d.action, d.access
+		m.popup = p
 	}
-	m.pendingOld, m.pendingAction, m.pendingAccess, m.deleteUser = d.old, d.action, d.access, d.deleteUser
+	m.deleteUser = d.deleteUser
 }
 
 // pickerOf is the open bucket picker.
 func pickerOf(m usersModel) bucketPicker {
-	if w, ok := m.popup.(newUserWizard); ok {
-		return w.picker
+	switch p := m.popup.(type) {
+	case newUserWizard:
+		return p.picker
+	case accessEdit:
+		return p.picker
 	}
-	return m.picker
+	return bucketPicker{}
 }
 
 // editPicker changes the open bucket picker.
 func editPicker(m *usersModel, edit func(p *bucketPicker)) {
-	if w, ok := m.popup.(newUserWizard); ok {
-		edit(&w.picker)
-		m.popup = w
-		return
+	switch p := m.popup.(type) {
+	case newUserWizard:
+		edit(&p.picker)
+		m.popup = p
+	case accessEdit:
+		edit(&p.picker)
+		m.popup = p
 	}
-	edit(&m.picker)
 }
 
 // pickerCursor is the bucket picker's cursor row.
@@ -159,9 +195,6 @@ func setPickerRequest(m *usersModel, id uint64) {
 func fillUsersDialog(m *usersModel, buckets []bucketItem) {
 	editUsersDraft(m, func(d *usersDraft) {
 		d.name, d.bucket, d.permission, d.old, d.deleteUser = "sample-user", "example-bucket", model.PermReadWrite, model.PermRead, "sample-user"
-		if d.action == "" {
-			d.action = accessEdit
-		}
 	})
 	setPickerBuckets(m, buckets...)
 }
