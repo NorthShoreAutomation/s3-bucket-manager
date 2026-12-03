@@ -21,7 +21,7 @@ func TestCredentialProcessFailureIsPlain(t *testing.T) {
 		Err: fmt.Errorf("get identity: get credentials: failed to refresh cached credentials, %w", cause)}
 	for _, err := range []error{cause, op, fmt.Errorf("unable to get AWS account info: %w", op)} {
 		line := Line(err, "press r")
-		for _, want := range []string{`Profile "work\x1b[2J"`, "credential_process needs input", "outside s3m", "aws sso login", "press r"} {
+		for _, want := range []string{`Profile "work\x1b[2J"`, "its credential_process failed while s3m was running and can't prompt here", "Refresh the credentials outside s3m (for example, aws sso login) and press r."} {
 			if !strings.Contains(line, want) {
 				t.Fatalf("line %q lacks %q", line, want)
 			}

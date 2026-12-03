@@ -45,7 +45,7 @@ func TestTUICredentialProcessNeverReadsTheTerminal(t *testing.T) {
 		t.Fatalf("dialog does not show the error:\n%s", a.view())
 	}
 	line := errorLine(d.err)
-	for _, want := range []string{`Profile "prompt"`, "credential_process needs input", "outside s3m", "aws sso login", "press r"} {
+	for _, want := range []string{`Profile "prompt"`, "its credential_process failed while s3m was running and can't prompt here", "Refresh the credentials outside s3m (for example, aws sso login) and press r."} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("error line %q lacks %q", line, want)
 		}

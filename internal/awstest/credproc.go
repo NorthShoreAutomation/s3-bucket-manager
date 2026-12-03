@@ -3,6 +3,7 @@ package awstest
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -38,9 +39,13 @@ const HelperKey = "AKIAIOSFODNN7EXAMPLE"
 // profile or hold keys. Profile "prompt" runs a helper that needs a code
 // on stdin, "quiet" one that needs none; extra is appended to the config.
 // It returns the marker file where the helper records what it read
-// (see HelperSaw).
+// (see HelperSaw). The helper is a shell script, so the test is skipped on
+// Windows, where s3m does not detach helpers anyway.
 func CredentialProcessConfig(t testing.TB, extra string) (marker string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake credential_process helper needs sh")
+	}
 	dir := t.TempDir()
 	script := filepath.Join(dir, "helper.sh")
 	marker = filepath.Join(dir, "marker")
