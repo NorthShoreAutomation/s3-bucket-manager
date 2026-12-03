@@ -12,8 +12,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Upload and New folder no longer show as "not permitted" in a folder where another policy denies reads but allows writes. The upload check is refused there for the read, so s3m now confirms reads before calling a refusal a denial; when it can't, Upload stays unknown and works or fails on first use. Fixes #113.
 - An upload from a URL whose source stops sending in the middle of a part shows "source stalled" instead of "sending…". "sending…" now means a whole part has been read and is being sent to S3. Fixes #114.
-- New downloads work on FAT32, exFAT and network drives without hard links. s3m falls back to creating the file exclusively and copying into it, so it still never replaces an existing file. Part of #106.
-- `~` works in the download destination, as it does in the upload file picker. Both also accept `~\`. Part of #106.
 - New downloads work on FAT32, exFAT and network drives without hard links. s3m falls back to creating the file exclusively and copying into it, so it still never replaces an existing file. On those drives the file appears while it is being written, and is removed if the copy fails. Part of #106.
 - `~` works in the download destination, as it does in the upload file picker. On Windows both also accept `~\`. Part of #106.
 - The upload file picker opens symbolic links to folders, such as `/tmp` on macOS, instead of listing them as files and trying to upload a folder. A broken link is listed as "Broken" and can't be selected. Part of #106.
@@ -21,8 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Startup can't hang on the recent-buckets file if it is swapped for a FIFO or device: it is opened without blocking and checked on the open file. Part of #106.
 - On Windows, the suggested download name is one Windows can create: `: * ? " < > |`, `\` and control characters become `_`, a trailing dot or space is dropped, and device names such as `CON`, `NUL`, `COM1`, `COM¹`, `CONIN$` or `aux.txt` get a `_` prefix. Part of #106.
 - The tests build on Windows: the FIFO test is now Unix-only. Part of #106.
-- A `credential_process` helper never reads the terminal while the TUI runs. When expired credentials need a helper that prompts (SSO, MFA, a password), the request fails at once and says to refresh them outside s3m and press r, naming the profile. Before, the helper fought the TUI for keystrokes or hung. Command-line commands still let it prompt. Fixes #112.
-- A `credential_process` helper never reads the terminal while the TUI runs. When expired credentials need a helper that prompts (SSO, MFA, a password), the request fails at once and says to refresh them outside s3m and press r, naming the profile. Before, the helper fought the TUI for keystrokes or hung. Command-line commands still let it prompt. Not yet on Windows, where the TUI needs the console as its standard input. Fixes #112.
+- A `credential_process` helper never reads the terminal while the TUI runs. When expired credentials need a helper that prompts (SSO, MFA, a password), the request fails at once and says to refresh them outside s3m and press r, naming the profile. Before, the helper fought the TUI for keystrokes or hung. Command-line commands still let it prompt. Not yet on Windows, where the TUI needs the console as its standard input. If the TUI crashes, the stack trace is printed after the terminal is restored. Fixes #112.
 - The `p` dialog sends no request for a profile whose settings can't be read; its row says so. Before, it signed in to it as if it had no `credential_process`.
 
 ### Security
