@@ -215,6 +215,11 @@ func TestCheckerRunsAtMostFourAtOnce(t *testing.T) {
 		go func() { defer wg.Done(); cmd() }()
 	}
 	awaitN(t, started, checkConcurrency) // the first four hold their slots
+	select {
+	case <-started:
+		t.Fatal("a fifth check started while four were running")
+	case <-time.After(20 * time.Millisecond):
+	}
 	close(release)
 	wg.Wait()
 	if p := peak.Load(); p != checkConcurrency || checkConcurrency != 4 {

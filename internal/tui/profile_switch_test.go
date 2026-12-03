@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -154,6 +155,11 @@ func TestProfileChecksRunAtMostFourAtOnce(t *testing.T) {
 		go func(c tea.Cmd) { defer wg.Done(); c() }(c)
 	}
 	awaitN(t, started, 4) // four sign-ins hold their slots
+	select {
+	case <-started:
+		t.Fatal("a fifth sign-in started while four were running")
+	case <-time.After(20 * time.Millisecond):
+	}
 	close(release)
 	wg.Wait()
 	if peak != 4 {
