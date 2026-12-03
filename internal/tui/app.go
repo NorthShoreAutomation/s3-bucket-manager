@@ -48,6 +48,9 @@ type App struct {
 	// profileChecks runs its checks.
 	profileCache  map[string]profileOutcome
 	profileChecks *checker
+	// homeProfile is the profile the session started on, as the dialog
+	// first named it.
+	homeProfile string
 	// newClient, listProfiles and profileInfo default to the AWS
 	// implementations.
 	newClient    clientFactory

@@ -286,3 +286,52 @@ func TestProfileListErrorsStillShowTheCurrentProfile(t *testing.T) {
 		t.Fatalf("no note:\n%s", a.view())
 	}
 }
+
+// The "default" row with no [default] section is the environment's
+// credentials, which the app started on with an empty profile. It stays
+// in the dialog after a switch, and checking or switching back to it
+// builds the client the way startup did: with an empty profile, never an
+// explicit "default" that the SDK would reject. Integration item D.
+func TestUnlistedDefaultResolvesWithAnEmptyProfile(t *testing.T) {
+	a, fake, _ := profileApp(t)
+	a.app.client.Profile = "default" // started with no profile, no [default] section
+	env := &awsClient.Client{S3: newAccessS3(), IAM: selfReadIAM{}, CloudWatch: deniedCloudWatch{}, Region: "us-east-1",
+		Account: "777788889999", Profile: "default", CallerARN: "arn:aws:iam::777788889999:user/env-user"}
+	fake.clients[""] = env
+	fake.errs["default"] = errors.New("failed to get shared config profile, default")
+	a.app.listProfiles = func() ([]string, error) { return []string{"other", "work"}, nil }
+
+	a.feed(a.step(key("p")))
+	for a.app.profiles.names[a.app.profiles.cursor] != "other" {
+		a.feed(a.step(key("down")))
+	}
+	a.feed(a.step(key("enter")))
+	if profileName(a.app.client) != "other" {
+		t.Fatalf("did not switch to other: %q", profileName(a.app.client))
+	}
+
+	a.feed(a.step(key("p")))
+	if a.app.profiles.names[0] != "default" {
+		t.Fatalf("the environment's default row is gone: %v", a.app.profiles.names)
+	}
+	// r checks it again, as startup built it.
+	a.feed(a.step(key("r")))
+	if !strings.Contains(a.view(), "env-user") {
+		t.Fatalf("the default row was not checked with an empty profile:\n%s", a.view())
+	}
+	for _, c := range fake.calls {
+		if c == "default" {
+			t.Fatalf("signed in with an explicit default profile: %v", fake.calls)
+		}
+	}
+	for a.app.profiles.names[a.app.profiles.cursor] != "default" {
+		a.feed(a.step(key("up")))
+	}
+	cmd := a.step(key("enter"))
+	if cmd == nil {
+		t.Fatal("Enter did not start the switch")
+	}
+	if msg, ok := unstamp(cmd()).(profileSwitchedMsg); !ok || msg.err != nil || msg.client != env {
+		t.Fatalf("switch back to default: %#v, calls %v", msg, fake.calls)
+	}
+}

@@ -45,7 +45,11 @@ type (
 
 // profileDialog is the p "Switch profile" dialog.
 type profileDialog struct {
-	names     []string
+	names []string
+	// listed marks the names that are sections in the shared files; home
+	// is the profile the session started on.
+	listed    map[string]bool
+	home      string
 	cursor    int
 	current   string
 	loading   bool
@@ -97,7 +101,10 @@ func (a *App) openProfiles() tea.Cmd {
 	if _, known := a.profileCache[current]; !known && a.client != nil {
 		a.profileCache[current] = profileOutcome{identity: callerIdentityName(a.client.CallerARN)}
 	}
-	a.profiles = &profileDialog{loading: true, current: current, names: []string{current}, ident: a.profileCache}
+	if a.homeProfile == "" {
+		a.homeProfile = current
+	}
+	a.profiles = &profileDialog{loading: true, current: current, home: a.homeProfile, names: []string{current}, ident: a.profileCache}
 	list := a.listProfiles
 	if list == nil {
 		list = awsClient.ListProfiles
@@ -139,7 +146,7 @@ func (a *App) resolveProfile(profile string) tea.Cmd {
 	d := a.profiles
 	prev := d.ident[profile]
 	d.ident[profile] = profileOutcome{resolving: true, identity: prev.identity, info: prev.info}
-	factory, loadInfo := a.clientFactory(), a.profileInfo
+	factory, loadInfo, sdkProfile := a.clientFactory(), a.profileInfo, d.sdkProfile(profile)
 	if loadInfo == nil {
 		loadInfo = awsClient.LoadProfileInfo
 	}
@@ -168,7 +175,7 @@ func (a *App) resolveProfile(profile string) tea.Cmd {
 		client := current
 		if client == nil {
 			signIn, cancel := context.WithTimeout(ctx, profileIdentityTimeout)
-			c, err := factory(signIn, profile, "")
+			c, err := factory(signIn, sdkProfile, "")
 			cancel()
 			if err != nil || c == nil {
 				if err == nil {
@@ -199,6 +206,17 @@ func (a *App) resolveProfile(profile string) tea.Cmd {
 		}
 		return profileIdentityMsg{profile: profile, outcome: out}
 	})
+}
+
+// sdkProfile is the profile name to build a client for row name. A
+// "default" row with no [default] section is the environment's
+// credentials: the SDK rejects an explicit "default" then, so it is built
+// the way startup built it, with an empty profile.
+func (d profileDialog) sdkProfile(name string) string {
+	if name == "default" && d.listed != nil && !d.listed["default"] {
+		return ""
+	}
+	return name
 }
 
 // errNeedsMFA stands in for a sign-in s3m does not attempt in the background.
@@ -239,11 +257,16 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd) {
 		d.loading = false
 		d.loadErr = msg.err
 		names := msg.names
-		found := false
+		d.listed = map[string]bool{}
 		for _, n := range names {
-			found = found || n == d.current
+			d.listed[n] = true
 		}
-		if !found {
+		// The environment's credentials (no [default] section) stay
+		// reachable after switching away from them.
+		if d.home == "default" && !d.listed["default"] && d.current != "default" {
+			names = append([]string{"default"}, names...)
+		}
+		if !d.listed[d.current] {
 			names = append([]string{d.current}, names...)
 		}
 		d.names = names
@@ -307,11 +330,11 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd) {
 			}
 			d.err = nil
 			d.switching = profile
-			factory := a.clientFactory()
+			factory, sdkProfile := a.clientFactory(), d.sdkProfile(profile)
 			return a, func() tea.Msg {
 				ctx, cancel := context.WithTimeout(context.Background(), profileSwitchTimeout)
 				defer cancel()
-				client, err := factory(ctx, profile, "")
+				client, err := factory(ctx, sdkProfile, "")
 				return profileSwitchedMsg{profile: profile, client: client, err: err}
 			}
 		}
