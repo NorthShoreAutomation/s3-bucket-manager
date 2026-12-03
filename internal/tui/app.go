@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"os"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -328,14 +329,15 @@ func Run(profile, region, bucket string, noProbe bool) error {
 	// here on it is the TUI's. The change is not undone on exit: requests
 	// still running then must not reach the terminal either. Not on
 	// Windows: see awsClient.DetachCredentialProcesses.
+	stderr := os.Stderr
 	input, _, err := detachTerminal()
 	if err != nil {
 		return err
 	}
-	p := tea.NewProgram(app, append([]tea.ProgramOption{tea.WithAltScreen()}, input...)...)
+	guard := &panicGuard{model: app}
+	p := tea.NewProgram(guard, append([]tea.ProgramOption{tea.WithAltScreen()}, input...)...)
 	prog = p
-	_, err = p.Run()
-	return err
+	return runGuarded(p, guard, stderr)
 }
 
 // NewAppForBucket creates an App pre-seeded with a single bucket and opens
