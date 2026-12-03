@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `~` works in the download destination, as it does in the upload file picker. On Windows both also accept `~\`. Part of #106.
 - The upload file picker opens symbolic links to folders, such as `/tmp` on macOS, instead of listing them as files and trying to upload a folder. A broken link is listed as "Broken" and can't be selected. Part of #106.
 - The upload file picker no longer lets you select a FIFO, device or socket, or a link to one, which made the upload hang. They are listed as "Special" and can't be selected. The upload also checks the file when it opens it, without blocking, so a file swapped for one of these after you pick it fails with "not a regular file" instead of hanging. Part of #106.
+- Startup can't hang on the recent-buckets file if it is swapped for a FIFO or device: it is opened without blocking and checked on the open file. Part of #106.
 - On Windows, the suggested download name is one Windows can create: `: * ? " < > |`, `\` and control characters become `_`, a trailing dot or space is dropped, and device names such as `CON`, `NUL`, `COM1`, `COM¹`, `CONIN$` or `aux.txt` get a `_` prefix. Part of #106.
 - The tests build on Windows: the FIFO test is now Unix-only. Part of #106.
 
