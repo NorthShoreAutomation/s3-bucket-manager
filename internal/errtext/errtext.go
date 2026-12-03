@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/aws/smithy-go"
 
@@ -294,4 +295,13 @@ func scrub(s string) string {
 	return oneLine(s)
 }
 
-func oneLine(s string) string { return spacePattern.ReplaceAllString(s, " ") }
+// oneLine collapses whitespace to single spaces and drops every other control
+// character (ESC, BEL, DEL, C1), so error text is safe to print on a terminal.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, spacePattern.ReplaceAllString(s, " "))
+}

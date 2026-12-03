@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode"
 
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
@@ -361,5 +362,19 @@ func TestScrubRemovesTheS3HostID(t *testing.T) {
 	}
 	if got := scrub(raw); strings.Contains(got, "HostID") || strings.Contains(got, awstest.HostID) || strings.Contains(got, awstest.RequestID) {
 		t.Fatalf("scrub kept an identifier: %q", got)
+	}
+}
+
+func TestLineDropsControlCharacters(t *testing.T) {
+	err := errors.New("open \x1b[31mreport\x1b]0;title\a.pdf\x9b2J\x7f:\tno such\nfile")
+	for name, got := range map[string]string{"Line": Line(err, "retry"), "Message": Message(err, "press r")} {
+		for _, r := range got {
+			if unicode.IsControl(r) {
+				t.Fatalf("%s kept control character %U: %q", name, r, got)
+			}
+		}
+		if !strings.Contains(got, "no such file") {
+			t.Fatalf("%s lost the readable text: %q", name, got)
+		}
 	}
 }
