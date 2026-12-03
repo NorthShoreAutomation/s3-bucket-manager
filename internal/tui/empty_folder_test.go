@@ -78,20 +78,9 @@ func TestOpenByNameValidatesTheNormalisedName(t *testing.T) {
 	}
 }
 
-func TestNoScreenSuggestsCLIFlags(t *testing.T) {
-	for _, size := range append(layoutSizes, [2]int{60, 12}) {
-		for _, scene := range layoutScenes {
-			a := layoutApp(size[0], size[1])
-			scene.setup(&a)
-			// "your s3m access policy" names the policy, not a command.
-			view := strings.ReplaceAll(ansi.Strip(a.View()), "s3m access policy", "")
-			for _, banned := range []string{"--bucket", "--profile", "--region", "s3m --", "s3m access", "s3m <"} {
-				if strings.Contains(view, banned) {
-					t.Fatalf("%s at %dx%d suggests %q:\n%s", scene.name, size[0], size[1], banned, view)
-				}
-			}
-		}
-	}
+// The users bucket picker suggests no CLI flag. The layout scenes are
+// checked for flags by TestLayoutScenesFillTheTerminal.
+func TestUsersBucketPickerSuggestsNoCLIFlags(t *testing.T) {
 	if got := viewBucketsUnavailable(awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")); strings.Contains(got, "--") {
 		t.Fatalf("users bucket picker suggests a flag: %q", got)
 	}

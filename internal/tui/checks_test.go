@@ -191,18 +191,6 @@ func TestImpossibleChecksSayWhy(t *testing.T) {
 	}
 }
 
-func TestNoScreenSaysNotCheckedYet(t *testing.T) {
-	for _, size := range [][2]int{{100, 30}, {160, 45}} {
-		for _, scene := range layoutScenes {
-			a := layoutApp(size[0], size[1])
-			scene.setup(&a)
-			if view := a.View(); strings.Contains(strings.ToLower(view), "not checked yet") {
-				t.Fatalf("%s at %dx%d says \"not checked yet\"", scene.name, size[0], size[1])
-			}
-		}
-	}
-}
-
 func TestCheckerRunsAtMostFourAtOnce(t *testing.T) {
 	c := newChecker()
 	var running, peak atomic.Int32

@@ -13,7 +13,24 @@ import (
 
 var layoutSizes = [][2]int{{70, 20}, {100, 30}, {120, 35}, {160, 45}}
 
-// Every frame fills the terminal exactly, with the key hints on the last line.
+// bannedPhrases appear in no frame, in any case: the TUI suggests no CLI
+// flags or commands, and no check result reads "not checked yet".
+var bannedPhrases = []string{"--bucket", "--profile", "--region", "s3m --", "s3m access", "s3m <", "not checked yet"}
+
+// assertNoBannedPhrases fails if plain holds a banned phrase. "your s3m
+// access policy" names the policy, not a command.
+func assertNoBannedPhrases(t *testing.T, plain string) {
+	t.Helper()
+	lower := strings.ReplaceAll(strings.ToLower(plain), "s3m access policy", "")
+	for _, banned := range bannedPhrases {
+		if strings.Contains(lower, banned) {
+			t.Fatalf("frame says %q:\n%s", banned, plain)
+		}
+	}
+}
+
+// Every frame fills the terminal exactly, with the key hints on the last
+// line, and shows no raw identifier or banned phrase.
 func TestLayoutScenesFillTheTerminal(t *testing.T) {
 	dir := os.Getenv("S3M_LAYOUT_RENDERS")
 	for _, size := range append(layoutSizes, [2]int{60, 12}) {
@@ -33,6 +50,7 @@ func TestLayoutScenesFillTheTerminal(t *testing.T) {
 				if !strings.Contains(lines[len(lines)-1], "╰") {
 					t.Fatalf("last line is not a bottom border: %q", lines[len(lines)-1])
 				}
+				assertNoBannedPhrases(t, ansi.Strip(view))
 				// Identifiers appear only in the on-request details view.
 				if !strings.HasPrefix(scene.name, "error-details-") {
 					assertNoRawIdentifiers(t, strings.ReplaceAll(ansi.Strip(view), "000000000000", ""))
