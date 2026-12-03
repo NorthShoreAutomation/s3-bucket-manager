@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Restricted credentials.** When AWS denies a call, s3m keeps working with what it can read and says what is missing, instead of failing. Fixes #89.
 - **Your access, checked up front.** Opening a bucket or folder checks what your key can do: list, download, upload, delete, share, read public settings, change public access and manage users. The Info panel shows the result. Commands you can't use are marked "not permitted" in footers and in `?`. Your s3m policy is a minimum, not a limit: an action another policy allows shows as allowed once it works, and a Read bucket where an upload works reads "Read + Write" in the top bar.
-- **Permission errors in plain words.** Errors appear as one line. `!` opens the details: what was denied, why, and what to ask an administrator for. Request IDs, ARNs and account IDs are never shown.
+- **Permission errors in plain words.** Errors appear as one line. `!` opens the details: what was denied, why, and what to ask an administrator for. Error lines never show request IDs, ARNs or account IDs; they appear only in the Technical section of the `!` details, for support requests.
 - `o` opens a bucket by name when the key can't list buckets. `--bucket` does the same from the command line.
 - `p` switches AWS profile. The dialog checks each profile's identity, type, region and sign-in status. `credential_process` profiles may prompt, so they are checked only when you switch to them.
 - `?` lists every command of the current screen.
