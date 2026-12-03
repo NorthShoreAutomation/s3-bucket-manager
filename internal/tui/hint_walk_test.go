@@ -65,3 +65,19 @@ func TestMissingHintDegradesToThePlainKey(t *testing.T) {
 		t.Fatalf("misses = %v, want one", *misses)
 	}
 }
+
+// The app's own missingHint (not the TestMain one) lets a missing hint
+// draw: rendering never panics in the app. Review: round 3, item 4.
+func TestAppMissingHintDoesNotPanic(t *testing.T) {
+	old := missingHint
+	missingHint = appMissingHint
+	t.Cleanup(func() { missingHint = old })
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("the app's missingHint panicked: %v", r)
+		}
+	}()
+	if got := rowHint(screenIDFiles, anyRow, "no-such-press"); got.key != "no-such-press" {
+		t.Fatalf("rowHint = %+v", got)
+	}
+}
