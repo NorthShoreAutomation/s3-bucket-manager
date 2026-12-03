@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -28,6 +29,45 @@ func TestWizardBucketStepIgnoresDetailLoading(t *testing.T) {
 	view := ansi.Strip(m.view())
 	if strings.Contains(view, "Loading buckets") || !strings.Contains(view, "example-bucket") {
 		t.Fatalf("wizard waited on the detail's access:\n%s", view)
+	}
+}
+
+// openAliceAddAccess presses a on alice and lets her access load, which
+// opens Add bucket access.
+func openAliceAddAccess(t *testing.T) usersModel {
+	t.Helper()
+	m := guardUsers()
+	m, _ = m.update(key("a"))
+	m, cmd := m.update(usersResultMsg{id: uint64(m.detail.load), kind: resultAccess, username: "alice"})
+	if cmd == nil || usersModeOf(m) != usersDetailPickBucket {
+		t.Fatalf("a on alice did not open Add bucket access: mode %v", usersModeOf(m))
+	}
+	return m
+}
+
+// A bucket list that failed in Add bucket access is not shown in the next
+// New user wizard.
+func TestPickerErrorClearsWhenAPickerOpens(t *testing.T) {
+	m := openAliceAddAccess(t)
+	m, _ = m.update(usersResultMsg{id: pickerRequest(m), kind: resultBuckets, username: "alice", err: errors.New("bucket list boom")})
+	if !strings.Contains(ansi.Strip(m.view()), "bucket list boom") {
+		t.Fatalf("the failure is not shown:\n%s", ansi.Strip(m.view()))
+	}
+	for _, k := range []string{"esc", "esc", "c", "bob", "enter"} {
+		m, _ = m.update(key(k))
+	}
+	if usersModeOf(m) != usersCreateBuckets {
+		t.Fatalf("not on the wizard's bucket step: mode %v", usersModeOf(m))
+	}
+	if view := ansi.Strip(m.view()); strings.Contains(view, "bucket list boom") {
+		t.Fatalf("the wizard shows Add bucket access's failure:\n%s", view)
+	}
+	// Add bucket access starts clean too.
+	m.errs.set(errUserPicker, errors.New("bucket list boom"))
+	m.detail.user = "alice"
+	m.addAccess()
+	if m.errs.get(errUserPicker) != nil {
+		t.Fatal("Add bucket access kept an earlier picker's failure")
 	}
 }
 

@@ -82,6 +82,7 @@ func (w newUserWizard) update(m *usersModel, msg tea.KeyMsg) (usersPopup, tea.Cm
 			return w, nil
 		}
 		w.goTo(stepBucket)
+		m.errs.clear(errUserPicker) // an earlier picker's failure
 		return w, w.picker.start(*m, "")
 	case stepBucket:
 		if w.picker.key(msg, m.pickerRows(w.picker, w.who(), m.listErr())) {

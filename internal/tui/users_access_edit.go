@@ -40,8 +40,9 @@ type accessEdit struct {
 }
 
 // addAccess opens Add bucket access for the open user, loading the
-// buckets to pick from.
+// buckets to pick from. An earlier picker's failure is cleared.
 func (m *usersModel) addAccess() tea.Cmd {
+	m.errs.clear(errUserPicker)
 	e := accessEdit{action: editAdd, step: editPickBucket}
 	cmd := e.picker.start(*m, m.detail.user)
 	m.popup = e
