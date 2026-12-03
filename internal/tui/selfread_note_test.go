@@ -216,3 +216,35 @@ func TestSelfReadNoteShowsOnceInTheReloadDenial(t *testing.T) {
 		t.Fatalf("self-read note shown %d times:\n%s", n, view)
 	}
 }
+
+// When the reload after the save is denied, the note goes inside that
+// denial's notice, below its permission line, and not in a Note box of
+// its own above it. Review: round 3, item 2.
+func TestSelfReadNoteRendersInsideTheReloadDenial(t *testing.T) {
+	a := layoutApp(100, 40)
+	a.buckets.client.IAM = listFailingIAM{tooBigOnce(), awstest.Denied("IAM", "ListUsers", "iam:ListUsers")}
+	assignScene(&a)
+	step(&a, key("j"))
+	step(&a, key("enter"))
+	step(&a, key("1"))
+	runApp(&a, step(&a, key("enter")))
+	view := ansi.Strip(a.View())
+	denied, self := -1, -1
+	for i, line := range strings.Split(view, "\n") {
+		if denied < 0 && strings.Contains(line, "iam:ListUsers") {
+			denied = i
+		}
+		if self < 0 && strings.Contains(line, "Self-read left out") {
+			self = i
+		}
+		if strings.Contains(line, "Note") && strings.Contains(line, "─") {
+			t.Fatalf("the note has its own box:\n%s", view)
+		}
+	}
+	if denied < 0 || self < 0 {
+		t.Fatalf("denial or note missing:\n%s", view)
+	}
+	if self < denied {
+		t.Fatalf("the note is above the reload denial, not inside it:\n%s", view)
+	}
+}
