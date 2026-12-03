@@ -164,7 +164,7 @@ func (m bucketsModel) probeFolder(bucket bucketItem, prefix string, items []awsC
 // first file in it, if any; otherwise the check lists the folder first to
 // find one, and sends no probe when the listing fails.
 //
-// Capabilities settled by the s3m policy are not probed. Download needs a
+// Capabilities the s3m policy grants are not probed. Download needs a
 // listed file. Upload is probed only when Download is known allowed, from the
 // record or from the Download probe just sent: its If-Match request needs
 // read permission, so a write-only key would be denied falsely. Otherwise
@@ -174,9 +174,11 @@ func (m bucketsModel) checkFolder(bucket bucketItem, prefix string, listed bool,
 	if !m.checksEnabled() || m.access == nil {
 		return nil
 	}
+	// Only a grant skips the probe: the s3m policy is authoritative for what
+	// it allows, never for what it leaves out.
 	byPolicy := func(c capability) bool {
-		source := m.access.lookup(bucket.name, prefix, c).source
-		return source == sourcePolicy
+		e := m.access.lookup(bucket.name, prefix, c)
+		return e.source == sourcePolicy && e.state == stateAllowed
 	}
 	// Only a Download result for this exact folder counts: a bucket-level
 	// result could hide a prefix-scoped denial and cause a false Upload denial.
