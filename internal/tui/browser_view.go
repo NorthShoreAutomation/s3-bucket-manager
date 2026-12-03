@@ -494,11 +494,13 @@ func (m bucketsModel) confirmSpec() confirmSpec {
 			name = bucket
 		}
 		return confirmSpec{tier: confirm.TypeName, title: "Delete bucket", action: "Delete bucket", want: name, lines: []string{
-			"Delete " + clean("s3://"+name) + " and everything in it?",
+			"Delete this bucket and everything in it?",
+			"  " + clean("s3://"+name),
 			"Deletes the bucket and all object versions. This cannot be undone."}}
 	case bucketDetailDeleteFolder:
 		lines := []string{
-			fmt.Sprintf("Delete %d current objects under %s?", m.folderDeleteCnt, clean("s3://"+bucket+"/"+m.folderDeleteKey)),
+			"Delete " + formatCount(m.folderDeleteCnt) + " current " + pluralWord(m.folderDeleteCnt, "object") + " under:",
+			"  " + clean("s3://"+bucket+"/"+m.folderDeleteKey),
 			"Previous versions may remain. Deletion cannot be undone here."}
 		if !m.folderDeleteKnown {
 			lines = append(lines, "Public grant status unknown (bucket policy not readable).")
@@ -511,7 +513,8 @@ func (m bucketsModel) confirmSpec() confirmSpec {
 		}
 		return confirmSpec{tier: confirm.TypeName, title: "Delete selection", action: "Delete", want: fmt.Sprintf("delete %d items", n), lines: []string{
 			clean(m.confirmAction),
-			"In " + clean("s3://"+bucket+"/"+m.browsePrefix),
+			"In:",
+			"  " + clean("s3://"+bucket+"/"+m.browsePrefix),
 			"Deletes current objects recursively. Previous versions may remain. This cannot be undone."}}
 	case bucketDetailConfirmRemoveUser:
 		user := ""
@@ -1342,4 +1345,12 @@ func indentLines(lines []string) []string {
 		lines[i] = "  " + lines[i]
 	}
 	return lines
+}
+
+// pluralWord is word or word+"s" for n.
+func pluralWord(n int64, word string) string {
+	if n == 1 {
+		return word
+	}
+	return word + "s"
 }
