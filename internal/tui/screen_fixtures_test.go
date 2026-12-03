@@ -84,9 +84,9 @@ func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
 		mode   usersMode
 		action string
 	}{
-		{usersList, "Enter open"}, {usersCreate, "New username:"}, {usersCreateBuckets, "enter: select"},
-		{usersCreatePerm, "1/2/3: choose"}, {usersCreateReview, "Create user"}, {usersConfirmDelete, "Delete user"},
-		{usersShowCreds, "enter: Done"}, {usersDetail, "e edit"}, {usersDetailPickBucket, "enter: select"},
+		{usersList, "Enter open"}, {usersCreate, "New username:"}, {usersCreateBuckets, "Enter select"},
+		{usersCreatePerm, "1/2/3 choose"}, {usersCreateReview, "Create user"}, {usersConfirmDelete, "Delete user"},
+		{usersShowCreds, "Enter done"}, {usersDetail, "e edit"}, {usersDetailPickBucket, "Enter select"},
 		{usersDetailPickPerm, "1/2/3: choose"}, {usersDetailConfirmRemove, "Enter: Remove access"}, {usersDetailReview, "Enter: Change access"},
 		{usersKeys, "c create key"}, {usersKeyReview, "Enter: Deactivate key"}, {usersKeyDelete, "Enter: Delete key"}, {usersRefreshPolicies, "Enter: Refresh"},
 	}
@@ -124,7 +124,7 @@ func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
 		{bucketDetail, 0, "d download"}, {bucketDetail, 1, "Tab details"}, {bucketDetail, 2, "Tab files"},
 		{bucketDetailAddPrefix, 0, "Enter: Create folder"}, {bucketDetailAddFolder, 0, "Enter: Create folder"},
 		{bucketDetailConfirm, 0, "Enter: Apply"}, {bucketDetailDeleteFolder, 0, "Enter: Delete folder"},
-		{bucketDetailDeleteSelection, 0, "Enter: Delete"}, {bucketDetailPickUser, 0, "Select"},
+		{bucketDetailDeleteSelection, 0, "Enter: Delete"}, {bucketDetailPickUser, 0, "Enter select"},
 		{bucketDetailPickPerm, 0, "Press 1, 2, or 3"}, {bucketDetailConfirmRemoveUser, 1, "Enter: Remove access"},
 		{bucketsOpenByName, 0, "Enter open"},
 	}
@@ -151,14 +151,14 @@ func TestCredentialDialogStatesKeepTheirActionsVisible(t *testing.T) {
 				a := screenFixture(size[0], size[1])
 				a.screen = screenUsers
 				a.users.mode = usersShowCreds
-				action := "enter: Done"
+				action := "Enter done"
 				switch state {
 				case "save":
 					a.users.creds.editingPath = true
-					action = "enter: Save"
+					action = "Enter save"
 				case "unsaved-exit":
 					a.users.creds.confirmExit = true
-					action = "a: I captured it"
+					action = "a I captured it"
 				case "copy-failed":
 					a.users.creds.saveError = "Copy failed. No clipboard is available."
 					a.users.creds.message = "The secret remains available. Press c to retry."
@@ -237,7 +237,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 			view := a.View()
 			assertFixtureBounds(t, view, size[0], size[1])
 			plain := ansi.Strip(view)
-			if !strings.Contains(plain, "local-49-資料.txt") || !strings.Contains(plain, "Select/open") {
+			if !strings.Contains(plain, "local-49-資料.txt") || !strings.Contains(plain, "select/open") {
 				t.Fatalf("picker lost focus or action:\n%s", plain)
 			}
 		})
@@ -252,7 +252,8 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 				a.buckets.urlUpload = &m
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
-				if !strings.Contains(strings.ToLower(ansi.Strip(view)), "cancel") {
+				// The review steps back with Esc; the other phases cancel.
+				if !strings.Contains(strings.ToLower(ansi.Strip(view)), "esc cancel") && !strings.Contains(ansi.Strip(view), "Esc back") {
 					t.Fatalf("URL screen has no cancel action:\n%s", ansi.Strip(view))
 				}
 			})
@@ -270,7 +271,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
 				plain := ansi.Strip(view)
-				if !strings.Contains(plain, "Esc:") {
+				if !strings.Contains(plain, "Esc ") {
 					t.Fatalf("share screen has no exit action:\n%s", plain)
 				}
 				if stage == shareChoose && !strings.Contains(plain, "> Custom") {

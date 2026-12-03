@@ -413,7 +413,7 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 		}
 	}
 	view := ansi.Strip(app.View())
-	if !strings.Contains(view, "Enter ok · ! details") || strings.Contains(view, "Error:") {
+	if !strings.Contains(view, "Enter ok ─ ! details") || strings.Contains(view, "Error:") {
 		t.Fatalf("popup hints or a repeated error line:\n%s", view)
 	}
 	assertNoRawIdentifiers(t, view)

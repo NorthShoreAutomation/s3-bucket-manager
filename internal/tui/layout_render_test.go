@@ -246,6 +246,23 @@ var layoutScenes = []layoutScene{
 		a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}, {Bucket: "app-logs", Permission: model.PermRead}}
 	}},
 	{"user-keys", setupUserKeys},
+	{"popup-share", func(a *App) { step(a, key("s")) }},
+	{"popup-path", func(a *App) { step(a, key("i")) }},
+	{"popup-transfer-review", func(a *App) { transferScene(a, true) }},
+	{"popup-transfer-progress", func(a *App) { progressScene(a, 34*1024*1024) }},
+	{"popup-url-upload", func(a *App) { urlScene(a, "https://media.example.com/exports/2026-11-2_ACM_v1.zip") }},
+	{"popup-url-upload-review", urlReviewScene},
+	{"popup-file-picker", pickerScene},
+	{"popup-assign-user", assignScene},
+	{"popup-assign-user-2", func(a *App) { assignScene(a); step(a, key("j")); step(a, tea.KeyMsg{Type: tea.KeyEnter}) }},
+	{"popup-add-access", addAccessScene},
+	{"popup-add-access-2", func(a *App) { addAccessScene(a); step(a, tea.KeyMsg{Type: tea.KeyEnter}) }},
+	{"popup-new-user-1", func(a *App) { newUserScene(a, 1) }},
+	{"popup-new-user-2", func(a *App) { newUserScene(a, 2) }},
+	{"popup-new-user-3", func(a *App) { newUserScene(a, 3) }},
+	{"popup-new-user-4", func(a *App) { newUserScene(a, 4) }},
+	{"popup-credentials", credentialsScene},
+	{"popup-credentials-esc", func(a *App) { credentialsScene(a); step(a, tea.KeyMsg{Type: tea.KeyEsc}) }},
 }
 
 func setupBucketsList(a *App) {
@@ -335,7 +352,7 @@ func TestLayoutANSIRenders(t *testing.T) {
 		t.Fatal(err)
 	}
 	forceColour(t)
-	for _, name := range []string{"files", "files-marked"} {
+	for _, name := range []string{"files", "files-marked", "popup-share", "popup-new-user-2"} {
 		a := layoutApp(100, 30)
 		layoutSceneNamed(t, name).setup(&a)
 		if err := os.WriteFile(filepath.Join(dir, name+"-100x30.ansi"), []byte(a.View()+"\n"), 0o644); err != nil {

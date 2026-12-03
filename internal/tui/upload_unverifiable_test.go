@@ -120,8 +120,8 @@ func TestUploadReviewUnverifiableDestinationUploadsWithoutOverwrite(t *testing.T
 	if r.err != nil || !r.checked || r.exists || r.condition != nil {
 		t.Fatalf("denied check was not treated as unverifiable: checked=%v exists=%v err=%v", r.checked, r.exists, r.err)
 	}
-	view := m.viewTransferReview()
-	for _, want := range []string{"Can't check whether the destination exists", "s3:GetObject", "fail rather than overwrite", "Enter: Upload anyway"} {
+	view := strings.Join(strings.Fields(strings.ReplaceAll(m.viewTransferReview(), "│", "")), " ")
+	for _, want := range []string{"Can't check whether the destination exists", "s3:GetObject", "fail rather than overwrite", "Enter upload anyway"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("review missing %q:\n%s", want, view)
 		}
@@ -148,7 +148,7 @@ func TestUploadReviewUnverifiableDestinationExistsFailsWithoutOverwrite(t *testi
 	if m.transferReview == nil || m.transferReview.err == nil {
 		t.Fatal("refused upload did not return to the review")
 	}
-	view := m.viewTransferReview()
+	view := strings.Join(strings.Fields(strings.ReplaceAll(m.viewTransferReview(), "│", "")), " ")
 	if !strings.Contains(view, "already exists") || !strings.Contains(view, "Nothing was overwritten") {
 		t.Fatalf("refusal not explained:\n%s", view)
 	}
@@ -233,8 +233,8 @@ func TestURLUploadUnverifiableDestinationUploadsWithoutOverwrite(t *testing.T) {
 	if m.phase != urlUploadPhaseReview || m.condition != nil {
 		t.Fatalf("denied check did not reach review: phase=%d error=%q", m.phase, m.inputError)
 	}
-	view := m.View()
-	for _, want := range []string{"Can't check whether the destination exists", "s3:GetObject", "fail rather than overwrite", "[enter] Upload anyway"} {
+	view := strings.Join(strings.Fields(strings.ReplaceAll(m.View(), "│", "")), " ")
+	for _, want := range []string{"Can't check whether the destination exists", "s3:GetObject", "fail rather than overwrite", "Enter upload anyway"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("review missing %q:\n%s", want, view)
 		}

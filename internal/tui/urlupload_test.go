@@ -14,8 +14,8 @@ import (
 // without panicking and includes expected content.
 func TestURLUploadInputViewRendersCleanly(t *testing.T) {
 	m := newURLUpload(nil, "my-bucket", "us-east-1", "uploads/")
-	v := m.viewInput()
-	if !strings.Contains(v, "enter") {
+	v := m.View()
+	if !strings.Contains(v, "Enter") {
 		t.Fatalf("expected help text in input view, got:\n%s", v)
 	}
 	if !strings.Contains(v, "cancel") {

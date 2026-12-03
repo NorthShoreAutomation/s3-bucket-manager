@@ -142,7 +142,12 @@ func TestBrowseKeysIgnoredDuringTransferExceptCancel(t *testing.T) {
 		t.Fatal("expected upload picker not to open during transfer")
 	}
 
-	updated, cmd = updated.updateBrowse(tea.KeyMsg{Type: tea.KeyEsc})
+	// Esc asks first; y cancels.
+	updated, _ = updated.updateBrowse(tea.KeyMsg{Type: tea.KeyEsc})
+	if cancelled || !updated.cancelAsk {
+		t.Fatal("expected esc to ask before cancelling")
+	}
+	updated, cmd = updated.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
 	if cmd != nil {
 		t.Fatal("expected cancel key not to start a command")
 	}
@@ -393,7 +398,8 @@ func TestRootTransferCancelRoutesThroughDetail(t *testing.T) {
 		},
 	}
 
-	updated, cmd := m.updateDetail(tea.KeyMsg{Type: tea.KeyEsc})
+	updated, _ := m.updateDetail(tea.KeyMsg{Type: tea.KeyEsc})
+	updated, cmd := updated.updateDetail(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
 	if cmd != nil {
 		t.Fatal("expected root transfer escape not to start a command")
 	}

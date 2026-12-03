@@ -81,42 +81,50 @@ type bucketsModel struct {
 	inspectText          string
 	errView              *errorDetailsView // the open error details (inspectText is set too)
 	inspectTitle         string
-	browseRequests       *atomic.Uint64
-	prefixRequests       *atomic.Uint64
-	listRequests         *atomic.Uint64
-	userRequests         *atomic.Uint64
-	metadataRequests     *atomic.Uint64
-	access               *sessionAccess // shared with App; written only in Update
-	checks               *checker       // eager checks of this session
-	focusRequests        *atomic.Uint64 // the latest folder-focus pause
-	parentPositions      map[string]browsePosition
-	pendingBrowseKey     string
-	pendingDelete        []awsClient.BrowseItem
-	mutationPending      bool
-	cancelling           bool
-	quitAfterCancel      bool
-	accessOffset         int
-	share                *shareModel
-	transferReview       *transferReview
-	deleteBucket         bucketItem
-	userPickerSource     []userItem
-	userPickerFilter     userFilter
-	userPickerOffset     int
-	dialogOffset         int
-	client               *awsClient.Client
-	items                []bucketItem
-	cursor               int
-	offset               int // first visible row for scrolling
-	loading              bool
-	width                int
-	height               int
-	mode                 bucketsMode
-	nameInput            textinput.Model
-	confirmField         confirmField // the typed text of the open confirmation
-	message              string
-	spinner              spinner.Model
-	deleteProgress       string // shown during bucket emptying
-	deleteRemoved        int64  // objects removed so far by the running bulk delete
+	// inspectPath is the raw path the i popup shows, for c to copy;
+	// inspectNote says whether it was copied.
+	inspectPath, inspectNote string
+	browseRequests           *atomic.Uint64
+	prefixRequests           *atomic.Uint64
+	listRequests             *atomic.Uint64
+	userRequests             *atomic.Uint64
+	metadataRequests         *atomic.Uint64
+	access                   *sessionAccess // shared with App; written only in Update
+	checks                   *checker       // eager checks of this session
+	focusRequests            *atomic.Uint64 // the latest folder-focus pause
+	parentPositions          map[string]browsePosition
+	pendingBrowseKey         string
+	pendingDelete            []awsClient.BrowseItem
+	mutationPending          bool
+	cancelling               bool
+	quitAfterCancel          bool
+	accessOffset             int
+	share                    *shareModel
+	transferReview           *transferReview
+	deleteBucket             bucketItem
+	userPickerSource         []userItem
+	userPickerFilter         userFilter
+	// discard asks before Esc drops a typed bucket, folder or open name.
+	discard discardPrompt
+	// permFromPicker is set when the permission choice is step 2 of
+	// assigning a user picked from the list: Esc goes back to the list.
+	permFromPicker   bool
+	userPickerOffset int
+	dialogOffset     int
+	client           *awsClient.Client
+	items            []bucketItem
+	cursor           int
+	offset           int // first visible row for scrolling
+	loading          bool
+	width            int
+	height           int
+	mode             bucketsMode
+	nameInput        textinput.Model
+	confirmField     confirmField // the typed text of the open confirmation
+	message          string
+	spinner          spinner.Model
+	deleteProgress   string // shown during bucket emptying
+	deleteRemoved    int64  // objects removed so far by the running bulk delete
 
 	// Detail view fields
 	detailCursor   int             // cursor position in detail view (0 = bucket row, 1+ = users, then prefixes)
@@ -160,9 +168,12 @@ type bucketsModel struct {
 
 	// Transfer progress (upload via p, download via g).
 	// transferSnap is non-nil while a transfer is in flight.
-	transferSnap     *atomic.Pointer[progress.Snapshot]
-	transferBar      bubprogress.Model // bubbles progress bar
-	transferLabel    string            // e.g. "Uploading photo.jpg"
+	transferSnap  *atomic.Pointer[progress.Snapshot]
+	transferBar   bubprogress.Model // bubbles progress bar
+	transferLabel string            // e.g. "Uploading photo.jpg"
+	// cancelAsk is set while the progress popup asks whether Esc should
+	// cancel the transfer.
+	cancelAsk        bool
 	transferLastDone int64
 	transferLastTime time.Time
 	transferRate     float64
@@ -302,6 +313,7 @@ func (m bucketsModel) update(msg tea.Msg) (bucketsModel, tea.Cmd) {
 	updated, cmd := m.updateContent(msg)
 	if updated.mode != previousMode {
 		updated.dialogOffset = 0
+		updated.discard = discardPrompt{}
 	}
 	return updated, cmd
 }
@@ -315,13 +327,19 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 	}
 	if key, ok := msg.(tea.KeyMsg); ok && m.inspectText != "" {
 		switch key.String() {
-		case "esc":
-			m.inspectText = ""
-			m.inspectTitle = ""
+		case "esc", "enter", "q":
+			m.inspectText, m.inspectTitle, m.inspectPath, m.inspectNote = "", "", "", ""
 			m.dialogOffset = 0
-		case "up", "pgup":
+		case "c":
+			if m.inspectPath != "" {
+				m.inspectNote = "Path copied."
+				if err := m.copy(m.inspectPath); err != nil {
+					m.inspectNote = "Couldn't copy; select the path above."
+				}
+			}
+		case "up", "k", "pgup":
 			m.dialogOffset = max(0, m.dialogOffset-1)
-		case "down", "pgdown":
+		case "down", "j", "pgdown":
 			m.dialogOffset++
 		}
 		return m, nil
@@ -947,6 +965,12 @@ func (m bucketsModel) openBucketNamed(name string) (bucketsModel, tea.Cmd) {
 }
 
 func (m bucketsModel) updateCreate(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
+	if handled, discard := m.discard.key(msg.String(), strings.TrimSpace(m.nameInput.Value()) != "" && !m.partialBucketCreated); handled {
+		if !discard {
+			return m, nil
+		}
+		msg = tea.KeyMsg{Type: tea.KeyEsc}
+	}
 	switch msg.String() {
 	case "enter":
 		if m.partialBucketCreated {
@@ -1081,6 +1105,7 @@ func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			idx := m.userIndex()
 			if idx >= 0 && idx < len(m.bucketUsers) {
 				m.pendingUser = m.bucketUsers[idx].username
+				m.permFromPicker = false
 				m.mode = bucketDetailPickPerm
 			}
 		} else {
@@ -1154,8 +1179,9 @@ func (m bucketsModel) updateBucketDetailPickUser(msg tea.KeyMsg) (bucketsModel, 
 		m.userPickerOffset = 0
 		return m, nil
 	}
-	if cursor, ok := listMove(msg.String(), m.userPickerCursor, len(m.availableUsers), m.browseVisibleRows(), true); ok {
+	if cursor, ok := listMove(msg.String(), m.userPickerCursor, len(m.availableUsers), m.pickUserRows(), true); ok {
 		m.userPickerCursor = cursor
+		m.userPickerCursor, m.userPickerOffset = viewportBounds(m.userPickerCursor, m.userPickerOffset, len(m.availableUsers), m.pickUserRows())
 		return m, nil
 	}
 	switch msg.String() {
@@ -1163,19 +1189,25 @@ func (m bucketsModel) updateBucketDetailPickUser(msg tea.KeyMsg) (bucketsModel, 
 		if len(m.availableUsers) > 0 && m.userPickerCursor < len(m.availableUsers) {
 			m.pendingUser = m.availableUsers[m.userPickerCursor].name
 			m.mode = bucketDetailPickPerm
+			m.permFromPicker = true
 		}
 	case "esc":
 		m.mode = bucketDetail
 		m.availableUsers = nil
 		m.userPickerCursor = 0
 	}
-	m.userPickerCursor, m.userPickerOffset = viewportBounds(m.userPickerCursor, m.userPickerOffset, len(m.availableUsers), m.browseVisibleRows())
+	m.userPickerCursor, m.userPickerOffset = viewportBounds(m.userPickerCursor, m.userPickerOffset, len(m.availableUsers), m.pickUserRows())
 	return m, nil
 }
 
 func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	if msg.String() == "esc" {
+		// Step 2 of assigning goes back to the list; an edit closes.
 		m.mode = bucketDetail
+		if m.permFromPicker {
+			m.mode = bucketDetailPickUser
+		}
+		m.permFromPicker = false
 		m.pendingUser = ""
 		return m, nil
 	}
@@ -1199,6 +1231,7 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 		m.pendingConfirm = confirmSpec{tier: confirm.TypeYes, title: "Change access", action: "Change access", lines: []string{clean(m.confirmAction)}}
 	}
 	m.mode = bucketDetailConfirm
+	m.permFromPicker = false
 	blink := m.confirmField.start()
 	m.confirmFunc = func(ctx context.Context) tea.Msg {
 		access, err := m.client.GetUserBucketAccess(ctx, username)
@@ -1325,6 +1358,12 @@ func (m bucketsModel) toggleSelected() (bucketsModel, tea.Cmd) {
 }
 
 func (m bucketsModel) updateDetailAddPrefix(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
+	if handled, discard := m.discard.key(msg.String(), strings.TrimSpace(m.prefixInput.Value()) != ""); handled {
+		if !discard {
+			return m, nil
+		}
+		msg = tea.KeyMsg{Type: tea.KeyEsc}
+	}
 	switch msg.String() {
 	case "enter":
 		name := strings.TrimSpace(m.prefixInput.Value())
@@ -1365,6 +1404,12 @@ func (m bucketsModel) updateDetailAddPrefix(msg tea.KeyMsg) (bucketsModel, tea.C
 }
 
 func (m bucketsModel) updateBrowseAddFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
+	if handled, discard := m.discard.key(msg.String(), strings.TrimSpace(m.prefixInput.Value()) != ""); handled {
+		if !discard {
+			return m, nil
+		}
+		msg = tea.KeyMsg{Type: tea.KeyEsc}
+	}
 	switch msg.String() {
 	case "enter":
 		raw := strings.TrimSpace(m.prefixInput.Value())
@@ -1569,7 +1614,7 @@ func (m bucketsModel) renderTransferProgress() string {
 	if snap.Total > 0 {
 		fraction = float64(snap.Done) / float64(snap.Total)
 	}
-	bar := meterBar(fraction, min(48, innerWidth(m.width)-2))
+	bar := meterBar(fraction, min(48, popupInner(popupSmall, m.width)-2))
 
 	done := formatSize(snap.Done)
 	rate := progress.FormatRate(m.transferRate)
@@ -1626,7 +1671,24 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		return m, cmd
 	}
 
-	if m.transferSnap != nil && msg.String() != "esc" && msg.String() != "ctrl+c" {
+	if m.transferSnap != nil {
+		// Esc asks first; y cancels. Ctrl+C cancels at once.
+		switch {
+		case m.cancelAsk:
+			m.cancelAsk = false
+			if msg.String() != "y" && msg.String() != "Y" {
+				return m, nil
+			}
+		case msg.String() == "esc":
+			m.cancelAsk = true
+			return m, nil
+		case msg.String() != "ctrl+c":
+			return m, nil
+		}
+		if m.transferCancel != nil {
+			m.transferCancel()
+			m.cancelling = true
+		}
 		return m, nil
 	}
 	if m.bulkDeleting {
@@ -1639,8 +1701,10 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	switch msg.String() {
 	case "i":
 		if m.browseCursor >= 0 && m.browseCursor < len(m.browseItems) {
-			m.inspectTitle = "File details"
-			m.inspectText = "Full object path\n" + clean("s3://"+m.currentBucketName()+"/"+m.browseItems[m.browseCursor].Key)
+			m.inspectTitle = "Full path"
+			m.inspectPath = "s3://" + m.currentBucketName() + "/" + m.browseItems[m.browseCursor].Key
+			m.inspectText = "Full object path\n" + clean(m.inspectPath)
+			m.inspectNote = ""
 			m.dialogOffset = 0
 		}
 	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
@@ -1862,17 +1926,22 @@ func (m bucketsModel) updateFilePanel(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		return m.updateBrowse(msg)
 	case "i":
 		path := "s3://" + m.currentBucketName() + "/" + item.Key
-		copyText := m.copyText
-		if copyText == nil {
-			copyText = clipboard.WriteAll
-		}
-		if err := copyText(path); err != nil {
+		if err := m.copy(path); err != nil {
 			m.filePanelNote = "Couldn't copy; the full path is shown above."
 		} else {
 			m.filePanelNote = "Path copied."
 		}
 	}
 	return m, nil
+}
+
+// copy writes text to the clipboard (m.copyText in tests).
+func (m bucketsModel) copy(text string) error {
+	copyText := m.copyText
+	if copyText == nil {
+		copyText = clipboard.WriteAll
+	}
+	return copyText(text)
 }
 
 func (m bucketsModel) selectedBrowseCounts() (files, folders int) {

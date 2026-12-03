@@ -10,7 +10,6 @@ import (
 
 // --- Color Palette (Tokyo Night-inspired, boosted for readability) ---
 var (
-	colorPageTitle  = lipgloss.AdaptiveColor{Light: "#172240", Dark: "#e0e6f5"} // near-white titles
 	colorPrimary    = lipgloss.AdaptiveColor{Light: "#2359a8", Dark: "#7aa2f7"} // bright blue
 	colorText       = lipgloss.AdaptiveColor{Light: "#24334b", Dark: "#c8d0e8"} // primary text - high contrast
 	colorMuted      = lipgloss.AdaptiveColor{Light: "#4c5870", Dark: "#a0aac4"} // labels, help bar - readable but not loud
@@ -25,15 +24,6 @@ var (
 
 // --- Shared Styles ---
 var (
-	screenTitleStyle = lipgloss.NewStyle().
-				Bold(true).
-				Foreground(colorPageTitle).
-				PaddingLeft(1)
-
-	breadcrumbStyle = lipgloss.NewStyle().
-			Foreground(colorDim).
-			PaddingLeft(1)
-
 	helpStyle = lipgloss.NewStyle().
 			Foreground(colorMuted)
 
@@ -123,11 +113,6 @@ func formatWithCommas(n int64) string {
 		result = append(result, byte(c))
 	}
 	return string(result)
-}
-
-func separator(width int) string {
-	line := strings.Repeat("─", max(0, width))
-	return lipgloss.NewStyle().Foreground(colorBorder).Render(line)
 }
 
 func formatSize(bytes int64) string {

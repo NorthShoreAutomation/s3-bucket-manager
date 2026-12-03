@@ -158,6 +158,8 @@ type usersModel struct {
 	errView                          *errorDetailsView // the open error details
 	// assignAfterLoad opens the add-bucket picker when the user's access loads.
 	assignAfterLoad bool
+	// discard asks before Esc drops a typed new user name.
+	discard discardPrompt
 }
 
 func newUsersModel(client *awsClient.Client) usersModel {
@@ -340,6 +342,7 @@ func (m usersModel) update(msg tea.Msg) (usersModel, tea.Cmd) {
 	updated, cmd := m.updateContent(msg)
 	if updated.mode != previousMode {
 		updated.dialogOffset = 0
+		updated.discard = discardPrompt{}
 	}
 	return updated, cmd
 }
@@ -525,6 +528,14 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.availableBuckets = nil
 		} else {
 			m.setAvailableBuckets(r.buckets)
+			// Back in the wizard, the bucket chosen before stays chosen.
+			if m.mode == usersCreateBuckets && m.pendingBucket != "" {
+				for i, idx := range m.bucketIndices() {
+					if m.availableBuckets[idx].name == m.pendingBucket {
+						m.pickerCursor = i
+					}
+				}
+			}
 		}
 	case "permission":
 		if r.id != m.mutationRequest || r.username != m.detailUser {
@@ -724,6 +735,8 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		}
 	case "c":
 		m.resetDetailState()
+		m.pendingPermission = ""
+		m.discard = discardPrompt{}
 		m.mode = usersCreate
 		m.nameInput.SetValue("")
 		m.nameInput.Focus()
@@ -769,6 +782,16 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	return m, nil
 }
 func (m usersModel) updateCreateName(msg tea.KeyMsg) (usersModel, tea.Cmd) {
+	// Esc on step 1 cancels the wizard; a typed name asks first.
+	if handled, discard := m.discard.key(msg.String(), m.nameInput.Value() != ""); handled {
+		if discard {
+			m.mode = usersList
+			m.nameInput.SetValue("")
+			m.pendingBucket, m.pendingPermission = "", ""
+			m.message, m.messageErr, m.messageError = "", nil, false
+		}
+		return m, nil
+	}
 	switch msg.String() {
 	case "enter":
 		name := strings.TrimSpace(m.nameInput.Value())
@@ -780,9 +803,6 @@ func (m usersModel) updateCreateName(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		}
 		m.mode = usersCreateBuckets
 		return m.loadBucketPicker()
-	case "esc":
-		m.mode = usersList
-		return m, nil
 	default:
 		var cmd tea.Cmd
 		m.nameInput, cmd = m.nameInput.Update(msg)
@@ -796,7 +816,7 @@ func (m usersModel) updateCreateBuckets(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		return m, nil
 	}
 	indices := m.bucketIndices()
-	userMove(&m.pickerCursor, msg.String(), len(indices), m.rows())
+	userMove(&m.pickerCursor, msg.String(), len(indices), m.pickerRows())
 	switch msg.String() {
 	case "enter":
 		if !m.loading && len(indices) > 0 {
@@ -959,7 +979,7 @@ func (m usersModel) updateDetailPickBucket(msg tea.KeyMsg) (usersModel, tea.Cmd)
 		return m, nil
 	}
 	indices := m.bucketIndices()
-	userMove(&m.pickerCursor, msg.String(), len(indices), m.rows())
+	userMove(&m.pickerCursor, msg.String(), len(indices), m.pickerRows())
 	switch msg.String() {
 	case "enter":
 		if !m.loading && len(indices) > 0 {
@@ -1112,10 +1132,15 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 }
 func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.creds.editingPath {
-		switch msg.String() {
-		case "esc":
-			m.creds.editingPath = false
+		// Esc stops editing; a path the user changed asks first.
+		if handled, discard := m.creds.discard.key(msg.String(), strings.TrimSpace(m.creds.pathInput.Value()) != m.creds.savePath); handled {
+			if discard {
+				m.creds.editingPath = false
+				m.creds.pathInput.SetValue(m.creds.savePath)
+			}
 			return m, nil
+		}
+		switch msg.String() {
 		case "enter":
 			path := strings.TrimSpace(m.creds.pathInput.Value())
 			if path == "" {
@@ -1178,7 +1203,10 @@ func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		return m, textinput.Blink
 	case "a":
 		m.creds.captured = true
-	case "esc", "enter", "q", "ctrl+c":
+	case "esc", "q":
+		// Never closes by accident: Esc says what closing means.
+		m.creds.warned = true
+	case "enter", "ctrl+c":
 		if m.creds.saved || m.creds.captured {
 			return m.closeCredentials()
 		}
@@ -1314,29 +1342,11 @@ func (m usersModel) view() string {
 	switch m.mode {
 	case usersShowCreds:
 		return m.viewCredentials()
-	case usersCreate:
-		body := "Name > Bucket > Permission > Review\n\nNew username:\n" + m.nameInput.View()
-		if status := m.messageStatus(); status != "" {
-			body += "\n\n" + status
-		}
-		body += m.userDialogNotice(m.messageErr, m.messageError)
-		return renderScrollablePanel("New user", body, "enter: next  esc: cancel", width, height, m.dialogOffset)
-	case usersCreateBuckets:
-		return m.viewBucketPicker(true)
-	case usersCreatePerm:
-		return renderScrollablePanel("New user: permission", "Bucket: "+clean(m.pendingBucket)+"\n\n"+permissionChoices(), "1/2/3: choose  esc: back", width, height, m.dialogOffset)
-	case usersCreateReview:
-		body := fmt.Sprintf("Username: %s\nBucket: %s\nAccess: %s\n", clean(m.nameInput.Value()), clean(m.pendingBucket), permissionLabel(m.pendingPermission))
-		footer := "enter: Create user  esc: back"
-		if m.partialCreate {
-			body += "\nCreation stopped after creating the user.\nReview the existing user in IAM.\nDo not repeat Create.\n"
-			footer = "esc: back"
-		}
-		if status := m.messageStatus(); status != "" {
-			body += "\n" + status
-		}
-		body += m.userDialogNotice(m.messageErr, m.messageError)
-		return renderScrollablePanel("Review new user", body, footer, width, height, m.dialogOffset)
+	case usersCreate, usersCreateBuckets, usersCreatePerm, usersCreateReview:
+		base := m
+		base.mode = usersList
+		base.message, base.messageErr, base.messageError = "", nil, false
+		return m.newUserFrame().render(base.viewList(), width, height)
 	case usersConfirmDelete, usersRefreshPolicies:
 		base := m
 		base.mode = usersList
@@ -1355,6 +1365,9 @@ func (m usersModel) view() string {
 	case usersDetailPickPerm:
 		base := m
 		base.mode = usersDetail
+		if m.pendingAction == "add" {
+			return m.addAccessFrame().render(base.viewDetail(), width, height)
+		}
 		title, body, footer := m.detailDialog()
 		return renderDialog(base.viewDetail(), panel{tabs: []string{title}, footer: footer}, body, width, height, 64, m.dialogOffset)
 	case usersDetailReview, usersDetailConfirmRemove:
@@ -1495,41 +1508,161 @@ func (m usersModel) viewDetail() string {
 	return p.render(width, height)
 }
 
-func (m usersModel) viewBucketPicker(create bool) string {
-	width, height := m.size()
-	title := "Add bucket access · " + clean(m.detailUser)
-	if create {
-		title = "New user: choose bucket"
+// newUserFrame is the New user wizard: one popup over the users list,
+// four steps (name, bucket, permission, review) counted in its top border.
+// Esc steps back; on step 1 it cancels, asking first if a name was typed.
+func (m usersModel) newUserFrame() popupFrame {
+	width, _ := m.size()
+	inner := popupInner(popupMedium, width)
+	f := popupFrame{title: "New user", steps: 4, size: popupMedium, keepLast: true, cursor: -1, offset: m.dialogOffset}
+	notice := func() []string {
+		if lines := m.userNotice(m.messageErr, m.messageError, dialogWidth(width, 72)); lines != nil {
+			return append([]string{""}, lines...)
+		}
+		if status := m.messageStatus(); status != "" {
+			return []string{"", status}
+		}
+		return nil
 	}
-	s := m.errorNotice(m.message, m.messageError, m.messageErr)
-	if m.loading || m.detailLoading {
-		return renderPanel(title, s+"Loading buckets...", "r: retry  esc: back", width, height)
-	}
-	if m.pickerErr != nil {
-		s += m.errorNotice("Error: "+errorLine(m.pickerErr), true, m.pickerErr)
-	}
-	indices := m.bucketIndices()
-	s += m.pickerFilter.view(len(indices), len(m.availableBuckets))
-	if len(indices) == 0 && m.pickerErr != nil && len(m.availableBuckets) == 0 {
-		s += viewBucketsUnavailable(m.pickerErr) + "\n"
-	} else if len(indices) == 0 {
-		s += "No matching buckets. Clear the filter or create a bucket.\n"
-	} else {
-		start, end := userBounds(m.pickerCursor, m.pickerOffset, len(indices), m.rows())
-		for row := start; row < end; row++ {
-			b := m.availableBuckets[indices[row]]
-			line := pad(middleTruncate(b.label(), max(15, innerWidth(width)-20)), max(15, innerWidth(width)-20)) + "  " + clean(b.region)
-			if row == m.pickerCursor {
-				s += rowSelectedStyle.Render(pad("▸ "+line, innerWidth(width))) + "\n"
+	switch m.mode {
+	case usersCreate:
+		f.step = 1
+		m.nameInput.Width = max(8, inner-4)
+		f.lines = append([]string{"New username:", m.nameInput.View()}, notice()...)
+		f.hints = []keyHint{{"Enter", "next"}, {"Esc", "cancel"}}
+		if m.discard.asking {
+			f.status = m.discard.status()
+			f.hints = discardHints
+		}
+	case usersCreateBuckets:
+		f.step = 2
+		f.offset = 0
+		f.lines = m.bucketPickerLines(true)
+		f.hints = m.pickerHints()
+	case usersCreatePerm:
+		f.step = 3
+		f.lines = []string{"User: " + clean(strings.TrimSpace(m.nameInput.Value())), "Bucket: " + clean(m.pendingBucket), "", "Choose the access:"}
+		for _, line := range strings.Split(strings.TrimSuffix(permissionChoices(), "\n"), "\n") {
+			if p, ok := permissionKey(line[1:2]); ok && p == m.pendingPermission {
+				f.lines = append(f.lines, rowSelectedStyle.Render(pad("▸ "+line, inner)))
 				continue
 			}
-			s += "  " + line + "\n"
+			f.lines = append(f.lines, "  "+line)
 		}
-		s += dimStyle.Render(fmt.Sprintf("Showing %d-%d of %d", start+1, end, len(indices))) + "\n"
+		f.hints = []keyHint{{"1/2/3", "choose"}, {"Esc", "back"}}
+	case usersCreateReview:
+		f.step = 4
+		f.lines = append(f.lines, "Review the new user:", "")
+		f.lines = append(f.lines, kvBlock([]kv{{"Username", clean(m.nameInput.Value())}, {"Bucket", clean(m.pendingBucket)}, {"Access", permissionLabel(m.pendingPermission)}})...)
+		f.lines = append(f.lines, "", dimStyle.Render("Creates the IAM user, its s3m policy and one access key."))
+		f.hints = []keyHint{{"Enter", "Create user"}, {"Esc", "back"}}
+		if m.partialCreate {
+			f.lines = append(f.lines, "", "Creation stopped after creating the user.", "Review the existing user in IAM.", "Do not repeat Create.")
+			f.hints = []keyHint{{"Esc", "back"}}
+		}
+		if m.mutating {
+			f.hints = []keyHint{{"Esc", "cancel and wait"}}
+		}
+		f.lines = append(f.lines, notice()...)
 	}
-	return renderPanel(title, s, "enter: select  /: filter  r: refresh  esc: back", width, height)
+	return f
 }
-func (m usersModel) viewPickBucket() string { return m.viewBucketPicker(false) }
+
+// viewPickBucket draws Add bucket access over the user's access.
+func (m usersModel) viewPickBucket() string {
+	width, height := m.size()
+	base := m
+	base.mode = usersDetail
+	return m.addAccessFrame().render(base.viewDetail(), width, height)
+}
+
+// pickerHead is the lines above the bucket list in a bucket picker popup:
+// who it is for, any error, and the filter.
+func (m usersModel) pickerHead(create bool, inner int) []string {
+	who := "For " + clean(m.detailUser)
+	if create {
+		who = "Choose a bucket for " + clean(strings.TrimSpace(m.nameInput.Value()))
+	}
+	head := []string{dimStyle.Render(middleTruncate(who, inner))}
+	if create && m.messageError {
+		if isDenial(m.messageErr) {
+			head = append(head, noticeLinesHint(noticeTitle, denialLines(m.messageErr, ""), inner, m.detailsKey())...)
+		} else if line := strings.TrimSuffix(m.errorNotice(m.message, true, m.messageErr), "\n"); line != "" {
+			head = append(head, truncate(line, inner))
+		}
+	}
+	if m.pickerErr != nil {
+		if isDenial(m.pickerErr) {
+			head = append(head, noticeLinesHint(noticeTitle, denialLines(m.pickerErr, ""), inner, m.detailsKey())...)
+		} else {
+			head = append(head, truncate(strings.TrimSuffix(m.errorNotice("Error: "+errorLine(m.pickerErr), true, m.pickerErr), "\n"), inner))
+		}
+	}
+	return append(head, strings.TrimSuffix(m.pickerFilter.view(len(m.bucketIndices()), len(m.availableBuckets)), "\n"))
+}
+
+// pickerRows is how many buckets show in a bucket picker popup.
+func (m usersModel) pickerRows() int {
+	width, height := m.size()
+	create := m.mode == usersCreateBuckets
+	return max(1, bodyRows(popupMedium, width, height, false)-len(m.pickerHead(create, popupInner(popupMedium, width)))-1)
+}
+
+// bucketPickerLines is a bucket picker's body: the head, then the buckets
+// around the cursor and where the list is.
+func (m usersModel) bucketPickerLines(create bool) []string {
+	width, _ := m.size()
+	inner := popupInner(popupMedium, width)
+	lines := m.pickerHead(create, inner)
+	if m.loading || m.detailLoading {
+		return append(lines, "Loading buckets...")
+	}
+	indices := m.bucketIndices()
+	switch {
+	case len(indices) == 0 && m.pickerErr != nil && len(m.availableBuckets) == 0:
+		return append(lines, viewBucketsUnavailable(m.pickerErr))
+	case len(indices) == 0:
+		return append(lines, "No matching buckets. Clear the filter or create a bucket.")
+	}
+	nameWidth := max(10, inner-2-2-14)
+	start, end := userBounds(m.pickerCursor, m.pickerOffset, len(indices), m.pickerRows())
+	for row := start; row < end; row++ {
+		b := m.availableBuckets[indices[row]]
+		line := pad(middleTruncate(b.label(), nameWidth), nameWidth) + "  " + clean(b.region)
+		if row == m.pickerCursor {
+			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+line, inner)))
+			continue
+		}
+		lines = append(lines, "  "+line)
+	}
+	return append(lines, dimStyle.Render(fmt.Sprintf("Showing %d-%d of %d", start+1, end, len(indices))))
+}
+
+// pickerHints are a bucket picker's keys.
+func (m usersModel) pickerHints() []keyHint {
+	if hints := filterHints(m.pickerFilter); hints != nil {
+		return hints
+	}
+	if m.loading || m.detailLoading {
+		return []keyHint{{"r", "retry"}, {"Esc", "back"}}
+	}
+	return []keyHint{{"Enter", "select"}, {"/", "filter"}, {"r", "refresh"}, {"Esc", "back"}}
+}
+
+// addAccessFrame is Add bucket access: step 1 picks a bucket from a
+// filtered list, step 2 chooses the permission, in the same popup.
+func (m usersModel) addAccessFrame() popupFrame {
+	f := popupFrame{title: "Add bucket access", step: 1, steps: 2, size: popupMedium, keepLast: true, cursor: -1}
+	if m.mode == usersDetailPickPerm {
+		f.step = 2
+		f.lines = append([]string{"User: " + clean(m.detailUser), "Bucket: " + clean(m.pendingBucket), ""}, strings.Split(strings.TrimSuffix(permissionChoices(), "\n"), "\n")...)
+		f.hints = []keyHint{{"1/2/3", "choose"}, {"Esc", "back"}}
+		return f
+	}
+	f.lines = m.bucketPickerLines(false)
+	f.hints = m.pickerHints()
+	return f
+}
 
 // detailDialog is the permission choice over the access list.
 func (m usersModel) detailDialog() (title, body, footer string) {
@@ -1653,32 +1786,63 @@ func (m usersModel) viewKeys() string {
 	return p.render(width, height)
 }
 
+// viewCredentials draws the new key's credentials as a popup over the
+// screen it was created from. It closes only with Enter: Esc shows why.
 func (m usersModel) viewCredentials() string {
 	width, height := m.size()
-	s := fmt.Sprintf("Username: %s\nAccess key ID: %s\n", clean(m.creds.username), clean(m.creds.accessKeyID))
+	base := m
+	base.mode = usersList
+	if m.creds.returnKeys {
+		base.mode = usersKeys
+	}
+	base.creds = credentialsModel{}
+	return m.credentialsFrame().render(base.view(), width, height)
+}
+
+// credentialsFrame is the credentials popup, amber while a secret shows.
+func (m usersModel) credentialsFrame() popupFrame {
+	width, _ := m.size()
+	inner := popupInner(popupMedium, width)
 	secret := "********************************"
 	if m.creds.revealed {
 		secret = m.creds.secretKey
 	}
-	s += "Secret: " + secret + "\n"
-	s += warningStyle.Render("Save this secret now. It cannot be retrieved later.") + "\n"
+	lines := kvBlock([]kv{{"User", clean(m.creds.username)}, {"Access key ID", clean(m.creds.accessKeyID)}, {"Secret", secret}})
+	lines = append(lines, "", warningStyle.Render("Save this secret now. It cannot be retrieved later."))
 	if m.creds.returnKeys {
-		s += "Existing keys remain active. Update applications first.\n"
+		lines = append(lines, "Existing keys remain active. Update applications first.")
 	}
-	s += m.errorNotice(m.creds.saveError, true, m.creds.saveErr) + m.notice(m.creds.message, false)
+	for _, line := range []string{strings.TrimSuffix(m.errorNotice(m.creds.saveError, true, m.creds.saveErr), "\n"), strings.TrimSuffix(m.notice(m.creds.message, false), "\n")} {
+		if line != "" {
+			lines = append(lines, strings.Split(wrapPopupText(line, inner), "\n")...)
+		}
+	}
 	if m.creds.saved {
-		s += "Saved: " + clean(m.creds.savePath) + "\n"
+		lines = append(lines, strings.Split(wrapPopupText("Saved: "+clean(m.creds.savePath), inner), "\n")...)
 	}
-	footer := "v: reveal  c: copy  s: save  a: captured  enter: Done"
+	f := popupFrame{title: "New credentials", size: popupMedium, tone: popupWarn, keepLast: true, cursor: -1, offset: m.dialogOffset,
+		hints: []keyHint{{"v", "reveal"}, {"c", "copy"}, {"s", "save"}, {"a", "captured"}, {"Enter", "done"}}}
+	if m.creds.revealed {
+		f.hints[0].label = "hide"
+	}
 	switch {
 	case m.creds.confirmExit:
-		s += "\nLeave without saving?\nConfirm you captured the secret before leaving."
-		footer = "a: I captured it, Done  esc: stay"
+		lines = append(lines, "", warningStyle.Render(secretGoneWarning+" Leave without saving?"), "Confirm you captured the secret before leaving.")
+		f.hints = []keyHint{{"a", "I captured it, close"}, {"Esc", "stay"}}
 	case m.creds.editingPath:
-		s += "\nSave to a new file (existing files stay unchanged):\n" + m.creds.pathInput.View()
-		footer = "enter: Save  esc: cancel"
+		m.creds.pathInput.Width = max(8, inner-4)
+		lines = append(lines, "", "Save to a new file (existing files stay unchanged):", m.creds.pathInput.View())
+		f.hints = []keyHint{{"Enter", "save"}, {"Esc", "cancel"}}
+		if m.creds.discard.asking {
+			f.status = m.creds.discard.status()
+			f.hints = discardHints
+		}
 	case !m.creds.saved:
-		s += "Save destination: " + clean(m.creds.savePath) + "\n"
+		lines = append(lines, strings.Split(wrapPopupText("Save destination: "+clean(m.creds.savePath), inner), "\n")...)
 	}
-	return renderScrollablePanel("New credentials", s, footer, width, height, m.dialogOffset)
+	if m.creds.warned && !m.creds.confirmExit && !m.creds.editingPath {
+		f.status = warningStyle.Render(secretGoneWarning + " Press Enter to close.")
+	}
+	f.lines = lines
+	return f
 }

@@ -23,7 +23,16 @@ type credentialsModel struct {
 	copyText    func(string) error
 	message     string
 	returnKeys  bool
+	// warned is set when Esc was pressed: the popup does not close on Esc,
+	// it says why instead.
+	warned bool
+	// discard asks before Esc drops a save path the user changed.
+	discard discardPrompt
 }
+
+// secretGoneWarning is shown when Esc is pressed on the credentials popup,
+// and on its leave-without-saving question.
+const secretGoneWarning = "You won't see this secret again."
 
 // copiedSecretNote follows a copied secret key or presigned link. The
 // clipboard is not cleared afterwards: s3m can't tell whether it still

@@ -133,7 +133,7 @@ func TestErrorDetailsBorderColourFollowsKind(t *testing.T) {
 	forceColour(t)
 	red := newErrorDetails(deniedWithIDs("S3", "PutObject", "s3:PutObject")).render("", 100, 30)
 	amber := newErrorDetails(apiErr("PutObject", 503, "SlowDown", "slow down")).render("", 100, 30)
-	if !strings.Contains(red, noticeBorderStyle.Render("╭─┤ ")) || !strings.Contains(amber, warnBorderStyle.Render("╭─┤ ")) {
+	if !strings.Contains(red, noticeBorderStyle.Render("╭─")) || !strings.Contains(amber, warnBorderStyle.Render("╭─")) {
 		t.Fatal("border colours")
 	}
 }

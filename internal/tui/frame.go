@@ -2,8 +2,10 @@ package tui
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
@@ -33,6 +35,31 @@ type panel struct {
 	keepLast bool
 	// footer is a plain hint text used when hints is empty.
 	footer string
+	// tone colours the border and title; popups use it, panels keep the
+	// default.
+	tone popupTone
+}
+
+// border is the panel's border style for its tone.
+func (p panel) border() lipgloss.Style {
+	switch p.tone {
+	case popupError:
+		return noticeBorderStyle
+	case popupWarn:
+		return warnBorderStyle
+	}
+	return borderStyle
+}
+
+// titleStyle is the active title's style for the panel's tone.
+func (p panel) titleStyle() lipgloss.Style {
+	switch p.tone {
+	case popupError:
+		return errorStyle
+	case popupWarn:
+		return warningStyle
+	}
+	return activeTabStyle
 }
 
 // panelPadding is the border plus one column of inner padding on each side.
@@ -64,21 +91,21 @@ func (p panel) render(width, height int) string {
 		if i < len(p.lines) {
 			line = p.lines[i]
 		}
-		out = append(out, panelRow(line, inner))
+		out = append(out, p.row(line, inner))
 	}
 	if len(notice) > 0 {
 		for _, line := range notice {
-			out = append(out, panelRow(line, inner))
+			out = append(out, p.row(line, inner))
 		}
 	} else if bodyRows < rows {
-		out = append(out, panelRow(p.status, inner))
+		out = append(out, p.row(p.status, inner))
 	}
 	out = append(out, p.bottomBorder(width))
 	return strings.Join(out, "\n")
 }
 
-func panelRow(line string, inner int) string {
-	side := borderStyle.Render("│")
+func (p panel) row(line string, inner int) string {
+	side := p.border().Render("│")
 	return side + " " + pad(line, inner) + " " + side
 }
 
@@ -86,15 +113,16 @@ func (p panel) topBorder(width int) string {
 	right := p.right
 	tabs := p.tabs
 	active := p.active
+	bs := p.border()
 	for attempt := 0; attempt < 3; attempt++ {
-		left := "╭─" + renderTabs(tabs, active)
+		left := "╭─" + p.renderTabs(tabs, active)
 		tail := "─╮"
 		if right != "" {
 			tail = " " + dimStyle.Render(right) + " ─╮"
 		}
 		fill := width - ansi.StringWidth(left) - ansi.StringWidth(tail)
 		if fill >= 1 {
-			return borderStyle.Render("╭─") + strings.TrimPrefix(left, "╭─") + borderStyle.Render(strings.Repeat("─", fill)) + styleBorderTail(tail, right)
+			return bs.Render("╭─") + strings.TrimPrefix(left, "╭─") + bs.Render(strings.Repeat("─", fill)) + p.styleBorderTail(tail, right)
 		}
 		switch attempt {
 		case 0:
@@ -114,27 +142,28 @@ func (p panel) topBorder(width int) string {
 	room := max(0, width-9)
 	left := "╭─"
 	if room > 0 && title != "" {
-		left += borderStyle.Render("┤") + " " + activeTabStyle.Render(truncate(title, room)) + " " + borderStyle.Render("├")
+		left += bs.Render("┤") + " " + p.titleStyle().Render(truncate(title, room)) + " " + bs.Render("├")
 	}
 	fill := max(0, width-ansi.StringWidth(left)-1)
-	return truncate(borderStyle.Render("╭─")+strings.TrimPrefix(left, "╭─")+borderStyle.Render(strings.Repeat("─", fill)+"╮"), width)
+	return truncate(bs.Render("╭─")+strings.TrimPrefix(left, "╭─")+bs.Render(strings.Repeat("─", fill)+"╮"), width)
 }
 
-func styleBorderTail(tail, right string) string {
+func (p panel) styleBorderTail(tail, right string) string {
 	if right == "" {
-		return borderStyle.Render(tail)
+		return p.border().Render(tail)
 	}
-	return " " + dimStyle.Render(right) + " " + borderStyle.Render("─╮")
+	return " " + dimStyle.Render(right) + " " + p.border().Render("─╮")
 }
 
-func renderTabs(tabs []string, active int) string {
+func (p panel) renderTabs(tabs []string, active int) string {
+	bs := p.border()
 	var b strings.Builder
 	for i, t := range tabs {
 		if i > 0 {
-			b.WriteString(borderStyle.Render("─"))
+			b.WriteString(bs.Render("─"))
 		}
 		if i == active {
-			b.WriteString(borderStyle.Render("┤") + " " + activeTabStyle.Render(t) + " " + borderStyle.Render("├"))
+			b.WriteString(bs.Render("┤") + " " + p.titleStyle().Render(t) + " " + bs.Render("├"))
 		} else {
 			b.WriteString(" " + dimStyle.Render(t) + " ")
 		}
@@ -146,12 +175,12 @@ func (p panel) bottomBorder(width int) string {
 	avail := width - 4 // "╰─" and "─╯"
 	var middle string
 	if len(p.hints) > 0 {
-		middle = renderHints(fitHints(p.hints, avail, p.keepLast))
+		middle = p.renderHints(fitHints(p.hints, avail, p.keepLast))
 	} else if p.footer != "" {
 		middle = " " + helpStyle.Render(truncate(p.footer, max(1, avail-2))) + " "
 	}
 	fill := max(0, width-4-ansi.StringWidth(middle))
-	return borderStyle.Render("╰─") + middle + borderStyle.Render(strings.Repeat("─", fill)+"─╯")
+	return p.border().Render("╰─") + middle + p.border().Render(strings.Repeat("─", fill)+"─╯")
 }
 
 // tableHeader is a table's header line, bold, and a thin dim rule under it
@@ -197,16 +226,21 @@ func fitHints(hints []keyHint, avail int, keepLast bool) []keyHint {
 	return out
 }
 
-func renderHints(hints []keyHint) string {
+// renderHints joins hints with the border's rule. The details key is bold
+// red, as in a notice.
+func (p panel) renderHints(hints []keyHint) string {
 	parts := make([]string, len(hints))
 	for i, h := range hints {
-		if h.key == "" {
+		switch {
+		case h.key == "":
 			parts[i] = " " + helpStyle.Render(h.label) + " "
-			continue
+		case h.label == "details" && (h.key == "!" || h.key == "ctrl+o"):
+			parts[i] = " " + detailsKeyStyle.Render(h.key) + " " + helpStyle.Render(h.label) + " "
+		default:
+			parts[i] = " " + accentStyle.Render(h.key) + " " + helpStyle.Render(h.label) + " "
 		}
-		parts[i] = " " + accentStyle.Render(h.key) + " " + helpStyle.Render(h.label) + " "
 	}
-	return strings.Join(parts, borderStyle.Render("─"))
+	return strings.Join(parts, p.border().Render("─"))
 }
 
 // plainHints is the hint text without styles, for tests and fallbacks.
@@ -239,30 +273,236 @@ func joinColumns(blocks ...string) string {
 	return strings.Join(out, "\n")
 }
 
-// dialogWidth is the width of a centred dialog in a terminal width wide.
-func dialogWidth(width, preferred int) int {
-	return max(20, min(width-2, preferred))
+// Popups. Every task that opens over a screen (a dialog, a list to pick
+// from, a review, a progress meter) is drawn by popupFrame: a rounded box
+// centred over the screen it was opened from, which stays visible behind
+// it, dimmed. Places you navigate between stay full pages.
+
+// popupSize is one of the three popup sizes.
+type popupSize int
+
+const (
+	// popupSmall is about 50 columns and as tall as its content.
+	popupSmall popupSize = iota
+	// popupMedium is about 72 columns and up to about 70% of the height.
+	popupMedium
+	// popupLarge is about 80% of the width and 80% of the height.
+	popupLarge
+)
+
+// popupTone colours a popup's border and title.
+type popupTone int
+
+const (
+	popupTask  popupTone = iota // accent: a task
+	popupError                  // red: an error or failure
+	popupWarn                   // amber: a warning, or a secret on show
+)
+
+// popupDims is the popup's width and its tallest height in a body width x
+// height wide (the area below the top bar). A popup keeps a margin of at
+// least one column and one line, so the screen's frame shows around it;
+// on a small terminal every size grows to nearly fill it.
+func popupDims(size popupSize, width, height int) (w, maxH int) {
+	limitW := max(20, width-2)
+	limitH := max(3, height-2)
+	switch size {
+	case popupSmall:
+		w, maxH = 50, limitH
+	case popupMedium:
+		w, maxH = 72, max(height*7/10, min(limitH, 16))
+	default:
+		w, maxH = max(width*8/10, min(limitW, 72)), max(height*8/10, min(limitH, 18))
+	}
+	return min(w, limitW), min(maxH, limitH)
 }
 
-// renderDialog draws p as a centred box over base. The body is wrapped to
-// the dialog width and scrolled by offset when it does not fit.
-func renderDialog(base string, p panel, body string, width, height, preferred, offset int) string {
-	dw := dialogWidth(width, preferred)
-	lines := strings.Split(strings.TrimRight(wrapText(body, innerWidth(dw)), "\n"), "\n")
+// popupInner is the text width inside a popup of size.
+func popupInner(size popupSize, width int) int {
+	w, _ := popupDims(size, width, 24)
+	return innerWidth(w)
+}
+
+// popupFrame describes one popup.
+type popupFrame struct {
+	title string
+	// step and steps put "· step/steps" after the title, for a flow of
+	// several steps in one popup.
+	step, steps int
+	size        popupSize
+	tone        popupTone
+	// lines is the body, one entry per line; body is wrapped text used
+	// when lines is nil.
+	lines []string
+	body  string
+	// status is one line pinned above the bottom border.
+	status   string
+	hints    []keyHint
+	keepLast bool
+	footer   string
+	// offset is the first body line shown when the body is taller than the
+	// popup; cursor, when not negative, is a body line kept in view.
+	offset, cursor int
+	// fit makes a large popup only as tall as its content.
+	fit bool
+}
+
+// titleText is the title with its step counter.
+func (f popupFrame) titleText() string {
+	if f.steps > 1 && f.step > 0 {
+		return fmt.Sprintf("%s · %d/%d", f.title, f.step, f.steps)
+	}
+	return f.title
+}
+
+// bodyLines is the body fitted to inner columns.
+func (f popupFrame) bodyLines(inner int) []string {
+	if f.lines != nil {
+		return f.lines
+	}
+	return strings.Split(strings.TrimRight(wrapPopupText(f.body, inner), "\n"), "\n")
+}
+
+// wrapPopupText wraps at spaces only, so a path or a name with hyphens
+// stays whole where it can, and breaks a word longer than width.
+func wrapPopupText(s string, width int) string {
+	width = max(1, width)
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		if ansi.StringWidth(line) <= width {
+			out = append(out, line)
+			continue
+		}
+		cur := ""
+		for i, word := range strings.Split(line, " ") {
+			candidate := word
+			if i > 0 {
+				candidate = cur + " " + word
+			}
+			switch {
+			case ansi.StringWidth(candidate) <= width:
+				cur = candidate
+			case strings.TrimSpace(ansi.Strip(cur)) != "":
+				out = append(out, strings.TrimRight(cur, " "))
+				cur = word
+			default:
+				cur = candidate
+			}
+			if ansi.StringWidth(cur) > width {
+				parts := strings.Split(ansi.Hardwrap(cur, width, true), "\n")
+				out = append(out, parts[:len(parts)-1]...)
+				cur = parts[len(parts)-1]
+			}
+		}
+		out = append(out, cur)
+	}
+	return strings.Join(out, "\n")
+}
+
+// bodyRows is how many body lines show in a popup of size at its tallest,
+// less the status line when there is one.
+func bodyRows(size popupSize, width, height int, status bool) int {
+	_, h := popupDims(size, width, height)
+	rows := h - 2
+	if status {
+		rows--
+	}
+	return max(1, rows)
+}
+
+// box draws the popup on its own, sized for a body width x height.
+func (f popupFrame) box(width, height int) string {
+	w, maxH := popupDims(f.size, width, height)
+	inner := innerWidth(w)
+	lines := f.bodyLines(inner)
 	extra := 2
-	if p.status != "" {
+	if f.status != "" {
 		extra++
 	}
-	dh := min(height, len(lines)+extra)
-	available := max(1, dh-extra)
-	offset = max(0, min(offset, max(0, len(lines)-available)))
-	p.lines = lines[offset:]
-	return overlay(base, p.render(dw, dh), width, height)
+	h := min(maxH, len(lines)+extra)
+	if f.size == popupLarge && !f.fit {
+		h = maxH
+	}
+	h = max(min(maxH, extra+1), h)
+	rows := max(1, h-extra)
+	offset := f.offset
+	if f.cursor >= 0 && f.cursor < len(lines) {
+		_, offset = viewportBounds(f.cursor, offset, len(lines), rows)
+	}
+	offset = max(0, min(offset, max(0, len(lines)-rows)))
+	p := panel{tabs: []string{f.titleText()}, lines: lines[offset:], status: f.status, hints: f.hints, keepLast: f.keepLast, footer: f.footer, tone: f.tone}
+	if len(lines) > rows {
+		p.right = fmt.Sprintf("%d–%d of %d", offset+1, min(len(lines), offset+rows), len(lines))
+	}
+	return p.render(w, h)
 }
 
-// overlay places box centred over base, keeping the base visible around it.
+// render draws the popup centred over base, which is dimmed.
+func (f popupFrame) render(base string, width, height int) string {
+	return overlay(base, f.box(width, height), width, height)
+}
+
+// dialogSize is the popup size for a dialog's preferred width.
+func dialogSize(preferred int) popupSize {
+	switch {
+	case preferred <= 56:
+		return popupSmall
+	case preferred <= 80:
+		return popupMedium
+	}
+	return popupLarge
+}
+
+// dialogWidth is the width of a dialog that prefers preferred columns.
+func dialogWidth(width, preferred int) int {
+	w, _ := popupDims(dialogSize(preferred), width, 24)
+	return w
+}
+
+// renderDialog draws p as a popup over base. The body is wrapped to the
+// popup width and scrolled by offset when it does not fit.
+func renderDialog(base string, p panel, body string, width, height, preferred, offset int) string {
+	title := ""
+	if len(p.tabs) > 0 {
+		title = p.tabs[0]
+	}
+	return popupFrame{title: title, size: dialogSize(preferred), tone: p.tone, body: body, status: p.status, hints: p.hints, keepLast: p.keepLast, footer: p.footer, offset: offset, cursor: -1, fit: true}.render(base, width, height)
+}
+
+// sgrSequence matches an SGR colour sequence.
+var sgrSequence = regexp.MustCompile("\x1b\\[[0-9;:]*m")
+
+// backdropStyle is a dimmed backdrop line: faint, no colour.
+var backdropStyle = lipgloss.NewStyle().Faint(true)
+
+// backdropCodes are the sequences around a dimmed line, empty without
+// colour.
+func backdropCodes() (on, off string) {
+	on, off, _ = strings.Cut(backdropStyle.Render("x"), "x")
+	return on, off
+}
+
+// dimBackdrop is base with its colours removed and its text faint, so a
+// popup over it stands out. Only colour sequences are removed: anything
+// else is left for the frame's final sanitising, as it would be undimmed.
+func dimBackdrop(base string) string {
+	backdropOn, backdropOff := backdropCodes()
+	lines := strings.Split(base, "\n")
+	for i, line := range lines {
+		plain := sgrSequence.ReplaceAllString(line, "")
+		if plain == "" || backdropOn == "" {
+			lines[i] = plain
+			continue
+		}
+		lines[i] = backdropOn + plain + backdropOff
+	}
+	return strings.Join(lines, "\n")
+}
+
+// overlay places box centred over base, which shows dimmed around it.
 func overlay(base, box string, width, height int) string {
-	baseLines := strings.Split(base, "\n")
+	backdropOn, _ := backdropCodes()
+	baseLines := strings.Split(dimBackdrop(base), "\n")
 	for len(baseLines) < height {
 		baseLines = append(baseLines, "")
 	}
@@ -283,7 +523,7 @@ func overlay(base, box string, width, height int) string {
 		left += strings.Repeat(" ", max(0, x-ansi.StringWidth(left)))
 		right := ""
 		if ansi.StringWidth(line) > x+bw {
-			right = ansi.TruncateLeft(line, x+bw, "")
+			right = backdropOn + ansi.TruncateLeft(line, x+bw, "")
 		}
 		baseLines[row] = left + "\x1b[0m" + l + "\x1b[0m" + right
 	}
@@ -474,4 +714,31 @@ func meterBar(fraction float64, width int) string {
 	cells := max(4, width-5)
 	done := int(fraction * float64(cells))
 	return accentStyle.Render(strings.Repeat("■", done)) + dimStyle.Render(strings.Repeat("□", cells-done)) + " " + fmt.Sprintf("%3.0f%%", fraction*100)
+}
+
+// wrapPath breaks a path into lines of at most width columns after a "/",
+// so folder and file names stay whole. A single segment wider than width
+// is broken where it must be.
+func wrapPath(path string, width int) string {
+	width = max(8, width)
+	var lines []string
+	line := ""
+	for _, part := range strings.SplitAfter(path, "/") {
+		if part == "" {
+			continue
+		}
+		if line != "" && ansi.StringWidth(line)+ansi.StringWidth(part) > width {
+			lines = append(lines, line)
+			line = ""
+		}
+		line += part
+		for ansi.StringWidth(line) > width {
+			lines = append(lines, ansi.Truncate(line, width, ""))
+			line = ansi.TruncateLeft(line, width, "")
+		}
+	}
+	if line != "" {
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
 }

@@ -79,7 +79,7 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 			view := a.View()
 			plain := ansi.Strip(view)
 			flat := strings.Join(strings.Fields(strings.ReplaceAll(plain, "│", " ")), " ")
-			for _, want := range []string{"┤ " + tc.title + " ├", tc.want, "Done:", "Not done:", "Next:", "Enter ok · ! details"} {
+			for _, want := range []string{"┤ " + tc.title + " ├", tc.want, "Done:", "Not done:", "Next:", "Enter ok ─ ! details"} {
 				if !strings.Contains(flat, want) {
 					t.Fatalf("missing %q:\n%s", want, plain)
 				}

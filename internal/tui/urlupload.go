@@ -120,6 +120,8 @@ type urlUploadModel struct {
 	lastSnap *progressSnapshot
 
 	width int
+	// discard asks before Esc drops a typed URL or key.
+	discard discardPrompt
 }
 
 // newURLUpload returns a configured urlUploadModel ready for Init / Update / View.
@@ -227,13 +229,16 @@ func (m urlUploadModel) Update(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 			case confirmAccepted:
 				return m.startUpload()
 			case confirmCancelled:
-				return m, func() tea.Msg { return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")} }
+				return m.backToInput()
 			}
 			return m, cmd
 		}
 		if key, ok := msg.(tea.KeyMsg); ok {
 			switch key.String() {
-			case "esc", "ctrl+c":
+			case "esc":
+				// Back one step, to the URL with what was typed.
+				return m.backToInput()
+			case "ctrl+c":
 				return m, func() tea.Msg { return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")} }
 			case "r", "tab":
 				m.phase = urlUploadPhaseInput
@@ -252,11 +257,36 @@ func (m urlUploadModel) Update(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 	return m, nil
 }
 
+// backToInput returns from the review to the URL and key as typed.
+func (m urlUploadModel) backToInput() (urlUploadModel, tea.Cmd) {
+	m.phase = urlUploadPhaseInput
+	m.condition, m.denial = nil, ""
+	m.overwrite = newConfirmField()
+	if m.activeInput == 0 {
+		m.urlInput.Focus()
+	} else {
+		m.keyInput.Focus()
+	}
+	return m, textinput.Blink
+}
+
 func (m urlUploadModel) updateInput(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
+		// Esc closes; typed text asks first.
+		if msg.String() != "ctrl+c" {
+			dirty := m.urlInput.Value() != "" || m.keyInput.Value() != ""
+			if handled, discard := m.discard.key(msg.String(), dirty); handled {
+				if !discard {
+					return m, nil
+				}
+				return m, func() tea.Msg {
+					return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")}
+				}
+			}
+		}
 		switch msg.String() {
-		case "esc", "ctrl+c":
+		case "ctrl+c":
 			return m, func() tea.Msg {
 				return urlUploadErrMsg{ID: m.id, Err: fmt.Errorf("cancelled")}
 			}
@@ -432,85 +462,89 @@ func (m urlUploadModel) updateProgress(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 	return m, nil
 }
 
-// View renders the URL upload modal.
+// View is the URL upload popup on its own, for a body width x height.
 func (m urlUploadModel) View() string {
+	width := m.width
+	if width <= 0 {
+		width = 80
+	}
+	return m.frame(width, 24).box(width, 24)
+}
+
+// frame is the upload-from-URL popup: the URL, then the review of the
+// destination, then the progress, all in one medium popup.
+func (m urlUploadModel) frame(width, _ int) popupFrame {
+	inner := popupInner(popupMedium, width)
+	f := popupFrame{title: "Upload from URL", size: popupMedium, steps: 2, step: 1, keepLast: true, cursor: -1}
+	var lines []string
 	switch m.phase {
 	case urlUploadPhaseInput:
-		return m.viewInput()
-	case urlUploadPhaseProgress:
-		return m.viewProgress()
+		m.urlInput.Width = max(8, inner-4)
+		m.keyInput.Width = max(8, inner-4)
+		lines = append(lines, dimStyle.Render(middleTruncate(clean("To s3://"+m.bucket+"/"+m.prefix), inner)), "",
+			"URL:", m.urlInput.View(), "", "File name or path (optional):", m.keyInput.View())
+		if inputError := clean(m.inputError); inputError != "" {
+			lines = append(lines, "")
+			if m.inputErr != nil && isDenial(m.inputErr) {
+				lines = append(lines, noticeLinesHint(noticeTitle, denialLines(m.inputErr, ""), inner, "ctrl+o")...)
+			} else if m.inputErr != nil {
+				lines = append(lines, errorStyle.Render(truncate(inputError, max(10, inner-15)))+detailsHint("ctrl+o"))
+			} else {
+				lines = append(lines, errorStyle.Render(truncate(inputError, inner)))
+			}
+		}
+		f.hints = []keyHint{{"Enter", "review"}, {"Tab", "next field"}, {"Esc", "cancel"}}
 	case urlUploadPhaseResolve:
 		label := "Resolving source and checking destination..."
 		if m.cancelling {
 			label = "Cancelling..."
 		}
-		return screenTitleStyle.Render("Upload from URL") + "\n" + m.spinner.View() + " " + label + "\n" + helpStyle.Render("[esc] Cancel")
+		lines = []string{dimStyle.Render(middleTruncate(clean("To s3://"+m.bucket+"/"+m.prefix), inner)), "", m.spinner.View() + " " + label}
+		f.hints = []keyHint{{"Esc", "cancel"}}
 	case urlUploadPhaseReview:
-		s := screenTitleStyle.Render("Review upload") + "\n" + truncate("Destination: "+clean("s3://"+m.bucket+"/"+m.resolved.Key), m.viewWidth()) + "\n"
+		f.step = 2
+		body := "From: " + clean(m.resolved.URL) + "\n  →  " + clean("s3://"+m.bucket+"/"+m.resolved.Key) + "\n"
 		if m.resolved.BytesTotal >= 0 {
-			s += "Size: " + formatSize(m.resolved.BytesTotal) + "\n"
+			body += "Size: " + formatSize(m.resolved.BytesTotal) + "\n"
 		}
-		if m.condition != nil {
-			s += "An object already exists at this destination.\n" + overwriteSpec().body(m.overwrite) + "\n" + helpStyle.Render("[enter] Overwrite  [tab] Rename  [esc] Cancel")
-		} else if m.denial != "" {
-			s += unverifiableNotice(m.denial) + "\n" + helpStyle.Render("[enter] Upload anyway  [r] Rename  [esc] Cancel")
+		switch {
+		case m.condition != nil:
+			body += "\n" + overwriteSpec().body(m.overwrite)
+			f.hints = []keyHint{{"Enter", "overwrite"}, {"Tab", "rename"}, {"Esc", "back"}}
+		case m.denial != "":
+			body += "\n" + unverifiableNotice(m.denial)
+			f.hints = []keyHint{{"Enter", "upload anyway"}, {"r", "rename"}, {"Esc", "back"}}
+		default:
+			f.hints = []keyHint{{"Enter", "upload"}, {"r", "rename"}, {"Esc", "back"}}
+		}
+		lines = strings.Split(wrapPopupText(body, inner), "\n")
+	case urlUploadPhaseProgress:
+		f.steps, f.title = 0, "Uploading from URL"
+		if m.cancelling {
+			f.title = "Cancelling…"
+		}
+		m.bar.Width = max(8, inner-2)
+		phase, key := "resolving", ""
+		if m.lastSnap != nil {
+			phase, key = m.lastSnap.phase, m.lastSnap.key
+		}
+		lines = []string{dimStyle.Render(middleTruncate(clean("s3://"+m.bucket+"/"+key), inner)), ""}
+		if phase == "resolving" {
+			lines = append(lines, m.spinner.View()+" "+dimStyle.Render("Resolving URL…"))
 		} else {
-			s += helpStyle.Render("[enter] Upload  [r] Rename  [esc] Cancel")
+			lines = append(lines, m.bar.View())
+			if m.lastSnap != nil {
+				lines = append(lines, m.statusLine(m.lastSnap))
+			}
 		}
-		return s
+		f.hints = []keyHint{{"Esc", "cancel"}}
 	}
-	return ""
-}
-
-func (m urlUploadModel) viewInput() string {
-	m.urlInput.Width = max(8, m.viewWidth()-4)
-	m.keyInput.Width = max(8, m.viewWidth()-4)
-	s := screenTitleStyle.Render("Upload from URL") + "\n"
-	s += truncate("Destination: "+clean("s3://"+m.bucket+"/"+m.prefix), m.viewWidth()) + "\n"
-	s += "URL:\n" + m.urlInput.View() + "\n"
-	s += "Destination filename or path (optional):\n" + m.keyInput.View() + "\n"
-	if inputError := clean(m.inputError); inputError != "" {
-		if m.inputErr != nil {
-			s += errorStyle.Render(truncate(inputError, max(10, m.viewWidth()-17))) + detailsHint("ctrl+o") + "\n"
-		} else {
-			s += errorStyle.Render(truncate(inputError, m.viewWidth())) + "\n"
-		}
+	if m.discard.asking {
+		f.status = m.discard.status()
+		f.hints = discardHints
 	}
-	s += helpStyle.Render("enter: review destination  tab: next field  esc: cancel")
-	return s
-}
-
-func (m urlUploadModel) viewProgress() string {
-	m.bar.Width = max(8, m.viewWidth()-4)
-	snap := m.lastSnap
-	phase := "resolving"
-	key := ""
-	if snap != nil {
-		phase = snap.phase
-		key = snap.key
-	}
-
-	dest := clean("s3://" + m.bucket + "/" + key)
-
-	s := breadcrumbStyle.Render(truncate(dest, m.viewWidth())) + "\n"
-	title := "Uploading..."
-	if m.cancelling {
-		title = "Cancelling..."
-	}
-	s += screenTitleStyle.Render(title) + "\n"
-	s += separator(m.viewWidth()) + "\n\n"
-
-	if phase == "resolving" {
-		s += "  " + m.spinner.View() + " " + dimStyle.Render("Resolving URL…") + "\n\n"
-	} else {
-		s += "  " + m.bar.View() + "\n\n"
-		if snap != nil {
-			s += "  " + m.statusLine(snap) + "\n\n"
-		}
-	}
-
-	s += helpStyle.Render("  [esc / ctrl+c] cancel")
-	return s
+	f.lines = lines
+	return f
 }
 
 // statusLine renders a human-readable progress description.
@@ -535,11 +569,4 @@ func (m urlUploadModel) statusLine(snap *progressSnapshot) string {
 	}
 
 	return dimStyle.Render(fmt.Sprintf("%s / %s (%.0f%%) - %s%s", done, total, pct, rate, eta))
-}
-
-func (m urlUploadModel) viewWidth() int {
-	if m.width > 10 {
-		return m.width - 4
-	}
-	return 60
 }

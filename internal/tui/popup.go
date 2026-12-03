@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
@@ -115,33 +114,20 @@ func (p *failurePopup) update(k tea.KeyMsg) bool {
 	return true
 }
 
-// render draws the popup centred over base, with a red border.
+// render draws the popup over base, with a red border.
 func (p *failurePopup) render(base string, width, height int) string {
 	if p.details != nil {
 		return p.details.render(base, width, height)
 	}
-	dw := max(20, min(width-4, 72))
-	inner := dw - 4
-	side := noticeBorderStyle.Render("│")
-	title := truncate(p.title, max(1, dw-8))
-	out := []string{noticeBorderStyle.Render("╭─┤ ") + errorStyle.Render(title) + noticeBorderStyle.Render(" ├"+strings.Repeat("─", max(0, dw-ansi.StringWidth(title)-7))+"╮")}
-	row := func(text string) {
-		out = append(out, side+" "+text+strings.Repeat(" ", max(0, inner-ansi.StringWidth(text)))+" "+side)
-	}
+	inner := popupInner(popupMedium, width)
+	var lines []string
 	for i, line := range p.lines {
 		if i > 0 {
-			row("")
+			lines = append(lines, "")
 		}
-		for _, wrapped := range strings.Split(wrapWords(line, inner), "\n") {
-			row(wrapped)
-		}
+		lines = append(lines, strings.Split(wrapWords(line, inner), "\n")...)
 	}
-	hints := " " + accentStyle.Render("Enter") + " ok " + noticeBorderStyle.Render("·") + " " + detailsKeyStyle.Render("!") + " details "
-	out = append(out, noticeBorderStyle.Render("╰─")+hints+noticeBorderStyle.Render(strings.Repeat("─", max(0, dw-ansi.StringWidth(hints)-3))+"╯"))
-	if len(out) > height {
-		out = append(out[:height-1], out[len(out)-1])
-	}
-	return overlay(base, strings.Join(out, "\n"), width, height)
+	return popupFrame{title: p.title, size: popupMedium, tone: popupError, lines: lines, hints: []keyHint{{"Enter", "ok"}, {"!", "details"}}, cursor: -1}.render(base, width, height)
 }
 
 // errorSlot is one place an error is shown, and how to clear it there.

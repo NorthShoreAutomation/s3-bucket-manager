@@ -76,11 +76,9 @@ func (m bucketsModel) view() string {
 		return m.errView.render(base.view(), width, height)
 	}
 	if m.inspectText != "" {
-		title := m.inspectTitle
-		if title == "" {
-			title = "File details"
-		}
-		return renderScrollablePanel(title, m.inspectText, "Up/Down: Scroll  Esc: Back", width, height, m.dialogOffset)
+		base := m
+		base.inspectText = ""
+		return m.inspectFrame().render(base.view(), width, height)
 	}
 	switch m.mode {
 	case bucketsList:
@@ -373,6 +371,9 @@ func (m bucketsModel) viewListDialog() string {
 			body += "\nThe bucket exists. Inspect Access before retrying setup."
 			footer = "Esc: Return and inspect created bucket"
 		}
+		if m.discard.asking {
+			return renderDialog(backdrop, panel{tabs: []string{title}, status: m.discard.status(), hints: discardHints}, body, width, height, 64, m.dialogOffset)
+		}
 	case bucketsConfirmDeleteNonEmpty:
 		extra := ""
 		if status := m.statusText(); status != "" {
@@ -384,6 +385,9 @@ func (m bucketsModel) viewListDialog() string {
 		title = "Open bucket"
 		body = m.openInput.View()
 		p := panel{tabs: []string{title}, hints: []keyHint{{"Enter", "open"}, {"Esc", "cancel"}}}
+		if m.discard.asking {
+			p.status, p.hints = m.discard.status(), discardHints
+		}
 		switch {
 		case m.openResolving:
 			p.status = m.spinner.View() + " Finding the bucket's region…"
@@ -422,56 +426,101 @@ func (m bucketsModel) viewDetail() string {
 	if m.cursor < 0 || m.cursor >= len(m.items) {
 		return renderPanel("Bucket", "No bucket selected. Esc: Back", "", width, height)
 	}
-	b := m.items[m.cursor]
-	if m.transferReview != nil {
-		return m.viewTransferReview()
-	}
-	if m.share != nil {
-		return m.share.View(width, height)
-	}
-	if m.urlUpload != nil {
-		return renderPanel("Upload from URL", m.urlUpload.View(), "", width, height)
-	}
-	if m.showFilePicker {
-		return renderPanel(clean("Upload to s3://"+b.name+"/"+m.browsePrefix), m.filePicker.view(innerWidth(width)), "", width, height)
+	// Tasks open as popups over the screen they started from.
+	switch {
+	case m.transferReview != nil:
+		return m.transferReviewFrame().render(m.detailScreen(), width, height)
+	case m.share != nil:
+		return m.share.frame(width, height).render(m.detailScreen(), width, height)
+	case m.urlUpload != nil:
+		return m.urlUpload.frame(width, height).render(m.detailScreen(), width, height)
+	case m.showFilePicker:
+		return m.filePickerFrame().render(m.detailScreen(), width, height)
 	}
 	if m.mode != bucketDetail {
 		return m.viewDetailDialog()
 	}
-	tabsPanel := panel{tabs: detailTabs, active: m.detailTab}
-	if m.transferSnap != nil {
-		tabsPanel.lines = strings.Split(strings.TrimRight(m.renderTransferProgress(), "\n"), "\n")
-		tabsPanel.status = m.statusText()
-		tabsPanel.footer = "Esc / Ctrl+C: Cancel and wait"
-		return tabsPanel.render(width, height)
-	}
-	if m.bulkDeleting {
-		tabsPanel.lines = []string{"  " + clean(m.deleteProgress)}
-		tabsPanel.status = m.statusText()
-		tabsPanel.footer = "Esc / Ctrl+C: Cancel and wait"
-		return tabsPanel.render(width, height)
-	}
-	var out string
-	switch m.detailTab {
-	case 1:
-		out = m.accessPanel(width).render(width, height)
-	case 2:
-		out = m.detailsPanel(width).render(width, height)
-	default:
-		if m.filesShowInfo() {
-			info := infoWidth(width)
-			out = joinColumns(m.filesPanel(width-info).render(width-info, height), m.fileInfoPanel(info).render(info, height))
-		} else {
-			out = m.filesPanel(width).render(width, height)
-		}
-	}
+	out := m.detailScreen()
 	switch {
+	case m.transferSnap != nil:
+		return m.transferProgressFrame().render(out, width, height)
 	case m.filePanel != nil:
 		return m.viewFilePanel(out)
 	case m.uploadChooser:
 		return m.viewUploadChooser(out)
 	}
 	return out
+}
+
+// detailScreen is the open bucket's tab, the page under its popups.
+func (m bucketsModel) detailScreen() string {
+	width, height := m.size()
+	if m.bulkDeleting {
+		tabsPanel := panel{tabs: detailTabs, active: m.detailTab}
+		tabsPanel.lines = []string{"  " + clean(m.deleteProgress)}
+		tabsPanel.status = m.statusText()
+		tabsPanel.footer = "Esc / Ctrl+C: Cancel and wait"
+		return tabsPanel.render(width, height)
+	}
+	switch m.detailTab {
+	case 1:
+		return m.accessPanel(width).render(width, height)
+	case 2:
+		return m.detailsPanel(width).render(width, height)
+	}
+	if m.filesShowInfo() {
+		info := infoWidth(width)
+		return joinColumns(m.filesPanel(width-info).render(width-info, height), m.fileInfoPanel(info).render(info, height))
+	}
+	return m.filesPanel(width).render(width, height)
+}
+
+// filePickerFrame is the large popup that picks a local file to upload,
+// over the destination folder.
+func (m bucketsModel) filePickerFrame() popupFrame {
+	width, height := m.size()
+	fp := m.filePicker
+	fp.width, fp.height = width, height
+	return popupFrame{title: clean("Upload to s3://" + m.currentBucketName() + "/" + m.browsePrefix), size: popupLarge,
+		lines: fp.lines(popupInner(popupLarge, width)), hints: fp.hints(), keepLast: true, cursor: -1}
+}
+
+// inspectFrame is the i popup: the full s3:// path, with c to copy it.
+func (m bucketsModel) inspectFrame() popupFrame {
+	title := m.inspectTitle
+	if title == "" {
+		title = "File details"
+	}
+	body := m.inspectText
+	size := popupSmall
+	if m.inspectPath != "" {
+		size = popupMedium
+		body = "Full object path\n" + wrapPath(clean(m.inspectPath), popupInner(popupMedium, m.width))
+	}
+	if m.inspectNote != "" {
+		body += "\n\n" + successStyle.Render(m.inspectNote)
+	}
+	hints := []keyHint{{"Esc", "close"}}
+	if m.inspectPath != "" {
+		hints = []keyHint{{"c", "copy"}, {"Esc", "close"}}
+	}
+	return popupFrame{title: title, size: size, body: body, hints: hints, keepLast: true, offset: m.dialogOffset, cursor: -1}
+}
+
+// transferProgressFrame is the small popup over the files while a
+// transfer runs.
+func (m bucketsModel) transferProgressFrame() popupFrame {
+	title := "Downloading"
+	if strings.HasPrefix(m.transferLabel, "Uploading") {
+		title = "Uploading"
+	}
+	f := popupFrame{title: title, size: popupSmall, lines: strings.Split(strings.TrimRight(m.renderTransferProgress(), "\n"), "\n"), status: m.statusText(), cursor: -1, keepLast: true,
+		hints: []keyHint{{"Esc", "cancel"}}}
+	if m.cancelAsk {
+		f.status = warningStyle.Render("Cancel the transfer? y/N")
+		f.hints = []keyHint{{"y", "cancel transfer"}, {"n", "keep going"}}
+	}
+	return f
 }
 
 func (m bucketsModel) viewDetailDialog() string {
@@ -488,7 +537,11 @@ func (m bucketsModel) viewDetailDialog() string {
 			body += "\n" + status
 		}
 		body += m.dialogNotice(dialogWidth(width, 64))
-		return renderDialog(backdrop, panel{tabs: []string{"New folder"}, footer: "Enter: Create folder  Esc: Cancel  PgUp/PgDn: Scroll"}, body, width, height, 64, m.dialogOffset)
+		p := panel{tabs: []string{"New folder"}, footer: "Enter: Create folder  Esc: Cancel  PgUp/PgDn: Scroll"}
+		if m.discard.asking {
+			p.status, p.hints = m.discard.status(), discardHints
+		}
+		return renderDialog(backdrop, p, body, width, height, 64, m.dialogOffset)
 	}
 	extra := ""
 	if status := m.statusText(); status != "" {
@@ -1129,39 +1182,82 @@ func (m bucketsModel) viewAccessDialog() string {
 	base.mode = bucketDetail
 	base.detailTab = 1
 	backdrop := base.viewDetail()
-	switch m.mode {
-	case bucketDetailPickPerm:
+	switch {
+	case m.mode == bucketDetailPickPerm && m.permFromPicker:
+		return m.assignFrame().render(backdrop, width, height)
+	case m.mode == bucketDetailPickPerm:
 		body := "[1] read\n[2] read-write\n[3] read-write-delete"
-		return renderDialog(backdrop, panel{tabs: []string{fmt.Sprintf("Permission for %q", m.pendingUser)}, footer: "Press 1, 2, or 3  Esc: Cancel"}, body, width, height, 56, 0)
+		return renderDialog(backdrop, panel{tabs: []string{fmt.Sprintf("Permission for %q", clean(m.pendingUser))}, footer: "Press 1, 2, or 3  Esc: Cancel"}, body, width, height, 56, 0)
 	default:
 		return m.confirmSpec().render(m.confirmField, backdrop, width, height, 56, 0, "")
 	}
 }
 
+// viewPickUser draws Assign user over the Access tab.
 func (m bucketsModel) viewPickUser() string {
 	width, height := m.size()
-	body := m.userPickerFilter.view(len(m.availableUsers), len(m.userPickerSource))
+	base := m
+	base.mode = bucketDetail
+	base.detailTab = 1
+	return m.assignFrame().render(base.viewDetail(), width, height)
+}
+
+// pickUserHead is the lines above the user list in the Assign user popup.
+func (m bucketsModel) pickUserHead(inner int) []string {
+	head := []string{dimStyle.Render(middleTruncate(clean("To s3://"+m.currentBucketName()), inner)), strings.TrimSuffix(m.userPickerFilter.view(len(m.availableUsers), len(m.userPickerSource)), "\n")}
+	if err := m.errorFor("picker", "other"); err != nil {
+		if isDenial(err) {
+			head = append(head, noticeLinesHint(noticeTitle, denialLines(err, ""), inner, m.detailsKey())...)
+		} else {
+			head = append(head, truncate(errorStatus(err, m.detailsKey(), inner), inner))
+		}
+	}
+	return head
+}
+
+// pickUserRows is how many users show in the Assign user popup.
+func (m bucketsModel) pickUserRows() int {
+	width, height := m.size()
+	return max(1, bodyRows(popupMedium, width, height, false)-len(m.pickUserHead(popupInner(popupMedium, width))))
+}
+
+// assignFrame is Assign user: step 1 picks a user from a filtered list,
+// step 2 chooses the permission, in the same popup.
+func (m bucketsModel) assignFrame() popupFrame {
+	width, _ := m.size()
+	inner := popupInner(popupMedium, width)
+	f := popupFrame{title: "Assign user", step: 1, steps: 2, size: popupMedium, keepLast: true, cursor: -1}
+	if m.mode == bucketDetailPickPerm {
+		f.step = 2
+		f.lines = append([]string{"User: " + clean(m.pendingUser), "Bucket: " + clean("s3://"+m.currentBucketName()), ""}, strings.Split(strings.TrimSuffix(permissionChoices(), "\n"), "\n")...)
+		f.hints = []keyHint{{"1/2/3", "choose"}, {"Esc", "back"}}
+		return f
+	}
+	lines := m.pickUserHead(inner)
 	err := m.errorFor("picker", "other")
-	if err != nil {
-		body += truncate(errorStatus(err, m.detailsKey(), innerWidth(width)), innerWidth(width)) + "\n"
+	switch {
+	case m.loading:
+		lines = append(lines, "Loading managed users...")
+	case len(m.availableUsers) == 0 && err != nil:
+		lines = append(lines, "Managed users could not be loaded. Esc returns to Access.")
+	case len(m.availableUsers) == 0:
+		lines = append(lines, "No matching users. Clear the filter or refresh Managed users.")
 	}
-	if m.loading {
-		body += "Loading managed users..."
-	} else if len(m.availableUsers) == 0 && err != nil {
-		body += "Managed users could not be loaded. Esc returns to Access."
-	} else if len(m.availableUsers) == 0 {
-		body += "No matching users. Clear the filter or refresh Managed users."
-	}
-	rows := m.browseVisibleRows()
+	rows := m.pickUserRows()
 	cursor, offset := viewportBounds(m.userPickerCursor, m.userPickerOffset, len(m.availableUsers), rows)
 	for i := offset; i < min(len(m.availableUsers), offset+rows); i++ {
 		if i == cursor {
-			body += rowSelectedStyle.Render(pad("▸ "+m.availableUsers[i].label(), innerWidth(width))) + "\n"
+			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+m.availableUsers[i].label(), inner)))
 			continue
 		}
-		body += "  " + m.availableUsers[i].label() + "\n"
+		lines = append(lines, "  "+m.availableUsers[i].label())
 	}
-	return renderPanel("Assign user to "+clean(m.currentBucketName()), body, "/: Filter  Enter: Select  Esc: Cancel", width, height)
+	f.lines = lines
+	f.hints = filterHints(m.userPickerFilter)
+	if f.hints == nil {
+		f.hints = []keyHint{{"Enter", "select"}, {"/", "filter"}, {"Esc", "cancel"}}
+	}
+	return f
 }
 
 // --- Details ---
