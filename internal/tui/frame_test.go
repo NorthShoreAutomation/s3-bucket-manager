@@ -266,6 +266,9 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 	}
 	// Readable, then the record learns IAM and public changes are denied.
 	a = sceneApp(t, "access-readable-users", 160, 30)
+	if last = lastLine(a.View()); !strings.Contains(last, "a add user") || !strings.Contains(last, "x remove") {
+		t.Fatalf("readable Access at 160 lacks the user hints: %q", last)
+	}
 	a.access.Record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
 	a.access.Record("demo-media-archive", "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
 	last = lastLine(a.View())
