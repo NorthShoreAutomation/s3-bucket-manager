@@ -324,7 +324,7 @@ func TestAccessErrorStaysOnAccessTabAndClearsOnLoad(t *testing.T) {
 	app, step := deniedApp(t)
 	request := nextRequest(app.buckets.prefixRequests)
 	step(bucketErrorMsg{err: deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "bucket-a", request: request})
-	if plain := ansi.Strip(app.View()); strings.Contains(plain, "not permitted") {
+	if plain := ansi.Strip(app.View()); strings.Contains(plain[strings.Index(plain, "\n"):], "not permitted") {
 		t.Fatalf("Access error shown on Files:\n%s", plain)
 	}
 	step(tea.KeyMsg{Type: tea.KeyTab})

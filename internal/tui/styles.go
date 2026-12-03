@@ -59,6 +59,9 @@ var (
 	dimStyle = lipgloss.NewStyle().
 			Foreground(colorDim)
 
+	// topBarBrandStyle is "s3m" in the top bar.
+	topBarBrandStyle = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true)
+
 	// tableHeaderTextStyle is a table's column header: bold, no background,
 	// over a dim rule (tableHeader).
 	tableHeaderTextStyle = lipgloss.NewStyle().Bold(true)
@@ -171,3 +174,16 @@ var (
 	// dotPublicStyle marks public: amber, never the denial red.
 	dotPublicStyle = lipgloss.NewStyle().Foreground(colorWarningTxt)
 )
+
+// summaryStyle colours the top bar's access summary by tone.
+func summaryStyle(t summaryTone) lipgloss.Style {
+	switch t {
+	case toneGood:
+		return lipgloss.NewStyle().Foreground(colorSuccess)
+	case toneReadOnly:
+		return lipgloss.NewStyle().Foreground(colorPrimary)
+	case toneWarn:
+		return lipgloss.NewStyle().Foreground(colorWarningTxt)
+	}
+	return dimStyle
+}

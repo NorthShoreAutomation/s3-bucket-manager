@@ -196,7 +196,7 @@ func TestProfileSwitchSwapsTheClientAndResetsTheSession(t *testing.T) {
 		t.Fatalf("bucket list not reloaded: %v", got)
 	}
 	bar := strings.Split(a.view(), "\n")[0]
-	if !strings.Contains(bar, "bob · profile other") {
+	if !strings.Contains(bar, "bob · 1 bucket · profile other") {
 		t.Fatalf("top bar = %q", bar)
 	}
 

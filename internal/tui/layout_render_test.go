@@ -73,6 +73,7 @@ var layoutScenes = []layoutScene{
 	{"files-deep-path", func(a *App) {
 		a.buckets.browsePrefix = "clients/acme/projects/2026/quarterly-reconciliation-exports/final-deliverables/2026/"
 	}},
+	{"access-tab-location", func(a *App) { a.buckets.detailTab = 1 }},
 	{"file-panel", func(a *App) { step(a, tea.KeyMsg{Type: tea.KeyEnter}) }},
 	{"upload-chooser", func(a *App) { step(a, key("u")) }},
 	{"commands-files", func(a *App) { step(a, key("?")) }},
@@ -256,6 +257,17 @@ func TestLayoutANSIRenders(t *testing.T) {
 	dir := os.Getenv("S3M_LAYOUT_RENDERS")
 	if dir == "" {
 		t.Skip("S3M_LAYOUT_RENDERS not set")
+	}
+	var bars []string
+	for _, s := range []accessSummary{
+		{"Read + Write", toneGood}, {"Read + Write (no delete)", toneGood}, {"Read (no upload)", toneReadOnly},
+		{"Read + Write (no upload)", toneWarn}, {"not permitted", toneWarn}, {"checking…", toneDim},
+		{"12 buckets · admin", toneDim}, {"1 bucket · no admin", toneDim}, {"can't list buckets", toneWarn}, {},
+	} {
+		bars = append(bars, ansi.Strip(topBarLine(true, "demo-uploader", s, "dev-profile", 100)), ansi.Strip(topBarLine(false, "demo-uploader", s, "dev-profile", 60)))
+	}
+	if err := os.WriteFile(filepath.Join(dir, "topbar-levels.txt"), []byte(strings.Join(bars, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	forceColour(t)
 	for _, name := range []string{"files", "files-marked"} {

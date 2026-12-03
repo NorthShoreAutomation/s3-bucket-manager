@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
@@ -497,53 +498,106 @@ func (s *sessionAccess) View(bucket, prefix string, c capability) accessView {
 	return v
 }
 
-// accessSummary is the header's one-word view of the current scope.
+// summaryTone is how the top bar colours an access summary. Colour is
+// never the only signal: the words say the same.
+type summaryTone int
+
+const (
+	toneDim      summaryTone = iota // facts about the key, or checking
+	toneGood                        // everything granted works
+	toneReadOnly                    // read-only
+	toneWarn                        // something granted is denied, or nothing is known allowed
+)
+
+// accessSummary is the top bar's short view of the current scope: inside a
+// bucket, what these credentials may do in it ("Read + Write (no delete)");
+// outside, what the key is ("12 buckets · admin").
 type accessSummary struct {
-	label  string // "Read + Write", "limited", "full", or empty
-	bucket string // set with a policy level
+	label string
+	tone  summaryTone
 }
 
-func (a accessSummary) String() string {
-	if a.bucket != "" {
-		return a.label + " · " + a.bucket
-	}
-	return a.label
-}
+func (a accessSummary) String() string { return a.label }
 
-// Summary describes access in bucket (account-level when bucket is empty):
-// the s3m policy level when nothing contradicts it, "limited" when any denial
-// is known, "full" when every probed capability is allowed, otherwise empty.
+// missingWords name a capability the summary says is missing.
+var missingWords = map[capability]string{capDownload: "no download", capUpload: "no upload", capDelete: "no delete"}
+
+// Summary describes what these credentials may do in bucket, at prefix:
+// the s3m policy level, else the level the checks found, with what is
+// missing in brackets, or "checking…" while checks run. Empty outside a
+// bucket and when nothing is known.
 func (s *sessionAccess) Summary(bucket, prefix string) accessSummary {
-	if s == nil {
+	if s == nil || bucket == "" {
 		return accessSummary{}
 	}
-	if bucket == "" {
-		for _, c := range accountCapabilities {
-			if st, _, _ := s.State("", "", c); st == stateDenied {
-				return accessSummary{label: "limited"}
-			}
+	withMissing := func(label string, missing []string) string {
+		if len(missing) == 0 {
+			return label
 		}
-		return accessSummary{}
+		return label + " (" + strings.Join(missing, ", ") + ")"
 	}
 	if level, ok := s.policyLevels[bucket]; ok {
-		for c := range policyGrants(level) {
-			if s.deniedAnywhere(bucket, c) {
-				return accessSummary{label: "limited"}
+		grants := policyGrants(level)
+		var missing []string
+		for _, c := range []capability{capDownload, capUpload, capDelete} {
+			if grants[c] && s.deniedAnywhere(bucket, c) {
+				missing = append(missing, missingWords[c])
 			}
 		}
-		return accessSummary{label: levelLabel(level), bucket: bucket}
-	}
-	for _, c := range bucketCapabilities {
-		if s.deniedAnywhere(bucket, c) {
-			return accessSummary{label: "limited"}
+		if listDenied := s.deniedAnywhere(bucket, capListFiles); listDenied {
+			missing = append(missing, "no listing")
 		}
-	}
-	for _, c := range probeCapabilities {
-		if st, _, _ := s.State(bucket, prefix, c); st != stateAllowed {
-			return accessSummary{}
+		label := withMissing(levelLabel(level), missing)
+		switch {
+		case len(missing) > 0:
+			return accessSummary{label: label, tone: toneWarn}
+		case level == model.PermRead:
+			return accessSummary{label: label, tone: toneReadOnly}
 		}
+		return accessSummary{label: label, tone: toneGood}
 	}
-	return accessSummary{label: "full"}
+	if s.anyChecking(bucket) {
+		return accessSummary{label: "checking…", tone: toneDim}
+	}
+	state := func(c capability) accessState { st, _, _ := s.State(bucket, prefix, c); return st }
+	read, write := state(capDownload) == stateAllowed, state(capUpload) == stateAllowed
+	var label string
+	var missing []string
+	switch {
+	case read && write:
+		label = "Read + Write"
+		if state(capDelete) == stateDenied {
+			missing = append(missing, missingWords[capDelete])
+		}
+	case read:
+		label = "Read"
+		if state(capUpload) == stateDenied {
+			missing = append(missing, missingWords[capUpload])
+		}
+	case write:
+		label = "Write"
+		if state(capDownload) == stateDenied {
+			missing = append(missing, missingWords[capDownload])
+		}
+	case state(capListFiles) == stateAllowed:
+		label = "List only"
+	}
+	if label == "" {
+		for _, c := range []capability{capListFiles, capDownload, capUpload, capDelete} {
+			if state(c) == stateDenied {
+				return accessSummary{label: "not permitted", tone: toneWarn}
+			}
+		}
+		return accessSummary{}
+	}
+	label = withMissing(label, missing)
+	switch {
+	case read && write:
+		return accessSummary{label: label, tone: toneGood}
+	case read:
+		return accessSummary{label: label, tone: toneReadOnly}
+	}
+	return accessSummary{label: label, tone: toneWarn}
 }
 
 // deniedAnywhere reports whether c is denied in bucket at any folder.

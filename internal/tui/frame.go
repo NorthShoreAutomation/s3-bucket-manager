@@ -296,13 +296,14 @@ func topBar(left, right string, width int) string {
 	if right != "" {
 		gap := width - ansi.StringWidth(left) - ansi.StringWidth(right)
 		if gap >= 2 {
-			return left + strings.Repeat(" ", gap) + dimStyle.Render(right)
+			return left + strings.Repeat(" ", gap) + right
 		}
-		// The right side is the identity: shorten it rather than drop it.
+		// Only the identity is left and it does not fit: shorten it rather
+		// than drop it (narrower than any supported terminal).
 		if room := width - ansi.StringWidth(left) - 2; room >= 4 {
-			right = middleTruncate(right, room)
+			right = middleTruncate(ansi.Strip(right), room)
 			gap = width - ansi.StringWidth(left) - ansi.StringWidth(right)
-			return left + strings.Repeat(" ", gap) + dimStyle.Render(right)
+			return left + strings.Repeat(" ", gap) + strongStyle.Render(right)
 		}
 	}
 	return truncate(left, width)

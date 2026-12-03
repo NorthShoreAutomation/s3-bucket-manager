@@ -31,28 +31,63 @@ func TestFitHintsKeepsPriorityAndTheLastHint(t *testing.T) {
 	}
 }
 
-func TestTopBarShowsBucketRegionAndIdentity(t *testing.T) {
+func TestTopBarDoesNotRepeatTheBucket(t *testing.T) {
 	a := layoutApp(100, 30)
 	bar := strings.Split(ansi.Strip(a.View()), "\n")[0]
-	if !strings.HasPrefix(bar, "s3m · demo-media-archive (us-west-2)") || !strings.HasSuffix(bar, "demo-uploader · profile dev-profile") {
+	if !strings.HasPrefix(bar, "s3m") || strings.Contains(bar, "demo-media-archive") || strings.Contains(bar, "us-west-2") || !strings.Contains(bar, "demo-uploader") || !strings.HasSuffix(bar, "profile dev-profile") {
 		t.Fatalf("top bar = %q", bar)
 	}
-	if strings.Contains(bar, "us-east-1") || strings.Contains(bar, "Account") {
-		t.Fatalf("top bar shows the client region or account: %q", bar)
+	if strings.Contains(bar, "us-east-1") || strings.Contains(bar, "Account") || strings.Contains(bar, "Access:") {
+		t.Fatalf("top bar = %q", bar)
 	}
-	a.screen = screenBuckets
-	a.buckets.mode = bucketsList
-	if bar := strings.Split(ansi.Strip(a.View()), "\n")[0]; !strings.HasPrefix(bar, "s3m ") || strings.Contains(bar, "demo-media") {
-		t.Fatalf("top bar outside a bucket = %q", bar)
+	// The region is in the Info panel and the Details tab instead.
+	wide := layoutApp(160, 45)
+	if !strings.Contains(ansi.Strip(wide.View()), "us-west-2") {
+		t.Fatal("the Info panel lost the region")
+	}
+	wide.buckets.detailTab = 2
+	if !strings.Contains(ansi.Strip(wide.View()), "us-west-2") {
+		t.Fatal("Details lost the region")
 	}
 }
 
 func TestTopBarProfileSuffixOnlyWhenItDiffers(t *testing.T) {
-	if _, right := topBarText("", "", "example-user-01", "", "default", 100); right != "example-user-01 · profile default" {
-		t.Fatalf("right = %q", right)
+	if bar := ansi.Strip(topBarLine(false, "example-user-01", accessSummary{}, "default", 100)); !strings.HasSuffix(bar, "example-user-01 · profile default") {
+		t.Fatalf("bar = %q", bar)
 	}
-	if _, right := topBarText("", "", "alice", "Read", "alice", 100); right != "alice · Access: Read" {
-		t.Fatalf("right = %q", right)
+	if bar := ansi.Strip(topBarLine(false, "alice", accessSummary{label: "Read"}, "alice", 100)); !strings.HasSuffix(bar, "alice · Read") {
+		t.Fatalf("bar = %q", bar)
+	}
+}
+
+func TestTopBarColoursWithoutChangingTheWords(t *testing.T) {
+	plain := ansi.Strip(topBarLine(true, "alice", accessSummary{label: "Read", tone: toneReadOnly}, "work", 80))
+	forceColour(t)
+	styled := topBarLine(true, "alice", accessSummary{label: "Read", tone: toneReadOnly}, "work", 80)
+	if ansi.Strip(styled) != plain {
+		t.Fatalf("colour changed the text: %q vs %q", ansi.Strip(styled), plain)
+	}
+	for _, want := range []string{topBarBrandStyle.Render("s3m"), dimStyle.Render("dev"), strongStyle.Render("alice"), summaryStyle(toneReadOnly).Render("Read"), dimStyle.Render(" · "), dimStyle.Render("profile work")} {
+		if !strings.Contains(styled, want) {
+			t.Fatalf("top bar missing %q: %q", want, styled)
+		}
+	}
+	if strongStyle.Render("x") == summaryStyle(toneReadOnly).Render("x") || summaryStyle(toneGood).Render("x") == summaryStyle(toneWarn).Render("x") {
+		t.Fatal("the level is not styled apart from the identity")
+	}
+}
+
+func TestDevTagOnlyForDevBuilds(t *testing.T) {
+	for version, dev := range map[string]bool{"dev": true, "v1.4.0": false, "v1.4.0-dev": true, "v1.3.0-12-g1a2b3c4": true, "v1.4.0-dirty": true, "v1.4.0-rc.1": false} {
+		if isDevVersion(version) != dev {
+			t.Errorf("isDevVersion(%q) = %v", version, !dev)
+		}
+	}
+	if bar := ansi.Strip(topBarLine(false, "alice", accessSummary{}, "alice", 60)); strings.Contains(bar, "dev") {
+		t.Fatalf("release bar = %q", bar)
+	}
+	if bar := ansi.Strip(topBarLine(true, "alice", accessSummary{}, "alice", 60)); !strings.HasPrefix(bar, "s3m dev ") {
+		t.Fatalf("dev bar = %q", bar)
 	}
 }
 
@@ -191,8 +226,10 @@ func TestOpenBucketByName(t *testing.T) {
 	if a.buckets.mode != bucketDetail || a.buckets.currentBucketName() != "typed-bucket" || a.buckets.items[a.buckets.cursor].region != "eu-west-1" {
 		t.Fatalf("bucket not opened: mode=%v name=%q", a.buckets.mode, a.buckets.currentBucketName())
 	}
-	if bar := strings.Split(ansi.Strip(a.View()), "\n")[0]; !strings.Contains(bar, "typed-bucket (eu-west-1)") {
-		t.Fatalf("top bar = %q", bar)
+	// The panel's path line says where; the top bar does not repeat it.
+	view := ansi.Strip(a.View())
+	if bar := strings.Split(view, "\n")[0]; strings.Contains(bar, "typed-bucket") || !strings.Contains(view, "s3://typed-bucket") {
+		t.Fatalf("location:\n%s", view)
 	}
 }
 

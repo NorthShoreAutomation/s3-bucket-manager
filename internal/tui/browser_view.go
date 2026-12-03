@@ -831,6 +831,14 @@ func (m bucketsModel) fileFacts(item awsClient.BrowseItem) []kv {
 	return []kv{{"In", folder}, {"Size", formatSize(item.Size)}, {"Modified", fileModifiedText(item)}}
 }
 
+// regionFact is the open bucket's region for the Info panel, when known.
+func (m bucketsModel) regionFact() []kv {
+	if region := clean(m.currentItem().region); region != "" {
+		return []kv{{"Region", region}}
+	}
+	return nil
+}
+
 // fileInfoPanel describes the focused file in a wide terminal.
 func (m bucketsModel) fileInfoPanel(width int) panel {
 	p := panel{tabs: []string{"Info"}}
@@ -842,7 +850,8 @@ func (m bucketsModel) fileInfoPanel(width int) panel {
 		return m.folderInfoPanel(p, inner)
 	}
 	item := m.browseItems[m.browseCursor]
-	p.lines = append([]string{strongStyle.Render(middleTruncate(itemLabel(item), inner)), ""}, kvLines(m.fileFacts(item), inner)...)
+	facts := append(m.fileFacts(item), m.regionFact()...)
+	p.lines = append([]string{strongStyle.Render(middleTruncate(itemLabel(item), inner)), ""}, kvLines(facts, inner)...)
 	scope := m.browsePrefix
 	if item.IsFolder {
 		// A focused folder shows its own access, which a focus check fills in.
@@ -1296,6 +1305,7 @@ func (m bucketsModel) folderInfoPanel(p panel, inner int) panel {
 		parent = "/" + strings.TrimSuffix(trimmed, strings.TrimSuffix(name, "/"))
 	}
 	pairs := []kv{{"In", parent}, {"Type", "Folder"}, {"Contains", plural(len(m.browseItems), "item")}}
+	pairs = append(pairs, m.regionFact()...)
 	p.lines = append([]string{strongStyle.Render(middleTruncate(name, inner)), ""}, kvLines(pairs, inner)...)
 	if rows := accessRowLines(m.accessRows(m.currentBucketName(), m.browsePrefix), inner); rows != nil {
 		p.lines = append(append(p.lines, ""), rows...)

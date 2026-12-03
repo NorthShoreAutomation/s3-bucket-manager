@@ -307,7 +307,7 @@ func TestProbesRunOnceAfterAListingAndAgainOnR(t *testing.T) {
 	if h, p, d := s.counts(); h != 3 || p != 3 || d != 3 {
 		t.Fatalf("r did not re-probe: %d head, %d put, %d delete", h, p, d)
 	}
-	if got := a.app.accessSummary().String(); got != "full" {
+	if got := a.app.accessSummary().String(); got != "Read + Write" {
 		t.Fatalf("summary = %q", got)
 	}
 }
@@ -356,7 +356,7 @@ func TestProbeDenialsAndDeleteUnknownWhenDownloadDenied(t *testing.T) {
 	assertState(t, b.app.access, "bucket-a", "", capUpload, stateDenied, sourceProbe)
 	assertState(t, b.app.access, "bucket-a", "", capNewFolder, stateDenied, sourceProbe)
 	assertState(t, b.app.access, "bucket-a", "", capDelete, stateDenied, sourceProbe)
-	if got := b.app.accessSummary().String(); got != "limited" {
+	if got := b.app.accessSummary().String(); got != "Read (no upload)" {
 		t.Fatalf("summary = %q", got)
 	}
 }
@@ -427,7 +427,7 @@ func TestOwnPolicyFeedsHeaderAndDetails(t *testing.T) {
 		t.Fatalf("probes: %d head, %d put, %d delete", h, p, d)
 	}
 	view := a.view()
-	if !strings.Contains(strings.Split(view, "\n")[0], "Access: Read + Write") {
+	if !strings.Contains(strings.Split(view, "\n")[0], "restricted · Read + Write · profile") {
 		t.Fatalf("header:\n%s", view)
 	}
 	a.step(key("tab"))
@@ -719,28 +719,20 @@ func TestActionResultsUpdateTheRecord(t *testing.T) {
 	assertState(t, access, "bucket-a", "docs/", capDownload, stateDenied, sourceObserved)
 }
 
-func TestTopBarShortensTheBucketNameFirst(t *testing.T) {
-	long := strings.Repeat("very-long-bucket-name-", 4)
-	left, right := topBarText(long, "us-west-2", "alice", "Read + Write", "work", 100)
-	if right != "alice · Access: Read + Write · profile work" || !strings.Contains(left, "…") || !strings.HasSuffix(left, "(us-west-2)") {
-		t.Fatalf("top bar = %q | %q", left, right)
+func TestTopBarDropsTheProfileThenTheSummaryNeverTheIdentity(t *testing.T) {
+	summary := accessSummary{label: "Read + Write (no delete)", tone: toneGood}
+	bar := ansi.Strip(topBarLine(false, "alice", summary, "work", 100))
+	if !strings.HasPrefix(bar, "s3m ") || !strings.HasSuffix(bar, "alice · Read + Write (no delete) · profile work") || ansi.StringWidth(bar) != 100 {
+		t.Fatalf("top bar = %q", bar)
 	}
-	if w := ansi.StringWidth(topBar(left, right, 100)); w != 100 {
-		t.Fatalf("width = %d", w)
+	if bar := ansi.Strip(topBarLine(false, "alice", summary, "a-long-profile-name", 50)); strings.Contains(bar, "profile") || !strings.HasSuffix(bar, "alice · Read + Write (no delete)") {
+		t.Fatalf("narrow top bar = %q", bar)
 	}
-	// With no room left for an 8-column bucket name, the profile goes, then
-	// the access level; the identity stays.
-	left, right = topBarText(long, "ap-southeast-2", "alice", "Read + Write + Delete", "a-long-profile-name", 70)
-	if strings.Contains(right, "profile") || !strings.HasPrefix(right, "alice") {
-		t.Fatalf("narrow top bar = %q | %q", left, right)
+	if bar := ansi.Strip(topBarLine(false, "a-very-long-identity-name", summary, "work", 40)); !strings.HasSuffix(bar, "a-very-long-identity-name") || strings.Contains(bar, "Read") {
+		t.Fatalf("narrowest top bar = %q", bar)
 	}
-	left, right = topBarText(long, "ap-southeast-2", "alice", "Read + Write + Delete", "a-long-profile-name", 50)
-	if right != "alice" || !strings.HasPrefix(left, "s3m · ") {
-		t.Fatalf("narrowest top bar = %q | %q", left, right)
-	}
-	// Without a summary the bar just shows the identity.
-	if left, right := topBarText("", "", "alice", "", "alice", 60); left != "s3m" || right != "alice" {
-		t.Fatalf("top bar without a summary = %q | %q", left, right)
+	if bar := ansi.Strip(topBarLine(false, "alice", accessSummary{}, "alice", 60)); strings.TrimSpace(strings.TrimPrefix(bar, "s3m")) != "alice" {
+		t.Fatalf("top bar without a summary = %q", bar)
 	}
 }
 
