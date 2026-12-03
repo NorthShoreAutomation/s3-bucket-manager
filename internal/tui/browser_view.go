@@ -277,10 +277,10 @@ func (m bucketsModel) listPanel(width int) panel {
 // or empty when nothing is known.
 func (m bucketsModel) bucketAccessCell(b bucketItem) (styled, plain string) {
 	level := clean(b.access)
-	if l, ok := m.access.PolicyLevel(b.name); ok && level == "" {
+	if l, ok := m.access.policyLevel(b.name); ok && level == "" {
 		level = levelLabel(l)
 	}
-	v := m.access.View(b.name, "", capListFiles)
+	v := m.access.view(b.name, "", capListFiles)
 	switch {
 	case v.checking && level == "":
 		return "  " + dimStyle.Render("checking…"), "  checking…"
@@ -1309,7 +1309,7 @@ func (m bucketsModel) detailsLines(inner int) []string {
 	}
 	lines := append([]string{section("Bucket")}, kvLines(bucket, inner)...)
 	// Created is only missing on its own when the bucket list is denied.
-	if st, _, _ := m.access.State("", "", capListBuckets); b.created == "" && b.region != "" && st == stateDenied {
+	if b.created == "" && b.region != "" && m.access.lookup("", "", capListBuckets).state == stateDenied {
 		lines = append(lines, indentLines(noticeLines(noticeTitle, []string{"The creation date isn't available with this key.", "Needs s3:ListAllMyBuckets"}, inner-2))...)
 	}
 
@@ -1343,7 +1343,7 @@ func (m bucketsModel) detailsLines(inner int) []string {
 	if user != "" {
 		key = append(key, kv{"User", user})
 	}
-	if summary := m.access.Summary(b.name, m.browsePrefix); summary.label != "" {
+	if summary := m.access.summary(b.name, m.browsePrefix); summary.label != "" {
 		key = append(key, kv{"Access", summary.label})
 	}
 	lines = append(lines, "", section("Your key"))
@@ -1381,7 +1381,7 @@ func (m bucketsModel) accessRows(bucket, prefix string) []accessRow {
 	}
 	rows := make([]accessRow, 0, len(yourAccessCapabilities))
 	for _, c := range yourAccessCapabilities {
-		v := m.access.View(bucket, prefix, c)
+		v := m.access.view(bucket, prefix, c)
 		row := accessRow{label: c.Label(), note: v.entry.state.String(), short: "?"}
 		switch {
 		case v.checking:

@@ -68,74 +68,74 @@ func (a *App) learn(msg tea.Msg) {
 	switch msg := msg.(type) {
 	case ownAccessMsg:
 		if msg.err == nil && msg.access.Managed {
-			s.RecordPolicy(msg.access.Buckets)
+			s.recordPolicy(msg.access.Buckets)
 		}
 	case probeResultMsg:
 		s.recordProbes(msg)
 	case listCheckMsg:
 		s.setChecking(msg.bucket, "", false, capListFiles)
-		s.Record(msg.bucket, "", capListFiles, msg.outcome.state(), sourceProbe, "")
+		s.record(msg.bucket, "", capListFiles, msg.outcome.state(), sourceProbe, "")
 	case bucketsLoadedMsg:
-		s.ObserveSuccess("", "", capListBuckets)
+		s.observeSuccess("", "", capListBuckets)
 	case browseLoadedMsg:
 		// The folder listing is the List files probe.
 		s.claim(or(msg.bucket, bucket), msg.prefix, capListFiles)
 		s.setChecking(or(msg.bucket, bucket), msg.prefix, false, capListFiles)
-		s.Record(or(msg.bucket, bucket), msg.prefix, capListFiles, stateAllowed, sourceProbe, "")
+		s.record(or(msg.bucket, bucket), msg.prefix, capListFiles, stateAllowed, sourceProbe, "")
 	case browseFolderCreatedMsg:
-		s.ObserveSuccess(bucket, prefix, capNewFolder)
+		s.observeSuccess(bucket, prefix, capNewFolder)
 	case uploadDoneMsg, urlUploadDoneMsg:
-		s.ObserveSuccess(bucket, prefix, capUpload)
+		s.observeSuccess(bucket, prefix, capUpload)
 	case downloadDoneMsg:
-		s.ObserveSuccess(bucket, prefix, capDownload)
+		s.observeSuccess(bucket, prefix, capDownload)
 	case operationDoneMsg:
-		s.ObserveSuccess(or(msg.bucket, bucket), or(msg.prefix, prefix), msg.caps...)
+		s.observeSuccess(or(msg.bucket, bucket), or(msg.prefix, prefix), msg.caps...)
 	case bucketDeleteCompleteMsg:
-		s.ObserveSuccess("", "", capDeleteBucket)
+		s.observeSuccess("", "", capDeleteBucket)
 	case bucketAccessUpdatedMsg:
-		s.ObserveSuccess("", "", capManageUsers)
+		s.observeSuccess("", "", capManageUsers)
 	case prefixesLoadedMsg:
-		s.ObserveSuccess(msg.bucket, "", capListFiles)
+		s.observeSuccess(msg.bucket, "", capListFiles)
 		if msg.policyErr != nil {
-			s.ObserveError(msg.bucket, "", msg.policyErr)
+			s.observeError(msg.bucket, "", msg.policyErr)
 		} else if msg.known && a.buckets.currentItem().name == msg.bucket && a.buckets.currentItem().accessKnown {
-			s.ObserveSuccess(msg.bucket, "", capReadPublic)
+			s.observeSuccess(msg.bucket, "", capReadPublic)
 		}
 	case directBucketMetadataLoadedMsg:
 		for _, err := range []error{msg.listErr, msg.statsErr, msg.publicErr} {
-			s.ObserveError(msg.bucket.name, "", err)
+			s.observeError(msg.bucket.name, "", err)
 		}
 		if msg.publicErr == nil && msg.bucket.accessKnown && a.buckets.currentItem().name == msg.bucket.name && a.buckets.currentItem().policyKnown {
-			s.ObserveSuccess(msg.bucket.name, "", capReadPublic)
+			s.observeSuccess(msg.bucket.name, "", capReadPublic)
 		}
 	case bucketUsersLoadedMsg:
-		s.ObserveError(msg.bucket, "", msg.err)
+		s.observeError(msg.bucket, "", msg.err)
 	case bucketErrorMsg:
-		s.ObserveError(or(msg.bucket, bucket), or(msg.prefix, prefix), msg.err)
+		s.observeError(or(msg.bucket, bucket), or(msg.prefix, prefix), msg.err)
 		if f := awsClient.Explain(msg.err); msg.kind == errBrowse && f != nil && f.Kind == awsClient.KindDenied {
-			s.Record(or(msg.bucket, bucket), msg.prefix, capListFiles, stateDenied, sourceProbe, f.Action)
+			s.record(or(msg.bucket, bucket), msg.prefix, capListFiles, stateDenied, sourceProbe, f.Action)
 		}
 	case urlUploadErrMsg:
-		s.ObserveError(bucket, prefix, msg.Err)
+		s.observeError(bucket, prefix, msg.Err)
 	case sharePreparedMsg:
-		s.ObserveError(bucket, prefix, msg.err)
+		s.observeError(bucket, prefix, msg.err)
 	case shareGeneratedMsg:
 		// Signing is local: success proves nothing about s3:GetObject.
-		s.ObserveError(bucket, prefix, msg.err)
+		s.observeError(bucket, prefix, msg.err)
 	case usersResultMsg:
 		if msg.err != nil {
-			s.ObserveError("", "", msg.err)
+			s.observeError("", "", msg.err)
 			return
 		}
 		switch msg.kind {
 		case resultCreate:
-			s.ObserveSuccess("", "", capManageUsers, capManageKeys)
+			s.observeSuccess("", "", capManageUsers, capManageKeys)
 		case resultDelete, resultPermission, resultRefresh:
-			s.ObserveSuccess("", "", capManageUsers)
+			s.observeSuccess("", "", capManageUsers)
 		case resultNewKey, resultKeyChange:
-			s.ObserveSuccess("", "", capManageKeys)
+			s.observeSuccess("", "", capManageKeys)
 		case resultBuckets:
-			s.ObserveSuccess("", "", capListBuckets)
+			s.observeSuccess("", "", capListBuckets)
 		}
 	}
 }

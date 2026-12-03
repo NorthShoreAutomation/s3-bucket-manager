@@ -173,7 +173,7 @@ func statusOf(access *sessionAccess, bucket, prefix string, a action) actionStat
 	if a.need == capNone {
 		return actionStatus{state: stateAllowed}
 	}
-	v := access.View(bucket, prefix, a.need)
+	v := access.view(bucket, prefix, a.need)
 	if v.checking {
 		return actionStatus{state: stateUnknown, checking: true}
 	}

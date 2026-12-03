@@ -95,7 +95,7 @@ var layoutScenes = []layoutScene{
 		for _, b := range a.buckets.items[1:] {
 			a.access.setChecking(b.name, "", true, capListFiles)
 		}
-		a.access.Record("demo-media-archive", "", capListFiles, stateAllowed, sourceProbe, "")
+		a.access.record("demo-media-archive", "", capListFiles, stateAllowed, sourceProbe, "")
 	}},
 	{"checking-folder", func(a *App) {
 		a.buckets.browse.cursor = 0
@@ -312,10 +312,10 @@ func setupUserKeys(a *App) {
 // download allowed, upload and delete denied, the rest unknown.
 func populateRecord(a *App) {
 	bucket, prefix := a.buckets.currentBucketName(), a.buckets.browsePrefix
-	a.access.ObserveSuccess(bucket, prefix, capListFiles)
-	a.access.ObserveSuccess(bucket, prefix, capDownload)
-	a.access.ObserveError(bucket, prefix, awstest.Denied("S3", "PutObject", "s3:PutObject"))
-	a.access.ObserveError(bucket, prefix, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
+	a.access.observeSuccess(bucket, prefix, capListFiles)
+	a.access.observeSuccess(bucket, prefix, capDownload)
+	a.access.observeError(bucket, prefix, awstest.Denied("S3", "PutObject", "s3:PutObject"))
+	a.access.observeError(bucket, prefix, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 }
 
 // sceneApp is layoutApp at width x height with the scene called name set up.

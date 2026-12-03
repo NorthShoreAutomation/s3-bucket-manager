@@ -356,7 +356,7 @@ func TestEmptyFolderProbesUploadOnlyWhenDownloadIsKnown(t *testing.T) {
 	// Download already known allowed: the empty folder probes Upload too.
 	s2 := newAccessS3()
 	b := setup(s2)
-	b.app.access.ObserveSuccess("bucket-a", "", capDownload)
+	b.app.access.observeSuccess("bucket-a", "", capDownload)
 	b.feed(b.step(empty))
 	if h, p, d := s2.counts(); h != 0 || p != 1 || d != 1 {
 		t.Fatalf("probes with Download known: %d head, %d put, %d delete", h, p, d)
@@ -374,7 +374,7 @@ func TestOwnPolicyFeedsHeaderAndDetails(t *testing.T) {
 	a := newAccessApp(t, s, selfReadIAM{policy: rwPolicy})
 	a.feed(a.app.Init())
 
-	if level, ok := a.app.access.PolicyLevel("managed-bucket"); !ok || level != model.PermReadWrite {
+	if level, ok := a.app.access.policyLevel("managed-bucket"); !ok || level != model.PermReadWrite {
 		t.Fatalf("policy level = %v %v", level, ok)
 	}
 	a.app.buckets.list.cursor = 0
@@ -721,12 +721,12 @@ func TestSubfolderUploadProbeIgnoresBucketLevelDownload(t *testing.T) {
 	setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	a.app.buckets.mode = bucketDetail
 	a.app.buckets.browsePrefix = "sub/"
-	a.app.access.ObserveSuccess("bucket-a", "", capDownload)
+	a.app.access.observeSuccess("bucket-a", "", capDownload)
 	a.feed(a.step(browseLoadedMsg{bucket: "bucket-a", prefix: "sub/", items: []awsClient.BrowseItem{{Name: "deeper", Key: "sub/deeper/", IsFolder: true}}}))
 	if _, p, _ := s.counts(); p != 0 {
 		t.Fatalf("upload probe ran in sub/ on a bucket-level Download result: %d put", p)
 	}
-	if e := a.app.access.Exact("bucket-a", "sub/", capUpload); e.state != stateUnknown {
+	if e := a.app.access.exact("bucket-a", "sub/", capUpload); e.state != stateUnknown {
 		t.Fatalf("sub/ upload = %v, want unknown", e.state)
 	}
 }

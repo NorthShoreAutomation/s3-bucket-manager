@@ -108,7 +108,7 @@ func TestFolderFocusIsCheckedAfterAPauseOnce(t *testing.T) {
 		t.Fatal("a stale pause checked the folder")
 	}
 	pending := a.step(latest())
-	if !a.app.access.View("bucket-a", "sub/", capDownload).checking {
+	if !a.app.access.view("bucket-a", "sub/", capDownload).checking {
 		t.Fatal("the focused folder's checks are not marked pending")
 	}
 	if body := a.body(); !strings.Contains(body, "checking…") {
@@ -186,7 +186,7 @@ func TestImpossibleChecksSayWhy(t *testing.T) {
 	s2.deleteErr = awstest.Denied("S3", "DeleteObject", "s3:DeleteObject")
 	b := newAccessApp(t, s2, nil)
 	b.openBucket("bucket-a")
-	if v := b.app.access.View("bucket-a", "", capDelete); v.note != noteNeedsWriting {
+	if v := b.app.access.view("bucket-a", "", capDelete); v.note != noteNeedsWriting {
 		t.Fatalf("Delete note = %q", v.note)
 	}
 }
@@ -258,7 +258,7 @@ func TestProfileSwitchCancelsWaitingChecks(t *testing.T) {
 	old := a.app.session
 	a.app.session++
 	a.step(sessionMsg{session: old, msg: listCheckMsg{bucket: "b", outcome: probeOutcome{ran: true, allowed: true, known: true}}})
-	if st, _, _ := a.app.access.State("b", "", capListFiles); st != stateUnknown {
+	if st := a.app.access.lookup("b", "", capListFiles).state; st != stateUnknown {
 		t.Fatal("an old session's check reached the new record")
 	}
 }

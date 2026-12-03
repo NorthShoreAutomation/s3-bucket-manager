@@ -267,8 +267,8 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 	if last = lastLine(a.View()); !strings.Contains(last, "a add user") || !strings.Contains(last, "x remove") {
 		t.Fatalf("readable Access at 160 lacks the user hints: %q", last)
 	}
-	a.access.Record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
-	a.access.Record("demo-media-archive", "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
+	a.access.record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
+	a.access.record("demo-media-archive", "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
 	last = lastLine(a.View())
 	for _, hidden := range []string{"a add user", "x remove", "Enter edit"} {
 		if strings.Contains(last, hidden) {

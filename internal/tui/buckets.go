@@ -1747,7 +1747,7 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		if m.browse.cursor >= 0 && m.browse.cursor < len(m.browseItems) && !m.browseItems[m.browse.cursor].IsFolder {
 			bucket := m.items[m.list.cursor]
 			share := newShare(m.client, bucket.name, m.browseItems[m.browse.cursor].Key, bucket.region)
-			if st, _, _ := m.access.State(bucket.name, m.browsePrefix, capDownload); st == stateDenied {
+			if m.access.lookup(bucket.name, m.browsePrefix, capDownload).state == stateDenied {
 				share.downloadDenied = true
 			}
 			m.share = &share

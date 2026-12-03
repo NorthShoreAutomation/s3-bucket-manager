@@ -271,7 +271,7 @@ func (a App) usersScreen() bool {
 	return a.screen == screenUsers
 }
 
-// View is the frame Bubble Tea draws. render builds it from screens that
+// view is the frame Bubble Tea draws. render builds it from screens that
 // show external text only through clean; safetext.Terminal then escapes
 // anything a screen missed, keeping only s3m's own colours and newlines.
 func (a App) View() string {
@@ -459,7 +459,7 @@ func (a App) accessSummary() accessSummary {
 	if bucket == "" {
 		return a.keySummary()
 	}
-	return a.access.Summary(bucket, prefix)
+	return a.access.summary(bucket, prefix)
 }
 
 // keySummary describes the key outside a bucket: how many buckets it can
@@ -474,7 +474,7 @@ func (a App) keySummary() accessSummary {
 		return accessSummary{}
 	}
 	parts := []string{plural(len(b.fullBucketsOrItems()), "bucket")}
-	switch st, _, _ := a.access.State("", "", capManageUsers); st {
+	switch a.access.lookup("", "", capManageUsers).state {
 	case stateAllowed:
 		parts = append(parts, "admin")
 	case stateDenied:

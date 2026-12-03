@@ -129,7 +129,7 @@ func (m bucketsModel) openResolved(msg bucketOpenResolvedMsg) (bucketsModel, tea
 	}
 	if !listed {
 		item := bucketItem{name: msg.name, region: msg.region}
-		if level, ok := m.access.PolicyLevel(msg.name); ok {
+		if level, ok := m.access.policyLevel(msg.name); ok {
 			item.access = levelLabel(level)
 		}
 		m.items = append(m.items, item)

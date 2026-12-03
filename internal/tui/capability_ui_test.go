@@ -13,8 +13,8 @@ import (
 
 func TestHintsHideKnownDeniedActionsAndKeepUnknownOnes(t *testing.T) {
 	a := layoutApp(100, 30)
-	a.access.Record("demo-media-archive", "clients/acme/", capDelete, stateDenied, sourceProbe, "")
-	a.access.Record("demo-media-archive", "clients/acme/", capDownload, stateAllowed, sourceProbe, "")
+	a.access.record("demo-media-archive", "clients/acme/", capDelete, stateDenied, sourceProbe, "")
+	a.access.record("demo-media-archive", "clients/acme/", capDownload, stateAllowed, sourceProbe, "")
 	hints := lastLine(a.View())
 	if strings.Contains(hints, "x delete") {
 		t.Fatalf("denied delete still hinted: %q", hints)
@@ -35,7 +35,7 @@ func TestHintsHideKnownDeniedActionsAndKeepUnknownOnes(t *testing.T) {
 
 func TestPolicyLevelAloneNeverHidesAHint(t *testing.T) {
 	a := layoutApp(160, 30)
-	a.access.RecordPolicy([]model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermRead}})
+	a.access.recordPolicy([]model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermRead}})
 	hints := lastLine(a.View())
 	for _, want := range []string{"x delete", "u upload", "n folder"} {
 		if !strings.Contains(hints, want) {
@@ -46,8 +46,8 @@ func TestPolicyLevelAloneNeverHidesAHint(t *testing.T) {
 
 func TestCommandsShowThreeStatesAndEnterOnDeniedDoesNotRun(t *testing.T) {
 	a := layoutApp(120, 40)
-	a.access.Record("demo-media-archive", "clients/acme/", capDelete, stateDenied, sourceObserved, "s3:DeleteObject")
-	a.access.Record("demo-media-archive", "clients/acme/", capDownload, stateAllowed, sourceProbe, "")
+	a.access.record("demo-media-archive", "clients/acme/", capDelete, stateDenied, sourceObserved, "s3:DeleteObject")
+	a.access.record("demo-media-archive", "clients/acme/", capDownload, stateAllowed, sourceProbe, "")
 	step(&a, key("?"))
 	plain := ansi.Strip(a.View())
 	for _, want := range []string{"Download", "● x"} {
@@ -85,8 +85,8 @@ func TestUsersScreensHideDeniedHints(t *testing.T) {
 			t.Fatalf("missing %q: %q", want, lastLine(a.View()))
 		}
 	}
-	a.access.Record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
-	a.access.Record("", "", capManageKeys, stateDenied, sourceObserved, "iam:ListAccessKeys")
+	a.access.record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
+	a.access.record("", "", capManageKeys, stateDenied, sourceObserved, "iam:ListAccessKeys")
 	for _, banned := range []string{"c create", "K keys", "x delete", "R refresh"} {
 		if strings.Contains(lastLine(a.View()), banned) {
 			t.Fatalf("%q still hinted: %q", banned, lastLine(a.View()))
@@ -107,7 +107,7 @@ func TestShareWarnsWhenDownloadIsDenied(t *testing.T) {
 		t.Fatal("warning shown without a known denial")
 	}
 	a.buckets.share = nil
-	a.access.Record("demo-media-archive", "clients/acme/", capDownload, stateDenied, sourceProbe, "")
+	a.access.record("demo-media-archive", "clients/acme/", capDownload, stateDenied, sourceProbe, "")
 	step(&a, key("s"))
 	if a.buckets.share == nil {
 		t.Fatal("share did not open")

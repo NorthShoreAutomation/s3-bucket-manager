@@ -127,9 +127,9 @@ func (s *sessionAccess) recordProbes(msg probeResultMsg) {
 		return
 	}
 	s.setChecking(msg.bucket, msg.prefix, false, msg.pending...)
-	s.Record(msg.bucket, msg.prefix, capListFiles, msg.list.state(), sourceProbe, "")
+	s.record(msg.bucket, msg.prefix, capListFiles, msg.list.state(), sourceProbe, "")
 	for c, o := range map[capability]probeOutcome{capDownload: msg.download, capShare: msg.download, capUpload: msg.upload, capNewFolder: msg.upload} {
-		s.Record(msg.bucket, msg.prefix, c, o.state(), sourceProbe, "")
+		s.record(msg.bucket, msg.prefix, c, o.state(), sourceProbe, "")
 	}
 	if msg.noFile {
 		s.setNote(msg.bucket, msg.prefix, capDownload, noteNoFile)
@@ -140,11 +140,11 @@ func (s *sessionAccess) recordProbes(msg probeResultMsg) {
 		s.setNote(msg.bucket, msg.prefix, capNewFolder, noteNeedsWriting)
 	}
 	del := msg.delete.state()
-	if download, _, _ := s.State(msg.bucket, msg.prefix, capDownload); del == stateDenied && download == stateDenied {
+	if download := s.lookup(msg.bucket, msg.prefix, capDownload).state; del == stateDenied && download == stateDenied {
 		s.setNote(msg.bucket, msg.prefix, capDelete, noteNeedsWriting)
 		return
 	}
-	s.Record(msg.bucket, msg.prefix, capDelete, del, sourceProbe, "")
+	s.record(msg.bucket, msg.prefix, capDelete, del, sourceProbe, "")
 }
 
 // probeFolder returns the checks for a folder that just listed successfully.
@@ -175,12 +175,12 @@ func (m bucketsModel) checkFolder(bucket bucketItem, prefix string, listed bool,
 		return nil
 	}
 	byPolicy := func(c capability) bool {
-		_, source, _ := m.access.State(bucket.name, prefix, c)
+		source := m.access.lookup(bucket.name, prefix, c).source
 		return source == sourcePolicy
 	}
 	// Only a Download result for this exact folder counts: a bucket-level
 	// result could hide a prefix-scoped denial and cause a false Upload denial.
-	downloadKnown := m.access.Exact(bucket.name, prefix, capDownload).state
+	downloadKnown := m.access.exact(bucket.name, prefix, capDownload).state
 	runList := !listed && m.access.claim(bucket.name, prefix, capListFiles)
 	if !listed && !runList {
 		// Listed before: a later listing of the folder runs its probes.
@@ -268,7 +268,7 @@ func (m bucketsModel) checkBucketList() tea.Cmd {
 		if b.region == "" || b.name == "" {
 			continue
 		}
-		if _, ok := m.access.PolicyLevel(b.name); ok {
+		if _, ok := m.access.policyLevel(b.name); ok {
 			continue
 		}
 		if !m.access.claim(b.name, "", capListFiles) {
