@@ -1766,13 +1766,19 @@ func (m usersModel) credentialsFrame() popupFrame {
 	// Values wrap under their label rather than being cut short: without a
 	// working clipboard the user reads the secret by eye.
 	lines := kvBlock([]kv{{"User", clean(m.creds.username)}, {"Access key ID", clean(m.creds.accessKeyID)}, {"Secret", secret}}, inner, kvWrap)
-	lines = append(append(lines, ""), wrap(warningStyle.Render("Save this secret now. It cannot be retrieved later."), inner)...)
+	// Wrap, then style each line, so a wrapped line keeps the style.
+	lines = append(lines, "")
+	for _, line := range wrap("Save this secret now. It cannot be retrieved later.", inner) {
+		lines = append(lines, warningStyle.Render(line))
+	}
 	if m.creds.returnKeys {
 		lines = append(lines, wrap("Existing keys remain active. Update applications first.", inner)...)
 	}
 	lines = append(lines, errorLines(m.creds.saveErr, "", inner, m.detailsKey())...)
 	if m.creds.message != "" {
-		lines = append(lines, wrap(successStyle.Render(clean(m.creds.message)), inner)...)
+		for _, line := range wrap(clean(m.creds.message), inner) {
+			lines = append(lines, successStyle.Render(line))
+		}
 	}
 	if m.creds.saved {
 		lines = append(lines, wrap("Saved: "+clean(m.creds.savePath), inner)...)

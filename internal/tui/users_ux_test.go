@@ -13,6 +13,7 @@ import (
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
@@ -463,6 +464,28 @@ func TestRevealedSecretShowsWholeAtNarrowWidths(t *testing.T) {
 		}
 		if joined != secret || strings.Contains(view, "…") {
 			t.Fatalf("secret not whole at %d columns: %q\n%s", width, joined, view)
+		}
+	}
+}
+
+// A wrapped warning keeps its style on every line: the text is wrapped
+// first, then each line is styled. Review: #102 comment 4785344752
+// (follow-up).
+func TestCredentialsWarningKeepsItsStyleWhenWrapped(t *testing.T) {
+	withColorProfile(t, termenv.TrueColor)
+	m := newUsersModel(nil)
+	m.width, m.height = 50, 30
+	m.mode = usersShowCreds
+	m.creds = credentialsModel{username: "alice", accessKeyID: "EXAMPLEKEYID0001", secretKey: "example-secret"}
+	inner := popupInner(popupMedium, m.width)
+	want := wrap("Save this secret now. It cannot be retrieved later.", inner)
+	if len(want) < 2 {
+		t.Fatalf("fixture must wrap the warning at %d columns", inner)
+	}
+	view := m.viewCredentials()
+	for _, line := range want {
+		if !strings.Contains(view, warningStyle.Render(line)) {
+			t.Fatalf("warning line %q lost its style:\n%q", line, view)
 		}
 	}
 }
