@@ -52,9 +52,11 @@ func (c *checker) stop() {
 }
 
 // run returns a command that waits for a free slot, then calls fn with a
-// context bounded by checkTimeout. After stop it returns nil.
+// context bounded by checkTimeout. After stop it returns nil. A panic in
+// fn is recorded for Run to report (see panicGuard).
 func (c *checker) run(fn func(ctx context.Context) tea.Msg) tea.Cmd {
 	return func() tea.Msg {
+		defer recordCommandPanic()
 		parent := context.Background()
 		if c != nil {
 			parent = c.ctx
