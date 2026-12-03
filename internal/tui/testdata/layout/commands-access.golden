@@ -7,9 +7,9 @@ s3m dev                                                          demo-uploader �
 │   ╭─┤ No│ ▸ !            Error details                                                 │───────╮ │
 │   │ The │                                                                              │       │ │
 │   │ Need│ ACCESS                                                                       │       │ │
-│   │ Publ│   Enter | e    Review edit   unknown                                         │       │ │
-│   ╰─────│   a            Add user      unknown                                         │───────╯ │
-│ ▸   Buck│   x            Remove user   unknown                                         │         │
+│   │ Publ│   Enter | e    Edit public access   unknown                                  │       │ │
+│   ╰─────│   a            Add user             unknown                                  │───────╯ │
+│ ▸   Buck│   x            Remove user          unknown                                  │         │
 │     clie│                                                                              │         │
 │     publ│ NAVIGATION                                                                   │         │
 │         │   ↑ | k        Up (wraps)                                                    │         │

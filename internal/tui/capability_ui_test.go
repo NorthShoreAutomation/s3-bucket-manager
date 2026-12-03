@@ -180,6 +180,25 @@ func TestAccessEnterHintFollowsTheRowsAction(t *testing.T) {
 			if got := strings.Contains(hints, "Enter edit"); got != c.wantEnter {
 				t.Fatalf("Enter edit hinted = %v, want %v: %q", got, c.wantEnter, hints)
 			}
+			// The ? panel lists the same edit for this row, permitted the
+			// same way.
+			step(&a, key("?"))
+			if a.commands == nil {
+				t.Fatal("? did not open the commands")
+			}
+			edits := 0
+			for i, act := range a.commands.items {
+				if act.press != "e" {
+					continue
+				}
+				edits++
+				if allowed := a.commands.statusAt(i).state != stateDenied; allowed != c.wantEnter {
+					t.Errorf("? lists %q allowed = %v, want %v", act.label, allowed, c.wantEnter)
+				}
+			}
+			if edits != 1 {
+				t.Errorf("? lists %d edit rows, want 1", edits)
+			}
 		})
 	}
 }

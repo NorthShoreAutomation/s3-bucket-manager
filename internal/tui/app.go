@@ -168,7 +168,7 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// ? lists the commands of the current screen.
 				if id := a.currentScreenID(); id != screenNone {
 					bucket, prefix := a.scope()
-					a.commands = newCommandsPanel(id, a.access, bucket, prefix)
+					a.commands = newCommandsPanel(id, a.commandsRow(id), a.access, bucket, prefix)
 					if a.visibleError() != nil {
 						a.commands.addErrorDetails()
 					}
@@ -415,6 +415,15 @@ var gitDescribe = regexp.MustCompile(`-g[0-9a-f]{7,}`)
 
 // scope is the bucket and folder whose capabilities the current screen
 // uses: the open bucket and folder, or the account.
+// commandsRow is the kind of row under the cursor on screen id, for the
+// keys that act on one kind of Access row.
+func (a App) commandsRow(id screenID) rowKind {
+	if id != screenIDAccess {
+		return anyRow
+	}
+	return a.buckets.cursorRowKind()
+}
+
 func (a App) scope() (bucket, prefix string) {
 	if a.usersScreen() {
 		return "", ""

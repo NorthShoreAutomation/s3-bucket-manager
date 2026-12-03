@@ -1039,6 +1039,14 @@ const (
 )
 
 // cursorSection is the part of the Access list the cursor is in.
+// cursorRowKind is the kind of Access row under the cursor.
+func (m bucketsModel) cursorRowKind() rowKind {
+	if m.cursorSection() == sectionUsers {
+		return userRow
+	}
+	return policyRow
+}
+
 func (m bucketsModel) cursorSection() accessSection {
 	if m.detailCursor == 0 {
 		return sectionBucket

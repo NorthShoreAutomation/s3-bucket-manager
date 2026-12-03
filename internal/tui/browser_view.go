@@ -966,12 +966,11 @@ func (m bucketsModel) accessHints() []keyHint {
 	b := m.items[m.list.cursor]
 	var hints []gatedHint
 	// Enter edits the row under the cursor: a user's permission, or the
-	// bucket's or a folder's public access once the policy is known.
-	switch {
-	case m.cursorSection() == sectionUsers:
-		hints = append(hints, gatedHint{keyHint{"Enter", "edit"}, capManageUsers})
-	case b.policyKnown:
-		hints = append(hints, hintFor(screenIDAccess, "e"))
+	// bucket's or a folder's public access once the policy is known. The
+	// ? panel picks its edit row by the same rowKind.
+	row := m.cursorRowKind()
+	if row == userRow || b.policyKnown {
+		hints = append(hints, rowHint(screenIDAccess, row, "e"))
 	}
 	if !m.usersUnavailable() && !m.bucketUsersLoading {
 		hints = append(hints, hintFor(screenIDAccess, "a"))
