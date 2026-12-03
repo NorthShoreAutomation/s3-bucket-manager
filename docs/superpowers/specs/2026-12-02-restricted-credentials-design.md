@@ -184,6 +184,31 @@ func Explain(err error) *Failure // nil for nil
   - **Users screen** shows the same treatment for Create user, Manage keys and Delete user.
   - **Share** warns when Download is denied for the bucket.
 
+- **Popups versus pages.** Places you navigate between are full pages: the bucket list, a bucket's Files, Access and Details, the users list, a user's access and their keys. Every task opened from one of them is a popup over it, and the page stays visible behind it.
+  - **One frame** (`popupFrame` in `frame.go`) draws every popup, new and old: confirmations, open by name, create bucket, new folder, the permission choice, the profile switcher, the Commands panel, error details, the partial-failure popup, the file panel and the upload chooser.
+    - Sizes: small (about 50 columns, as tall as its content), medium (about 72 columns, up to about 70% of the height) and large (about 80% by 80%). Each is clamped to the terminal with a one-cell margin, so the page's frame shows around it; at 60x12 every size grows to nearly fill the screen.
+    - Title in the top border, with a step counter for a flow of several steps (`New user · 2/4`); key hints in the bottom border, btop style, as on panels. The border is accent for tasks, red for errors and failures, amber for warnings and the credentials.
+    - The page behind is dimmed: its colours are removed and its text drawn faint. Only colour sequences are removed, so anything a page failed to clean still reaches the final sanitising.
+    - A body taller than the popup scrolls (↑/↓, j/k, PgUp/PgDn) and keeps the cursor in view; the top border shows the position (`11–20 of 40`).
+  - **Esc** always backs out one step. It never discards typed text without asking "Discard what you typed? y/N" (only `y` discards); a field that is empty closes at once. Typed confirmations (`yes`, a name) are not asked about.
+  - **Errors inside a popup:** a denial is a "Not permitted" notice inside the popup with `! details`; any other error is one red line. `!` opens the details over the popup, and Esc returns to it. Text fields keep every letter (`!`, `j`, `k`, `h`, `l` are typed); `ctrl+o` opens details there.
+  - Results that arrive while a popup is open update it (progress, the URL review) or update the page behind it; they never draw over it. The request and session guards are unchanged.
+  - While a popup is open, `?` does not open the page's Commands panel; the popup's border lists its keys.
+  - The flows:
+
+| Flow | Key | Popup |
+|---|---|---|
+| Share link | Files `s` | medium: expiry choice, review, then the link with `c` copy; the "can't download here" warning inside |
+| Show full path | Files `i` | small: the `s3://` path, `c` copy |
+| Transfer review | `d`, upload | medium: source → destination, size, overwrite needs `yes` |
+| Transfer progress | | small: meter, speed, `Esc` asks "Cancel the transfer? y/N" (`Ctrl+C` cancels at once) |
+| Upload from URL | `u` | medium, 2 steps: URL and file name, then the review; Esc on the review returns to the URL |
+| Upload from this computer | `u` | large: the file list, over the destination folder |
+| Assign user | Access `a` | medium, 2 steps: filtered user list, then the permission; Esc on step 2 returns to the list |
+| Add bucket access | user access `a` | medium, 2 steps: filtered bucket list, then the permission |
+| New user | Users `c` | medium, 4 steps: name, bucket, permission, review; Esc steps back keeping every answer; Esc on step 1 cancels (asks if a name was typed) |
+| New credentials | after create, new key | medium, amber: secret masked, `v` reveal, `c` copy, `s` save (new file only), `a` captured; only Enter closes (asking if unsaved); Esc shows "You won't see this secret again. Press Enter to close." Closing clears the secret from the model. |
+
 - **Responsive tables.**
   - Every table recomputes column widths from the current terminal width on each `tea.WindowSizeMsg`:
     - bucket list
