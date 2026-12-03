@@ -4,19 +4,20 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/dcorbell/s3m/internal/awstest"
 )
 
 func TestEmptyFolderShowsOnlyTheMessageAndFolderActions(t *testing.T) {
 	a := layoutApp(100, 30)
-	a.buckets.browseItems, a.buckets.fullBrowse = nil, nil
+	setBrowse(&a.buckets)
 	a.buckets.browseCursor = 0
 	view := ansi.Strip(a.View())
 	if !strings.Contains(view, "This folder is empty") || strings.Contains(view, "NAME") {
 		t.Fatalf("empty folder view:\n%s", view)
 	}
-	hints := bottomBorder(a)
+	hints := lastLine(a.View())
 	for _, want := range []string{"u upload", "n folder", "/ filter", "? commands"} {
 		if !strings.Contains(hints, want) {
 			t.Fatalf("missing %q: %q", want, hints)
@@ -31,7 +32,7 @@ func TestEmptyFolderShowsOnlyTheMessageAndFolderActions(t *testing.T) {
 
 func TestInfoPanelDescribesTheFolderWhenNothingIsFocused(t *testing.T) {
 	a := layoutApp(140, 30)
-	a.buckets.browseItems, a.buckets.fullBrowse = nil, nil
+	setBrowse(&a.buckets)
 	a.access.Record("demo-media-archive", "clients/acme/", capListFiles, stateAllowed, sourceProbe, "")
 	view := ansi.Strip(a.View())
 	for _, want := range []string{"acme/", "0 items", "YOUR ACCESS", "List files"} {
@@ -66,7 +67,7 @@ func TestOpenByNameValidatesTheNormalisedName(t *testing.T) {
 		a.buckets.mode = bucketsList
 		step(&a, key("o"))
 		a.buckets.openInput.SetValue(input)
-		step(&a, tea.KeyMsg{Type: tea.KeyEnter})
+		step(&a, key("enter"))
 		if a.buckets.mode != bucketsOpenByName || a.buckets.openResolving {
 			t.Errorf("%q accepted", input)
 			continue
@@ -77,21 +78,10 @@ func TestOpenByNameValidatesTheNormalisedName(t *testing.T) {
 	}
 }
 
-func TestNoScreenSuggestsCLIFlags(t *testing.T) {
-	for _, size := range append(layoutSizes, [2]int{60, 12}) {
-		for _, scene := range layoutScenes {
-			a := layoutApp(size[0], size[1])
-			scene.setup(&a)
-			// "your s3m access policy" names the policy, not a command.
-			view := strings.ReplaceAll(ansi.Strip(a.View()), "s3m access policy", "")
-			for _, banned := range []string{"--bucket", "--profile", "--region", "s3m --", "s3m access", "s3m <"} {
-				if strings.Contains(view, banned) {
-					t.Fatalf("%s at %dx%d suggests %q:\n%s", scene.name, size[0], size[1], banned, view)
-				}
-			}
-		}
-	}
-	if got := viewBucketsUnavailable(deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets")); strings.Contains(got, "--") {
+// The users bucket picker suggests no CLI flag. The layout scenes are
+// checked for flags by TestLayoutScenesFillTheTerminal.
+func TestUsersBucketPickerSuggestsNoCLIFlags(t *testing.T) {
+	if got := viewBucketsUnavailable(awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")); strings.Contains(got, "--") {
 		t.Fatalf("users bucket picker suggests a flag: %q", got)
 	}
 }

@@ -1,14 +1,9 @@
 package tui
 
 import (
-	"context"
 	"strings"
-	"sync"
 	"testing"
 
-	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/iam"
-	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
@@ -16,17 +11,11 @@ import (
 	"github.com/dcorbell/s3m/internal/model"
 )
 
-// bottomBorder is the last line of the view, where the hints sit.
-func bottomBorder(a App) string {
-	lines := strings.Split(ansi.Strip(a.View()), "\n")
-	return lines[len(lines)-1]
-}
-
 func TestHintsHideKnownDeniedActionsAndKeepUnknownOnes(t *testing.T) {
 	a := layoutApp(100, 30)
 	a.access.Record("demo-media-archive", "clients/acme/", capDelete, stateDenied, sourceProbe, "")
 	a.access.Record("demo-media-archive", "clients/acme/", capDownload, stateAllowed, sourceProbe, "")
-	hints := bottomBorder(a)
+	hints := lastLine(a.View())
 	if strings.Contains(hints, "x delete") {
 		t.Fatalf("denied delete still hinted: %q", hints)
 	}
@@ -47,7 +36,7 @@ func TestHintsHideKnownDeniedActionsAndKeepUnknownOnes(t *testing.T) {
 func TestPolicyLevelAloneNeverHidesAHint(t *testing.T) {
 	a := layoutApp(160, 30)
 	a.access.RecordPolicy([]model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermRead}})
-	hints := bottomBorder(a)
+	hints := lastLine(a.View())
 	for _, want := range []string{"x delete", "u upload", "n folder"} {
 		if !strings.Contains(hints, want) {
 			t.Fatalf("%q hidden on policy grounds alone: %q", want, hints)
@@ -61,42 +50,28 @@ func TestCommandsShowThreeStatesAndEnterOnDeniedDoesNotRun(t *testing.T) {
 	a.access.Record("demo-media-archive", "clients/acme/", capDownload, stateAllowed, sourceProbe, "")
 	step(&a, key("?"))
 	plain := ansi.Strip(a.View())
-	for _, want := range []string{"Download", "Upload (this computer or URL)   unknown", "Share link                      unknown", "● x", "Delete focused or selected      not permitted (s3:Del"} {
+	for _, want := range []string{"Download", "● x"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("Commands missing %q:\n%s", want, plain)
 		}
 	}
-	if strings.Contains(plain, "Download   not") {
+	for _, row := range [][2]string{{"Upload (this computer or URL)", "unknown"}, {"Share link", "unknown"}, {"Delete focused or selected", "not permitted (s3:Del"}} {
+		if !hasRow(plain, row[0], row[1]) {
+			t.Fatalf("Commands missing row %q:\n%s", row, plain)
+		}
+	}
+	if hasRow(plain, "Download", "not") {
 		t.Fatalf("allowed Download carries a note:\n%s", plain)
 	}
 	for a.commands.items[a.commands.cursor].label != "Delete focused or selected" {
-		step(&a, tea.KeyMsg{Type: tea.KeyDown})
+		step(&a, key("down"))
 	}
-	step(&a, tea.KeyMsg{Type: tea.KeyEnter})
+	step(&a, key("enter"))
 	if a.commands != nil || a.buckets.mode != bucketDetail {
 		t.Fatalf("denied action ran: mode %v", a.buckets.mode)
 	}
 	if !strings.Contains(a.buckets.detailMessage, "Delete focused or selected is not permitted") || !strings.Contains(ansi.Strip(a.View()), "not permitted") {
 		t.Fatalf("status = %q", a.buckets.detailMessage)
-	}
-}
-
-func TestAccessTabHidesUserHintsWhenIAMIsDenied(t *testing.T) {
-	a := layoutApp(160, 30)
-	a.buckets.items[0].policyKnown = true
-	a.buckets.clearError("users")
-	a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermReadWrite}}
-	step(&a, tea.KeyMsg{Type: tea.KeyTab})
-	if hints := bottomBorder(a); !strings.Contains(hints, "a add user") || !strings.Contains(hints, "x remove") {
-		t.Fatalf("hints = %q", hints)
-	}
-	a.access.Record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
-	a.access.Record("demo-media-archive", "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
-	hints := bottomBorder(a)
-	for _, banned := range []string{"a add user", "x remove", "Enter edit"} {
-		if strings.Contains(hints, banned) {
-			t.Fatalf("%q still hinted: %q", banned, hints)
-		}
 	}
 }
 
@@ -106,21 +81,21 @@ func TestUsersScreensHideDeniedHints(t *testing.T) {
 	a.users.loading = false
 	a.users.items = []userItem{{name: "alice"}}
 	for _, want := range []string{"c create", "K keys", "x delete", "R refresh policies"} {
-		if !strings.Contains(bottomBorder(a), want) {
-			t.Fatalf("missing %q: %q", want, bottomBorder(a))
+		if !strings.Contains(lastLine(a.View()), want) {
+			t.Fatalf("missing %q: %q", want, lastLine(a.View()))
 		}
 	}
 	a.access.Record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
 	a.access.Record("", "", capManageKeys, stateDenied, sourceObserved, "iam:ListAccessKeys")
 	for _, banned := range []string{"c create", "K keys", "x delete", "R refresh"} {
-		if strings.Contains(bottomBorder(a), banned) {
-			t.Fatalf("%q still hinted: %q", banned, bottomBorder(a))
+		if strings.Contains(lastLine(a.View()), banned) {
+			t.Fatalf("%q still hinted: %q", banned, lastLine(a.View()))
 		}
 	}
 	a.users.mode = usersKeys
 	a.users.detailUser = "alice"
 	a.users.keyListKnown = true
-	if hints := bottomBorder(a); strings.Contains(hints, "c create key") || strings.Contains(hints, "x delete") {
+	if hints := lastLine(a.View()); strings.Contains(hints, "c create key") || strings.Contains(hints, "x delete") {
 		t.Fatalf("keys hints = %q", hints)
 	}
 }
@@ -143,40 +118,13 @@ func TestShareWarnsWhenDownloadIsDenied(t *testing.T) {
 	}
 }
 
-// refreshIAM lists two managed users with s3m policies and records the
-// policies written back.
-type refreshIAM struct {
-	awsClient.IAMAPI
-	mu  sync.Mutex
-	put []string
-}
-
-func (*refreshIAM) ListUsers(context.Context, *iam.ListUsersInput, ...func(*iam.Options)) (*iam.ListUsersOutput, error) {
-	return &iam.ListUsersOutput{Users: []iamtypes.User{{UserName: sdkaws.String("alice")}, {UserName: sdkaws.String("bob")}}}, nil
-}
-
-func (*refreshIAM) ListUserTags(context.Context, *iam.ListUserTagsInput, ...func(*iam.Options)) (*iam.ListUserTagsOutput, error) {
-	return &iam.ListUserTagsOutput{Tags: []iamtypes.Tag{{Key: sdkaws.String("s3m:managed"), Value: sdkaws.String("true")}}}, nil
-}
-
-func (*refreshIAM) GetUserPolicy(context.Context, *iam.GetUserPolicyInput, ...func(*iam.Options)) (*iam.GetUserPolicyOutput, error) {
-	return &iam.GetUserPolicyOutput{PolicyDocument: sdkaws.String(rwPolicy)}, nil
-}
-
-func (r *refreshIAM) PutUserPolicy(_ context.Context, in *iam.PutUserPolicyInput, _ ...func(*iam.Options)) (*iam.PutUserPolicyOutput, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.put = append(r.put, sdkaws.ToString(in.UserName))
-	return &iam.PutUserPolicyOutput{}, nil
-}
-
 func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
-	fake := &refreshIAM{}
+	fake := &fakeIAM{users: []string{"alice", "bob"}, policy: rwPolicy}
 	m := newUsersModel(&awsClient.Client{IAM: fake})
 	m.loading = false
 	m.items = []userItem{{name: "alice"}, {name: "bob"}}
 	m.width, m.height = 100, 30
-	m, _ = m.update(userKey("R"))
+	m, _ = m.update(key("R"))
 	if m.mode != usersRefreshPolicies {
 		t.Fatal("R did not open the review")
 	}
@@ -184,20 +132,20 @@ func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
 		t.Fatalf("review:\n%s", view)
 	}
 	for _, r := range "refresh" {
-		m, _ = m.update(userKey(string(r)))
+		m, _ = m.update(key(string(r)))
 	}
 	var cmd tea.Cmd
-	m, cmd = m.update(tea.KeyMsg{Type: tea.KeyEnter})
-	if cmd != nil || m.mutating || len(fake.put) != 0 {
+	m, cmd = m.update(key("enter"))
+	if cmd != nil || m.mutating || len(fake.putUsers()) != 0 {
 		t.Fatal("refresh ran without typing REFRESH")
 	}
 	m.confirmField.input.SetValue("REFRESH")
-	m, cmd = m.update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd = m.update(key("enter"))
 	if cmd == nil {
 		t.Fatal("REFRESH did not start the refresh")
 	}
 	m, _ = m.update(cmd())
-	if len(fake.put) != 2 || m.mode != usersList || m.message != "Refreshed s3m policies for 2 managed users." {
-		t.Fatalf("put %v, mode %v, message %q", fake.put, m.mode, m.message)
+	if len(fake.putUsers()) != 2 || m.mode != usersList || m.message != "Refreshed s3m policies for 2 managed users." {
+		t.Fatalf("put %v, mode %v, message %q", fake.putUsers(), m.mode, m.message)
 	}
 }

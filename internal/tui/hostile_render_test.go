@@ -68,14 +68,14 @@ func hostilize(a *App) {
 		b.items[i].region = hostile("region")
 		b.items[i].access = hostile("level")
 	}
-	b.fullBuckets = append([]bucketItem(nil), b.items...)
+	setBuckets(b, b.items...)
 	b.browsePrefix = hostile("folder") + "/" + hostile("sub") + "/"
 	for i := range b.browseItems {
 		name := hostile(b.browseItems[i].Name)
 		b.browseItems[i].Name = name
 		b.browseItems[i].Key = b.browsePrefix + name
 	}
-	b.fullBrowse = append([]aws.BrowseItem(nil), b.browseItems...)
+	setBrowse(b, b.browseItems...)
 	for i := range b.prefixes {
 		b.prefixes[i].prefix = hostile(b.prefixes[i].prefix) + "/"
 	}
@@ -157,9 +157,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				assertNoHostileRunes(t, a.render())
 			})
 		}
-		for _, mode := range []usersMode{usersList, usersCreate, usersCreateBuckets, usersCreatePerm, usersCreateReview, usersConfirmDelete,
-			usersShowCreds, usersDetail, usersDetailPickBucket, usersDetailPickPerm, usersDetailConfirmRemove, usersDetailReview,
-			usersKeys, usersKeyReview, usersKeyDelete, usersRefreshPolicies} {
+		for _, mode := range allUsersModes() {
 			t.Run(fmt.Sprintf("%dx%d/users-%d", size[0], size[1], mode), func(t *testing.T) {
 				a := screenFixture(size[0], size[1])
 				a.screen = screenUsers
@@ -169,9 +167,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				assertNoHostileRunes(t, a.render())
 			})
 		}
-		for _, mode := range []bucketsMode{bucketsList, bucketsCreate, bucketsConfirmDeleteNonEmpty,
-			bucketDetail, bucketDetailAddPrefix, bucketDetailAddFolder, bucketDetailConfirm, bucketDetailDeleteFolder,
-			bucketDetailDeleteSelection, bucketDetailPickUser, bucketDetailPickPerm, bucketDetailConfirmRemoveUser, bucketsOpenByName} {
+		for _, mode := range allBucketModes() {
 			for tab := 0; tab < 3; tab++ {
 				t.Run(fmt.Sprintf("%dx%d/buckets-%d-%d", size[0], size[1], mode, tab), func(t *testing.T) {
 					a := screenFixture(size[0], size[1])
@@ -265,7 +261,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 func TestViewBackstopEscapesMissedText(t *testing.T) {
 	a := screenFixture(80, 24)
 	a.buckets.mode = bucketsList
-	a.buckets.items = []bucketItem{{name: "x"}}
+	setBuckets(&a.buckets, []bucketItem{{name: "x"}}...)
 	view := a.View()
 	assertNoHostileRunes(t, view)
 	if got := safetext.Terminal("a\x1b]0;t\x07b"); strings.ContainsRune(got, 0x1b) {

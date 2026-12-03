@@ -7,9 +7,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
@@ -17,52 +17,53 @@ import (
 	"github.com/dcorbell/s3m/internal/progress"
 )
 
-type stubS3ForBucketInit struct {
+// regionS3 answers GetBucketLocation with region.
+type regionS3 struct {
 	awsClient.S3API
 	region string
 }
 
-type stubS3ForBulkDelete struct {
+// publicFolderS3 is a bucket with an s3m public grant on folder/, which
+// holds two objects; it records deletes and policy writes.
+type publicFolderS3 struct {
 	awsClient.S3API
 	directDeletes []string
 	bulkDeletes   []string
 	updatedPolicy string
 }
 
-func (s *stubS3ForBulkDelete) GetBucketPolicy(_ context.Context, _ *s3.GetBucketPolicyInput, _ ...func(*s3.Options)) (*s3.GetBucketPolicyOutput, error) {
-	return &s3.GetBucketPolicyOutput{Policy: ptr(`{"Version":"2012-10-17","Statement":[{"Sid":"s3m-public-folder","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket-a/folder/*"},{"Sid":"unrelated","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket-a/other/*"}]}`)}, nil
+func (s *publicFolderS3) GetBucketPolicy(_ context.Context, _ *s3.GetBucketPolicyInput, _ ...func(*s3.Options)) (*s3.GetBucketPolicyOutput, error) {
+	return &s3.GetBucketPolicyOutput{Policy: awssdk.String(`{"Version":"2012-10-17","Statement":[{"Sid":"s3m-public-folder","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket-a/folder/*"},{"Sid":"unrelated","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket-a/other/*"}]}`)}, nil
 }
 
-func (s *stubS3ForBulkDelete) PutBucketPolicy(_ context.Context, input *s3.PutBucketPolicyInput, _ ...func(*s3.Options)) (*s3.PutBucketPolicyOutput, error) {
+func (s *publicFolderS3) PutBucketPolicy(_ context.Context, input *s3.PutBucketPolicyInput, _ ...func(*s3.Options)) (*s3.PutBucketPolicyOutput, error) {
 	s.updatedPolicy = *input.Policy
 	return &s3.PutBucketPolicyOutput{}, nil
 }
 
-func (s *stubS3ForBulkDelete) DeleteObject(_ context.Context, input *s3.DeleteObjectInput, _ ...func(*s3.Options)) (*s3.DeleteObjectOutput, error) {
+func (s *publicFolderS3) DeleteObject(_ context.Context, input *s3.DeleteObjectInput, _ ...func(*s3.Options)) (*s3.DeleteObjectOutput, error) {
 	s.directDeletes = append(s.directDeletes, *input.Key)
 	return &s3.DeleteObjectOutput{}, nil
 }
 
-func (s *stubS3ForBulkDelete) ListObjectsV2(_ context.Context, input *s3.ListObjectsV2Input, _ ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
+func (s *publicFolderS3) ListObjectsV2(_ context.Context, input *s3.ListObjectsV2Input, _ ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
 	if *input.Prefix != "folder/" {
 		return &s3.ListObjectsV2Output{}, nil
 	}
 	return &s3.ListObjectsV2Output{Contents: []s3types.Object{
-		{Key: ptr("folder/one.txt")},
-		{Key: ptr("folder/two.txt")},
+		{Key: awssdk.String("folder/one.txt")},
+		{Key: awssdk.String("folder/two.txt")},
 	}}, nil
 }
 
-func (s *stubS3ForBulkDelete) DeleteObjects(_ context.Context, input *s3.DeleteObjectsInput, _ ...func(*s3.Options)) (*s3.DeleteObjectsOutput, error) {
+func (s *publicFolderS3) DeleteObjects(_ context.Context, input *s3.DeleteObjectsInput, _ ...func(*s3.Options)) (*s3.DeleteObjectsOutput, error) {
 	for _, object := range input.Delete.Objects {
 		s.bulkDeletes = append(s.bulkDeletes, *object.Key)
 	}
 	return &s3.DeleteObjectsOutput{}, nil
 }
 
-func ptr(value string) *string { return &value }
-
-func (s *stubS3ForBucketInit) GetBucketLocation(ctx context.Context, params *s3.GetBucketLocationInput, optFns ...func(*s3.Options)) (*s3.GetBucketLocationOutput, error) {
+func (s *regionS3) GetBucketLocation(ctx context.Context, params *s3.GetBucketLocationInput, optFns ...func(*s3.Options)) (*s3.GetBucketLocationOutput, error) {
 	return &s3.GetBucketLocationOutput{
 		LocationConstraint: s3types.BucketLocationConstraint(s.region),
 	}, nil
@@ -72,7 +73,7 @@ func (s *stubS3ForBucketInit) GetBucketLocation(ctx context.Context, params *s3.
 // GetBucketRegion helper reads the bucket region from raw HTTP headers via
 // middleware that only runs against real SDK clients, so in-process tests
 // rely on the GetBucketLocation fallback path in Client.GetBucketRegion.
-func (s *stubS3ForBucketInit) HeadBucket(ctx context.Context, params *s3.HeadBucketInput, optFns ...func(*s3.Options)) (*s3.HeadBucketOutput, error) {
+func (s *regionS3) HeadBucket(ctx context.Context, params *s3.HeadBucketInput, optFns ...func(*s3.Options)) (*s3.HeadBucketOutput, error) {
 	return &s3.HeadBucketOutput{}, nil
 }
 
@@ -134,7 +135,7 @@ func TestBrowseKeysIgnoredDuringTransferExceptCancel(t *testing.T) {
 		},
 	}
 
-	updated, cmd := m.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	updated, cmd := m.updateBrowse(key("u"))
 	if cmd != nil {
 		t.Fatal("expected no command for non-cancel key during transfer")
 	}
@@ -143,11 +144,11 @@ func TestBrowseKeysIgnoredDuringTransferExceptCancel(t *testing.T) {
 	}
 
 	// Esc asks first; y cancels.
-	updated, _ = updated.updateBrowse(tea.KeyMsg{Type: tea.KeyEsc})
+	updated, _ = updated.updateBrowse(key("esc"))
 	if cancelled || !updated.cancelAsk {
 		t.Fatal("expected esc to ask before cancelling")
 	}
-	updated, cmd = updated.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	updated, cmd = updated.updateBrowse(key("y"))
 	if cmd != nil {
 		t.Fatal("expected cancel key not to start a command")
 	}
@@ -167,19 +168,19 @@ func TestBrowseSpaceTogglesSelectionAndKeepsItWhileScrolling(t *testing.T) {
 		},
 	}
 
-	updated, _ := m.updateBrowse(tea.KeyMsg{Type: tea.KeySpace})
+	updated, _ := m.updateBrowse(key("space"))
 	if !updated.browseSelected["one.txt"] {
 		t.Fatal("expected space to select the highlighted item")
 	}
 
-	updated, _ = updated.updateBrowse(tea.KeyMsg{Type: tea.KeyDown})
-	updated, _ = updated.updateBrowse(tea.KeyMsg{Type: tea.KeySpace})
+	updated, _ = updated.updateBrowse(key("down"))
+	updated, _ = updated.updateBrowse(key("space"))
 	if !updated.browseSelected["one.txt"] || !updated.browseSelected["two.txt"] {
 		t.Fatalf("expected selections to survive scrolling, got %#v", updated.browseSelected)
 	}
 
-	updated, _ = updated.updateBrowse(tea.KeyMsg{Type: tea.KeyUp})
-	updated, _ = updated.updateBrowse(tea.KeyMsg{Type: tea.KeySpace})
+	updated, _ = updated.updateBrowse(key("up"))
+	updated, _ = updated.updateBrowse(key("space"))
 	if updated.browseSelected["one.txt"] {
 		t.Fatal("expected space to deselect an already selected item")
 	}
@@ -191,18 +192,18 @@ func TestBrowseSelectAllTogglesCurrentListing(t *testing.T) {
 		{Name: "file.txt", Key: "file.txt"},
 	}}
 
-	updated, _ := m.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	updated, _ := m.updateBrowse(key("a"))
 	if len(updated.browseSelected) != 2 {
 		t.Fatalf("expected all items selected, got %#v", updated.browseSelected)
 	}
 
-	updated, _ = updated.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	updated, _ = updated.updateBrowse(key("a"))
 	if len(updated.browseSelected) != 0 {
 		t.Fatalf("expected select-all to clear a fully selected listing, got %#v", updated.browseSelected)
 	}
 
 	m.browseSelected = map[string]bool{"file.txt": true}
-	updated, _ = m.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	updated, _ = m.updateBrowse(key("a"))
 	if len(updated.browseSelected) != 0 {
 		t.Fatalf("expected select-all to clear a partial selection, got %#v", updated.browseSelected)
 	}
@@ -216,7 +217,7 @@ func TestBrowseNavigationClearsSelection(t *testing.T) {
 		browseSelected: map[string]bool{"parent/child/": true},
 	}
 
-	updated, _ := m.updateBrowse(tea.KeyMsg{Type: tea.KeyRight})
+	updated, _ := m.updateBrowse(key("right"))
 	if len(updated.browseSelected) != 0 {
 		t.Fatalf("expected entering a folder to clear selections, got %#v", updated.browseSelected)
 	}
@@ -224,14 +225,14 @@ func TestBrowseNavigationClearsSelection(t *testing.T) {
 
 func TestBrowseDeleteUsesOneBulkConfirmationForSelection(t *testing.T) {
 	m := newBucketsModel(nil)
-	m.items = []bucketItem{{name: "bucket-a"}}
-	m.browseItems = []awsClient.BrowseItem{
+	setBuckets(&m, []bucketItem{{name: "bucket-a"}}...)
+	setBrowse(&m, []awsClient.BrowseItem{
 		{Name: "folder/", Key: "folder/", IsFolder: true},
 		{Name: "file.txt", Key: "file.txt"},
-	}
+	}...)
 	m.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
 
-	updated, _ := m.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
+	updated, _ := m.updateBrowse(key("x"))
 	if updated.mode != bucketDetailDeleteSelection {
 		t.Fatalf("expected one bulk-delete confirmation mode, got %v", updated.mode)
 	}
@@ -256,18 +257,18 @@ func TestBrowseViewMarksSelectedRows(t *testing.T) {
 }
 
 func TestBrowseBulkDeleteRunsFilesAndFoldersAfterOneConfirmation(t *testing.T) {
-	s3Client := &stubS3ForBulkDelete{}
+	s3Client := &publicFolderS3{}
 	m := newBucketsModel(&awsClient.Client{S3: s3Client})
-	m.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
+	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	m.mode = bucketDetailDeleteSelection
-	m.browseItems = []awsClient.BrowseItem{
+	setBrowse(&m, []awsClient.BrowseItem{
 		{Name: "folder/", Key: "folder/", IsFolder: true},
 		{Name: "file.txt", Key: "file.txt"},
-	}
+	}...)
 	m.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
 	m.confirmField.input.SetValue("delete 2 items")
 
-	updated, cmd := m.updateDeleteSelection(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, cmd := m.updateDeleteSelection(key("enter"))
 	if cmd == nil {
 		t.Fatal("expected confirmed deletion to return one command")
 	}
@@ -321,7 +322,7 @@ func TestBulkDeleteCanBeCancelledAndRefreshesAfterFailure(t *testing.T) {
 		bulkDeleteCancel: func() { cancelled = true },
 	}
 
-	updated, cmd := m.updateBrowse(tea.KeyMsg{Type: tea.KeyEsc})
+	updated, cmd := m.updateBrowse(key("esc"))
 	if !cancelled || cmd != nil || !updated.bulkDeleting {
 		t.Fatalf("expected escape to request cancellation without changing state early, cancelled=%v", cancelled)
 	}
@@ -353,7 +354,7 @@ func TestAppConfirmsBulkDeleteCancellationAndWaitsBeforeQuitting(t *testing.T) {
 		bulkDeleteCancel: func() { cancelled = true },
 	}}
 
-	next, cmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	next, cmd := app.Update(key("q"))
 	if cancelled || cmd != nil || !next.(App).quitPrompt {
 		t.Fatal("quit must offer Stay or Cancel and quit")
 	}
@@ -373,7 +374,7 @@ func TestRootFilePickerKeysRouteThroughDetail(t *testing.T) {
 		},
 	}
 
-	updated, cmd := m.updateDetail(tea.KeyMsg{Type: tea.KeyEsc})
+	updated, cmd := m.updateDetail(key("esc"))
 	if cmd != nil {
 		t.Fatal("expected root picker escape not to start a command")
 	}
@@ -398,8 +399,8 @@ func TestRootTransferCancelRoutesThroughDetail(t *testing.T) {
 		},
 	}
 
-	updated, _ := m.updateDetail(tea.KeyMsg{Type: tea.KeyEsc})
-	updated, cmd := updated.updateDetail(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	updated, _ := m.updateDetail(key("esc"))
+	updated, cmd := updated.updateDetail(key("y"))
 	if cmd != nil {
 		t.Fatal("expected root transfer escape not to start a command")
 	}
@@ -547,7 +548,7 @@ func TestBucketsRendersRawErrorForUnrelatedFailures(t *testing.T) {
 func TestNewAppForBucketStartsUserAccessLoading(t *testing.T) {
 	app := NewAppForBucket(context.Background(), &awsClient.Client{
 		Region: "us-west-2",
-		S3:     &stubS3ForBucketInit{region: "us-west-2"},
+		S3:     &regionS3{region: "us-west-2"},
 	}, "bucket-a")
 
 	if !app.buckets.bucketUsersLoading {
@@ -558,7 +559,7 @@ func TestNewAppForBucketStartsUserAccessLoading(t *testing.T) {
 func TestDirectBucketDetailKeepsLoadingStateUntilUsersArrive(t *testing.T) {
 	app := NewAppForBucket(context.Background(), &awsClient.Client{
 		Region: "us-west-2",
-		S3:     &stubS3ForBucketInit{region: "us-west-2"},
+		S3:     &regionS3{region: "us-west-2"},
 	}, "bucket-a")
 
 	updated, _ := app.buckets.update(prefixesLoadedMsg{
@@ -613,7 +614,7 @@ func TestBrowseAddFolderKeepsCurrentPrefixUntilCreateSucceeds(t *testing.T) {
 	}
 	m.prefixInput.SetValue("new-folder")
 
-	updated, cmd := m.updateBrowseAddFolder(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, cmd := m.updateBrowseAddFolder(key("enter"))
 
 	if cmd == nil {
 		t.Fatal("expected create-folder command")

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 )
 
 // hasInfoPanel reports whether a frame shows the Info panel.
@@ -13,8 +14,7 @@ func hasInfoPanel(view string) bool { return strings.Contains(ansi.Strip(view), 
 func TestNothingToListShowsTheCallToActionWithoutInfo(t *testing.T) {
 	for _, name := range []string{"buckets-denied", "buckets-denied-fallback-empty"} {
 		for _, size := range [][2]int{{100, 30}, {160, 45}} {
-			a := layoutApp(size[0], size[1])
-			layoutSceneNamed(t, name).setup(&a)
+			a := sceneApp(t, name, size[0], size[1])
 			view := ansi.Strip(a.View())
 			if hasInfoPanel(view) {
 				t.Fatalf("%s at %d: Info panel with nothing to describe:\n%s", name, size[0], view)
@@ -39,20 +39,9 @@ func TestNothingToListShowsTheCallToActionWithoutInfo(t *testing.T) {
 	}
 }
 
-func TestBangOpensDetailsForTheListBucketsDenial(t *testing.T) {
-	a := layoutApp(100, 30)
-	layoutSceneNamed(t, "buckets-denied").setup(&a)
-	step(&a, key("!"))
-	view := ansi.Strip(a.View())
-	if !strings.Contains(view, "Error details") || !strings.Contains(view, "ListBuckets") {
-		t.Fatalf("! did not open details for the denied bucket list:\n%s", view)
-	}
-}
-
 func TestCallToActionUsesTheAccentNotTheErrorColour(t *testing.T) {
-	forceColour(t)
-	a := layoutApp(160, 45)
-	layoutSceneNamed(t, "buckets-denied").setup(&a)
+	withColorProfile(t, termenv.TrueColor)
+	a := sceneApp(t, "buckets-denied", 160, 45)
 	for _, line := range strings.Split(a.View(), "\n") {
 		if strings.Contains(ansi.Strip(line), "Open a bucket") {
 			if !strings.Contains(line, accentStyle.Render("╭")) && !strings.Contains(line, ctaBorderStyle.Render("╭─┤ ")) {
@@ -65,19 +54,16 @@ func TestCallToActionUsesTheAccentNotTheErrorColour(t *testing.T) {
 }
 
 func TestInfoPanelShowsOnlyWithSomethingToDescribe(t *testing.T) {
-	a := layoutApp(160, 45)
-	layoutSceneNamed(t, "buckets-list").setup(&a)
+	a := sceneApp(t, "buckets-list", 160, 45)
 	if !hasInfoPanel(a.View()) {
 		t.Fatal("buckets-list at 160 hides the Info panel")
 	}
-	a = layoutApp(160, 45)
-	layoutSceneNamed(t, "files-list-denied").setup(&a)
+	a = sceneApp(t, "files-list-denied", 160, 45)
 	if hasInfoPanel(a.View()) {
 		t.Fatalf("a denied folder listing shows the Info panel:\n%s", ansi.Strip(a.View()))
 	}
 	// An empty folder still describes the folder.
-	a = layoutApp(160, 45)
-	layoutSceneNamed(t, "empty-folder").setup(&a)
+	a = sceneApp(t, "empty-folder", 160, 45)
 	if !hasInfoPanel(a.View()) {
 		t.Fatal("an empty folder lost its Info panel")
 	}
@@ -85,8 +71,7 @@ func TestInfoPanelShowsOnlyWithSomethingToDescribe(t *testing.T) {
 
 func TestCallToActionFitsShortTerminals(t *testing.T) {
 	for _, size := range [][2]int{{60, 12}, {70, 20}, {100, 30}} {
-		a := layoutApp(size[0], size[1])
-		layoutSceneNamed(t, "buckets-denied").setup(&a)
+		a := sceneApp(t, "buckets-denied", size[0], size[1])
 		view := ansi.Strip(a.View())
 		if !strings.Contains(view, "Press  o  to open a bucket by name") || strings.Count(view, "╰") < 3 {
 			t.Fatalf("call to action cut off at %dx%d:\n%s", size[0], size[1], view)

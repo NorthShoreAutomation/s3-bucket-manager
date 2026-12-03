@@ -1,16 +1,13 @@
 package tui
 
 import (
-	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
-	awssdk "github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/iam"
-	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
@@ -22,11 +19,10 @@ import (
 // These fixtures render sample data only. They never call live services or a clipboard.
 func screenFixture(width, height int) App {
 	a := NewApp(nil)
-	next, _ := a.Update(tea.WindowSizeMsg{Width: width, Height: height})
-	a = next.(App)
+	step(&a, tea.WindowSizeMsg{Width: width, Height: height})
 	a.buckets.loading = false
 	a.users.loading = false
-	a.buckets.items = []bucketItem{{name: "example-bucket", region: "us-west-2", created: "2026-01-02", statsKnown: true, accessKnown: true}}
+	setBuckets(&a.buckets, []bucketItem{{name: "example-bucket", region: "us-west-2", created: "2026-01-02", statsKnown: true, accessKnown: true}}...)
 	a.buckets.browsePrefix = "資料/" + strings.Repeat("long-folder/", 3)
 	a.buckets.folderDeleteKey = a.buckets.browsePrefix + "old/"
 	a.buckets.folderDeleteCnt = 50
@@ -51,6 +47,7 @@ func screenFixture(width, height int) App {
 	a.users.creds = newCredentials("sample-user", "EXAMPLE_KEY_ID", "sample-secret-not-a-credential")
 	a.users.creds.savePath = "/example/credentials/sample-user-EXAMPLE_KEY_ID-credentials.json"
 	a.users.creds.pathInput.SetValue(a.users.creds.savePath)
+	var files []awsClient.BrowseItem
 	for i := 0; i < 50; i++ {
 		name := fmt.Sprintf("sample-%02d-資料", i)
 		a.users.items = append(a.users.items, userItem{name: name, keyCount: 1, keyCountKnown: true, created: "2026-01-02"})
@@ -58,8 +55,9 @@ func screenFixture(width, height int) App {
 		a.users.availableBuckets = append(a.users.availableBuckets, bucketItem{name: name, region: "us-west-2"})
 		a.buckets.availableUsers = append(a.buckets.availableUsers, userItem{name: name, created: "2026-01-02"})
 		a.buckets.bucketUsers = append(a.buckets.bucketUsers, bucketUserItem{username: name, permission: model.PermRead})
-		a.buckets.browseItems = append(a.buckets.browseItems, awsClient.BrowseItem{Name: name + ".txt", Key: a.buckets.browsePrefix + name + ".txt", Size: 1024})
+		files = append(files, awsClient.BrowseItem{Name: name + ".txt", Key: a.buckets.browsePrefix + name + ".txt", Size: 1024})
 	}
+	setBrowse(&a.buckets, append(a.buckets.browseItems, files...)...)
 	return a
 }
 
@@ -80,15 +78,21 @@ func assertFixtureBounds(t *testing.T, view string, width, height int) {
 }
 
 func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
-	cases := []struct {
+	type modeCase struct {
 		mode   usersMode
 		action string
-	}{
+	}
+	cases := []modeCase{
 		{usersList, "Enter open"}, {usersCreate, "New username:"}, {usersCreateBuckets, "Enter select"},
 		{usersCreatePerm, "1/2/3 choose"}, {usersCreateReview, "Create user"}, {usersConfirmDelete, "Delete user"},
 		{usersShowCreds, "Enter done"}, {usersDetail, "e edit"}, {usersDetailPickBucket, "Enter select"},
 		{usersDetailPickPerm, "1/2/3: choose"}, {usersDetailConfirmRemove, "Enter: Remove access"}, {usersDetailReview, "Enter: Change access"},
 		{usersKeys, "c create key"}, {usersKeyReview, "Enter: Deactivate key"}, {usersKeyDelete, "Enter: Delete key"}, {usersRefreshPolicies, "Enter: Refresh"},
+	}
+	for _, mode := range allUsersModes() {
+		if !slices.ContainsFunc(cases, func(c modeCase) bool { return c.mode == mode }) {
+			t.Errorf("no case for users mode %d", mode)
+		}
 	}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 15}} {
 		for _, c := range cases {
@@ -114,11 +118,12 @@ func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
 }
 
 func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
-	cases := []struct {
+	type modeCase struct {
 		mode   bucketsMode
 		tab    int
 		action string
-	}{
+	}
+	cases := []modeCase{
 		{bucketsList, 0, "Enter open"}, {bucketsCreate, 0, "Enter: Continue"},
 		{bucketsConfirmDeleteNonEmpty, 0, "Enter: Delete bucket"},
 		{bucketDetail, 0, "d download"}, {bucketDetail, 1, "Tab details"}, {bucketDetail, 2, "Tab files"},
@@ -127,6 +132,11 @@ func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
 		{bucketDetailDeleteSelection, 0, "Enter: Delete"}, {bucketDetailPickUser, 0, "Enter select"},
 		{bucketDetailPickPerm, 0, "Press 1, 2, or 3"}, {bucketDetailConfirmRemoveUser, 1, "Enter: Remove access"},
 		{bucketsOpenByName, 0, "Enter open"},
+	}
+	for _, mode := range allBucketModes() {
+		if !slices.ContainsFunc(cases, func(c modeCase) bool { return c.mode == mode }) {
+			t.Errorf("no case for bucket mode %d", mode)
+		}
 	}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 15}} {
 		for _, c := range cases {
@@ -200,14 +210,14 @@ func TestUserAndBucketListsKeepPagedFocusVisible(t *testing.T) {
 					a.buckets.mode = bucketDetail
 				case "buckets":
 					a.screen = screenBuckets
-					a.buckets.items = nil
+					var buckets []bucketItem
 					for i := 0; i < 50; i++ {
-						a.buckets.items = append(a.buckets.items, bucketItem{name: fmt.Sprintf("sample-%02d-資料", i), region: "us-west-2"})
+						buckets = append(buckets, bucketItem{name: fmt.Sprintf("sample-%02d-資料", i), region: "us-west-2"})
 					}
+					setBuckets(&a.buckets, buckets...)
 				}
 				for i := 0; i < 50; i++ {
-					next, _ := a.Update(tea.KeyMsg{Type: tea.KeyPgDown})
-					a = next.(App)
+					step(&a, key("pgdown"))
 				}
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
@@ -231,7 +241,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 			}
 			fp.allItems = append([]localFileItem(nil), fp.items...)
 			for i := 0; i < 50; i++ {
-				fp, _, _ = fp.update(tea.KeyMsg{Type: tea.KeyPgDown})
+				fp, _, _ = fp.update(key("pgdown"))
 			}
 			a.buckets.filePicker = fp
 			view := a.View()
@@ -282,29 +292,14 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 	}
 }
 
-type fixtureIAM struct{ awsClient.IAMAPI }
-
-func (*fixtureIAM) ListUsers(context.Context, *iam.ListUsersInput, ...func(*iam.Options)) (*iam.ListUsersOutput, error) {
-	return &iam.ListUsersOutput{Users: []iamtypes.User{{UserName: awssdk.String("sample-user")}}}, nil
-}
-func (*fixtureIAM) ListUserTags(context.Context, *iam.ListUserTagsInput, ...func(*iam.Options)) (*iam.ListUserTagsOutput, error) {
-	return &iam.ListUserTagsOutput{Tags: []iamtypes.Tag{{Key: awssdk.String("s3m:managed"), Value: awssdk.String("true")}}}, nil
-}
-func (*fixtureIAM) ListAccessKeys(context.Context, *iam.ListAccessKeysInput, ...func(*iam.Options)) (*iam.ListAccessKeysOutput, error) {
-	return &iam.ListAccessKeysOutput{}, nil
-}
-
 func TestUserLoadFinishesAfterSwitchingToBuckets(t *testing.T) {
-	a := NewApp(&awsClient.Client{IAM: &fixtureIAM{}})
-	next, cmd := a.Update(key("U"))
-	a = next.(App)
+	a := NewApp(&awsClient.Client{IAM: &fakeIAM{users: []string{"sample-user"}}})
+	cmd := step(&a, key("U"))
 	if cmd == nil || a.users.listRequest == 0 {
 		t.Fatal("opening users must retain the new request identity")
 	}
-	next, _ = a.Update(key("b"))
-	a = next.(App)
-	next, _ = a.Update(cmd())
-	a = next.(App)
+	step(&a, key("b"))
+	step(&a, cmd())
 	if a.screen != screenBuckets || len(a.users.items) != 1 || a.users.items[0].name != "sample-user" || a.users.loading {
 		t.Fatal("inactive user result was lost or reopened its screen")
 	}

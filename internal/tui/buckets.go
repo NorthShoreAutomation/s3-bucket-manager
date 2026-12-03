@@ -1586,12 +1586,16 @@ func (m bucketsModel) loadBucketUsers() tea.Cmd {
 	}
 }
 
-// transferTickMsg fires every 250ms while a transfer is in flight and
-// drives the progress bar / rate display.
+// progressTickInterval is how often an in-flight transfer or URL upload
+// redraws its progress. A var so tests need not wait for it.
+var progressTickInterval = 250 * time.Millisecond
+
+// transferTickMsg fires every progressTickInterval while a transfer is in
+// flight and drives the progress bar / rate display.
 type transferTickMsg struct{}
 
 func transferTick() tea.Cmd {
-	return tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg {
+	return tea.Tick(progressTickInterval, func(time.Time) tea.Msg {
 		return transferTickMsg{}
 	})
 }

@@ -1,0 +1,30 @@
+s3m dev                                                          demo-uploader · profile dev-profile
+╭─┤ Files ├─ Access ─ Details ─────────────────────────────────────────────────────────── 4 items ─╮
+│                                                                                                  │
+│     s3://demo-media-archive/clients/acme                                                         │
+│                                                                                                  │
+│     NAME                                                                  SIZE  MODIFIED         │
+│     ────────────────────────────────────────────────────────────────────────────────────────     │
+│     archive/                                                                 —  —                │
+│ ▸   2026-11-2_ACM_v1.zip                                               54.1 MB  2026-11-02 13:28 │
+│     ACME quarterly reconciliation export with…aries FINAL (3).xlsx      4.7 KB  2026-10-31 13:28 │
+│     notes.tx╭─┤ Share link ├───────────────────────────────────────────────────────╮-10-30 13:28 │
+│             │ File:                                                                │             │
+│             │ s3://demo-media-archive/clients/acme/2026-11-2_ACM_v1.zip            │             │
+│             │                                                                      │             │
+│             │ Choose how long the link should work:                                │             │
+│             │ > 1 hour                                                             │             │
+│             │   24 hours                                                           │             │
+│             │   7 days                                                             │             │
+│             │   Custom                                                             │             │
+│             ╰─ ↑/↓ choose ─ Enter review ─ Esc cancel ─────────────────────────────╯             │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ d download ─ u upload ─ s share ─ x delete ─ n folder ─ / filter ─ Space select ─ ? commands ───╯

@@ -1,0 +1,30 @@
+s3m dev                                                          demo-uploader · profile dev-profile
+╭─ Files ─ Access ─┤ Details ├─────────────────────────────────────────────────────────────────────╮
+│                                                                                                  │
+│     s3://demo-media-archive                                                                      │
+│                                                                                                  │
+│ BUCKET                                                                                           │
+│   Region    us-west-2                                                                            │
+│   Account   000000000000                                                                         │
+│   Created   2026-06-30                                                                           │
+│                                                                                                  │
+│ STORAGE                                                                                          │
+│   Objects   63                                                                                   │
+│   Size      432.4 MB   as of 2026-12-01                                                          │
+│   Size counts Standard storage; CloudWatch updates daily.                                        │
+│                                                                                                  │
+│ YOUR KEY                                                                                         │
+│   Profile   dev-profile                                                                          │
+│   User      demo-uploader                                                                        │
+│                                                                                                  │
+│ YOUR ACCESS                                                                                      │
+│     List files             unknown                                                               │
+│     Download               unknown                                                               │
+│     Share link             unknown                                                               │
+│     Upload                 unknown                                                               │
+│     New folder             unknown                                                               │
+│     Delete                 unknown                                                               │
+│     Read public settings   unknown                                                               │
+│     Change public access   unknown                                                               │
+│     Manage users           unknown                                                               │
+╰─ Tab files ─ r refresh ─ Esc back ─ ? commands ──────────────────────────────────────────────────╯

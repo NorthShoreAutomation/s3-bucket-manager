@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
@@ -35,14 +34,16 @@ func TestFilesLocationLineIsPaddedAboveTheTable(t *testing.T) {
 	if strings.TrimSpace(body[0]) != "" || strings.TrimSpace(body[2]) != "" {
 		t.Fatalf("path not padded:\n%s", strings.Join(body[:6], "\n"))
 	}
-	if body[1] != pad("    s3://demo-media-archive/clients/acme", len([]rune(body[1]))) {
-		t.Fatalf("path line = %q", body[1])
-	}
-	if !strings.HasPrefix(body[3], "    NAME") {
+	// The path, the header and the rule start in the table's column.
+	indent := len(body[3]) - len(strings.TrimLeft(body[3], " "))
+	if indent == 0 || !strings.HasPrefix(body[3][indent:], "NAME") {
 		t.Fatalf("header row = %q", body[3])
 	}
-	if rule := strings.TrimSpace(body[4]); rule == "" || strings.Trim(rule, "─") != "" || !strings.HasPrefix(body[4], "    ─") {
-		t.Fatalf("no rule under the header: %q", body[4])
+	if strings.TrimSpace(body[1]) != "s3://demo-media-archive/clients/acme" || !strings.HasPrefix(body[1][indent:], "s3://") {
+		t.Fatalf("path line = %q, not in the header's column %d", body[1], indent)
+	}
+	if rule := strings.TrimSpace(body[4]); rule == "" || strings.Trim(rule, "─") != "" || !strings.HasPrefix(body[4][indent:], "─") {
+		t.Fatalf("no rule under the header in column %d: %q", indent, body[4])
 	}
 	// Small heights drop the padding first, then the blank row; never the
 	// path, header or rule.
@@ -97,7 +98,7 @@ func TestLocationLineSanitisesAndStylesSegments(t *testing.T) {
 	if strings.Contains(got, "\x1b[2J") || strings.Contains(got, "\x07") {
 		t.Fatalf("raw control bytes in %q", got)
 	}
-	forceColour(t)
+	withColorProfile(t, termenv.TrueColor)
 	styled := m.locationLine("bucket-a", "clients/acme/", 80)
 	if !strings.Contains(styled, locationLastStyle.Render("acme")) || !strings.Contains(styled, dimStyle.Render("s3://")) {
 		t.Fatalf("styles: %q", styled)
@@ -109,8 +110,7 @@ func TestLocationLineSanitisesAndStylesSegments(t *testing.T) {
 
 func TestEveryTableHeaderHasARule(t *testing.T) {
 	for _, scene := range []string{"files", "buckets-list", "users-list", "user-access", "user-keys"} {
-		a := layoutApp(100, 30)
-		layoutSceneNamed(t, scene).setup(&a)
+		a := sceneApp(t, scene, 100, 30)
 		body := panelBody(a.View())
 		found := false
 		for i, line := range body[:len(body)-1] {
@@ -140,7 +140,7 @@ func TestTheLastRowIsReachableAtSmallHeights(t *testing.T) {
 		for i := range items {
 			items[i] = awsClient.BrowseItem{Name: fmt.Sprintf("file-%02d.txt", i), Key: fmt.Sprintf("clients/acme/file-%02d.txt", i), Size: 1}
 		}
-		a.buckets.browseItems, a.buckets.fullBrowse = items, items
+		setBrowse(&a.buckets, items...)
 		a.buckets.browseCursor = 0
 		for i := 0; i < 29; i++ { // down wraps at the end
 			step(&a, key("j"))
@@ -164,17 +164,10 @@ func TestTheLastRowIsReachableAtSmallHeights(t *testing.T) {
 	}
 }
 
-// markedApp is the files scene with the folder and the zip marked.
-func markedApp(width int) App {
-	a := layoutApp(width, 30)
-	a.buckets.browseSelected = map[string]bool{"clients/acme/archive/": true, "clients/acme/2026-11-2_ACM_v1.zip": true, "clients/acme/notes.txt": true}
-	return a
-}
-
 func TestMarkedRowsKeepTheColumnsAligned(t *testing.T) {
 	for _, width := range []int{60, 100, 160} {
 		for cursor := 0; cursor < 4; cursor++ {
-			a := markedApp(width)
+			a := sceneApp(t, "files-marked", width, 30)
 			a.buckets.browseCursor = cursor
 			view := a.View()
 			for _, line := range strings.Split(view, "\n") {
@@ -221,11 +214,11 @@ func TestMarkedRowsKeepTheColumnsAligned(t *testing.T) {
 }
 
 func TestMarkedRowsHaveTheirOwnTint(t *testing.T) {
-	forceColour(t)
+	withColorProfile(t, termenv.TrueColor)
 	if markedRowStyle.GetBackground() == rowSelectedStyle.GetBackground() {
 		t.Fatal("marked and cursor rows share a background")
 	}
-	a := markedApp(100)
+	a := sceneApp(t, "files-marked", 100, 30)
 	a.buckets.browseCursor = 1 // the zip: marked and under the cursor
 	view := a.View()
 	var cursorRow, markedRow string
@@ -263,7 +256,7 @@ func TestMarkedRowsInAscii(t *testing.T) {
 	old := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.Ascii)
 	defer lipgloss.SetColorProfile(old)
-	a := markedApp(100)
+	a := sceneApp(t, "files-marked", 100, 30)
 	a.buckets.browseCursor = 2
 	view := a.View()
 	if strings.Count(view, "✓") != 3 || strings.Contains(ansi.Strip(view), "●") {
@@ -275,8 +268,8 @@ func TestMarkedRowsInAscii(t *testing.T) {
 }
 
 func TestEscClearsTheSelectionFirst(t *testing.T) {
-	a := markedApp(100)
-	step(&a, tea.KeyMsg{Type: tea.KeyEsc})
+	a := sceneApp(t, "files-marked", 100, 30)
+	step(&a, key("esc"))
 	if len(a.buckets.browseSelected) != 0 || a.buckets.browsePrefix != "clients/acme/" {
 		t.Fatalf("Esc: selection %d, prefix %q", len(a.buckets.browseSelected), a.buckets.browsePrefix)
 	}

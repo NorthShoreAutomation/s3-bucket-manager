@@ -1,0 +1,30 @@
+s3m dev                                               demo-uploader · 1 bucket · profile dev-profile
+╭─┤ Managed users ├────────────────────────────────────────────────────────────────────── 2 users ─╮
+│   USERNAME          KEYS     CREATED                                                             │
+│   ────────────────────────────────────────────────────────────────────────────────────────────   │
+│ ▸ demo-uploader     1        2026-06-30                                                          │
+│   reviewer          2        2026-07-14                                                          │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│             ╭─┤ Delete user ├──────────────────────────────────────────────────────╮             │
+│             │ Delete user demo-uploader and all their access keys?                 │             │
+│             │ Their policies are removed too. This cannot be undone.               │             │
+│             │                                                                      │             │
+│             │ Type demo-uploader to confirm:                                       │             │
+│             │ >                                                                    │             │
+│             ╰─ Enter: Delete user  Esc: Cancel ────────────────────────────────────╯             │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ Enter open ─ c create ─ e permission ─ a assign ─ K keys ─ x delete ─ / filter ─ ? commands ────╯

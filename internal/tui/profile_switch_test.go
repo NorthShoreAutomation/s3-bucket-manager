@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/model"
 )
 
@@ -41,7 +42,7 @@ func profileApp(t *testing.T) (*accessApp, *fakeProfiles, *awsClient.Client) {
 	other := &awsClient.Client{S3: newAccessS3(), IAM: selfReadIAM{}, CloudWatch: deniedCloudWatch{}, Region: "eu-west-1",
 		Account: "444455556666", Profile: "other", CallerARN: "arn:aws:iam::444455556666:user/bob"}
 	fake := &fakeProfiles{clients: map[string]*awsClient.Client{"other": other}, errs: map[string]error{
-		"broken": deniedWithIDs("STS", "GetCallerIdentity", "sts:GetCallerIdentity"),
+		"broken": awstest.Denied("STS", "GetCallerIdentity", "sts:GetCallerIdentity"),
 	}}
 	a.app.newClient = fake.newClient
 	a.app.listProfiles = func() ([]string, error) { return []string{"default", "broken", "other", "work"}, nil }
@@ -51,7 +52,7 @@ func profileApp(t *testing.T) (*accessApp, *fakeProfiles, *awsClient.Client) {
 func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 	a, fake, _ := profileApp(t)
 	noList := newAccessS3()
-	noList.listBucketsErr = deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets")
+	noList.listBucketsErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
 	fake.clients["default"] = &awsClient.Client{S3: noList, Region: "us-east-1", Account: "777788889999", CallerARN: "arn:aws:sts::777788889999:assumed-role/AWSReservedSSO_Dev_abc/carol"}
 	fake.clients["proc"] = &awsClient.Client{S3: newAccessS3(), Region: "us-east-1", Account: "777788889999", CallerARN: "arn:aws:iam::777788889999:user/proc-user"}
 	a.app.listProfiles = func() ([]string, error) { return []string{"default", "broken", "mfa", "other", "proc", "work"}, nil }
@@ -100,7 +101,7 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 
 	// Focusing the credential_process profile checks it.
 	for a.app.profiles.names[a.app.profiles.cursor] != "proc" {
-		a.feed(a.step(tea.KeyMsg{Type: tea.KeyUp}))
+		a.feed(a.step(key("up")))
 	}
 	if !strings.Contains(a.view(), "proc-user · process · ap-southeast-2 · ✓ can list buckets") {
 		t.Fatalf("focused credential_process profile not checked:\n%s", a.view())
@@ -108,9 +109,9 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 	// Moving around and reopening does not sign in again: results are kept
 	// for the session.
 	n := len(fake.calls)
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyDown}))
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyUp}))
-	a.step(tea.KeyMsg{Type: tea.KeyEsc})
+	a.feed(a.step(key("down")))
+	a.feed(a.step(key("up")))
+	a.step(key("esc"))
 	a.feed(a.step(key("p")))
 	if len(fake.calls) != n {
 		t.Fatalf("signed in again: %v", fake.calls[n:])
@@ -127,13 +128,16 @@ func TestProfileChecksRunAtMostFourAtOnce(t *testing.T) {
 	var mu sync.Mutex
 	running, peak := 0, 0
 	release := make(chan struct{})
+	releaseAll := closer(t, release)
 	names := []string{"p1", "p2", "p3", "p4", "p5", "p6", "p7", "work"}
+	started := make(chan struct{}, len(names))
 	a.app.listProfiles = func() ([]string, error) { return names, nil }
 	a.app.newClient = func(context.Context, string, string) (*awsClient.Client, error) {
 		mu.Lock()
 		running++
 		peak = max(peak, running)
 		mu.Unlock()
+		started <- struct{}{}
 		<-release
 		mu.Lock()
 		running--
@@ -151,8 +155,13 @@ func TestProfileChecksRunAtMostFourAtOnce(t *testing.T) {
 		wg.Add(1)
 		go func(c tea.Cmd) { defer wg.Done(); c() }(c)
 	}
-	time.Sleep(50 * time.Millisecond)
-	close(release)
+	awaitN(t, started, 4) // four sign-ins hold their slots
+	select {
+	case <-started:
+		t.Fatal("a fifth sign-in started while four were running")
+	case <-time.After(20 * time.Millisecond):
+	}
+	releaseAll()
 	wg.Wait()
 	if peak != 4 {
 		t.Fatalf("peak concurrent sign-ins = %d, want 4", peak)
@@ -166,7 +175,7 @@ func TestProfileSwitchSwapsTheClientAndResetsTheSession(t *testing.T) {
 		t.Fatal("old session has no policy")
 	}
 	a.app.buckets.cursor = 0
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyEnter})) // open a bucket in the old session
+	a.feed(a.step(key("enter"))) // open a bucket in the old session
 	// A result from the old client that is still on its way.
 	staleOwn := stampCmd(a.app.session, func() tea.Msg {
 		return ownAccessMsg{access: awsClient.OwnAccess{Managed: true, Buckets: []model.BucketAccess{{Bucket: "stale", Permission: model.PermRead}}}}
@@ -177,9 +186,9 @@ func TestProfileSwitchSwapsTheClientAndResetsTheSession(t *testing.T) {
 
 	a.feed(a.step(key("p")))
 	for a.app.profiles.names[a.app.profiles.cursor] != "other" {
-		a.step(tea.KeyMsg{Type: tea.KeyUp})
+		a.step(key("up"))
 	}
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyEnter}))
+	a.feed(a.step(key("enter")))
 	if a.app.client != other || a.app.buckets.client != other || a.app.users.client != other {
 		t.Fatal("client not swapped everywhere")
 	}
@@ -216,10 +225,10 @@ func TestProfileSwitchFailureStaysOnTheCurrentProfile(t *testing.T) {
 	client, access := a.app.client, a.app.access
 	a.feed(a.step(key("p")))
 	for a.app.profiles.names[a.app.profiles.cursor] != "broken" {
-		a.step(tea.KeyMsg{Type: tea.KeyUp})
+		a.step(key("up"))
 	}
 	a.app.profiles.ident["broken"] = profileOutcome{} // not yet resolved as failing
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyEnter}))
+	a.feed(a.step(key("enter")))
 	if a.app.client != client || a.app.access != access || a.app.profiles == nil {
 		t.Fatal("a failed switch changed the session")
 	}
@@ -235,8 +244,8 @@ func TestProfileSwitchFailureStaysOnTheCurrentProfile(t *testing.T) {
 	if a.app.profiles.details == nil || !strings.Contains(a.view(), "GetCallerIdentity") {
 		t.Fatalf("! did not show details:\n%s", a.view())
 	}
-	a.step(tea.KeyMsg{Type: tea.KeyEsc})
-	a.step(tea.KeyMsg{Type: tea.KeyEsc})
+	a.step(key("esc"))
+	a.step(key("esc"))
 	if a.app.profiles != nil || a.app.client != client {
 		t.Fatal("Esc did not close the dialog")
 	}

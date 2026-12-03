@@ -11,11 +11,13 @@ import (
 	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/dcorbell/s3m/internal/awstest"
 )
 
 func TestBucketListChecksListAccessOncePerBucket(t *testing.T) {
 	s := newAccessS3()
-	s.listErr["denied-bucket"] = deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket")
+	s.listErr["denied-bucket"] = awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket")
 	a := newAccessApp(t, s, nil)
 	a.app.buckets.loading = false
 	loaded := bucketsLoadedMsg{request: a.app.buckets.listRequests.Load(), buckets: []bucketItem{
@@ -137,7 +139,7 @@ func TestFolderFocusIsCheckedAfterAPauseOnce(t *testing.T) {
 	if cmd := a.step(key("k")); cmd != nil {
 		a.feed(cmd)
 	}
-	a.feed(a.step(tea.KeyMsg{Type: tea.KeyEnter}))
+	a.feed(a.step(key("enter")))
 	if h, p, d := s.counts(); h != heads+1 || p != puts+1 || d != deletes+1 {
 		t.Fatalf("checks repeated: %d head, %d put, %d delete", h-heads, p-puts, d-deletes)
 	}
@@ -152,7 +154,7 @@ func TestFocusCheckOfADeniedFolderSendsNoProbes(t *testing.T) {
 	s := newAccessS3()
 	a := focusApp(t, s)
 	heads, puts, deletes := s.counts()
-	s.listErr["bucket-a"] = deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket")
+	s.listErr["bucket-a"] = awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket")
 	a.feed(a.app.buckets.checkFolder(a.app.buckets.currentItem(), "sub/", false, ""))
 	if h, p, d := s.counts(); h != heads || p != puts || d != deletes {
 		t.Fatal("probes ran after a denied listing")
@@ -167,7 +169,7 @@ func TestImpossibleChecksSayWhy(t *testing.T) {
 	a := newAccessApp(t, s, nil)
 	a.step(tea.WindowSizeMsg{Width: 160, Height: 40})
 	a.app.buckets.loading = false
-	a.app.buckets.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
+	setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	a.app.buckets.mode = bucketDetail
 	a.app.screen = screenBucketDetail
 	a.feed(a.step(browseLoadedMsg{bucket: "bucket-a", items: nil}))
@@ -180,8 +182,8 @@ func TestImpossibleChecksSayWhy(t *testing.T) {
 	}
 	// Download denied: Delete can't be tested without writing.
 	s2 := newAccessS3()
-	s2.headErr = statusErr("HeadObject", 403, "Forbidden")
-	s2.deleteErr = deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject")
+	s2.headErr = awstest.Err("S3", "HeadObject", 403, "Forbidden", "Forbidden")
+	s2.deleteErr = awstest.Denied("S3", "DeleteObject", "s3:DeleteObject")
 	b := newAccessApp(t, s2, nil)
 	b.openBucket("bucket-a")
 	if v := b.app.access.View("bucket-a", "", capDelete); v.note != noteNeedsWriting {
@@ -189,26 +191,17 @@ func TestImpossibleChecksSayWhy(t *testing.T) {
 	}
 }
 
-func TestNoScreenSaysNotCheckedYet(t *testing.T) {
-	for _, size := range [][2]int{{100, 30}, {160, 45}} {
-		for _, scene := range layoutScenes {
-			a := layoutApp(size[0], size[1])
-			scene.setup(&a)
-			if view := a.View(); strings.Contains(strings.ToLower(view), "not checked yet") {
-				t.Fatalf("%s at %dx%d says \"not checked yet\"", scene.name, size[0], size[1])
-			}
-		}
-	}
-}
-
 func TestCheckerRunsAtMostFourAtOnce(t *testing.T) {
 	c := newChecker()
 	var running, peak atomic.Int32
 	release := make(chan struct{})
+	releaseAll := closer(t, release)
+	started := make(chan struct{}, 10)
 	var wg sync.WaitGroup
 	for i := 0; i < 10; i++ {
 		cmd := c.run(func(context.Context) tea.Msg {
 			n := running.Add(1)
+			started <- struct{}{}
 			for {
 				p := peak.Load()
 				if n <= p || peak.CompareAndSwap(p, n) {
@@ -222,8 +215,13 @@ func TestCheckerRunsAtMostFourAtOnce(t *testing.T) {
 		wg.Add(1)
 		go func() { defer wg.Done(); cmd() }()
 	}
-	time.Sleep(50 * time.Millisecond)
-	close(release)
+	awaitN(t, started, checkConcurrency) // the first four hold their slots
+	select {
+	case <-started:
+		t.Fatal("a fifth check started while four were running")
+	case <-time.After(20 * time.Millisecond):
+	}
+	releaseAll()
 	wg.Wait()
 	if p := peak.Load(); p != checkConcurrency || checkConcurrency != 4 {
 		t.Fatalf("peak concurrency = %d, want 4", p)
@@ -233,10 +231,12 @@ func TestCheckerRunsAtMostFourAtOnce(t *testing.T) {
 func TestProfileSwitchCancelsWaitingChecks(t *testing.T) {
 	c := newChecker()
 	block := make(chan struct{})
+	unblock := closer(t, block)
+	started := make(chan struct{}, checkConcurrency)
 	for i := 0; i < checkConcurrency; i++ {
-		go c.run(func(context.Context) tea.Msg { <-block; return nil })()
+		go c.run(func(context.Context) tea.Msg { started <- struct{}{}; <-block; return nil })()
 	}
-	time.Sleep(20 * time.Millisecond)
+	awaitN(t, started, checkConcurrency) // every slot is taken
 	ran := false
 	waiting := c.run(func(context.Context) tea.Msg { ran = true; return probeResultMsg{} })
 	done := make(chan tea.Msg)
@@ -250,7 +250,7 @@ func TestProfileSwitchCancelsWaitingChecks(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("a waiting check did not stop")
 	}
-	close(block)
+	unblock()
 
 	// An answer from the old session is dropped by the session stamp.
 	s := newAccessS3()

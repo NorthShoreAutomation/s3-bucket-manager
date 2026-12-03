@@ -7,21 +7,17 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
 
-func key(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
-
 func TestBucketFilterUpdatesWhileTypingAndProtectsShortcuts(t *testing.T) {
 	a := NewApp(nil)
 	a.buckets.loading = false
-	a.buckets.items = []bucketItem{{name: "archive"}, {name: "Quarterly"}, {name: "uploads"}}
+	setBuckets(&a.buckets, []bucketItem{{name: "archive"}, {name: "Quarterly"}, {name: "uploads"}}...)
 	for _, s := range []string{"/", "q", "U"} {
-		next, _ := a.Update(key(s))
-		a = next.(App)
+		step(&a, key(s))
 	}
 	if a.screen != screenBuckets || len(a.buckets.items) != 1 || a.buckets.currentBucketName() != "Quarterly" {
 		t.Fatalf("live filter did not retain matching bucket: %#v", a.buckets.items)
@@ -29,8 +25,7 @@ func TestBucketFilterUpdatesWhileTypingAndProtectsShortcuts(t *testing.T) {
 	if !strings.Contains(a.View(), "1 of 3") {
 		t.Fatal("missing filtered count")
 	}
-	next, _ := a.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	a = next.(App)
+	step(&a, key("esc"))
 	if len(a.buckets.items) != 3 {
 		t.Fatal("escape did not restore buckets")
 	}
@@ -40,10 +35,12 @@ func TestFileFilterSearchesWholeListingAndActionsUseFullKeys(t *testing.T) {
 	m := newBucketsModel(nil)
 	m.loading = false
 	m.mode = bucketDetail
-	m.items = []bucketItem{{name: "bucket"}}
+	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
+	var files []awsClient.BrowseItem
 	for i := 0; i < 1500; i++ {
-		m.browseItems = append(m.browseItems, awsClient.BrowseItem{Name: fmt.Sprintf("file-%04d", i), Key: fmt.Sprintf("dir/file-%04d", i)})
+		files = append(files, awsClient.BrowseItem{Name: fmt.Sprintf("file-%04d", i), Key: fmt.Sprintf("dir/file-%04d", i)})
 	}
+	setBrowse(&m, files...)
 	m, _ = m.update(key("/"))
 	for _, r := range "1499" {
 		m, _ = m.update(key(string(r)))
@@ -51,13 +48,13 @@ func TestFileFilterSearchesWholeListingAndActionsUseFullKeys(t *testing.T) {
 	if len(m.browseItems) != 1 || m.browseItems[0].Key != "dir/file-1499" {
 		t.Fatal("filter did not search full listing")
 	}
-	m, _ = m.update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.update(key("enter"))
 	m, _ = m.updateBrowse(key("a"))
 	if len(m.browseSelected) != 1 || !m.browseSelected["dir/file-1499"] {
 		t.Fatal("selection did not use displayed full key")
 	}
 	m, _ = m.update(key("/"))
-	m, _ = m.update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.update(key("esc"))
 	if len(m.browseItems) != 1500 || len(m.browseSelected) != 0 {
 		t.Fatal("clear did not restore list and reset selection")
 	}
@@ -65,7 +62,7 @@ func TestFileFilterSearchesWholeListingAndActionsUseFullKeys(t *testing.T) {
 
 func TestObsoleteBrowseAndPrefixResultsCannotReplaceCurrentResource(t *testing.T) {
 	m := newBucketsModel(nil)
-	m.items = []bucketItem{{name: "new"}}
+	setBuckets(&m, []bucketItem{{name: "new"}}...)
 	m.mode = bucketDetail
 	m.browsePrefix = "current/"
 	m.loading = true
@@ -82,8 +79,7 @@ func TestObsoleteBrowseAndPrefixResultsCannotReplaceCurrentResource(t *testing.T
 func TestInactiveBucketOwnerReceivesResult(t *testing.T) {
 	a := NewApp(nil)
 	a.screen = screenUsers
-	next, _ := a.Update(bucketsLoadedMsg{buckets: []bucketItem{{name: "loaded"}}})
-	a = next.(App)
+	step(&a, bucketsLoadedMsg{buckets: []bucketItem{{name: "loaded"}}})
 	if len(a.buckets.items) != 1 || a.screen != screenUsers {
 		t.Fatal("inactive bucket result was lost or stole screen")
 	}
@@ -109,10 +105,12 @@ func TestBucketFilesAndDialogsFitSupportedTerminalSizes(t *testing.T) {
 		m.height = size[1]
 		m.loading = false
 		m.mode = bucketDetail
-		m.items = []bucketItem{{name: strings.Repeat("long", 15)}}
+		setBuckets(&m, []bucketItem{{name: strings.Repeat("long", 15)}}...)
+		var files []awsClient.BrowseItem
 		for i := 0; i < 100; i++ {
-			m.browseItems = append(m.browseItems, awsClient.BrowseItem{Name: strings.Repeat("資料", 30), Key: fmt.Sprint(i)})
+			files = append(files, awsClient.BrowseItem{Name: strings.Repeat("資料", 30), Key: fmt.Sprint(i)})
 		}
+		setBrowse(&m, files...)
 		for _, mode := range []bucketsMode{bucketDetail, bucketDetailAddFolder, bucketDetailConfirm, bucketDetailDeleteSelection} {
 			m.mode = mode
 			m.confirmAction = strings.Repeat("long path ", 30)
@@ -175,7 +173,7 @@ func TestFileBrowserShowsLocationListingAndPinnedHints(t *testing.T) {
 func TestEmptyPageDownAndCreateFailureKeepUsefulState(t *testing.T) {
 	m := newBucketsModel(nil)
 	m.loading = false
-	m, _ = m.updateList(tea.KeyMsg{Type: tea.KeyPgDown})
+	m, _ = m.updateList(key("pgdown"))
 	if m.cursor < 0 {
 		t.Fatal("empty cursor went negative")
 	}
@@ -190,7 +188,7 @@ func TestEmptyPageDownAndCreateFailureKeepUsefulState(t *testing.T) {
 func TestBucketUserPickerFiltersAndDoesNotTreatLettersAsCommands(t *testing.T) {
 	m := newBucketsModel(nil)
 	m.loading = false
-	m.items = []bucketItem{{name: "bucket"}}
+	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.mode = bucketDetailPickUser
 	m.availableUsers = []userItem{{name: "alice"}, {name: "quarterly"}, {name: "bob"}}
 	m, _ = m.update(key("/"))
@@ -202,15 +200,15 @@ func TestBucketUserPickerFiltersAndDoesNotTreatLettersAsCommands(t *testing.T) {
 
 func TestAccessChangesAlwaysRequireReview(t *testing.T) {
 	m := newBucketsModel(nil)
-	m.items = []bucketItem{{name: "bucket", isPublic: true, accessKnown: true, policyKnown: true, managedPublic: true}}
+	setBuckets(&m, []bucketItem{{name: "bucket", isPublic: true, accessKnown: true, policyKnown: true, managedPublic: true}}...)
 	m.mode = bucketDetail
 	m.detailTab = 1
 	m.loading = false
-	m, cmd := m.update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd := m.update(key("enter"))
 	if m.mode != bucketDetailConfirm || cmd == nil || m.loading {
 		t.Fatal("access change bypassed review")
 	}
-	m, _ = m.update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.update(key("esc"))
 	if m.mode != bucketDetail || m.mutationPending {
 		t.Fatal("cancel made a mutation")
 	}
@@ -218,7 +216,7 @@ func TestAccessChangesAlwaysRequireReview(t *testing.T) {
 
 func TestOldBrowseFailureDoesNotClearNewerRequest(t *testing.T) {
 	m := newBucketsModel(nil)
-	m.items = []bucketItem{{name: "bucket"}}
+	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.browsePrefix = "folder/"
 	m.loading = true
 	m.browseRequests.Store(2)
@@ -230,12 +228,12 @@ func TestOldBrowseFailureDoesNotClearNewerRequest(t *testing.T) {
 
 func TestNewFolderChecksFilteredOutEntries(t *testing.T) {
 	m := newBucketsModel(nil)
-	m.items = []bucketItem{{name: "bucket"}}
+	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.mode = bucketDetailAddFolder
 	m.loading = false
 	m.fullBrowse = []awsClient.BrowseItem{{Name: "existing/", Key: "existing/", IsFolder: true}}
 	m.prefixInput.SetValue("existing")
-	m, cmd := m.updateBrowseAddFolder(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd := m.updateBrowseAddFolder(key("enter"))
 	if cmd != nil || m.loading {
 		t.Fatal("folder hidden by filter bypassed duplicate check")
 	}
@@ -243,7 +241,7 @@ func TestNewFolderChecksFilteredOutEntries(t *testing.T) {
 
 func TestFolderFailurePreservesInputAndMatchingError(t *testing.T) {
 	m := newBucketsModel(nil)
-	m.items = []bucketItem{{name: "bucket"}}
+	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.mode = bucketDetail
 	m.prefixInput.SetValue("draft")
 	m.mutationPending = true
@@ -259,7 +257,7 @@ func TestFolderFailurePreservesInputAndMatchingError(t *testing.T) {
 
 func TestLeavingBucketInvalidatesDelayedBrowseResults(t *testing.T) {
 	m := newBucketsModel(nil)
-	m.items = []bucketItem{{name: "bucket"}}
+	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.mode = bucketDetail
 	m.browseRequests.Store(4)
 	m, _ = m.leaveBucket()
@@ -276,13 +274,13 @@ func TestInspectShowsFullObjectPathAndReturnsToSelection(t *testing.T) {
 	m.mode = bucketDetail
 	m.width = 80
 	m.height = 24
-	m.items = []bucketItem{{name: "bucket"}}
-	m.browseItems = []awsClient.BrowseItem{{Name: "report.txt", Key: "archive/report.txt"}}
+	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
+	setBrowse(&m, []awsClient.BrowseItem{{Name: "report.txt", Key: "archive/report.txt"}}...)
 	m, _ = m.update(key("i"))
 	if !strings.Contains(m.view(), "Full object path") || !strings.Contains(m.view(), "s3://bucket/archive/report.txt") {
 		t.Fatal("full object path is unavailable")
 	}
-	m, _ = m.update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.update(key("esc"))
 	if m.mode != bucketDetail || m.browseCursor != 0 || strings.Contains(m.view(), "Full object path") {
 		t.Fatal("inspection did not return to focused file")
 	}
@@ -290,7 +288,7 @@ func TestInspectShowsFullObjectPathAndReturnsToSelection(t *testing.T) {
 
 func TestMetadataArrivalPreservesConfirmedPolicy(t *testing.T) {
 	m := newBucketsModel(nil)
-	m.items = []bucketItem{{name: "bucket", policyKnown: true, managedPublic: true}}
+	setBuckets(&m, []bucketItem{{name: "bucket", policyKnown: true, managedPublic: true}}...)
 	m, _ = m.update(directBucketMetadataLoadedMsg{bucket: bucketItem{name: "bucket", region: "us-west-2", accessKnown: true}})
 	if !m.items[0].policyKnown || !m.items[0].managedPublic {
 		t.Fatal("metadata replaced confirmed policy")

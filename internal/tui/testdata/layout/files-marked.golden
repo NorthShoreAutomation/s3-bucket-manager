@@ -1,0 +1,30 @@
+s3m dev                                                          demo-uploader · profile dev-profile
+╭─┤ Files ├─ Access ─ Details ────────────────────────────────────────────── 3 selected · 4 items ─╮
+│                                                                                                  │
+│     s3://demo-media-archive/clients/acme                                                         │
+│                                                                                                  │
+│     NAME                                                                  SIZE  MODIFIED         │
+│     ────────────────────────────────────────────────────────────────────────────────────────     │
+│   ✓ archive/                                                                 —  —                │
+│ ▸ ✓ 2026-11-2_ACM_v1.zip                                               54.1 MB  2026-11-02 13:28 │
+│     ACME quarterly reconciliation export with…aries FINAL (3).xlsx      4.7 KB  2026-10-31 13:28 │
+│   ✓ notes.txt                                                            912 B  2026-10-30 13:28 │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ 3 selected ─ x delete selected ─ Esc clear ─────────────────────────────────────────────────────╯

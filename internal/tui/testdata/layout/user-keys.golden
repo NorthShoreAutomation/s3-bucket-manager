@@ -1,0 +1,30 @@
+s3m dev                                               demo-uploader · 1 bucket · profile dev-profile
+╭─┤ Access keys · demo-uploader ├───────────────────────────────────────────────────────── 2 keys ─╮
+│   KEY ID                    STATUS      CREATED                                                  │
+│   ────────────────────────────────────────────────────────────────────────────────────────────   │
+│ ▸ EXAMPLEKEYID0001          ● Active    2026-06-30                                               │
+│   EXAMPLEKEYID0002          ○ Inactive  2026-01-02                                               │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ c create key ─ t toggle active ─ x delete ─ r refresh ─ Esc back ─ ? commands ──────────────────╯

@@ -4,11 +4,13 @@ import (
 	"testing"
 
 	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
+
+	"github.com/dcorbell/s3m/internal/awstest"
 )
 
 func TestDisabledProbesAreNotSent(t *testing.T) {
 	s := newAccessS3()
-	s.policyErr = statusErr("GetBucketPolicy", 404, "NoSuchBucketPolicy")
+	s.policyErr = awstest.Err("S3", "GetBucketPolicy", 404, "NoSuchBucketPolicy", "NoSuchBucketPolicy")
 	a := newAccessApp(t, s, nil)
 	a.app.client.DisableProbes()
 	a.openBucket("bucket-a")
@@ -24,7 +26,7 @@ func TestDisabledProbesAreNotSent(t *testing.T) {
 
 func TestProbeAnomalyStopsProbesForTheSession(t *testing.T) {
 	s := newAccessS3()
-	s.policyErr = statusErr("GetBucketPolicy", 404, "NoSuchBucketPolicy")
+	s.policyErr = awstest.Err("S3", "GetBucketPolicy", 404, "NoSuchBucketPolicy", "NoSuchBucketPolicy")
 	s.putErr = nil // the server ignores If-Match and stores the probe object
 	a := newAccessApp(t, s, nil)
 	a.openBucket("bucket-a")

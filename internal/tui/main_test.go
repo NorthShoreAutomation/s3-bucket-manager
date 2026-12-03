@@ -3,11 +3,22 @@ package tui
 import (
 	"os"
 	"testing"
+	"time"
+
+	"github.com/dcorbell/s3m/internal/buildinfo"
 )
 
 // TestMain keeps every test away from the real config dir: the recent-bucket
-// store writes under $XDG_CONFIG_HOME.
+// store writes under $XDG_CONFIG_HOME. It also pins the local time zone and
+// the version so the rendered frames, and so the golden files, match on
+// every machine and build.
 func TestMain(m *testing.M) {
+	time.Local = time.UTC
+	// The top bar shows the version; a build with -ldflags must not move
+	// the golden files.
+	buildinfo.Version = "dev"
+	// Progress ticks fire at once, so transfer tests do not wait 250ms.
+	progressTickInterval = 0
 	dir, err := os.MkdirTemp("", "s3m-tui-config-")
 	if err != nil {
 		panic(err)

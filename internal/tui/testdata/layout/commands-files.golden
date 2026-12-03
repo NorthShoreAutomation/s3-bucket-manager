@@ -1,0 +1,30 @@
+s3m dev                                                          demo-uploader · profile dev-profile
+╭─┤ Files ├─ Access ─ Details ─────────────────────────────────────────────────────────── 4 items ─╮
+│                                                                                                  │
+│     s3://demo-media-archive/clients/acme                                                         │
+│         ╭─┤ Commands — Files ├──────────────────────────────────────────── 1–20 of 30 ─╮         │
+│     NAME│ FILES                                                                        │         │
+│     ────│ ▸ Enter          Open folder or file panel                                   │────     │
+│     arch│                                                                              │         │
+│ ▸   2026│ TRANSFER                                                                     │02 13:28 │
+│     ACME│   d              Download                        unknown                     │31 13:28 │
+│     note│   u              Upload (this computer or URL)   unknown                     │30 13:28 │
+│         │   s              Share link                      unknown                     │         │
+│         │                                                                              │         │
+│         │ ORGANISE                                                                     │         │
+│         │   n              New folder                      unknown                     │         │
+│         │   x              Delete focused or selected      unknown                     │         │
+│         │   Space          Select                                                      │         │
+│         │   a              Select all shown or clear                                   │         │
+│         │                                                                              │         │
+│         │ INFO                                                                         │         │
+│         │   i              Show full path                                              │         │
+│         │                                                                              │         │
+│         │ NAVIGATION                                                                   │         │
+│         │   ↑ | k          Up (wraps)                                                  │         │
+│         │   ↓ | j          Down (wraps)                                                │         │
+│         │ ● allowed  ● not permitted  ◉ public  ○ inactive                             │         │
+│         ╰─ Enter run ─ Esc close ──────────────────────────────────────────────────────╯         │
+│                                                                                                  │
+│                                                                                                  │
+╰─ d download ─ u upload ─ s share ─ x delete ─ n folder ─ / filter ─ Space select ─ ? commands ───╯

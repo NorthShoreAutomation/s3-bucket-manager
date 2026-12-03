@@ -1,0 +1,30 @@
+s3m dev                                               demo-uploader · 1 bucket · profile dev-profile
+╭─┤ Managed users ├────────────────────────────────────────────────────────────────────── 2 users ─╮
+│   USERNAME          KEYS     CREATED                                                             │
+│   ────────────────────────────────────────────────────────────────────────────────────────────   │
+│ ▸ demo-uploader     1        2026-06-30                                                          │
+│   reviewer          2        2026-07-14                                                          │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│             ╭─┤ New user · 3/4 ├───────────────────────────────────────────────────╮             │
+│             │ User: editor-jo                                                      │             │
+│             │ Bucket: app-logs                                                     │             │
+│             │                                                                      │             │
+│             │ Choose the access:                                                   │             │
+│             │   [1] Read: list and download files                                  │             │
+│             │   [2] Read and upload: also create or replace files                  │             │
+│             │   [3] Read, upload, and delete: also remove files                    │             │
+│             ╰─ 1/2/3 choose ─ Esc back ────────────────────────────────────────────╯             │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ Enter open ─ c create ─ e permission ─ a assign ─ K keys ─ x delete ─ / filter ─ ? commands ────╯

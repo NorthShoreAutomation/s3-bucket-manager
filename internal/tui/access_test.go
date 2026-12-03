@@ -7,9 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aws/smithy-go"
-
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/model"
 )
 
@@ -112,14 +111,14 @@ func TestObservedDenialOverridesPolicyAllowed(t *testing.T) {
 	s := fixedAccess()
 	s.RecordPolicy([]model.BucketAccess{{Bucket: "b", Permission: model.PermReadWriteDelete}})
 	assertState(t, s, "b", "", capDelete, stateAllowed, sourcePolicy)
-	s.ObserveError("b", "docs/", deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
+	s.ObserveError("b", "docs/", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	assertState(t, s, "b", "docs/", capDelete, stateDenied, sourceObserved)
 	assertState(t, s, "b", "", capDelete, stateAllowed, sourcePolicy)
 	// At bucket level too, and in either arrival order.
-	s.ObserveError("b", "", deniedWithIDs("S3", "PutObject", "s3:PutObject"))
+	s.ObserveError("b", "", awstest.Denied("S3", "PutObject", "s3:PutObject"))
 	assertState(t, s, "b", "", capUpload, stateDenied, sourceObserved)
 	late := fixedAccess()
-	late.ObserveError("b", "", deniedWithIDs("S3", "PutObject", "s3:PutObject"))
+	late.ObserveError("b", "", awstest.Denied("S3", "PutObject", "s3:PutObject"))
 	late.RecordPolicy([]model.BucketAccess{{Bucket: "b", Permission: model.PermReadWrite}})
 	assertState(t, late, "b", "", capUpload, stateDenied, sourceObserved)
 	// The s3m policy makes no claim about what it does not grant; an
@@ -165,25 +164,25 @@ func TestPolicyLevelsMapToCapabilities(t *testing.T) {
 
 func TestDeductions(t *testing.T) {
 	s := fixedAccess()
-	s.ObserveError("b", "", fmt.Errorf("%w: %w", awsClient.ErrPolicyUnreadable, deniedWithIDs("S3", "GetBucketPolicy", "s3:GetBucketPolicy")))
+	s.ObserveError("b", "", fmt.Errorf("%w: %w", awsClient.ErrPolicyUnreadable, awstest.Denied("S3", "GetBucketPolicy", "s3:GetBucketPolicy")))
 	assertState(t, s, "b", "", capChangePublic, stateDenied, sourceDeduced)
 	assertState(t, s, "b", "", capReadPublic, stateDenied, sourceObserved)
 	if got := s.Lookup("b", "", capChangePublic).describe(); got != "bucket policy not readable" {
 		t.Fatalf("describe = %q", got)
 	}
 
-	s.ObserveError("", "", deniedWithIDs("IAM", "ListUsers", "iam:ListUsers"))
+	s.ObserveError("", "", awstest.Denied("IAM", "ListUsers", "iam:ListUsers"))
 	assertState(t, s, "", "", capManageUsers, stateDenied, sourceDeduced)
 	if got := s.Lookup("", "", capManageUsers).describe(); got != "iam:ListUsers" {
 		t.Fatalf("describe = %q", got)
 	}
-	s.ObserveError("", "", deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets"))
+	s.ObserveError("", "", awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets"))
 	assertState(t, s, "", "", capListBuckets, stateDenied, sourceDeduced)
 
 	// Only denials are recorded; other failures make no claim.
 	other := fixedAccess()
 	other.ObserveError("b", "", errors.New("network down"))
-	other.ObserveError("b", "", &smithy.OperationError{ServiceID: "S3", OperationName: "PutObject", Err: &smithy.GenericAPIError{Code: "ExpiredToken"}})
+	other.ObserveError("b", "", awstest.APIErr("S3", "PutObject", "ExpiredToken", ""))
 	if len(other.entries) != 0 {
 		t.Fatalf("non-denials recorded: %v", other.entries)
 	}
@@ -195,7 +194,7 @@ func TestDescribeShowsSourceAndTime(t *testing.T) {
 	if got := s.Lookup("b", "", capDelete).describe(); got != "probe, 14:02" {
 		t.Fatalf("describe = %q", got)
 	}
-	s.ObserveError("b", "", deniedWithIDs("S3", "PutObject", "s3:PutObject"))
+	s.ObserveError("b", "", awstest.Denied("S3", "PutObject", "s3:PutObject"))
 	if got := s.Lookup("b", "", capUpload).describe(); got != "s3:PutObject, 14:02" {
 		t.Fatalf("describe = %q", got)
 	}
@@ -230,7 +229,7 @@ func TestSummary(t *testing.T) {
 	s.Record("managed", "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
 	check("managed", "", "Read + Write", toneGood)
 	// A granted capability that fails is named.
-	s.ObserveError("managed", "", deniedWithIDs("S3", "PutObject", "s3:PutObject"))
+	s.ObserveError("managed", "", awstest.Denied("S3", "PutObject", "s3:PutObject"))
 	check("managed", "", "Read + Write (no upload)", toneWarn)
 
 	// Without a policy, the checks decide.

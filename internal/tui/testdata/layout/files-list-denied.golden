@@ -1,0 +1,30 @@
+s3m dev                                                          demo-uploader · profile dev-profile
+╭─┤ Files ├─ Access ─ Details ─────────────────────────────────────────────────────────── 0 items ─╮
+│                                                                                                  │
+│     s3://demo-media-archive/clients/acme                                                         │
+│                                                                                                  │
+│ ╭─┤ Not permitted ├────────────────────────────────────────────────────────────────────────────╮ │
+│ │ List files not permitted: these credentials lack s3:ListBucket.                              │ │
+│ ╰─ ! details ──────────────────────────────────────────────────────────────────────────────────╯ │
+│                                                                                                  │
+│   Press r to retry.                                                                              │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ u upload ─ n folder ─ / filter ─ ? commands ────────────────────────────────────────────────────╯

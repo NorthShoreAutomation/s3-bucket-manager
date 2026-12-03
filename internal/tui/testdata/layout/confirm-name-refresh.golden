@@ -1,0 +1,30 @@
+s3m dev                                               demo-uploader · 1 bucket · profile dev-profile
+╭─┤ Managed users ├────────────────────────────────────────────────────────────────────── 2 users ─╮
+│   USERNAME          KEYS     CREATED                                                             │
+│   ────────────────────────────────────────────────────────────────────────────────────────────   │
+│ ▸ demo-uploader     1        2026-06-30                                                          │
+│   reviewer          2        2026-07-14                                                          │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│             ╭─┤ Refresh s3m policies ├─────────────────────────────────────────────╮             │
+│             │ Re-apply current access for 2 managed users                          │             │
+│             │ (adds self-read). Each user's access stays the same.                 │             │
+│             │                                                                      │             │
+│             │ Type REFRESH to confirm:                                             │             │
+│             │ >                                                                    │             │
+│             ╰─ Enter: Refresh  Esc: Cancel ────────────────────────────────────────╯             │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ Enter open ─ c create ─ e permission ─ a assign ─ K keys ─ x delete ─ / filter ─ ? commands ────╯

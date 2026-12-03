@@ -6,8 +6,6 @@ import (
 	"testing"
 
 	"github.com/dcorbell/s3m/internal/httpcopy"
-
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 // TestURLUploadInputViewRendersCleanly ensures the input-phase view renders
@@ -31,7 +29,7 @@ func TestURLUploadInputViewRendersCleanly(t *testing.T) {
 func TestURLUploadEscInInputPhaseEmitsCancelled(t *testing.T) {
 	m := newURLUpload(nil, "my-bucket", "us-east-1", "")
 
-	_, cmd := m.updateInput(tea.KeyMsg{Type: tea.KeyEsc})
+	_, cmd := m.updateInput(key("esc"))
 	if cmd == nil {
 		t.Fatal("expected a command from Esc keystroke")
 	}
@@ -50,7 +48,7 @@ func TestURLUploadEscInInputPhaseEmitsCancelled(t *testing.T) {
 func TestURLUploadEnterWithEmptyURLIsNoop(t *testing.T) {
 	m := newURLUpload(nil, "my-bucket", "us-east-1", "")
 
-	updated, _ := m.updateInput(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ := m.updateInput(key("enter"))
 	if updated.phase != urlUploadPhaseInput {
 		t.Fatalf("expected phase to remain input, got %d", updated.phase)
 	}
@@ -63,12 +61,12 @@ func TestURLUploadTabSwitchesActiveInput(t *testing.T) {
 		t.Fatal("expected URL input (0) to be active initially")
 	}
 
-	updated, _ := m.updateInput(tea.KeyMsg{Type: tea.KeyTab})
+	updated, _ := m.updateInput(key("tab"))
 	if updated.activeInput != 1 {
 		t.Fatalf("expected key input (1) active after tab, got %d", updated.activeInput)
 	}
 
-	updated2, _ := updated.updateInput(tea.KeyMsg{Type: tea.KeyTab})
+	updated2, _ := updated.updateInput(key("tab"))
 	if updated2.activeInput != 0 {
 		t.Fatalf("expected URL input (0) active after second tab, got %d", updated2.activeInput)
 	}
@@ -102,7 +100,7 @@ func TestAppCtrlCCancelsURLUploadInsteadOfQuitting(t *testing.T) {
 		cancel: func() { cancelled = true },
 	}
 
-	model, cmd := app.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	model, cmd := app.Update(key("ctrl+c"))
 	updated, ok := model.(App)
 	if !ok {
 		t.Fatalf("expected App model, got %T", model)
@@ -121,7 +119,7 @@ func TestAppCtrlCCancelsURLUploadInsteadOfQuitting(t *testing.T) {
 func TestURLUploadRequiresResolvedReviewBeforeMutation(t *testing.T) {
 	m := newURLUpload(nil, "bucket", "region", "folder/")
 	m.urlInput.SetValue("https://example.com/file")
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(key("enter"))
 	if m.phase != urlUploadPhaseResolve {
 		t.Fatal("upload started before destination review")
 	}
@@ -130,17 +128,17 @@ func TestURLUploadRequiresResolvedReviewBeforeMutation(t *testing.T) {
 	if m.phase != urlUploadPhaseReview {
 		t.Fatal("missing destination review")
 	}
-	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, cmd := m.Update(key("enter"))
 	if cmd != nil || m.phase != urlUploadPhaseReview {
 		t.Fatal("Enter silently replaced existing object")
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(key("o"))
+	m, _ = m.Update(key("enter"))
 	if m.phase != urlUploadPhaseReview {
 		t.Fatal("o replaced an existing object")
 	}
 	m.overwrite.input.SetValue("yes")
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(key("enter"))
 	if m.phase != urlUploadPhaseProgress {
 		t.Fatal("explicit overwrite did not start upload")
 	}
@@ -148,7 +146,7 @@ func TestURLUploadRequiresResolvedReviewBeforeMutation(t *testing.T) {
 func TestURLUploadResolveFailureKeepsInputs(t *testing.T) {
 	m := newURLUpload(nil, "bucket", "region", "")
 	m.urlInput.SetValue("https://example.com/file")
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(key("enter"))
 	m, _ = m.Update(urlUploadResolveFailedMsg{ID: m.id, err: errors.New("access denied")})
 	if m.phase != urlUploadPhaseInput || m.urlInput.Value() == "" || m.inputError == "" {
 		t.Fatal("failed check lost source or error")
@@ -159,7 +157,7 @@ func TestURLUploadEscapeCancelsProgress(t *testing.T) {
 	m.phase = urlUploadPhaseProgress
 	cancelled := false
 	m.cancel = func() { cancelled = true }
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(key("esc"))
 	if !cancelled || !m.cancelling {
 		t.Fatal("Escape did not cancel while preserving progress")
 	}

@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 
 	"github.com/dcorbell/s3m/internal/model"
 )
@@ -62,7 +62,7 @@ func TestTopBarProfileSuffixOnlyWhenItDiffers(t *testing.T) {
 
 func TestTopBarColoursWithoutChangingTheWords(t *testing.T) {
 	plain := ansi.Strip(topBarLine(true, "alice", accessSummary{label: "Read", tone: toneReadOnly}, "work", 80))
-	forceColour(t)
+	withColorProfile(t, termenv.TrueColor)
 	styled := topBarLine(true, "alice", accessSummary{label: "Read", tone: toneReadOnly}, "work", 80)
 	if ansi.Strip(styled) != plain {
 		t.Fatalf("colour changed the text: %q vs %q", ansi.Strip(styled), plain)
@@ -123,15 +123,15 @@ func TestQuestionMarkOpensCommandsAndEnterRunsTheAction(t *testing.T) {
 		}
 	}
 	for a.commands.items[a.commands.cursor].key != "u" {
-		step(&a, tea.KeyMsg{Type: tea.KeyDown})
+		step(&a, key("down"))
 	}
-	step(&a, tea.KeyMsg{Type: tea.KeyEnter})
+	step(&a, key("enter"))
 	if a.commands != nil || !a.buckets.uploadChooser {
 		t.Fatal("Enter did not run the highlighted upload action")
 	}
-	step(&a, tea.KeyMsg{Type: tea.KeyEsc})
+	step(&a, key("esc"))
 	step(&a, key("?"))
-	step(&a, tea.KeyMsg{Type: tea.KeyEsc})
+	step(&a, key("esc"))
 	if a.commands != nil {
 		t.Fatal("Esc did not close the commands panel")
 	}
@@ -139,7 +139,7 @@ func TestQuestionMarkOpensCommandsAndEnterRunsTheAction(t *testing.T) {
 
 func TestEnterOnAFileOpensTheFilePanel(t *testing.T) {
 	a := layoutApp(100, 30)
-	step(&a, tea.KeyMsg{Type: tea.KeyEnter})
+	step(&a, key("enter"))
 	if a.buckets.filePanel == nil || a.buckets.filePanel.Name != "2026-11-2_ACM_v1.zip" {
 		t.Fatal("Enter on a file did not open its panel")
 	}
@@ -159,7 +159,7 @@ func TestEnterOnAFileOpensTheFilePanel(t *testing.T) {
 	if a.buckets.filePanel != nil {
 		t.Fatal("q closes the file panel without quitting")
 	}
-	step(&a, tea.KeyMsg{Type: tea.KeyEnter})
+	step(&a, key("enter"))
 	step(&a, key("x"))
 	if a.buckets.filePanel != nil || a.buckets.mode != bucketDetailConfirm {
 		t.Fatalf("x in the file panel did not reach the delete confirmation: mode=%v", a.buckets.mode)
@@ -177,18 +177,18 @@ func TestFilesKeymap(t *testing.T) {
 	if a.profiles == nil {
 		t.Fatal("p is Switch profile now")
 	}
-	step(&a, tea.KeyMsg{Type: tea.KeyEsc})
+	step(&a, key("esc"))
 	step(&a, key("d"))
 	if a.buckets.transferReview == nil || a.buckets.transferReview.upload {
 		t.Fatal("d did not start a download")
 	}
 	a = layoutApp(100, 30)
 	step(&a, key("u"))
-	step(&a, tea.KeyMsg{Type: tea.KeyTab})
+	step(&a, key("tab"))
 	if !a.buckets.uploadChooser || a.buckets.uploadChoice != 1 {
 		t.Fatal("u did not open the upload chooser or Tab did not switch")
 	}
-	step(&a, tea.KeyMsg{Type: tea.KeyEnter})
+	step(&a, key("enter"))
 	if a.buckets.uploadChooser || a.buckets.urlUpload == nil {
 		t.Fatal("choosing From a URL did not open the URL upload")
 	}
@@ -208,17 +208,14 @@ func TestOpenBucketByName(t *testing.T) {
 	a := layoutApp(100, 30)
 	a.screen = screenBuckets
 	a.buckets.mode = bucketsList
-	a.buckets.items, a.buckets.fullBuckets = nil, nil
+	setBuckets(&a.buckets)
 	a.buckets.clearError(bucketErrorKinds...)
 	step(&a, key("o"))
 	if a.buckets.mode != bucketsOpenByName {
 		t.Fatal("o did not open the dialog")
 	}
-	for _, r := range "s3://typed-bucket/some/path" {
-		step(&a, key(string(r)))
-	}
-	next, cmd := a.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	a = next.(App)
+	typeText(&a, "s3://typed-bucket/some/path")
+	cmd := step(&a, key("enter"))
 	if cmd == nil || !a.buckets.openResolving {
 		t.Fatal("Enter did not start resolving the bucket")
 	}
@@ -235,7 +232,7 @@ func TestOpenBucketByName(t *testing.T) {
 
 func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 	a := layoutApp(100, 30)
-	step(&a, tea.KeyMsg{Type: tea.KeyTab})
+	step(&a, key("tab"))
 	last := lastLine(a.View())
 	for _, hidden := range []string{"Enter edit", "a add user", "x remove"} {
 		if strings.Contains(last, hidden) {
@@ -253,11 +250,11 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 	}
 	// The cursor moves through the bucket, the folders, then the users.
 	a.buckets.prefixes = []prefixItem{{prefix: "clients/"}}
-	step(&a, tea.KeyMsg{Type: tea.KeyDown})
+	step(&a, key("down"))
 	if a.buckets.cursorSection() != "prefixes" {
 		t.Fatalf("down from Bucket went to %s", a.buckets.cursorSection())
 	}
-	step(&a, tea.KeyMsg{Type: tea.KeyDown})
+	step(&a, key("down"))
 	if a.buckets.cursorSection() != "users" {
 		t.Fatalf("down from the last folder went to %s", a.buckets.cursorSection())
 	}
@@ -265,42 +262,55 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 	if a.buckets.mode != bucketDetailConfirmRemoveUser {
 		t.Fatal("x did not start removing the user")
 	}
+	// Readable, then the record learns IAM and public changes are denied.
+	a = sceneApp(t, "access-readable-users", 160, 30)
+	if last = lastLine(a.View()); !strings.Contains(last, "a add user") || !strings.Contains(last, "x remove") {
+		t.Fatalf("readable Access at 160 lacks the user hints: %q", last)
+	}
+	a.access.Record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
+	a.access.Record("demo-media-archive", "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
+	last = lastLine(a.View())
+	for _, hidden := range []string{"a add user", "x remove", "Enter edit"} {
+		if strings.Contains(last, hidden) {
+			t.Fatalf("Access offers %q with users and public changes denied: %q", hidden, last)
+		}
+	}
 }
 
 func TestUsersKeymap(t *testing.T) {
 	m := newUsersModel(nil)
 	m.loading = false
 	m.items = []userItem{{name: "alice"}, {name: "bob"}}
-	m, _ = m.update(userKey("k"))
+	m, _ = m.update(key("k"))
 	if m.mode != usersList || m.cursor != 1 {
 		t.Fatal("k must move up (wrapping), not open access keys")
 	}
 	m.cursor = 0
-	m, _ = m.update(userKey("K"))
+	m, _ = m.update(key("K"))
 	if m.mode != usersKeys || m.detailUser != "alice" {
 		t.Fatal("K did not open access keys")
 	}
 	m.keyLoading = false
 	m.keyListKnown = true
 	m.keys = []model.AccessKey{{AccessKeyID: "key-1", Status: "Active"}}
-	m, _ = m.update(userKey("t"))
+	m, _ = m.update(key("t"))
 	if m.mode != usersKeyReview || m.keyAction != "deactivate" {
 		t.Fatalf("t on an active key: mode=%v action=%q", m.mode, m.keyAction)
 	}
 	m.mode = usersKeys
 	m.keys[0].Status = "Inactive"
-	m, _ = m.update(userKey("t"))
+	m, _ = m.update(key("t"))
 	if m.keyAction != "activate" {
 		t.Fatalf("t on an inactive key: action=%q", m.keyAction)
 	}
 	m = newUsersModel(nil)
 	m.loading = false
 	m.items = []userItem{{name: "alice"}}
-	m, _ = m.update(userKey("d"))
+	m, _ = m.update(key("d"))
 	if m.mode != usersList {
 		t.Fatal("d must no longer delete a user")
 	}
-	m, _ = m.update(userKey("x"))
+	m, _ = m.update(key("x"))
 	if m.mode != usersConfirmDelete {
 		t.Fatal("x did not start deleting the user")
 	}
@@ -310,7 +320,7 @@ func TestUsersAssignOpensPickerAfterAccessLoads(t *testing.T) {
 	m := newUsersModel(nil)
 	m.loading = false
 	m.items = []userItem{{name: "alice"}}
-	m, cmd := m.update(userKey("a"))
+	m, cmd := m.update(key("a"))
 	if cmd == nil || m.mode != usersDetail || !m.assignAfterLoad {
 		t.Fatal("a did not load the user's access first")
 	}
@@ -318,9 +328,4 @@ func TestUsersAssignOpensPickerAfterAccessLoads(t *testing.T) {
 	if m.mode != usersDetailPickBucket || m.pendingAction != "add" {
 		t.Fatalf("picker did not open after access loaded: mode=%v", m.mode)
 	}
-}
-
-func lastLine(view string) string {
-	lines := strings.Split(ansi.Strip(view), "\n")
-	return lines[len(lines)-1]
 }

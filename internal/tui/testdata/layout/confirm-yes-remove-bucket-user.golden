@@ -1,0 +1,30 @@
+s3m dev                                                          demo-uploader · profile dev-profile
+╭─ Files ─┤ Access ├─ Details ─────────────────────────────────────────────────────────────────────╮
+│                                                                                                  │
+│     s3://demo-media-archive                                                                      │
+│                                                                                                  │
+│ PUBLIC ACCESS                                                                                    │
+│     Bucket          Private · public settings blocked · no managed public grant                  │
+│     clients/        Private · no managed public grant                                            │
+│   ◉ public/         Public · managed public grant                                                │
+│                                                                                                  │
+│ MANAGED USERS                                                                                    │
+│ ▸   demo-uploader   Rea╭─┤ Remove access ├──────────────────────────────╮                        │
+│     reviewer        Rea│ Remove demo-uploader's access to s3://demo-    │                        │
+│                        │ media-archive?                                 │                        │
+│ Settings and managed gr│ They can be given access again later.          │                        │
+│                        │                                                │                        │
+│                        │ Type yes to confirm:                           │                        │
+│                        │ >                                              │                        │
+│                        ╰─ Enter: Remove access  Esc: Cancel ────────────╯                        │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰─ Enter edit ─ a add user ─ x remove ─ Tab details ─ r refresh ─ ? commands ──────────────────────╯

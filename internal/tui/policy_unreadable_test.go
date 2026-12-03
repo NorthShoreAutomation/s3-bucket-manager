@@ -10,11 +10,11 @@ import (
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
-	"github.com/aws/smithy-go"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
 )
 
 // unreadablePolicyS3 lists and deletes objects but is denied s3:GetBucketPolicy.
@@ -25,10 +25,6 @@ type unreadablePolicyS3 struct {
 	objects  []string            // keys under any folder prefix
 	deleted  []string
 	policyRW int // policy writes; must stay 0
-}
-
-func deniedPolicyRead() error {
-	return &smithy.OperationError{ServiceID: "S3", OperationName: "GetBucketPolicy", Err: &smithy.GenericAPIError{Code: "AccessDenied", Message: "Access Denied"}}
 }
 
 func (s *unreadablePolicyS3) ListObjectsV2(_ context.Context, in *s3.ListObjectsV2Input, _ ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
@@ -54,7 +50,7 @@ func (s *unreadablePolicyS3) ListObjectsV2(_ context.Context, in *s3.ListObjects
 }
 
 func (s *unreadablePolicyS3) GetBucketPolicy(context.Context, *s3.GetBucketPolicyInput, ...func(*s3.Options)) (*s3.GetBucketPolicyOutput, error) {
-	return nil, deniedPolicyRead()
+	return nil, awstest.APIErr("S3", "GetBucketPolicy", "AccessDenied", "Access Denied")
 }
 
 func (s *unreadablePolicyS3) PutBucketPolicy(context.Context, *s3.PutBucketPolicyInput, ...func(*s3.Options)) (*s3.PutBucketPolicyOutput, error) {
@@ -79,33 +75,29 @@ func (s *unreadablePolicyS3) DeleteObjects(_ context.Context, in *s3.DeleteObjec
 	return &s3.DeleteObjectsOutput{}, nil
 }
 
-func unreadablePolicyApp(stub *unreadablePolicyS3, buckets ...string) (*App, func(tea.Msg) tea.Cmd) {
+func unreadablePolicyApp(stub *unreadablePolicyS3, buckets ...string) *App {
 	app := NewApp(&awsClient.Client{S3: stub})
+	var items []bucketItem
 	for _, b := range buckets {
-		app.buckets.items = append(app.buckets.items, bucketItem{name: b, region: "us-west-2"})
+		items = append(items, bucketItem{name: b, region: "us-west-2"})
 	}
-	app.buckets.fullBuckets = append([]bucketItem(nil), app.buckets.items...)
+	setBuckets(&app.buckets, items...)
 	app.buckets.mode = bucketDetail
 	app.buckets.loading = false
 	app.buckets.width = 100
 	app.buckets.height = 30
-	step := func(msg tea.Msg) tea.Cmd {
-		next, cmd := app.Update(msg)
-		app = next.(App)
-		return cmd
-	}
-	return &app, step
+	return &app
 }
 
 func TestUnreadablePolicyKeepsPrefixesAsUnknown(t *testing.T) {
 	stub := &unreadablePolicyS3{folders: map[string][]string{"bucket-a": {"docs/", "images/"}}}
-	app, step := unreadablePolicyApp(stub, "bucket-a")
+	app := unreadablePolicyApp(stub, "bucket-a")
 
 	msg := app.buckets.loadPrefixes()()
 	if _, ok := msg.(prefixesLoadedMsg); !ok {
 		t.Fatalf("unreadable policy must still load prefixes, got %#v", msg)
 	}
-	step(msg)
+	step(app, msg)
 	m := app.buckets
 	if len(m.prefixes) != 2 || m.prefixes[0].prefix != "docs/" || m.prefixes[1].prefix != "images/" {
 		t.Fatalf("prefix list dropped: %#v", m.prefixes)
@@ -141,12 +133,12 @@ func TestUnreadablePolicyKeepsPrefixesAsUnknown(t *testing.T) {
 
 func TestPrefixListFailureStillReportsError(t *testing.T) {
 	stub := &unreadablePolicyS3{listErr: map[string]error{"bucket-a": errors.New("list denied")}}
-	app, step := unreadablePolicyApp(stub, "bucket-a")
+	app := unreadablePolicyApp(stub, "bucket-a")
 	msg := app.buckets.loadPrefixes()()
 	if e, ok := msg.(bucketErrorMsg); !ok || e.kind != "prefixes" {
 		t.Fatalf("expected prefixes error, got %#v", msg)
 	}
-	step(msg)
+	step(app, msg)
 	if app.buckets.errorFor("prefixes") == nil {
 		t.Fatal("real prefix failure was hidden")
 	}
@@ -154,10 +146,10 @@ func TestPrefixListFailureStillReportsError(t *testing.T) {
 
 func TestUnreadablePolicyFolderDeleteReachesConfirm(t *testing.T) {
 	stub := &unreadablePolicyS3{objects: []string{"folder/a.txt", "folder/b.txt"}}
-	app, step := unreadablePolicyApp(stub, "bucket-a")
-	app.buckets.browseItems = []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}
+	app := unreadablePolicyApp(stub, "bucket-a")
+	setBrowse(&app.buckets, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}...)
 
-	batch, ok := step(key("x"))().(tea.BatchMsg)
+	batch, ok := step(app, key("x"))().(tea.BatchMsg)
 	if !ok || len(batch) != 2 {
 		t.Fatalf("expected spinner and count commands, got %#v", batch)
 	}
@@ -165,7 +157,7 @@ func TestUnreadablePolicyFolderDeleteReachesConfirm(t *testing.T) {
 	if _, ok := unstamp(counted).(folderCountedMsg); !ok {
 		t.Fatalf("unreadable policy blocked folder delete: %#v", counted)
 	}
-	step(counted)
+	step(app, counted)
 	if app.buckets.mode != bucketDetailDeleteFolder || app.buckets.folderDeleteCnt != 2 {
 		t.Fatalf("confirm dialog not shown: mode=%v count=%d", app.buckets.mode, app.buckets.folderDeleteCnt)
 	}
@@ -174,7 +166,7 @@ func TestUnreadablePolicyFolderDeleteReachesConfirm(t *testing.T) {
 	}
 
 	app.buckets.confirmField.input.SetValue("folder")
-	cmd := step(tea.KeyMsg{Type: tea.KeyEnter})
+	cmd := step(app, key("enter"))
 	done, ok := unstamp(cmd()).(operationDoneMsg)
 	if !ok {
 		t.Fatalf("folder delete reported failure")
@@ -189,13 +181,13 @@ func TestUnreadablePolicyFolderDeleteReachesConfirm(t *testing.T) {
 
 func TestUnreadablePolicySelectionDeleteWarnsInsteadOfFailing(t *testing.T) {
 	stub := &unreadablePolicyS3{objects: []string{"folder/a.txt", "folder/b.txt"}}
-	app, step := unreadablePolicyApp(stub, "bucket-a")
+	app := unreadablePolicyApp(stub, "bucket-a")
 	app.buckets.mode = bucketDetailDeleteSelection
-	app.buckets.browseItems = []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}, {Name: "file.txt", Key: "file.txt"}}
+	setBrowse(&app.buckets, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}, {Name: "file.txt", Key: "file.txt"}}...)
 	app.buckets.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
 	app.buckets.confirmField.input.SetValue("delete 2 items")
 
-	cmd := step(tea.KeyMsg{Type: tea.KeyEnter})
+	cmd := step(app, key("enter"))
 	if cmd == nil {
 		t.Fatal("confirmed deletion queued nothing")
 	}
@@ -207,7 +199,7 @@ func TestUnreadablePolicySelectionDeleteWarnsInsteadOfFailing(t *testing.T) {
 	if !strings.Contains(done.message, "Deleted 3 objects across 2 selected items") || !strings.Contains(done.message, "could not check public grants (bucket policy not readable)") {
 		t.Fatalf("missing success or warning: %q", done.message)
 	}
-	step(done)
+	step(app, done)
 	if app.buckets.anyError() != nil {
 		t.Fatalf("warning became an error: %v", app.buckets.anyError())
 	}
@@ -218,28 +210,28 @@ func TestOpeningAnotherBucketNeverShowsPreviousPrefixes(t *testing.T) {
 		folders: map[string][]string{"bucket-a": {"a-only/"}},
 		listErr: map[string]error{"bucket-b": errors.New("list denied")},
 	}
-	app, step := unreadablePolicyApp(stub, "bucket-a", "bucket-b")
-	step(app.buckets.loadPrefixes()())
+	app := unreadablePolicyApp(stub, "bucket-a", "bucket-b")
+	step(app, app.buckets.loadPrefixes()())
 	if len(app.buckets.prefixes) != 1 {
 		t.Fatalf("bucket-a prefixes not loaded: %#v", app.buckets.prefixes)
 	}
 
-	step(tea.KeyMsg{Type: tea.KeyEsc})
+	step(app, key("esc"))
 	if app.buckets.mode != bucketsList {
 		t.Fatalf("Escape did not leave the bucket: %v", app.buckets.mode)
 	}
 	if len(app.buckets.prefixes) != 0 {
 		t.Fatal("leaving the bucket kept its prefixes")
 	}
-	step(tea.KeyMsg{Type: tea.KeyDown})
-	step(tea.KeyMsg{Type: tea.KeyEnter})
+	step(app, key("down"))
+	step(app, key("enter"))
 	if app.buckets.currentBucketName() != "bucket-b" {
 		t.Fatalf("expected bucket-b open, got %q", app.buckets.currentBucketName())
 	}
 	if len(app.buckets.prefixes) != 0 {
 		t.Fatalf("bucket-b shows bucket-a prefixes on open: %#v", app.buckets.prefixes)
 	}
-	step(app.buckets.loadPrefixes()())
+	step(app, app.buckets.loadPrefixes()())
 	if len(app.buckets.prefixes) != 0 || app.buckets.errorFor("prefixes") == nil {
 		t.Fatalf("failed bucket-b load: prefixes=%#v err=%v", app.buckets.prefixes, app.buckets.anyError())
 	}

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -33,7 +34,7 @@ func TestCustomisedPolicyShowsGrantsWithNote(t *testing.T) {
 			t.Fatalf("customised policy must not offer %q:\n%s", hint, view)
 		}
 	}
-	for _, k := range []tea.KeyMsg{key("e"), key("a"), key("x"), {Type: tea.KeyEnter}} {
+	for _, k := range []tea.KeyMsg{key("e"), key("a"), key("x"), key("enter")} {
 		next, cmd := m.update(k)
 		if next.mode != usersDetail || cmd != nil {
 			t.Fatalf("%q must not start an edit of a customised policy (mode %v)", k.String(), next.mode)
@@ -49,13 +50,13 @@ type noGrantS3 struct {
 }
 
 func (s *noGrantS3) GetBucketPolicy(context.Context, *s3.GetBucketPolicyInput, ...func(*s3.Options)) (*s3.GetBucketPolicyOutput, error) {
-	return &s3.GetBucketPolicyOutput{Policy: ptr(`{"Version":"2012-10-17","Statement":[{"Sid":"team","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket-a/*"}]}`)}, nil
+	return &s3.GetBucketPolicyOutput{Policy: awssdk.String(`{"Version":"2012-10-17","Statement":[{"Sid":"team","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket-a/*"}]}`)}, nil
 }
 
 func TestPrivateToggleWithoutGrantSaysNothingChanged(t *testing.T) {
 	stub := &noGrantS3{}
 	m := newBucketsModel(&awsClient.Client{S3: stub})
-	m.items = []bucketItem{{name: "bucket-a", region: "us-east-1", policyKnown: true}}
+	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-east-1", policyKnown: true}}...)
 	m.prefixes = []prefixItem{{prefix: "docs/", isPublic: true}} // stale: the grant is already gone
 	m.detailCursor = 1
 	m, _ = m.toggleSelected()

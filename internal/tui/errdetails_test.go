@@ -2,26 +2,16 @@ package tui
 
 import (
 	"errors"
-	"net/http"
 	"strings"
 	"testing"
 
-	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
-	"github.com/aws/smithy-go"
-	smithyhttp "github.com/aws/smithy-go/transport/http"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
-)
+	"github.com/muesli/termenv"
 
-func apiErr(op string, status int, code, message string) error {
-	return &smithy.OperationError{ServiceID: "S3", OperationName: op, Err: &awshttp.ResponseError{
-		RequestID: "0EXAMPLE0REQ0ID0",
-		ResponseError: &smithyhttp.ResponseError{
-			Response: &smithyhttp.Response{Response: &http.Response{StatusCode: status, Header: http.Header{}}},
-			Err:      &smithy.GenericAPIError{Code: code, Message: message},
-		},
-	}}
-}
+	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
+)
 
 func TestErrorDetailsSaysWhatToDoPerKind(t *testing.T) {
 	for _, tc := range []struct {
@@ -29,11 +19,11 @@ func TestErrorDetailsSaysWhatToDoPerKind(t *testing.T) {
 		err  error
 		want []string
 	}{
-		{"denied", deniedWithIDs("S3", "PutObject", "s3:PutObject"), []string{"WHAT HAPPENED", "WHY", "No identity-based policy allows s3:PutObject", "WHAT YOU CAN DO", "Ask an admin to allow s3:PutObject (Read + Write) on example-bucket.", "switch to a profile that can (p)"}},
-		{"credentials", expiredErr(), []string{"WHAT YOU CAN DO", "Switch to another profile (p)", "renew the SSO session"}},
-		{"wrong region", apiErr("ListObjectsV2", 301, "PermanentRedirect", "moved"), []string{"WHAT YOU CAN DO", "different region"}},
-		{"throttled", apiErr("PutObject", 503, "SlowDown", "Please reduce your request rate."), []string{"Wait a moment, then press r."}},
-		{"precondition", apiErr("PutObject", 412, "PreconditionFailed", "At least one of the pre-conditions you specified did not hold"), []string{"changed since you looked", "press r to refresh"}},
+		{"denied", awstest.Denied("S3", "PutObject", "s3:PutObject"), []string{"WHAT HAPPENED", "WHY", "No identity-based policy allows s3:PutObject", "WHAT YOU CAN DO", "Ask an admin to allow s3:PutObject (Read + Write) on example-bucket.", "switch to a profile that can (p)"}},
+		{"credentials", awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired."), []string{"WHAT YOU CAN DO", "Switch to another profile (p)", "renew the SSO session"}},
+		{"wrong region", awstest.Err("S3", "ListObjectsV2", 301, "PermanentRedirect", "moved"), []string{"WHAT YOU CAN DO", "different region"}},
+		{"throttled", awstest.Err("S3", "PutObject", 503, "SlowDown", "Please reduce your request rate."), []string{"Wait a moment, then press r."}},
+		{"precondition", awstest.Err("S3", "PutObject", 412, "PreconditionFailed", "At least one of the pre-conditions you specified did not hold"), []string{"changed since you looked", "press r to refresh"}},
 		{"other", errors.New("dial tcp: lookup s3.amazonaws.com: no such host"), []string{"Check your network connection, then press r."}},
 	} {
 		text := errorDetails(tc.err)
@@ -50,8 +40,8 @@ func TestErrorDetailsSaysWhatToDoPerKind(t *testing.T) {
 }
 
 func TestErrorDetailsTechnicalRowsOmitEmptyValues(t *testing.T) {
-	text := strings.Join(strings.Fields(errorDetails(deniedWithIDs("S3", "PutObject", "s3:PutObject"))), " ")
-	for _, want := range []string{"TECHNICAL", "Service", "S3", "Operation", "PutObject", "Action", "Resource", "arn:aws:s3:::example-bucket", "AccessDenied (HTTP 403)", "Request ID REQ1234567890ABCD", "FULL MESSAGE"} {
+	text := strings.Join(strings.Fields(errorDetails(awstest.Denied("S3", "PutObject", "s3:PutObject"))), " ")
+	for _, want := range []string{"TECHNICAL", "Service", "S3", "Operation", "PutObject", "Action", "Resource", "arn:aws:s3:::example-bucket", "AccessDenied (HTTP 403)", "Request ID " + awstest.RequestID, "FULL MESSAGE"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
 		}
@@ -65,18 +55,18 @@ func TestErrorDetailsTechnicalRowsOmitEmptyValues(t *testing.T) {
 }
 
 func TestErrorDetailsCleansHostileText(t *testing.T) {
-	text := errorDetails(apiErr("GetObject", 500, "Internal\x1b[2JError", "bad \x1b]0;title\x07 message"))
+	text := errorDetails(awstest.Err("S3", "GetObject", 500, "Internal\x1b[2JError", "bad \x1b]0;title\x07 message"))
 	if strings.ContainsAny(text, "\x1b\x07") {
 		t.Fatalf("raw control bytes: %q", text)
 	}
-	view := newErrorDetails(apiErr("GetObject", 500, "Internal\x1b[2JError", "bad \x1b]0;title\x07 message")).render("", 100, 30)
+	view := newErrorDetails(awstest.Err("S3", "GetObject", 500, "Internal\x1b[2JError", "bad \x1b]0;title\x07 message")).render("", 100, 30)
 	if strings.Contains(view, "\x1b[2J") || strings.Contains(view, "\x07") {
 		t.Fatalf("raw control bytes in view: %q", view)
 	}
 }
 
 func TestErrorDetailsViewFitsAndScrolls(t *testing.T) {
-	err := deniedWithIDs("S3", "PutObject", "s3:PutObject")
+	err := awstest.Denied("S3", "PutObject", "s3:PutObject")
 	for _, size := range [][2]int{{60, 12}, {100, 30}, {160, 45}} {
 		v := newErrorDetails(err)
 		view := v.render(strings.Repeat("\n", size[1]-1), size[0], size[1])
@@ -96,19 +86,19 @@ func TestErrorDetailsViewFitsAndScrolls(t *testing.T) {
 	}
 	v := newErrorDetails(err)
 	first := ansi.Strip(v.render("", 60, 12))
-	for _, k := range []tea.KeyMsg{{Type: tea.KeyDown}, key("j"), {Type: tea.KeyPgDown}} {
+	for _, k := range []tea.KeyMsg{key("down"), key("j"), key("pgdown")} {
 		v.update(k)
 	}
 	if after := ansi.Strip(v.render("", 60, 12)); after == first || !strings.Contains(first, "WHAT HAPPENED") || strings.Contains(after, "WHAT HAPPENED") {
 		t.Fatalf("did not scroll:\n%s\n---\n%s", first, after)
 	}
-	v.update(tea.KeyMsg{Type: tea.KeyPgUp})
+	v.update(key("pgup"))
 	v.update(key("k"))
-	v.update(tea.KeyMsg{Type: tea.KeyUp})
+	v.update(key("up"))
 	if ansi.Strip(v.render("", 60, 12)) != first {
 		t.Fatal("did not scroll back")
 	}
-	if closed := v.update(tea.KeyMsg{Type: tea.KeyEsc}); !closed {
+	if closed := v.update(key("esc")); !closed {
 		t.Fatal("Esc did not close")
 	}
 }
@@ -118,10 +108,10 @@ func TestErrorDetailsCopiesPlainText(t *testing.T) {
 	old := copyDetails
 	copyDetails = func(s string) error { copied = s; return nil }
 	defer func() { copyDetails = old }()
-	forceColour(t)
-	v := newErrorDetails(deniedWithIDs("S3", "PutObject", "s3:PutObject"))
+	withColorProfile(t, termenv.TrueColor)
+	v := newErrorDetails(awstest.Denied("S3", "PutObject", "s3:PutObject"))
 	v.update(key("c"))
-	if copied == "" || strings.Contains(copied, "\x1b") || !strings.Contains(copied, "WHAT YOU CAN DO") || !strings.Contains(copied, "REQ1234567890ABCD") {
+	if copied == "" || strings.Contains(copied, "\x1b") || !strings.Contains(copied, "WHAT YOU CAN DO") || !strings.Contains(copied, awstest.RequestID) {
 		t.Fatalf("copied %q", copied)
 	}
 	if !strings.Contains(ansi.Strip(v.render("", 100, 30)), "Copied error details.") {
@@ -130,10 +120,28 @@ func TestErrorDetailsCopiesPlainText(t *testing.T) {
 }
 
 func TestErrorDetailsBorderColourFollowsKind(t *testing.T) {
-	forceColour(t)
-	red := newErrorDetails(deniedWithIDs("S3", "PutObject", "s3:PutObject")).render("", 100, 30)
-	amber := newErrorDetails(apiErr("PutObject", 503, "SlowDown", "slow down")).render("", 100, 30)
+	withColorProfile(t, termenv.TrueColor)
+	red := newErrorDetails(awstest.Denied("S3", "PutObject", "s3:PutObject")).render("", 100, 30)
+	amber := newErrorDetails(awstest.Err("S3", "PutObject", 503, "SlowDown", "slow down")).render("", 100, 30)
 	if !strings.Contains(red, noticeBorderStyle.Render("╭─")) || !strings.Contains(amber, warnBorderStyle.Render("╭─")) {
 		t.Fatal("border colours")
+	}
+}
+
+// S3 errors carry a host ID: the details show it, and nothing else does.
+func TestS3HostIDShowsOnlyInTheDetails(t *testing.T) {
+	err := awstest.Denied("S3", "GetObject", "s3:GetObject")
+	raw := err.Error()
+	if !strings.Contains(raw, "HostID: "+awstest.HostID+",") {
+		t.Fatalf("the fixture lacks the SDK's host ID: %s", raw)
+	}
+	flat := strings.Join(strings.Fields(errorDetails(err)), " ")
+	if !strings.Contains(flat, "Host ID "+awstest.HostID) {
+		t.Fatalf("details lack the Host ID row:\n%s", errorDetails(err))
+	}
+	for name, text := range map[string]string{"scrub": scrub(raw), "Message": awsClient.Message(err), "errorLine": errorLine(err)} {
+		if strings.Contains(text, "HostID") || strings.Contains(text, awstest.HostID) || strings.Contains(text, awstest.RequestID) {
+			t.Errorf("%s keeps an identifier: %q", name, text)
+		}
 	}
 }
