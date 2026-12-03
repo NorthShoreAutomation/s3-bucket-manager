@@ -12,6 +12,7 @@ import (
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
+	"github.com/aws/smithy-go"
 	tea "github.com/charmbracelet/bubbletea"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
@@ -26,6 +27,16 @@ type userServiceMock struct {
 	policyFunc func(context.Context) error
 	keys       []iamtypes.AccessKeyMetadata
 	deleted    int
+}
+
+// ListUserTags marks every user as managed by s3m.
+func (m *userServiceMock) ListUserTags(context.Context, *iam.ListUserTagsInput, ...func(*iam.Options)) (*iam.ListUserTagsOutput, error) {
+	return &iam.ListUserTagsOutput{Tags: []iamtypes.Tag{{Key: awssdk.String("s3m:managed"), Value: awssdk.String("true")}}}, nil
+}
+
+// GetUserPolicy reports that the user has no s3m policy yet.
+func (m *userServiceMock) GetUserPolicy(context.Context, *iam.GetUserPolicyInput, ...func(*iam.Options)) (*iam.GetUserPolicyOutput, error) {
+	return nil, &smithy.GenericAPIError{Code: "NoSuchEntity", Message: "none"}
 }
 
 func (m *userServiceMock) ListUsers(context.Context, *iam.ListUsersInput, ...func(*iam.Options)) (*iam.ListUsersOutput, error) {

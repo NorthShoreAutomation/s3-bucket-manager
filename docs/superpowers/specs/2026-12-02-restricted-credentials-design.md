@@ -116,9 +116,9 @@ func Explain(err error) *Failure // nil for nil
 - **Where capability knowledge comes from**, in order of precedence. Later sources never override an earlier source's result.
   1. **Own policy (managed keys).**
      - s3m-managed users get one extra statement in the inline policy s3m writes:
-       `{"Sid":"s3mSelfRead","Effect":"Allow","Action":["iam:GetUserPolicy","iam:ListUserPolicies","iam:GetUser"],"Resource":"arn:aws:iam::*:user/${aws:username}"}`
-       The `${aws:username}` placeholder needs the `"Version":"2012-10-17"` policy. Verify `buildBucketPolicyWithPermissions` emits it.
-     - At startup, s3m resolves its own user name from `GetCallerIdentity` (an `:user/<name>` ARN only; skip roles and federated users), reads `s3m-bucket-access`, and maps its statements back to permission levels with the existing `permissionFromActions`. That gives the exact level per bucket.
+       `{"Sid":"s3mSelfRead","Effect":"Allow","Action":["iam:GetUserPolicy"],"Resource":"arn:<partition>:iam::*:user/${aws:username}"}`
+       The `${aws:username}` placeholder needs the `"Version":"2012-10-17"` policy. Verify `buildBucketPolicyWithPermissions` emits it. The partition (`aws`, `aws-us-gov`, `aws-cn`) comes from the caller ARN, as for the S3 ARNs. `iam:GetUserPolicy` cannot be limited to one policy name, so the key can read all of its own inline policies. Policies written with the earlier, wider statement (`iam:GetUser`, `iam:ListUserPolicies` too) are still recognised and are narrowed on refresh.
+     - At startup, s3m resolves its own user name from `GetCallerIdentity` (an `:user/<name>` ARN only; skip roles and federated users), reads `s3m-bucket-access`, and maps its statements back to permission levels. Parsing is strict: a statement counts only if it is exactly what s3m writes (Allow, Sid `s3m<N>`, one level's exact action set, the bucket and `bucket/*` ARNs, nothing else). Any other statement makes the policy customised: s3m shows the s3m grants with "customised policy — edit in IAM", makes no claims from it, and never rewrites it.
      - This is authoritative for allowed actions only. A bucket policy, SCP or permissions boundary can still deny, so a later observed denial still wins for that action.
      - Existing managed users get the statement whenever their access is next applied. The Users screen offers "Refresh s3m policies" (`R`), which re-applies every managed user's current access unchanged. It goes through the normal review and confirm flow.
   2. **Safe probes**, run when a folder opens. Results are cached per `{bucket, prefix}` for the session and re-run on `r`. All were verified live on 2026-12-02 against versioned and unversioned buckets, with read-only, write-only and full keys; none wrote an object or a delete marker.
@@ -131,6 +131,8 @@ func Explain(err error) *Failure // nil for nil
      - **Delete:** `DeleteObject` with `If-Match: "00000000000000000000000000000000"` on a random non-existent key under the current prefix (`.s3m-probe-<random>`). `NoSuchKey`/404/412 → allowed; 403 → denied. Verified to create no delete marker on a versioned bucket with a full key.
        - Unverified: a key with `s3:DeleteObject` but without `s3:GetObject`. If the response is AccessDenied there, it would be a false denial. Mitigation: if Download is denied, report Delete as unknown rather than denied.
      - Probes run only after the listing succeeds, at most one request per capability per folder. They must never run on bucket-list screens or for a bucket the user hasn't opened.
+     - A successful upload or delete probe means the server ignored `If-Match`. The result is unknown, s3m deletes what the probe may have stored (the probe object, by version if one is returned, or the delete marker), and probes stay off for the rest of the session.
+     - Probes are off when a custom endpoint is configured (`AWS_ENDPOINT_URL`, `AWS_ENDPOINT_URL_S3`, or `endpoint_url` in the profile) and with `--no-probe`.
   3. **Deduced.**
      - Bucket policy unreadable → Change public access denied, because s3m must read the policy before changing it.
      - `iam:ListUsers` denied → Manage users denied.

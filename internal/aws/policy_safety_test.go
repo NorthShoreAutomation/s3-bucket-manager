@@ -88,7 +88,8 @@ func TestPrivatePolicyPreservesUnrelatedJSON(t *testing.T) {
 	_ = json.Unmarshal([]byte(m.policy), &after)
 	var before map[string]any
 	_ = json.Unmarshal([]byte(unrelatedPolicy), &before)
-	if !reflect.DeepEqual(before, after) || m.blocks != 0 || m.deletes != 0 {
+	// The last public grant is gone, so the public access block is re-tightened once.
+	if !reflect.DeepEqual(before, after) || m.blocks != 1 || m.deletes != 0 {
 		t.Fatalf("unrelated policy changed: %s", m.policy)
 	}
 }

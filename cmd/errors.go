@@ -126,6 +126,14 @@ func cliMessage(err error) string {
 		return fmt.Sprintf("Bucket %q was created but public access setup failed: %s Inspect this bucket before retrying.",
 			created.Bucket, cliMessage(created.Err))
 	}
+	var notManaged *awsClient.NotManagedUserError
+	if errors.As(err, &notManaged) {
+		if notManaged.Err == nil {
+			return notManaged.Summary()
+		}
+		return fmt.Sprintf("Could not confirm that user %q is managed by s3m, so nothing was changed: %s",
+			notManaged.Username, cliMessage(notManaged.Err))
+	}
 	if !isAWSError(err) {
 		return err.Error()
 	}

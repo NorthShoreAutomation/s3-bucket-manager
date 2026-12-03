@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -20,6 +23,57 @@ import (
 //
 // err is nil whenever known is true. No probe can create, overwrite or delete
 // an object, or leave a delete marker.
+
+// ErrProbesDisabled is returned, without sending a request, when probes are
+// off for this session: by --no-probe, because a custom S3 endpoint is
+// configured, or after an anomaly.
+var ErrProbesDisabled = errors.New("access probes are disabled for this session")
+
+// ErrProbeAnomaly means a write-type probe succeeded. S3 never lets a
+// conditional request with the impossible ETag succeed, so the server did not
+// honour If-Match and the probe may have written. s3m removes what it may
+// have written, reports the capability as unknown and disables probes for
+// the rest of the session.
+var ErrProbeAnomaly = errors.New("the server did not honour If-Match; probes are disabled for this session")
+
+// DisableProbes turns probes off for the rest of the session.
+func (c *Client) DisableProbes() { c.probesOff.Store(true) }
+
+// ProbesEnabled reports whether probes may be sent.
+func (c *Client) ProbesEnabled() bool { return !c.probesOff.Load() }
+
+// customEndpointConfigured reports whether S3 requests go to a custom
+// endpoint (an S3-compatible server), where conditional requests may not be
+// honoured. getenv is os.Getenv outside tests.
+func customEndpointConfigured(cfg aws.Config, getenv func(string) string) bool {
+	return getenv("AWS_ENDPOINT_URL") != "" || getenv("AWS_ENDPOINT_URL_S3") != "" ||
+		aws.ToString(cfg.BaseEndpoint) != ""
+}
+
+// probeCleanupTimeout bounds the cleanup after an anomaly; it runs even if
+// the probe's context was cancelled.
+const probeCleanupTimeout = 30 * time.Second
+
+// probeAnomaly disables probes and returns ErrProbeAnomaly, joined with a
+// cleanup failure if there was one.
+func (c *Client) probeAnomaly(what string, cleanupErr error) (allowed, known bool, err error) {
+	c.DisableProbes()
+	err = fmt.Errorf("%s probe succeeded: %w", what, ErrProbeAnomaly)
+	if cleanupErr != nil {
+		err = errors.Join(err, fmt.Errorf("could not remove the probe key: %w", cleanupErr))
+	}
+	return false, false, err
+}
+
+// removeProbeVersion deletes key (a specific version when versionID is set)
+// with an unconditional DeleteObject. Only probe keys, which s3m generated at
+// random, are ever passed here.
+func (c *Client) removeProbeVersion(ctx context.Context, bucket, key string, versionID *string, region string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), probeCleanupTimeout)
+	defer cancel()
+	_, err := c.S3.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), VersionId: versionID}, probeOptions(region))
+	return err
+}
 
 // probeImpossibleETag never matches a real object, so a conditional delete
 // with it cannot remove anything.
@@ -39,6 +93,9 @@ func probeOptions(region string) func(*s3.Options) {
 // ProbeDownload checks s3:GetObject with HeadObject on a key the caller has
 // just listed. 200 means allowed; 403 means denied.
 func (c *Client) ProbeDownload(ctx context.Context, bucket, key, region string) (allowed, known bool, err error) {
+	if !c.ProbesEnabled() {
+		return false, false, ErrProbesDisabled
+	}
 	_, err = c.S3.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}, probeOptions(region))
 	if err == nil {
 		return true, true, nil
@@ -58,17 +115,31 @@ func (c *Client) ProbeDownload(ctx context.Context, bucket, key, region string) 
 // S3 needs read permission to evaluate If-Match, so a write-only key (PutObject
 // without GetObject) is also denied. Callers must only probe when Download is
 // known to be allowed, and otherwise leave Upload unknown.
+//
+// A success means the server ignored If-Match and stored an empty object: the
+// probe deletes it at once (by version when one is returned) and returns
+// ErrProbeAnomaly with an unknown result.
 func (c *Client) ProbeUpload(ctx context.Context, bucket, prefix, region string) (allowed, known bool, err error) {
+	if !c.ProbesEnabled() {
+		return false, false, ErrProbesDisabled
+	}
 	key, err := ProbeKey(prefix)
 	if err != nil {
 		return false, false, err
 	}
-	_, err = c.S3.PutObject(ctx, &s3.PutObjectInput{
+	out, err := c.S3.PutObject(ctx, &s3.PutObjectInput{
 		Bucket:        aws.String(bucket),
 		Key:           aws.String(key),
 		IfMatch:       aws.String(probeImpossibleETag),
 		ContentLength: aws.Int64(0),
 	}, probeOptions(region))
+	if err == nil {
+		var version *string
+		if out != nil {
+			version = out.VersionId
+		}
+		return c.probeAnomaly("upload", c.removeProbeVersion(ctx, bucket, key, version, region))
+	}
 	return classifyMissingKeyProbe(err)
 }
 
@@ -76,26 +147,38 @@ func (c *Client) ProbeUpload(ctx context.Context, bucket, prefix, region string)
 // random key under prefix that does not exist, with an If-Match ETag that
 // cannot match. S3 answers NoSuchKey/404/412 (allowed) or 403 (denied) and
 // creates no delete marker, even on a versioned bucket.
+//
+// A success means the server ignored If-Match: if it reports a delete marker,
+// the probe removes that marker version, and it returns ErrProbeAnomaly with
+// an unknown result.
 func (c *Client) ProbeDelete(ctx context.Context, bucket, prefix, region string) (allowed, known bool, err error) {
+	if !c.ProbesEnabled() {
+		return false, false, ErrProbesDisabled
+	}
 	key, err := ProbeKey(prefix)
 	if err != nil {
 		return false, false, err
 	}
-	_, err = c.S3.DeleteObject(ctx, &s3.DeleteObjectInput{
+	out, err := c.S3.DeleteObject(ctx, &s3.DeleteObjectInput{
 		Bucket:  aws.String(bucket),
 		Key:     aws.String(key),
 		IfMatch: aws.String(probeImpossibleETag),
 	}, probeOptions(region))
+	if err == nil {
+		var cleanupErr error
+		if out != nil && aws.ToBool(out.DeleteMarker) && aws.ToString(out.VersionId) != "" {
+			cleanupErr = c.removeProbeVersion(ctx, bucket, key, out.VersionId, region)
+		}
+		return c.probeAnomaly("delete", cleanupErr)
+	}
 	return classifyMissingKeyProbe(err)
 }
 
-// classifyMissingKeyProbe reads the answer to a conditional request on a
+// classifyMissingKeyProbe reads the failure of a conditional request on a
 // random key that does not exist: NoSuchKey/404/412 mean the action is
-// allowed, 403 means denied, anything else is inconclusive.
+// allowed, 403 means denied, anything else is inconclusive. A success is an
+// anomaly, handled by the callers.
 func classifyMissingKeyProbe(err error) (allowed, known bool, _ error) {
-	if err == nil {
-		return true, true, nil
-	}
 	f := Explain(err)
 	switch {
 	case f.Kind == KindDenied:

@@ -16,7 +16,11 @@ var (
 	bucket  string
 	jsonOut bool
 	debug   bool
+	noProbe bool
 )
+
+// runTUI starts the terminal interface; tests replace it.
+var runTUI = tui.Run
 
 // Errors are printed once by execute, so cobra must not print them or usage.
 var rootCmd = &cobra.Command{
@@ -26,7 +30,7 @@ var rootCmd = &cobra.Command{
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return tui.Run(profile, region, bucket)
+		return runTUI(profile, region, bucket, noProbe)
 	},
 }
 
@@ -56,6 +60,7 @@ func addPersistentFlags(root *cobra.Command) {
 	root.PersistentFlags().StringVar(&bucket, "bucket", "", "Open directly inside this bucket, skipping the bucket list (for credentials without s3:ListAllMyBuckets)")
 	root.PersistentFlags().BoolVar(&jsonOut, "json", false, "Output in JSON format")
 	root.PersistentFlags().BoolVar(&debug, "debug", false, "On failure, also print the raw error")
+	root.Flags().BoolVar(&noProbe, "no-probe", false, "Never send access probes (the conditional requests that check upload and delete permission)")
 }
 
 func init() {

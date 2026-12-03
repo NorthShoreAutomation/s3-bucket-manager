@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/aws/smithy-go"
 
@@ -885,6 +887,111 @@ func policyPublicPrincipal(raw json.RawMessage) bool {
 }
 func publicPrefixSID(prefix string) string { return "s3m-public-" + strings.TrimSuffix(prefix, "/") }
 
+// publicPrefixResource is the object ARN pattern s3m's public grant for prefix
+// covers. The empty prefix is the whole bucket.
+func publicPrefixResource(partition, bucket, prefix string) string {
+	return fmt.Sprintf("arn:%s:s3:::%s/%s*", partition, bucket, prefix)
+}
+
+// ErrInvalidPrefix means a prefix would widen a public grant beyond the
+// folder the user named, or is not a folder.
+var ErrInvalidPrefix = errors.New("invalid prefix for a public grant")
+
+// ValidatePublicPrefix accepts the empty prefix (the whole bucket) or a
+// folder prefix ending in "/". It rejects the IAM wildcard and variable
+// characters * ? $ { and control characters, which would make the grant's
+// resource pattern match more than the folder. Nothing is escaped.
+func ValidatePublicPrefix(prefix string) error {
+	if prefix == "" {
+		return nil
+	}
+	for _, r := range prefix {
+		if r == '*' || r == '?' || r == '$' || r == '{' || unicode.IsControl(r) {
+			return fmt.Errorf("%w: %q contains %q; wildcards, policy variables and control characters are not allowed", ErrInvalidPrefix, prefix, r)
+		}
+	}
+	if !strings.HasSuffix(prefix, "/") {
+		return fmt.Errorf("%w: %q must end with \"/\"; without it the grant also covers every key that starts with the same letters", ErrInvalidPrefix, prefix)
+	}
+	return nil
+}
+
+// ErrForeignPublicStatements means the bucket policy already holds public
+// Allow statements that s3m did not write. Loosening the public access block
+// for a new grant would also switch those on, so s3m refuses.
+var ErrForeignPublicStatements = errors.New("bucket policy has public statements s3m did not write")
+
+// ForeignPublicStatementsError names those statements by Sid, or by position
+// when a statement has no Sid. It matches ErrForeignPublicStatements.
+type ForeignPublicStatementsError struct {
+	Bucket string
+	Sids   []string
+}
+
+func (e *ForeignPublicStatementsError) Error() string {
+	return fmt.Sprintf("bucket %q has public statements s3m did not write (%s); making a folder public would also activate them, so nothing was changed. Review the bucket policy in the S3 console",
+		e.Bucket, strings.Join(e.Sids, ", "))
+}
+
+// Summary is the one-line text for status bars.
+func (e *ForeignPublicStatementsError) Summary() string { return e.Error() + "." }
+
+// Is reports whether target is ErrForeignPublicStatements.
+func (e *ForeignPublicStatementsError) Is(target error) bool {
+	return target == ErrForeignPublicStatements
+}
+
+// isManagedPublicGrant reports whether a statement is exactly a public read
+// grant as s3m writes it, for a folder prefix (with or without the trailing
+// slash older versions allowed) or the whole bucket.
+func isManagedPublicGrant(fields map[string]json.RawMessage, partition, bucket string) bool {
+	for key := range fields {
+		switch key {
+		case "Sid", "Effect", "Principal", "Action", "Resource":
+		default:
+			return false
+		}
+	}
+	sid := policyString(fields["Sid"])
+	if !strings.HasPrefix(sid, "s3m-public-") || policyString(fields["Effect"]) != "Allow" || !policyPublicPrincipal(fields["Principal"]) {
+		return false
+	}
+	actions, ok := jsonStrings(fields["Action"])
+	if !ok || !slices.Equal(sortedUnique(actions), []string{"s3:GetObject"}) {
+		return false
+	}
+	resources, ok := jsonStrings(fields["Resource"])
+	if !ok || len(resources) != 1 {
+		return false
+	}
+	name := strings.TrimPrefix(sid, "s3m-public-")
+	if name == "" {
+		return resources[0] == publicPrefixResource(partition, bucket, "")
+	}
+	return resources[0] == publicPrefixResource(partition, bucket, name+"/") ||
+		resources[0] == publicPrefixResource(partition, bucket, name)
+}
+
+// isPublicAllow reports whether a statement allows anyone: Effect Allow with
+// Principal "*" or {"AWS":"*"}, or any Allow with NotPrincipal.
+func isPublicAllow(fields map[string]json.RawMessage) bool {
+	if policyString(fields["Effect"]) != "Allow" {
+		return false
+	}
+	if _, ok := fields["NotPrincipal"]; ok {
+		return true
+	}
+	return policyPublicPrincipal(fields["Principal"])
+}
+
+// statementLabel names a statement by Sid, or by position when it has none.
+func statementLabel(fields map[string]json.RawMessage, index int) string {
+	if sid := policyString(fields["Sid"]); sid != "" {
+		return fmt.Sprintf("%q", sid)
+	}
+	return fmt.Sprintf("statement #%d", index+1)
+}
+
 // GetPrefixAccessStatus reports explicit s3m-managed read grants, not reachability.
 //
 // When the policy read is denied it returns one entry per prefix with
@@ -909,7 +1016,7 @@ func (c *Client) GetPrefixAccessStatus(ctx context.Context, bucket, region strin
 		access := model.PrefixAccess{Prefix: prefix, Known: true}
 		for _, raw := range policy.statements {
 			statement := policyStatementFields(raw)
-			if policyString(statement["Sid"]) == publicPrefixSID(prefix) && policyString(statement["Effect"]) == "Allow" && policyPublicPrincipal(statement["Principal"]) && policyContains(statement["Action"], "s3:GetObject") && policyContains(statement["Resource"], fmt.Sprintf("arn:aws:s3:::%s/%s*", bucket, prefix)) {
+			if policyString(statement["Sid"]) == publicPrefixSID(prefix) && policyString(statement["Effect"]) == "Allow" && policyPublicPrincipal(statement["Principal"]) && policyContains(statement["Action"], "s3:GetObject") && policyContains(statement["Resource"], publicPrefixResource(c.partition(), bucket, prefix)) {
 				access.IsPublic = true
 				break
 			}
@@ -920,10 +1027,27 @@ func (c *Client) GetPrefixAccessStatus(ctx context.Context, bucket, region strin
 }
 
 // SetPrefixPublic reads and validates policy before changing public settings.
+// It rejects a prefix that would widen the grant (ErrInvalidPrefix) and a
+// bucket policy that already holds public statements s3m did not write
+// (ErrForeignPublicStatements), in both cases before changing anything.
 func (c *Client) SetPrefixPublic(ctx context.Context, bucket, prefix, region string) error {
+	if err := ValidatePublicPrefix(prefix); err != nil {
+		return err
+	}
 	policy, _, err := c.readBucketPolicy(ctx, bucket, region)
 	if err != nil {
 		return err
+	}
+	partition := c.partition()
+	var foreign []string
+	for i, statement := range policy.statements {
+		fields := policyStatementFields(statement)
+		if isPublicAllow(fields) && !isManagedPublicGrant(fields, partition, bucket) {
+			foreign = append(foreign, statementLabel(fields, i))
+		}
+	}
+	if len(foreign) > 0 {
+		return &ForeignPublicStatementsError{Bucket: bucket, Sids: foreign}
 	}
 	sid := publicPrefixSID(prefix)
 	filtered := make([]json.RawMessage, 0, len(policy.statements)+1)
@@ -932,7 +1056,7 @@ func (c *Client) SetPrefixPublic(ctx context.Context, bucket, prefix, region str
 			filtered = append(filtered, statement)
 		}
 	}
-	grant, err := json.Marshal(map[string]string{"Sid": sid, "Effect": "Allow", "Principal": "*", "Action": "s3:GetObject", "Resource": fmt.Sprintf("arn:aws:s3:::%s/%s*", bucket, prefix)})
+	grant, err := json.Marshal(map[string]string{"Sid": sid, "Effect": "Allow", "Principal": "*", "Action": "s3:GetObject", "Resource": publicPrefixResource(partition, bucket, prefix)})
 	if err != nil {
 		return fmt.Errorf("could not build public grant: %w", err)
 	}
@@ -994,54 +1118,76 @@ func (c *Client) restorePublicAccessBlock(ctx context.Context, bucket, region st
 
 // SetPrefixPrivate removes only the named s3m-managed public grant.
 func (c *Client) SetPrefixPrivate(ctx context.Context, bucket, prefix, region string) error {
-	return c.SetPrefixesPrivate(ctx, bucket, []string{prefix}, region)
+	_, err := c.RemovePublicGrants(ctx, bucket, []string{prefix}, region)
+	return err
+}
+
+// RemovePublicGrant removes the s3m public grant for prefix and reports
+// whether there was one. removed=false with a nil error means nothing changed.
+func (c *Client) RemovePublicGrant(ctx context.Context, bucket, prefix, region string) (removed bool, err error) {
+	sids, err := c.RemovePublicGrants(ctx, bucket, []string{prefix}, region)
+	return len(sids) > 0, err
 }
 
 // SetPrefixesPrivate preserves every unrelated statement and reports partial changes.
 func (c *Client) SetPrefixesPrivate(ctx context.Context, bucket string, prefixes []string, region string) error {
+	_, err := c.RemovePublicGrants(ctx, bucket, prefixes, region)
+	return err
+}
+
+// RemovePublicGrants removes the s3m public grants for prefixes, keeping every
+// other statement, and returns the Sids it removed. When no public Allow
+// statement remains it turns all four public access block settings back on.
+func (c *Client) RemovePublicGrants(ctx context.Context, bucket string, prefixes []string, region string) ([]string, error) {
 	policy, exists, err := c.readBucketPolicy(ctx, bucket, region)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !exists {
-		return nil
+		return nil, nil
 	}
 	sids := make(map[string]bool, len(prefixes))
 	for _, prefix := range prefixes {
 		sids[publicPrefixSID(prefix)] = true
 	}
 	filtered := make([]json.RawMessage, 0, len(policy.statements))
-	removed := false
+	var removed []string
+	stillPublic := false
 	for _, statement := range policy.statements {
-		if sids[policyString(policyStatementFields(statement)["Sid"])] {
-			removed = true
-		} else {
-			filtered = append(filtered, statement)
+		fields := policyStatementFields(statement)
+		if sid := policyString(fields["Sid"]); sids[sid] {
+			removed = append(removed, sid)
+			continue
 		}
+		filtered = append(filtered, statement)
+		stillPublic = stillPublic || isPublicAllow(fields)
 	}
-	if !removed {
-		return nil
+	if len(removed) == 0 {
+		return nil, nil
 	}
 	if len(filtered) == 0 {
 		_, err = c.S3.DeleteBucketPolicy(ctx, &s3.DeleteBucketPolicyInput{Bucket: aws.String(bucket)}, withBucketRegion(region))
 		if err != nil {
-			return fmt.Errorf("could not remove managed public grants: %w", err)
+			return nil, fmt.Errorf("could not remove managed public grants: %w", err)
 		}
-		_, err = c.S3.PutPublicAccessBlock(ctx, &s3.PutPublicAccessBlockInput{Bucket: aws.String(bucket), PublicAccessBlockConfiguration: &s3types.PublicAccessBlockConfiguration{BlockPublicAcls: aws.Bool(true), BlockPublicPolicy: aws.Bool(true), IgnorePublicAcls: aws.Bool(true), RestrictPublicBuckets: aws.Bool(true)}}, withBucketRegion(region))
+	} else {
+		encoded, err := policy.encode(filtered)
 		if err != nil {
-			return fmt.Errorf("managed public grants were removed, but public access blocks could not be restored: %w", err)
+			return nil, fmt.Errorf("could not build bucket policy: %w", err)
 		}
-		return nil
+		_, err = c.S3.PutBucketPolicy(ctx, &s3.PutBucketPolicyInput{Bucket: aws.String(bucket), Policy: aws.String(encoded)}, withBucketRegion(region))
+		if err != nil {
+			return nil, fmt.Errorf("could not remove selected managed public grants: %w", err)
+		}
 	}
-	encoded, err := policy.encode(filtered)
+	if stillPublic {
+		return removed, nil
+	}
+	_, err = c.S3.PutPublicAccessBlock(ctx, &s3.PutPublicAccessBlockInput{Bucket: aws.String(bucket), PublicAccessBlockConfiguration: &s3types.PublicAccessBlockConfiguration{BlockPublicAcls: aws.Bool(true), BlockPublicPolicy: aws.Bool(true), IgnorePublicAcls: aws.Bool(true), RestrictPublicBuckets: aws.Bool(true)}}, withBucketRegion(region))
 	if err != nil {
-		return fmt.Errorf("could not build bucket policy: %w", err)
+		return removed, fmt.Errorf("managed public grants were removed, but public access blocks could not be restored: %w", err)
 	}
-	_, err = c.S3.PutBucketPolicy(ctx, &s3.PutBucketPolicyInput{Bucket: aws.String(bucket), Policy: aws.String(encoded)}, withBucketRegion(region))
-	if err != nil {
-		return fmt.Errorf("could not remove selected managed public grants: %w", err)
-	}
-	return nil
+	return removed, nil
 }
 
 // PublicSettingsLoosenedError reports that SetPrefixPublic loosened the

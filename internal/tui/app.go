@@ -648,11 +648,14 @@ type directBucketMetadataLoadedMsg struct {
 var prog *tea.Program
 
 // Run starts the TUI.
-func Run(profile, region, bucket string) error {
+func Run(profile, region, bucket string, noProbe bool) error {
 	ctx := context.Background()
 	client, err := awsClient.NewClient(ctx, profile, region)
 	if err != nil {
 		return err
+	}
+	if noProbe {
+		client.DisableProbes()
 	}
 
 	var app App

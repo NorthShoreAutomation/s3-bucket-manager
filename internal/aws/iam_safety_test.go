@@ -72,7 +72,7 @@ func TestBucketUsersKeepsAccessWhenKeyCountUnavailable(t *testing.T) {
 	m := &safetyIAM{mockIAM: &mockIAM{
 		listUsersOutput:     &iam.ListUsersOutput{Users: []iamtypes.User{{UserName: awssdk.String("s3m-alice")}}},
 		listUserTagsOutput:  &iam.ListUserTagsOutput{Tags: []iamtypes.Tag{{Key: awssdk.String(managedTagKey), Value: awssdk.String(managedTagValue)}}},
-		getUserPolicyOutput: &iam.GetUserPolicyOutput{PolicyDocument: awssdk.String(`{"Statement":[{"Sid":"s3m0","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::files","arn:aws:s3:::files/*"]}]}`)},
+		getUserPolicyOutput: &iam.GetUserPolicyOutput{PolicyDocument: awssdk.String(`{"Version":"2012-10-17","Statement":[{"Sid":"s3m0","Effect":"Allow","Action":["s3:GetObject","s3:ListBucket"],"Resource":["arn:aws:s3:::files","arn:aws:s3:::files/*"]}]}`)},
 	}, keysErr: errors.New("key metadata denied")}
 	users, err := (&Client{IAM: m}).ListBucketUsers(context.Background(), "files")
 	if err == nil || len(users) != 1 || users[0].Username != "s3m-alice" {
@@ -81,15 +81,15 @@ func TestBucketUsersKeepsAccessWhenKeyCountUnavailable(t *testing.T) {
 }
 
 func TestAccessKeyStatusCanDeactivateAndReactivate(t *testing.T) {
-	m := &safetyIAM{mockIAM: &mockIAM{}}
+	m := &safetyIAM{mockIAM: &mockIAM{listUserTagsOutput: managedTags()}}
 	c := &Client{IAM: m}
-	if err := c.SetAccessKeyActive(context.Background(), "alice", "selected", false); err != nil {
+	if err := c.SetAccessKeyActive(context.Background(), "s3m-alice", "selected", false); err != nil {
 		t.Fatal(err)
 	}
 	if awssdk.ToString(m.updated.AccessKeyId) != "selected" || m.updated.Status != iamtypes.StatusTypeInactive {
 		t.Fatal("must deactivate the selected key only")
 	}
-	if err := c.SetAccessKeyActive(context.Background(), "alice", "selected", true); err != nil {
+	if err := c.SetAccessKeyActive(context.Background(), "s3m-alice", "selected", true); err != nil {
 		t.Fatal(err)
 	}
 	if m.updated.Status != iamtypes.StatusTypeActive {
