@@ -28,7 +28,7 @@ func TestHintsHideKnownDeniedActionsAndKeepUnknownOnes(t *testing.T) {
 		t.Fatalf("? commands is not last: %q", hints)
 	}
 	// Another folder has its own grant: delete is not hidden there.
-	if got := permittedHints([]keyHint{{"x", "delete"}}, screenIDFiles, a.access, "demo-media-archive", "other/"); len(got) != 1 {
+	if got := permitted([]gatedHint{hintFor(screenIDFiles, "x")}, a.access, "demo-media-archive", "other/"); len(got) != 1 {
 		t.Fatalf("delete hidden in another folder: %v", got)
 	}
 }

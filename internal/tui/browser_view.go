@@ -154,20 +154,20 @@ func (m bucketsModel) listStatus() string {
 }
 
 func (m bucketsModel) listHints() []keyHint {
-	if m.filterActive {
-		return []keyHint{{"Enter", "keep results"}, {"Esc", "clear filter"}}
+	if hints := filterHints(m.filterActive); hints != nil {
+		return hints
 	}
 	if m.loading {
-		return []keyHint{{"Esc", "cancel operation"}, {"?", "commands"}}
+		return []keyHint{{"Esc", "cancel operation"}, commandsHint.keyHint}
 	}
+	hints := func(presses ...string) []keyHint { return screenHints(screenIDBuckets, m.access, "", "", presses...) }
 	if m.listDenied {
-		var hints []keyHint
 		if len(m.items) > 0 {
-			hints = append(hints, keyHint{"Enter", "open"})
+			return hints("enter", "o", "p", "q")
 		}
-		return append(hints, keyHint{"o", "open by name"}, keyHint{"p", "profile"}, keyHint{"q", "quit"}, keyHint{"?", "commands"})
+		return hints("o", "p", "q")
 	}
-	return []keyHint{{"Enter", "open"}, {"o", "open by name"}, {"/", "filter"}, {"c", "create"}, {"x", "delete"}, {"U", "users"}, {"p", "profile"}, {"q", "quit"}, {"?", "commands"}}
+	return hints("enter", "o", "/", "c", "x", "U", "p", "q")
 }
 
 // visibleRows returns how many bucket rows fit in the list panel: its body
@@ -193,7 +193,7 @@ func (m bucketsModel) listWidth() int {
 
 // listChrome is the bucket list panel without its body.
 func (m bucketsModel) listChrome(width int) panel {
-	return panel{tabs: []string{"Buckets"}, hints: permittedHints(m.listHints(), screenIDBuckets, m.access, "", ""), keepLast: true, status: m.listStatus(), notice: denialNotice(m.noticeErr(), "", innerWidth(width), m.detailsKey())}
+	return panel{tabs: []string{"Buckets"}, hints: m.listHints(), keepLast: true, status: m.listStatus(), notice: denialNotice(m.noticeErr(), "", innerWidth(width), m.detailsKey())}
 }
 
 func (m bucketsModel) listPanel(width int) panel {
@@ -612,14 +612,17 @@ func (m bucketsModel) filesStatus() string {
 }
 
 func (m bucketsModel) filesHints() []keyHint {
-	if m.filterActive {
-		return []keyHint{{"Enter", "keep results"}, {"Esc", "clear filter"}}
+	if hints := filterHints(m.filterActive); hints != nil {
+		return hints
+	}
+	hints := func(presses ...string) []keyHint {
+		return screenHints(screenIDFiles, m.access, m.currentBucketName(), m.browsePrefix, presses...)
 	}
 	if !m.loading && len(m.browseItems) == 0 {
 		// Nothing to act on: only the folder's own actions.
-		return []keyHint{{"u", "upload"}, {"n", "folder"}, {"/", "filter"}, {"?", "commands"}}
+		return hints("u", "n", "/")
 	}
-	return []keyHint{{"d", "download"}, {"u", "upload"}, {"s", "share"}, {"x", "delete"}, {"n", "folder"}, {"/", "filter"}, {"Space", "select"}, {"i", "path"}, {"?", "commands"}}
+	return hints("d", "u", "s", "x", "n", "/", " ", "i")
 }
 
 // browseVisibleRows returns how many file rows fit in the Files panel: its
@@ -812,7 +815,7 @@ func (m bucketsModel) filesPanel(width int) panel {
 	b := m.items[m.list.cursor]
 	inner := innerWidth(width)
 	p := m.filesChrome(width)
-	p.hints = permittedHints(m.filesHints(), screenIDFiles, m.access, b.name, m.browsePrefix)
+	p.hints = m.filesHints()
 	head := m.locationHead(b.name, m.browsePrefix, inner)
 	if m.loading {
 		p.lines = append(head, m.spinner.View()+" Loading...")
@@ -911,12 +914,13 @@ func (m bucketsModel) viewFilePanel(backdrop string) string {
 	if m.filePanelNote != "" {
 		lines = append(lines, "", dimStyle.Render(clean(m.filePanelNote)))
 	}
-	hints := []keyHint{{"d", "download"}, {"s", "share"}, {"x", "delete"}, {"i", "copy path"}, {"Esc", "close"}}
+	copyPath, closePanel := gatedHint{keyHint{"i", "copy path"}, capNone}, gatedHint{keyHint{"Esc", "close"}, capNone}
+	hints := []gatedHint{hintFor(screenIDFiles, "d"), hintFor(screenIDFiles, "s"), hintFor(screenIDFiles, "x"), copyPath, closePanel}
 	if item.IsFolder {
-		hints = []keyHint{{"x", "delete"}, {"i", "copy path"}, {"Esc", "close"}}
+		hints = []gatedHint{hintFor(screenIDFiles, "x"), copyPath, closePanel}
 	}
 	return popupFrame{title: "File", size: popupMedium, body: strings.Join(lines, "\n"), cursor: -1, fit: true,
-		hints: permittedHints(hints, screenIDFiles, m.access, m.currentBucketName(), m.browsePrefix), keepLast: true}.render(backdrop, width, height)
+		hints: permitted(hints, m.access, m.currentBucketName(), m.browsePrefix), keepLast: true}.render(backdrop, width, height)
 }
 
 // viewUploadChooser draws the u dialog.
@@ -981,15 +985,15 @@ func (m bucketsModel) accessHints() []keyHint {
 	case m.cursorSection() == sectionUsers:
 		hints = append(hints, gatedHint{keyHint{"Enter", "edit"}, capManageUsers})
 	case b.policyKnown:
-		hints = append(hints, gatedHint{keyHint{"Enter", "edit"}, capChangePublic})
+		hints = append(hints, hintFor(screenIDAccess, "e"))
 	}
 	if !m.usersUnavailable() && !m.bucketUsersLoading {
-		hints = append(hints, gatedHint{keyHint{"a", "add user"}, capManageUsers})
+		hints = append(hints, hintFor(screenIDAccess, "a"))
 		if len(m.bucketUsers) > 0 {
-			hints = append(hints, gatedHint{keyHint{"x", "remove"}, capManageUsers})
+			hints = append(hints, hintFor(screenIDAccess, "x"))
 		}
 	}
-	hints = append(hints, gatedHint{keyHint{"Tab", "details"}, capNone}, gatedHint{keyHint{"r", "refresh"}, capNone}, gatedHint{keyHint{"?", "commands"}, capNone})
+	hints = append(hints, hintFor(screenIDAccess, "tab"), hintFor(screenIDAccess, "r"), commandsHint)
 	return permitted(hints, m.access, b.name, "")
 }
 
@@ -1214,7 +1218,7 @@ func (m bucketsModel) assignFrame() popupFrame {
 		shown = append(shown, u.label())
 	}
 	f.lines = append(lines, choiceLines(shown, m.userPicker.cursor-start, inner)...)
-	f.hints = filterHints(m.userPickerFilter)
+	f.hints = filterHints(m.userPickerFilter.active)
 	if f.hints == nil {
 		f.hints = []keyHint{{"Enter", "select"}, {"/", "filter"}, {"Esc", "cancel"}}
 	}
@@ -1300,7 +1304,7 @@ func (m bucketsModel) detailsLines(inner int) []string {
 
 func (m bucketsModel) detailsPanel(width int) panel {
 	inner := innerWidth(width)
-	p := panel{tabs: detailTabs, active: 2, hints: []keyHint{{"Tab", "files"}, {"r", "refresh"}, {"Esc", "back"}, {"?", "commands"}}, keepLast: true, status: m.statusText(), notice: denialNotice(m.noticeErr(), "", innerWidth(width), m.detailsKey())}
+	p := panel{tabs: detailTabs, active: 2, hints: screenHints(screenIDDetails, m.access, m.currentBucketName(), "", "tab", "r", "esc"), keepLast: true, status: m.statusText(), notice: denialNotice(m.noticeErr(), "", innerWidth(width), m.detailsKey())}
 	lines := m.detailsLines(inner)
 	head := m.locationHead(m.currentBucketName(), "", inner)
 	_, height := m.size()

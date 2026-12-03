@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -44,6 +46,7 @@ type action struct {
 	group   string
 	screens []screenID
 	need    capability
+	hint    string // short label in a panel's bottom border, or ""
 }
 
 func on(screens ...screenID) []screenID { return screens }
@@ -57,61 +60,64 @@ var (
 
 // actionTable is every command, in priority order within its group.
 // press "" marks a row that only explains a key (such as ↑ | k); Enter on it
-// just closes the panel.
+// just closes the panel. hint is the row's label in the screen's bottom
+// border (see screenHints).
 var actionTable = []action{
 	// Bucket list
-	{"Enter", "enter", "Open bucket", "Buckets", on(screenIDBuckets), capNone},
-	{"o", "o", "Open bucket by name", "Buckets", on(screenIDBuckets), capNone},
-	{"c", "c", "Create bucket", "Buckets", on(screenIDBuckets), capCreateBucket},
-	{"x", "x", "Delete bucket", "Buckets", on(screenIDBuckets), capDeleteBucket},
+	{"Enter", "enter", "Open bucket", "Buckets", on(screenIDBuckets), capNone, "open"},
+	{"o", "o", "Open bucket by name", "Buckets", on(screenIDBuckets), capNone, "open by name"},
+	{"c", "c", "Create bucket", "Buckets", on(screenIDBuckets), capCreateBucket, "create"},
+	{"x", "x", "Delete bucket", "Buckets", on(screenIDBuckets), capDeleteBucket, "delete"},
 
 	// Files
-	{"Enter", "enter", "Open folder or file panel", "Files", on(screenIDFiles), capNone},
-	{"d", "d", "Download", "Transfer", on(screenIDFiles), capDownload},
-	{"u", "u", "Upload (this computer or URL)", "Transfer", on(screenIDFiles), capUpload},
-	{"s", "s", "Share link", "Transfer", on(screenIDFiles), capShare},
-	{"n", "n", "New folder", "Organise", on(screenIDFiles), capNewFolder},
-	{"x", "x", "Delete focused or selected", "Organise", on(screenIDFiles), capDelete},
-	{"Space", " ", "Select", "Organise", on(screenIDFiles), capNone},
-	{"a", "a", "Select all shown or clear", "Organise", on(screenIDFiles), capNone},
-	{"i", "i", "Show full path", "Info", on(screenIDFiles), capNone},
+	{"Enter", "enter", "Open folder or file panel", "Files", on(screenIDFiles), capNone, ""},
+	{"d", "d", "Download", "Transfer", on(screenIDFiles), capDownload, "download"},
+	{"u", "u", "Upload (this computer or URL)", "Transfer", on(screenIDFiles), capUpload, "upload"},
+	{"s", "s", "Share link", "Transfer", on(screenIDFiles), capShare, "share"},
+	{"n", "n", "New folder", "Organise", on(screenIDFiles), capNewFolder, "folder"},
+	{"x", "x", "Delete focused or selected", "Organise", on(screenIDFiles), capDelete, "delete"},
+	{"Space", " ", "Select", "Organise", on(screenIDFiles), capNone, "select"},
+	{"a", "a", "Select all shown or clear", "Organise", on(screenIDFiles), capNone, ""},
+	{"i", "i", "Show full path", "Info", on(screenIDFiles), capNone, "path"},
 
 	// Access
-	{"Enter | e", "e", "Review edit", "Access", on(screenIDAccess), capChangePublic},
-	{"a", "a", "Add user", "Access", on(screenIDAccess), capManageUsers},
-	{"x", "x", "Remove user", "Access", on(screenIDAccess), capManageUsers},
+	{"Enter | e", "e", "Review edit", "Access", on(screenIDAccess), capChangePublic, "edit"},
+	{"a", "a", "Add user", "Access", on(screenIDAccess), capManageUsers, "add user"},
+	{"x", "x", "Remove user", "Access", on(screenIDAccess), capManageUsers, "remove"},
 
 	// Users
-	{"Enter", "enter", "Open bucket access", "Users", on(screenIDUsers), capNone},
-	{"c", "c", "Create user", "Users", on(screenIDUsers), capManageUsers},
-	{"e", "e", "Review permission", "Users", on(screenIDUsers), capManageUsers},
-	{"a", "a", "Assign bucket", "Users", on(screenIDUsers), capManageUsers},
-	{"K", "K", "Access keys", "Users", on(screenIDUsers), capManageKeys},
-	{"x", "x", "Delete user", "Users", on(screenIDUsers), capManageUsers},
-	{"R", "R", "Refresh s3m policies", "Admin", on(screenIDUsers), capManageUsers},
-	{"e", "e", "Edit permission", "Bucket access", on(screenIDUserAccess), capManageUsers},
-	{"a", "a", "Add bucket", "Bucket access", on(screenIDUserAccess), capManageUsers},
-	{"x", "x", "Remove access", "Bucket access", on(screenIDUserAccess), capManageUsers},
-	{"K", "K", "Access keys", "Bucket access", on(screenIDUserAccess), capManageKeys},
-	{"c", "c", "Create key", "Keys", on(screenIDUserKeys), capManageKeys},
-	{"t", "t", "Toggle active / inactive", "Keys", on(screenIDUserKeys), capManageKeys},
-	{"x", "x", "Delete inactive key", "Keys", on(screenIDUserKeys), capManageKeys},
+	{"Enter", "enter", "Open bucket access", "Users", on(screenIDUsers), capNone, "open"},
+	{"c", "c", "Create user", "Users", on(screenIDUsers), capManageUsers, "create"},
+	{"e", "e", "Review permission", "Users", on(screenIDUsers), capManageUsers, "permission"},
+	{"a", "a", "Assign bucket", "Users", on(screenIDUsers), capManageUsers, "assign"},
+	{"K", "K", "Access keys", "Users", on(screenIDUsers), capManageKeys, "keys"},
+	{"x", "x", "Delete user", "Users", on(screenIDUsers), capManageUsers, "delete"},
+	{"R", "R", "Refresh s3m policies", "Admin", on(screenIDUsers), capManageUsers, "refresh policies"},
+	{"e", "e", "Edit permission", "Bucket access", on(screenIDUserAccess), capManageUsers, "edit"},
+	{"a", "a", "Add bucket", "Bucket access", on(screenIDUserAccess), capManageUsers, "add"},
+	{"x", "x", "Remove access", "Bucket access", on(screenIDUserAccess), capManageUsers, "remove"},
+	{"K", "K", "Access keys", "Bucket access", on(screenIDUserAccess), capManageKeys, "keys"},
+	{"c", "c", "Create key", "Keys", on(screenIDUserKeys), capManageKeys, "create key"},
+	{"t", "t", "Toggle active / inactive", "Keys", on(screenIDUserKeys), capManageKeys, "toggle active"},
+	{"x", "x", "Delete inactive key", "Keys", on(screenIDUserKeys), capManageKeys, "delete"},
 
 	// Navigation: the generic keys, last on every screen, listed only where
 	// they work.
-	{"↑ | k", "", "Up (wraps)", "Navigation", listScreens, capNone},
-	{"↓ | j", "", "Down (wraps)", "Navigation", listScreens, capNone},
-	{"Home / End", "", "First / last", "Navigation", listScreens, capNone},
-	{"PgUp / PgDn", "", "Page up / down", "Navigation", pagedScreens, capNone},
-	{"Enter | → | l", "enter", "Open", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDUsers), capNone},
-	{"Esc | ← | h", "esc", "Back", "Navigation", on(screenIDFiles, screenIDAccess, screenIDDetails, screenIDUsers, screenIDUserAccess, screenIDUserKeys), capNone},
-	{"Tab", "tab", "Next view", "Navigation", bucketScreens, capNone},
-	{"/", "/", "Filter", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDUsers, screenIDUserAccess), capNone},
-	{"r", "r", "Refresh", "Navigation", allScreens, capNone},
-	{"p", "p", "Switch profile", "Navigation", allScreens, capNone},
-	{"b", "b", "Buckets", "Navigation", on(screenIDUsers, screenIDUserAccess, screenIDUserKeys), capNone},
-	{"U", "U", "Managed users", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDAccess, screenIDDetails), capNone},
-	{"q", "q", "Quit", "Navigation", allScreens, capNone},
+	{"↑ | k", "", "Up (wraps)", "Navigation", listScreens, capNone, ""},
+	{"↓ | j", "", "Down (wraps)", "Navigation", listScreens, capNone, ""},
+	{"Home / End", "", "First / last", "Navigation", listScreens, capNone, ""},
+	{"PgUp / PgDn", "", "Page up / down", "Navigation", pagedScreens, capNone, ""},
+	{"Enter | → | l", "enter", "Open", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDUsers), capNone, ""},
+	{"Esc | ← | h", "esc", "Back", "Navigation", on(screenIDFiles, screenIDAccess, screenIDDetails, screenIDUsers, screenIDUserAccess, screenIDUserKeys), capNone, "back"},
+	{"Tab", "tab", "Next view", "Navigation", on(screenIDFiles), capNone, "access"},
+	{"Tab", "tab", "Next view", "Navigation", on(screenIDAccess), capNone, "details"},
+	{"Tab", "tab", "Next view", "Navigation", on(screenIDDetails), capNone, "files"},
+	{"/", "/", "Filter", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDUsers, screenIDUserAccess), capNone, "filter"},
+	{"r", "r", "Refresh", "Navigation", allScreens, capNone, "refresh"},
+	{"p", "p", "Switch profile", "Navigation", allScreens, capNone, "profile"},
+	{"b", "b", "Buckets", "Navigation", on(screenIDUsers, screenIDUserAccess, screenIDUserKeys), capNone, ""},
+	{"U", "U", "Managed users", "Navigation", on(screenIDBuckets, screenIDFiles, screenIDAccess, screenIDDetails), capNone, "users"},
+	{"q", "q", "Quit", "Navigation", allScreens, capNone, "quit"},
 }
 
 // actionsFor lists the actions of a screen, grouped in table order.
@@ -151,7 +157,7 @@ func keyMsgFor(press string) tea.KeyMsg {
 	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(press)}
 }
 
-// commandsPanel is the "m More" overlay for one screen.
+// commandsPanel is the "?" Commands overlay for one screen.
 type commandsPanel struct {
 	screen screenID
 	items  []action
@@ -189,19 +195,6 @@ func notPermittedText(a action, st actionStatus) string {
 	return text + "."
 }
 
-// permittedHints drops the hints whose action on screen s is known denied
-// in bucket/prefix. Allowed and unknown actions stay, in their order.
-func permittedHints(hints []keyHint, s screenID, access *sessionAccess, bucket, prefix string) []keyHint {
-	out := make([]keyHint, 0, len(hints))
-	for _, h := range hints {
-		if a, ok := actionForKey(s, h.key); ok && statusOf(access, bucket, prefix, a).state == stateDenied {
-			continue
-		}
-		out = append(out, h)
-	}
-	return out
-}
-
 // gatedHint is a key hint and the capability of the action it runs, or
 // capNone. The hint hides where that capability is known denied.
 type gatedHint struct {
@@ -214,7 +207,7 @@ type gatedHint struct {
 func permitted(hints []gatedHint, access *sessionAccess, bucket, prefix string) []keyHint {
 	out := make([]keyHint, 0, len(hints))
 	for _, h := range hints {
-		if h.need != capNone && access.view(bucket, prefix, h.need).entry.state == stateDenied {
+		if v := access.view(bucket, prefix, h.need); h.need != capNone && !v.checking && v.entry.state == stateDenied {
 			continue
 		}
 		out = append(out, h.keyHint)
@@ -222,26 +215,41 @@ func permitted(hints []gatedHint, access *sessionAccess, bucket, prefix string) 
 	return out
 }
 
-// actionForKey finds the capability-gated action bound to key on screen s.
-func actionForKey(s screenID, key string) (action, bool) {
+// commandsHint opens the Commands panel; it ends every main screen's hints.
+var commandsHint = gatedHint{keyHint{"?", "commands"}, capNone}
+
+// hintFor is the border hint of the action bound to press on screen s:
+// the first key it shows and its hint label, gated by the capability it
+// needs. It panics on a press the screen does not hint, a programming
+// error the screen tests catch.
+func hintFor(s screenID, press string) gatedHint {
 	for _, a := range actionTable {
-		if a.need == capNone {
+		if a.press != press || a.hint == "" || !slices.Contains(a.screens, s) {
 			continue
 		}
-		onScreen := false
-		for _, id := range a.screens {
-			onScreen = onScreen || id == s
-		}
-		if !onScreen {
-			continue
-		}
-		for _, k := range strings.Split(a.key, " | ") {
-			if k == key {
-				return a, true
-			}
-		}
+		key, _, _ := strings.Cut(a.key, " | ")
+		return gatedHint{keyHint{key, a.hint}, a.need}
 	}
-	return action{}, false
+	panic(fmt.Sprintf("no hint for %q on screen %d", press, s))
+}
+
+// screenHints are the bottom-border hints of screen s: the actions bound
+// to presses, in that order, then "? commands". An action whose
+// capability is known denied in bucket/prefix is dropped.
+func screenHints(s screenID, access *sessionAccess, bucket, prefix string, presses ...string) []keyHint {
+	hints := make([]gatedHint, 0, len(presses)+1)
+	for _, press := range presses {
+		hints = append(hints, hintFor(s, press))
+	}
+	return permitted(append(hints, commandsHint), access, bucket, prefix)
+}
+
+// filterHints are the keys while a filter is being typed, or nil.
+func filterHints(active bool) []keyHint {
+	if active {
+		return []keyHint{{"Enter", "keep results"}, {"Esc", "clear filter"}}
+	}
+	return nil
 }
 
 func newCommandsPanel(s screenID, access *sessionAccess, bucket, prefix string) *commandsPanel {
@@ -398,7 +406,7 @@ func keyCell(keys string, width int) string {
 }
 
 // errorDetailsAction opens the details of the error on screen.
-var errorDetailsAction = action{"!", "!", "Error details", "Error", nil, capNone}
+var errorDetailsAction = action{"!", "!", "Error details", "Error", nil, capNone, ""}
 
 // addErrorDetails lists ! first while an error is on screen.
 func (c *commandsPanel) addErrorDetails() {

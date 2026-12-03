@@ -233,7 +233,7 @@ func (fp filePickerModel) hints() []keyHint {
 	case fp.pathActive:
 		return []keyHint{{"Enter", "go"}, {"Esc", "cancel path"}}
 	case fp.filterActive:
-		return []keyHint{{"Enter", "keep results"}, {"Esc", "clear filter"}}
+		return filterHints(true)
 	case fp.err != nil:
 		return []keyHint{{"p", "enter path"}, {"←", "parent"}, {"Esc", "cancel"}}
 	}

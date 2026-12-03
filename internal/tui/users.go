@@ -1278,13 +1278,6 @@ func filterLine(f userFilter, count, total int) string {
 	return f.view(count, total)
 }
 
-func filterHints(f userFilter) []keyHint {
-	if f.active {
-		return []keyHint{{"Enter", "keep results"}, {"Esc", "clear filter"}}
-	}
-	return nil
-}
-
 func (m usersModel) view() string {
 	width, height := m.size()
 	if m.errView != nil {
@@ -1366,10 +1359,9 @@ func (m usersModel) viewList() string {
 	width, height := m.size()
 	inner := innerWidth(width)
 	p := m.listChrome(width)
-	p.hints = filterHints(m.filter)
+	p.hints = filterHints(m.filter.active)
 	if p.hints == nil {
-		p.hints = []keyHint{{"Enter", "open"}, {"c", "create"}, {"e", "permission"}, {"a", "assign"}, {"K", "keys"}, {"x", "delete"}, {"/", "filter"}, {"R", "refresh policies"}, {"?", "commands"}}
-		p.hints = permittedHints(p.hints, screenIDUsers, m.record, "", "")
+		p.hints = screenHints(screenIDUsers, m.record, "", "", "enter", "c", "e", "a", "K", "x", "/", "R")
 	}
 	if m.loading {
 		p.lines = []string{"Loading users..."}
@@ -1457,10 +1449,9 @@ func (m usersModel) viewDetail() string {
 	width, height := m.size()
 	inner := innerWidth(width)
 	p := m.detailChrome("Bucket access", width)
-	p.hints = filterHints(m.detailFilter)
+	p.hints = filterHints(m.detailFilter.active)
 	if p.hints == nil {
-		p.hints = []keyHint{{"e", "edit"}, {"a", "add"}, {"x", "remove"}, {"K", "keys"}, {"/", "filter"}, {"Esc", "back"}, {"?", "commands"}}
-		p.hints = permittedHints(p.hints, screenIDUserAccess, m.record, "", "")
+		p.hints = screenHints(screenIDUserAccess, m.record, "", "", "e", "a", "x", "K", "/", "esc")
 	}
 	if m.detailLoading {
 		p.lines = []string{"Loading access..."}
@@ -1468,11 +1459,11 @@ func (m usersModel) viewDetail() string {
 	}
 	if !m.detailKnown && m.detailAccess == nil {
 		p.lines = []string{"", "  Current bucket access is unavailable. Press r to retry."}
-		p.hints = permittedHints([]keyHint{{"r", "retry"}, {"K", "keys"}, {"Esc", "back"}, {"?", "commands"}}, screenIDUserAccess, m.record, "", "")
+		p.hints = permitted([]gatedHint{{keyHint{"r", "retry"}, capNone}, hintFor(screenIDUserAccess, "K"), hintFor(screenIDUserAccess, "esc"), commandsHint}, m.record, "", "")
 		return p.render(width, height)
 	}
 	if m.customisedPolicy() {
-		p.hints = []keyHint{{"K", "keys"}, {"/", "filter"}, {"Esc", "back"}, {"?", "commands"}}
+		p.hints = screenHints(screenIDUserAccess, m.record, "", "", "K", "/", "esc")
 	}
 	indices := m.accessIndices()
 	p.right = plural(len(m.detailAccess), "bucket")
@@ -1612,7 +1603,7 @@ func (m usersModel) bucketPickerLines(create bool) []string {
 
 // pickerHints are a bucket picker's keys.
 func (m usersModel) pickerHints() []keyHint {
-	if hints := filterHints(m.pickerFilter); hints != nil {
+	if hints := filterHints(m.pickerFilter.active); hints != nil {
 		return hints
 	}
 	if m.loading || m.detailLoading {
@@ -1722,7 +1713,7 @@ func (m usersModel) viewKeys() string {
 	width, height := m.size()
 	inner := innerWidth(width)
 	p := m.detailChrome("Access keys", width)
-	p.hints = permittedHints([]keyHint{{"c", "create key"}, {"t", "toggle active"}, {"x", "delete"}, {"r", "refresh"}, {"Esc", "back"}, {"?", "commands"}}, screenIDUserKeys, m.record, "", "")
+	p.hints = screenHints(screenIDUserKeys, m.record, "", "", "c", "t", "x", "r", "esc")
 	if m.keyLoading {
 		p.lines = []string{"Loading keys..."}
 		return p.render(width, height)
