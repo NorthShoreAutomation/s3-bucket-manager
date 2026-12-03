@@ -393,3 +393,18 @@ func TestCredentialSaveAndCopyFailuresHaveDetails(t *testing.T) {
 		t.Fatal("ctrl+o did not open the save failure's details")
 	}
 }
+
+// A failed delete stays an error, with details, when the list reloads.
+func TestUserActionErrorSurvivesAListReload(t *testing.T) {
+	m := newUsersModel(nil)
+	m.setMessageError("", errors.New("delete refused"))
+	m, _ = m.update(usersResultMsg{id: m.listLoad.next(), kind: resultList, items: []userItem{{name: "alice"}}})
+	if m.visibleError() == nil || !strings.Contains(m.messageStatus(), "delete refused") {
+		t.Fatalf("action error lost on reload: %q", m.messageStatus())
+	}
+	m.setListLineError(errUserList, "Could not load users: ", errors.New("throttled"))
+	m, _ = m.update(usersResultMsg{id: m.listLoad.next(), kind: resultList, items: []userItem{{name: "alice"}}})
+	if m.visibleError() != nil || m.messageStatus() != "" {
+		t.Fatalf("list error kept after a good reload: %q", m.messageStatus())
+	}
+}
