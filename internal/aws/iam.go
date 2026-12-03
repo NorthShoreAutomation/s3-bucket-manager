@@ -2,7 +2,6 @@ package aws
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -222,15 +221,27 @@ func (e *PartialUserCreationError) Unwrap() error { return e.Err }
 // CreateManagedUser creates an IAM user, tags it, creates an access key, and attaches
 // a policy granting access to the specified buckets.
 func (c *Client) CreateManagedUser(ctx context.Context, username string, accesses []model.BucketAccess) (*model.AccessKey, error) {
+	key, _, err := c.CreateManagedUserReport(ctx, username, accesses)
+	return key, err
+}
+
+// CreateManagedUserReport is CreateManagedUser, and also reports whether the
+// self-read statement was left out of the policy to fit IAM's size limit.
+func (c *Client) CreateManagedUserReport(ctx context.Context, username string, accesses []model.BucketAccess) (*model.AccessKey, AccessWrite, error) {
+	key, omitted, err := c.createManagedUser(ctx, username, accesses)
+	return key, AccessWrite{SelfReadOmitted: omitted}, err
+}
+
+func (c *Client) createManagedUser(ctx context.Context, username string, accesses []model.BucketAccess) (*model.AccessKey, bool, error) {
 	if err := validateAccesses(accesses); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// Create the user
 	createOutput, err := c.IAM.CreateUser(ctx, &iam.CreateUserInput{
 		UserName: awssdk.String(username),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("could not create user %q: %w", username, err)
+		return nil, false, fmt.Errorf("could not create user %q: %w", username, err)
 	}
 
 	// Tag as managed
@@ -241,22 +252,21 @@ func (c *Client) CreateManagedUser(ctx context.Context, username string, accesse
 		},
 	})
 	if err != nil {
-		return nil, &PartialUserCreationError{Username: username, Step: "tagging", Err: err}
+		return nil, false, &PartialUserCreationError{Username: username, Step: "tagging", Err: err}
 	}
 
 	// Attach bucket access policy
-	policyDoc := buildBucketPolicyWithPermissions(accesses, c.partition())
-	policyJSON, err := json.Marshal(policyDoc)
+	policyJSON, omitted, err := encodeBucketPolicy(accesses, c.partition())
 	if err != nil {
-		return nil, &PartialUserCreationError{Username: username, Step: "policy preparation", Err: err}
+		return nil, false, &PartialUserCreationError{Username: username, Step: "policy preparation", Err: err}
 	}
 	_, err = c.IAM.PutUserPolicy(ctx, &iam.PutUserPolicyInput{
 		UserName:       awssdk.String(username),
 		PolicyName:     awssdk.String(policyName),
-		PolicyDocument: awssdk.String(string(policyJSON)),
+		PolicyDocument: awssdk.String(policyJSON),
 	})
 	if err != nil {
-		return nil, &PartialUserCreationError{Username: username, Step: "access policy", Err: err}
+		return nil, false, &PartialUserCreationError{Username: username, Step: "access policy", Err: err}
 	}
 
 	// Create access key
@@ -264,10 +274,10 @@ func (c *Client) CreateManagedUser(ctx context.Context, username string, accesse
 		UserName: awssdk.String(username),
 	})
 	if err != nil {
-		return nil, &PartialUserCreationError{Username: username, Step: "access key creation", Err: err}
+		return nil, false, &PartialUserCreationError{Username: username, Step: "access key creation", Err: err}
 	}
 	if keyOutput == nil || keyOutput.AccessKey == nil {
-		return nil, &PartialUserCreationError{Username: username, Step: "access key creation", Err: errors.New("key response was empty")}
+		return nil, false, &PartialUserCreationError{Username: username, Step: "access key creation", Err: errors.New("key response was empty")}
 	}
 
 	_ = createOutput // used for the CreateUser call
@@ -277,7 +287,7 @@ func (c *Client) CreateManagedUser(ctx context.Context, username string, accesse
 		SecretAccessKey: awssdk.ToString(keyOutput.AccessKey.SecretAccessKey),
 		UserName:        username,
 		CreateDate:      awssdk.ToTime(keyOutput.AccessKey.CreateDate),
-	}, nil
+	}, omitted, nil
 }
 
 // ListBucketUsers returns all managed users that have access to the given bucket,
@@ -631,6 +641,9 @@ type RefreshResult struct {
 	// Customised names users whose policy was left alone because it holds
 	// statements s3m did not write.
 	Customised []string
+	// SelfReadOmitted names users whose rewritten policy left out the
+	// self-read statement to fit IAM's size limit (see SelfReadOmittedNote).
+	SelfReadOmitted []string
 }
 
 // RefreshManagedPolicies rewrites every managed user's s3m policy with its
@@ -656,8 +669,12 @@ func (c *Client) RefreshManagedPolicies(ctx context.Context) (RefreshResult, err
 		if !found || len(accesses) == 0 {
 			continue
 		}
-		if err := c.writeBucketAccess(ctx, u.Name, accesses); err != nil {
+		written, err := c.writeBucketAccess(ctx, u.Name, accesses)
+		if err != nil {
 			return res, fmt.Errorf("refresh stopped at user %q after %d updated: %w", u.Name, res.Updated, err)
+		}
+		if written.SelfReadOmitted {
+			res.SelfReadOmitted = append(res.SelfReadOmitted, u.Name)
 		}
 		res.Updated++
 	}

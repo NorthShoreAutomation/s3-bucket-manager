@@ -109,9 +109,12 @@ var userCreateCmd = &cobra.Command{
 			return err
 		}
 
-		key, err := client.CreateManagedUser(ctx, username, accesses)
+		key, written, err := client.CreateManagedUserReport(ctx, username, accesses)
 		if err != nil {
 			return err
+		}
+		if written.SelfReadOmitted {
+			fmt.Fprintln(cmd.ErrOrStderr(), "Note: "+awsClient.SelfReadOmittedNote)
 		}
 
 		if jsonOut {
