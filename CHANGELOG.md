@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- New downloads work on FAT32, exFAT and network drives without hard links. s3m falls back to creating the file exclusively and copying into it, so it still never replaces an existing file. Part of #106.
 
 ## [1.0.0] - 2026-12-03
 ### Added
