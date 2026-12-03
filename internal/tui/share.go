@@ -409,7 +409,15 @@ func (m shareModel) frame(width, height int) popupFrame {
 		f.status = m.discard.status()
 		f.hints = discardHints
 	}
-	f.body = body
+	f.lines = strings.Split(wrapPopupText(body, inner), "\n")
+	if m.stage == shareChoose {
+		// Keep the chosen duration in view on a short terminal.
+		for i, line := range f.lines {
+			if strings.Contains(line, "> ") {
+				f.cursor = i
+			}
+		}
+	}
 	return f
 }
 

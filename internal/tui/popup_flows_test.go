@@ -705,3 +705,14 @@ func TestErrorDetailsOpenOverAPopupAndReturnToIt(t *testing.T) {
 	}
 	assertPopupOver(t, a.View(), "Share link", "Files")
 }
+
+func TestShareChoiceStaysInViewOnASmallTerminal(t *testing.T) {
+	a := layoutApp(60, 12)
+	step(&a, key("s"))
+	for range 3 {
+		step(&a, key("j"))
+	}
+	if !strings.Contains(ansi.Strip(a.View()), "> Custom") {
+		t.Fatalf("the chosen duration scrolled out of view:\n%s", ansi.Strip(a.View()))
+	}
+}
