@@ -69,6 +69,10 @@ func DetachCredentialProcesses() (terminal *os.File, restore func(), err error) 
 	}, nil
 }
 
+// CredentialProcessesDetached reports whether DetachCredentialProcesses
+// has pointed os.Stdin and os.Stderr at the null device.
+func CredentialProcessesDetached() bool { return processDetached.Load() }
+
 // processCredentials names the profile in a credential_process failure
 // while helpers are detached; otherwise it passes errors through as they
 // are, so the command line reports them as before.
