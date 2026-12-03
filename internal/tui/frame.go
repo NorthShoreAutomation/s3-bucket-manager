@@ -1,0 +1,438 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"unicode"
+
+	"github.com/charmbracelet/x/ansi"
+)
+
+// The frame draws every screen as btop-style panels: a plain top bar, then
+// rounded boxes whose top border carries the title (and tabs and counts) and
+// whose bottom border carries the key hints. Every panel fills exactly the
+// width and height it is given, so the hints always sit on the last line.
+
+// keyHint is one "key label" pair in a panel's bottom border.
+type keyHint struct{ key, label string }
+
+// panel describes one boxed panel.
+type panel struct {
+	tabs   []string // titles in the top border; tabs[active] is highlighted
+	active int
+	right  string   // right-aligned note in the top border, e.g. "2 items"
+	lines  []string // body lines; each is fitted to the inner width
+	status string   // optional single line pinned above the bottom border
+	// notice is a permission notice (noticeLines at the inner width) pinned
+	// above the bottom border in place of status.
+	notice []string
+	hints  []keyHint
+	// keepLast keeps the last hint when hints are dropped to fit.
+	keepLast bool
+	// footer is a plain hint text used when hints is empty.
+	footer string
+}
+
+// panelPadding is the border plus one column of inner padding on each side.
+const panelPadding = 4
+
+func innerWidth(width int) int { return max(1, width-panelPadding) }
+
+// render draws the panel at exactly width x height.
+func (p panel) render(width, height int) string {
+	width = max(8, width)
+	height = max(2, height)
+	inner := innerWidth(width)
+	rows := height - 2
+	out := make([]string, 0, height)
+	out = append(out, p.topBorder(width))
+	notice := p.notice
+	if len(notice) > rows-1 {
+		notice = nil // too small to show it; the caller's status still applies
+	}
+	bodyRows := rows
+	switch {
+	case len(notice) > 0:
+		bodyRows -= len(notice)
+	case p.status != "" && rows > 0:
+		bodyRows--
+	}
+	for i := 0; i < bodyRows; i++ {
+		line := ""
+		if i < len(p.lines) {
+			line = p.lines[i]
+		}
+		out = append(out, panelRow(line, inner))
+	}
+	if len(notice) > 0 {
+		for _, line := range notice {
+			out = append(out, panelRow(line, inner))
+		}
+	} else if bodyRows < rows {
+		out = append(out, panelRow(p.status, inner))
+	}
+	out = append(out, p.bottomBorder(width))
+	return strings.Join(out, "\n")
+}
+
+func panelRow(line string, inner int) string {
+	side := borderStyle.Render("│")
+	return side + " " + pad(line, inner) + " " + side
+}
+
+func (p panel) topBorder(width int) string {
+	right := p.right
+	tabs := p.tabs
+	active := p.active
+	for attempt := 0; attempt < 3; attempt++ {
+		left := "╭─" + renderTabs(tabs, active)
+		tail := "─╮"
+		if right != "" {
+			tail = " " + dimStyle.Render(right) + " ─╮"
+		}
+		fill := width - ansi.StringWidth(left) - ansi.StringWidth(tail)
+		if fill >= 1 {
+			return borderStyle.Render("╭─") + strings.TrimPrefix(left, "╭─") + borderStyle.Render(strings.Repeat("─", fill)) + styleBorderTail(tail, right)
+		}
+		switch attempt {
+		case 0:
+			right = ""
+		case 1:
+			if len(tabs) > 1 && active >= 0 && active < len(tabs) {
+				tabs = []string{tabs[active]}
+				active = 0
+			}
+		}
+	}
+	// Only the active title is left; shorten it.
+	title := ""
+	if active >= 0 && active < len(tabs) {
+		title = tabs[active]
+	}
+	room := max(0, width-9)
+	left := "╭─"
+	if room > 0 && title != "" {
+		left += borderStyle.Render("┤") + " " + activeTabStyle.Render(truncate(title, room)) + " " + borderStyle.Render("├")
+	}
+	fill := max(0, width-ansi.StringWidth(left)-1)
+	return truncate(borderStyle.Render("╭─")+strings.TrimPrefix(left, "╭─")+borderStyle.Render(strings.Repeat("─", fill)+"╮"), width)
+}
+
+func styleBorderTail(tail, right string) string {
+	if right == "" {
+		return borderStyle.Render(tail)
+	}
+	return " " + dimStyle.Render(right) + " " + borderStyle.Render("─╮")
+}
+
+func renderTabs(tabs []string, active int) string {
+	var b strings.Builder
+	for i, t := range tabs {
+		if i > 0 {
+			b.WriteString(borderStyle.Render("─"))
+		}
+		if i == active {
+			b.WriteString(borderStyle.Render("┤") + " " + activeTabStyle.Render(t) + " " + borderStyle.Render("├"))
+		} else {
+			b.WriteString(" " + dimStyle.Render(t) + " ")
+		}
+	}
+	return b.String()
+}
+
+func (p panel) bottomBorder(width int) string {
+	avail := width - 4 // "╰─" and "─╯"
+	var middle string
+	if len(p.hints) > 0 {
+		middle = renderHints(fitHints(p.hints, avail, p.keepLast))
+	} else if p.footer != "" {
+		middle = " " + helpStyle.Render(truncate(p.footer, max(1, avail-2))) + " "
+	}
+	fill := max(0, width-4-ansi.StringWidth(middle))
+	return borderStyle.Render("╰─") + middle + borderStyle.Render(strings.Repeat("─", fill)+"─╯")
+}
+
+func hintWidth(h keyHint) int { return ansi.StringWidth(h.key) + ansi.StringWidth(h.label) + 3 }
+
+// fitHints keeps hints in priority order while they fit in avail columns.
+// With keepLast, the last hint is always kept.
+func fitHints(hints []keyHint, avail int, keepLast bool) []keyHint {
+	if len(hints) == 0 {
+		return nil
+	}
+	var last *keyHint
+	if keepLast && len(hints) > 1 {
+		last = &hints[len(hints)-1]
+		hints = hints[:len(hints)-1]
+	}
+	used := 0
+	if last != nil {
+		used = hintWidth(*last)
+	}
+	var out []keyHint
+	for _, h := range hints {
+		w := hintWidth(h)
+		if used > 0 {
+			w++ // separator
+		}
+		if used+w > avail {
+			break
+		}
+		out = append(out, h)
+		used += w
+	}
+	if last != nil && hintWidth(*last) <= avail {
+		out = append(out, *last)
+	}
+	return out
+}
+
+func renderHints(hints []keyHint) string {
+	parts := make([]string, len(hints))
+	for i, h := range hints {
+		parts[i] = " " + accentStyle.Render(h.key) + " " + helpStyle.Render(h.label) + " "
+	}
+	return strings.Join(parts, borderStyle.Render("─"))
+}
+
+// plainHints is the hint text without styles, for tests and fallbacks.
+func plainHints(hints []keyHint) string {
+	parts := make([]string, len(hints))
+	for i, h := range hints {
+		parts[i] = h.key + " " + h.label
+	}
+	return strings.Join(parts, " · ")
+}
+
+// joinColumns places rendered blocks side by side. Each block must already
+// have the same number of lines and a fixed width per block.
+func joinColumns(blocks ...string) string {
+	var split [][]string
+	rows := 0
+	for _, b := range blocks {
+		lines := strings.Split(b, "\n")
+		split = append(split, lines)
+		rows = max(rows, len(lines))
+	}
+	out := make([]string, rows)
+	for i := range out {
+		for _, lines := range split {
+			if i < len(lines) {
+				out[i] += lines[i]
+			}
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// dialogWidth is the width of a centred dialog in a terminal width wide.
+func dialogWidth(width, preferred int) int {
+	return max(20, min(width-2, preferred))
+}
+
+// renderDialog draws p as a centred box over base. The body is wrapped to
+// the dialog width and scrolled by offset when it does not fit.
+func renderDialog(base string, p panel, body string, width, height, preferred, offset int) string {
+	dw := dialogWidth(width, preferred)
+	lines := strings.Split(strings.TrimRight(wrapText(body, innerWidth(dw)), "\n"), "\n")
+	extra := 2
+	if p.status != "" {
+		extra++
+	}
+	dh := min(height, len(lines)+extra)
+	available := max(1, dh-extra)
+	offset = max(0, min(offset, max(0, len(lines)-available)))
+	p.lines = lines[offset:]
+	return overlay(base, p.render(dw, dh), width, height)
+}
+
+// overlay places box centred over base, keeping the base visible around it.
+func overlay(base, box string, width, height int) string {
+	baseLines := strings.Split(base, "\n")
+	for len(baseLines) < height {
+		baseLines = append(baseLines, "")
+	}
+	boxLines := strings.Split(box, "\n")
+	bw := 0
+	for _, l := range boxLines {
+		bw = max(bw, ansi.StringWidth(l))
+	}
+	x := max(0, (width-bw)/2)
+	y := max(0, (len(baseLines)-len(boxLines))/2)
+	for i, l := range boxLines {
+		row := y + i
+		if row >= len(baseLines) {
+			break
+		}
+		line := baseLines[row]
+		left := ansi.Truncate(line, x, "")
+		left += strings.Repeat(" ", max(0, x-ansi.StringWidth(left)))
+		right := ""
+		if ansi.StringWidth(line) > x+bw {
+			right = ansi.TruncateLeft(line, x+bw, "")
+		}
+		baseLines[row] = left + "\x1b[0m" + l + "\x1b[0m" + right
+	}
+	return strings.Join(baseLines, "\n")
+}
+
+// topBar is the single plain line above the panels: left text and an
+// optional right-aligned note.
+func topBar(left, right string, width int) string {
+	if right != "" {
+		gap := width - ansi.StringWidth(left) - ansi.StringWidth(right)
+		if gap >= 2 {
+			return left + strings.Repeat(" ", gap) + dimStyle.Render(right)
+		}
+		// The right side is the identity: shorten it rather than drop it.
+		if room := width - ansi.StringWidth(left) - 2; room >= 4 {
+			right = middleTruncate(right, room)
+			gap = width - ansi.StringWidth(left) - ansi.StringWidth(right)
+			return left + strings.Repeat(" ", gap) + dimStyle.Render(right)
+		}
+	}
+	return truncate(left, width)
+}
+
+// sanitizeDisplay drops control characters (including ESC) from text that
+// came from outside s3m, so it cannot move the cursor or restyle the screen.
+func sanitizeDisplay(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// middleTruncate shortens s to width columns by replacing its middle with
+// "…", keeping the start and the end (and so a file extension or a
+// folder's trailing slash).
+func middleTruncate(s string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if ansi.StringWidth(s) <= width {
+		return s
+	}
+	if width == 1 {
+		return "…"
+	}
+	runes := []rune(s)
+	tailWant := (width - 1) / 3
+	if dot := strings.LastIndex(s, "."); dot > 0 {
+		ext := ansi.StringWidth(s[dot:])
+		if ext <= 8 && ext > tailWant && ext < width-2 {
+			tailWant = ext
+		}
+	}
+	headWant := width - 1 - tailWant
+	var head, tail []rune
+	w := 0
+	for _, r := range runes {
+		rw := ansi.StringWidth(string(r))
+		if w+rw > headWant {
+			break
+		}
+		head = append(head, r)
+		w += rw
+	}
+	w = 0
+	for i := len(runes) - 1; i >= 0; i-- {
+		rw := ansi.StringWidth(string(runes[i]))
+		if w+rw > tailWant {
+			break
+		}
+		tail = append([]rune{runes[i]}, tail...)
+		w += rw
+	}
+	return string(head) + "…" + string(tail)
+}
+
+// section is a small dim uppercase heading.
+func section(title string) string { return sectionStyle.Render(strings.ToUpper(title)) }
+
+// kv is one label/value pair of a key-value block.
+type kv struct{ label, value string }
+
+// kvBlock renders pairs indented two columns, labels dim and padded to a
+// common width, values in the normal colour.
+func kvBlock(pairs []kv) []string {
+	labelWidth := 0
+	for _, p := range pairs {
+		labelWidth = max(labelWidth, ansi.StringWidth(p.label))
+	}
+	lines := make([]string, 0, len(pairs))
+	for _, p := range pairs {
+		lines = append(lines, "  "+dimStyle.Render(pad(p.label, labelWidth))+"   "+p.value)
+	}
+	return lines
+}
+
+// dotState is a known or unknown state shown with a coloured dot.
+type dotState int
+
+const (
+	dotUnknown dotState = iota
+	dotGood             // allowed, or blocked and safe
+	dotBad              // denied, or public
+)
+
+// stateDot is the indicator for a state. Text labels always accompany it,
+// so colour is never the only signal.
+func stateDot(s dotState) string {
+	switch s {
+	case dotGood:
+		return dotGoodStyle.Render("●")
+	case dotBad:
+		return dotBadStyle.Render("●")
+	default:
+		return dimStyle.Render("○")
+	}
+}
+
+// accessRow is one line of a "Your access" section: a capability, its
+// state and where that was learned. The capability record fills these.
+type accessRow struct {
+	label string
+	state dotState
+	note  string
+}
+
+// accessRowLines renders a "Your access" section, or nil when there is no data.
+func accessRowLines(rows []accessRow, width int) []string {
+	if len(rows) == 0 {
+		return nil
+	}
+	labelWidth := 0
+	for _, r := range rows {
+		labelWidth = max(labelWidth, ansi.StringWidth(r.label))
+	}
+	lines := []string{section("Your access")}
+	for _, r := range rows {
+		line := "  " + stateDot(r.state) + " " + pad(r.label, labelWidth)
+		note := r.note
+		if room := width - ansi.StringWidth(line) - 3; ansi.StringWidth(note) > room {
+			// Narrow panel: the state alone, without where it came from.
+			if open := strings.Index(note, " ("); open > 0 {
+				note = note[:open]
+			}
+			if ansi.StringWidth(note) > room {
+				note = "" // the dot alone
+			}
+		}
+		if note != "" {
+			line += "   " + dimStyle.Render(note)
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// meterBar is a btop-style progress meter: ■■■■□□□□  62%.
+func meterBar(fraction float64, width int) string {
+	fraction = max(0, min(1, fraction))
+	cells := max(4, width-5)
+	done := int(fraction * float64(cells))
+	return accentStyle.Render(strings.Repeat("■", done)) + dimStyle.Render(strings.Repeat("□", cells-done)) + " " + fmt.Sprintf("%3.0f%%", fraction*100)
+}

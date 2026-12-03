@@ -1,0 +1,156 @@
+package tui
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/aws/smithy-go"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+
+	awsClient "github.com/dcorbell/s3m/internal/aws"
+)
+
+func expiredErr() error {
+	return &smithy.OperationError{ServiceID: "S3", OperationName: "ListObjectsV2", Err: &smithy.GenericAPIError{Code: "ExpiredToken", Message: "The provided token has expired."}}
+}
+
+// partialCases deliver each half-done failure the way the app receives it.
+var partialCases = []struct {
+	name  string
+	title string
+	want  string
+	setup func(a *App)
+}{
+	{"user creation", "User creation stopped partway", `user "new-user" was created`, func(a *App) {
+		a.screen = screenUsers
+		a.users.loading = false
+		a.users.mode = usersCreateReview
+		a.users.mutationRequest = 9
+		step(a, usersResultMsg{id: 9, kind: "create", username: "new-user", err: &awsClient.PartialUserCreationError{Username: "new-user", Step: "attaching access", Err: deniedWithIDs("IAM", "PutUserPolicy", "iam:PutUserPolicy")}})
+	}},
+	{"user deletion", "Deletion stopped partway", `"old-user" still exists`, func(a *App) {
+		a.screen = screenUsers
+		a.users.loading = false
+		a.users.mode = usersConfirmDelete
+		a.users.deleteUser = "old-user"
+		a.users.mutationRequest = 9
+		step(a, usersResultMsg{id: 9, kind: "delete", username: "old-user", err: &awsClient.PartialUserDeletionError{Username: "old-user", Step: "deleting keys", Completed: []string{"removed policy"}, Err: deniedWithIDs("IAM", "DeleteAccessKey", "iam:DeleteAccessKey")}})
+	}},
+	{"bucket creation", "Bucket created partway", `bucket "new-bucket" was created`, func(a *App) {
+		a.screen = screenBuckets
+		a.buckets.mode = bucketsCreate
+		step(a, bucketErrorMsg{kind: "create", err: &awsClient.PartialBucketCreationError{Bucket: "new-bucket", Err: deniedWithIDs("S3", "PutPublicAccessBlock", "s3:PutBucketPublicAccessBlock")}})
+	}},
+	{"folder delete", "Deletion stopped partway", "1,200 objects were removed", func(a *App) {
+		a.buckets.bulkDeleting = true
+		step(a, folderDeleteProgressMsg{deleted: 1200})
+		step(a, bucketErrorMsg{err: deniedWithIDs("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
+	}},
+	{"emptied bucket", "Bucket deletion stopped partway", "40 objects were removed", func(a *App) {
+		a.screen = screenBuckets
+		a.buckets.mode = bucketsList
+		a.buckets.bulkDeleting = true
+		step(a, deleteProgressMsg{deleted: 40})
+		step(a, bucketErrorMsg{kind: "delete-bucket", err: deniedWithIDs("S3", "DeleteBucket", "s3:DeleteBucket")})
+	}},
+	{"public rollback", "Public settings left changed", `grant for "public/" was not applied`, func(a *App) {
+		a.buckets.items[0].policyKnown, a.buckets.policyNote = true, ""
+		a.buckets.clearError("users")
+		step(a, tea.KeyMsg{Type: tea.KeyTab})
+		step(a, bucketErrorMsg{kind: "access", bucket: "demo-media-archive", err: &awsClient.PublicSettingsLoosenedError{Prefix: "public/", Err: errors.New("restore failed")}})
+	}},
+	{"credentials expired", "Credentials stopped working", "AWS now rejects them", func(a *App) {
+		a.started = true
+		a.buckets.loading = true
+		step(a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load(), err: expiredErr()})
+	}},
+}
+
+func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
+	for _, tc := range partialCases {
+		t.Run(tc.name, func(t *testing.T) {
+			a := layoutApp(100, 30)
+			tc.setup(&a)
+			if a.popup == nil {
+				t.Fatalf("no popup:\n%s", ansi.Strip(a.View()))
+			}
+			view := a.View()
+			plain := ansi.Strip(view)
+			flat := strings.Join(strings.Fields(strings.ReplaceAll(plain, "│", " ")), " ")
+			for _, want := range []string{"┤ " + tc.title + " ├", tc.want, "Done:", "Not done:", "Next:", "Enter ok · e details"} {
+				if !strings.Contains(flat, want) {
+					t.Fatalf("missing %q:\n%s", want, plain)
+				}
+			}
+			// Reported once: no status line or notice repeats it.
+			if strings.Contains(plain, "Error:") || noticeCount(view) != 0 {
+				t.Fatalf("reported twice:\n%s", plain)
+			}
+			assertFixtureBounds(t, view, 100, 30)
+			assertNoRawIdentifiers(t, view)
+
+			screen, mode, users := a.screen, a.buckets.mode, a.users.mode
+			for _, k := range []tea.KeyMsg{key("q"), key("x"), key("?"), key("p"), {Type: tea.KeyEsc}, {Type: tea.KeyDown}, key("U")} {
+				step(&a, k)
+			}
+			if a.popup == nil || a.screen != screen || a.buckets.mode != mode || a.users.mode != users || a.commands != nil || a.profiles != nil || a.quitPrompt {
+				t.Fatal("a key other than Enter or e acted while the popup was open")
+			}
+			step(&a, key("e"))
+			if !strings.Contains(ansi.Strip(a.View()), "Error details") {
+				t.Fatal("e did not show details")
+			}
+			step(&a, tea.KeyMsg{Type: tea.KeyEsc})
+			if a.popup == nil || a.popup.details {
+				t.Fatal("Esc from details should return to the popup")
+			}
+			step(&a, tea.KeyMsg{Type: tea.KeyEnter})
+			if a.popup != nil {
+				t.Fatal("Enter did not dismiss the popup")
+			}
+			if strings.Contains(ansi.Strip(a.View()), tc.title) {
+				t.Fatal("popup still drawn after dismissal")
+			}
+		})
+	}
+}
+
+func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
+	a := layoutApp(100, 30)
+	step(&a, bucketErrorMsg{kind: "delete", err: deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject")})
+	if a.popup != nil {
+		t.Fatal("a plain denial opened a popup")
+	}
+	if noticeCount(a.View()) != 1 {
+		t.Fatalf("plain denial should be a notice:\n%s", ansi.Strip(a.View()))
+	}
+
+	// A folder delete stopped before removing anything is not partial.
+	a = layoutApp(100, 30)
+	a.buckets.bulkDeleting = true
+	step(&a, bucketErrorMsg{err: deniedWithIDs("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
+	if a.popup != nil {
+		t.Fatal("a delete that removed nothing opened a popup")
+	}
+
+	// Credentials that never worked are a startup error, not an expiry.
+	a = layoutApp(100, 30)
+	a.started = false
+	a.buckets.loading = true
+	step(&a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load(), err: expiredErr()})
+	if a.popup != nil {
+		t.Fatal("credentials failing at startup opened the expiry popup")
+	}
+}
+
+func TestSuccessfulLoadMarksTheSessionStarted(t *testing.T) {
+	a := layoutApp(100, 30)
+	a.started = false
+	a.buckets.loading = true
+	step(&a, browseLoadedMsg{bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load()})
+	if !a.started {
+		t.Fatal("a successful listing did not mark the session started")
+	}
+}

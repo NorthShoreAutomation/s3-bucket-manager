@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
@@ -39,6 +40,7 @@ const (
 	usersKeys
 	usersKeyReview
 	usersKeyDelete
+	usersRefreshPolicies
 )
 
 var nextUsersRequest atomic.Uint64
@@ -55,6 +57,7 @@ type usersResultMsg struct {
 	keys     []model.AccessKey
 	key      *model.AccessKey
 	message  string
+	count    int // users updated, for "refresh"
 	err      error
 }
 
@@ -82,7 +85,7 @@ func (f *userFilter) key(msg tea.KeyMsg) bool {
 		if len(r) > 0 {
 			f.query = string(r[:len(r)-1])
 		}
-	case "up", "down", "pgup", "pgdown":
+	case "up", "down", "pgup", "pgdown", "home", "end":
 		return false
 	default:
 		switch msg.Type {
@@ -105,6 +108,8 @@ func (f userFilter) view(count, total int) string {
 }
 
 type usersModel struct {
+	// record is the session access record, shared with App.
+	record                                                                 *sessionAccess
 	client                                                                 *awsClient.Client
 	items                                                                  []userItem
 	cursor, offset                                                         int
@@ -112,6 +117,7 @@ type usersModel struct {
 	width, height                                                          int
 	mode                                                                   usersMode
 	nameInput                                                              textinput.Model
+	refreshInput                                                           textinput.Model
 	message                                                                string
 	messageError                                                           bool
 	creds                                                                  credentialsModel
@@ -150,6 +156,8 @@ type usersModel struct {
 	messageErr, detailErr, pickerErr error
 	inspectText                      string
 	inspectOffset                    int
+	// assignAfterLoad opens the add-bucket picker when the user's access loads.
+	assignAfterLoad bool
 }
 
 func newUsersModel(client *awsClient.Client) usersModel {
@@ -158,7 +166,10 @@ func newUsersModel(client *awsClient.Client) usersModel {
 	ni.CharLimit = 64
 	confirmation := textinput.New()
 	confirmation.CharLimit = 128
-	m := usersModel{client: client, nameInput: ni, keyConfirm: confirmation, loading: true}
+	ri := textinput.New()
+	ri.Placeholder = "REFRESH"
+	ri.CharLimit = 16
+	m := usersModel{client: client, nameInput: ni, keyConfirm: confirmation, refreshInput: ri, loading: true}
 	if client != nil {
 		m.currentSessionKeyID = client.CurrentAccessKeyID
 	}
@@ -209,7 +220,7 @@ func (m usersModel) visibleError() error {
 			return m.messageErr
 		}
 		return nil
-	case usersList, usersCreate, usersCreatePerm, usersCreateReview, usersConfirmDelete:
+	case usersList, usersCreate, usersCreatePerm, usersCreateReview, usersConfirmDelete, usersRefreshPolicies:
 		if m.messageError {
 			return m.messageErr
 		}
@@ -221,13 +232,13 @@ func (m usersModel) visibleError() error {
 	return nil
 }
 
-// detailsKey opens error details: e where it is free, E on the access list
-// where e edits, and ctrl+o while a text field takes typed letters.
+// detailsKey opens error details: e where it is free, E on the users and
+// access lists where e opens or edits, and ctrl+o while a text field takes typed letters.
 func (m usersModel) detailsKey() string {
 	switch {
-	case m.mode == usersDetail:
+	case m.mode == usersDetail, m.mode == usersList:
 		return "E"
-	case m.mode == usersCreate, m.mode == usersKeyDelete, m.mode == usersShowCreds && m.creds.editingPath:
+	case m.mode == usersCreate, m.mode == usersKeyDelete, m.mode == usersRefreshPolicies, m.mode == usersShowCreds && m.creds.editingPath:
 		return "ctrl+o"
 	}
 	return "e"
@@ -316,6 +327,16 @@ func (m usersModel) mutationStatus() string {
 }
 func (m usersModel) update(msg tea.Msg) (usersModel, tea.Cmd) {
 	previousMode := m.mode
+	if key, ok := msg.(tea.KeyMsg); ok && m.inspectText == "" && key.String() != m.detailsKey() {
+		// An action's denial notice clears on the next key; a denied list
+		// stays explained in place of the list.
+		if m.mode == usersList && m.messageError && isDenial(m.messageErr) && len(m.items) > 0 {
+			m.message, m.messageError, m.messageErr = "", false, nil
+		}
+		if (m.mode == usersDetail && m.detailKnown || m.mode == usersKeys && m.keyListKnown) && m.detailError && isDenial(m.detailErr) {
+			m.detailMessage, m.detailError, m.detailErr = "", false, nil
+		}
+	}
 	updated, cmd := m.updateContent(msg)
 	if updated.mode != previousMode {
 		updated.dialogOffset = 0
@@ -427,6 +448,8 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 			return m.updateCreateReview(msg)
 		case usersConfirmDelete:
 			return m.updateConfirmDelete(msg)
+		case usersRefreshPolicies:
+			return m.updateRefreshPolicies(msg)
 		case usersShowCreds:
 			return m.updateShowCreds(msg)
 		case usersDetail:
@@ -475,6 +498,8 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			return m, nil
 		}
 		m.detailLoading = false
+		assign := m.assignAfterLoad && m.mode == usersDetail
+		m.assignAfterLoad = false
 		if r.err != nil {
 			m.setDetailError(r.err)
 		} else {
@@ -484,6 +509,11 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.detailMessage = ""
 			m.detailErr = nil
 			m.clampDetail()
+			if assign {
+				m.mode = usersDetailPickBucket
+				m.pendingAction = "add"
+				return m.loadBucketPicker()
+			}
 		}
 	case "buckets":
 		if r.id != m.pickerRequest || (m.mode != usersCreateBuckets && m.mode != usersDetailPickBucket) || r.username != m.detailUser {
@@ -577,6 +607,20 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		m.detailErr = nil
 		m.detailError = false
 		return m.loadKeys()
+	case "refresh":
+		if r.id != m.mutationRequest {
+			return m, nil
+		}
+		m.finishMutation()
+		m.mode = usersList
+		if r.err != nil {
+			m.setMessageError(fmt.Sprintf("Refreshed %s, then stopped: ", plural(r.count, "user")), r.err)
+			return m, nil
+		}
+		m.message = r.message
+		m.messageErr = nil
+		m.messageError = false
+		return m, nil
 	case "delete":
 		if r.id != m.mutationRequest {
 			return m, nil
@@ -654,28 +698,14 @@ func (m usersModel) accessIndices() []int {
 func (m *usersModel) clampDetail() {
 	m.detailCursor = max(0, min(m.detailCursor, len(m.accessIndices())-1))
 }
+
+// userMove moves a users-screen cursor with listMove: arrows and j/k wrap,
+// PgUp/PgDn clamp, Home/End jump.
 func userMove(cursor *int, key string, count, rows int) {
-	switch key {
-	case "up", "k":
-		*cursor--
-	case "down", "j":
-		*cursor++
-	case "pgup":
-		*cursor -= rows
-	case "pgdown":
-		*cursor += rows
-	case "home":
-		*cursor = 0
-	case "end":
-		*cursor = count - 1
+	if next, ok := listMove(key, *cursor, count, rows, true); ok {
+		*cursor = next
 	}
 	*cursor = max(0, min(*cursor, count-1))
-}
-func (m usersModel) rows() int {
-	if m.height <= 0 {
-		return 10
-	}
-	return max(1, m.height-10)
 }
 func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.filter.key(msg) {
@@ -703,13 +733,24 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		return m, textinput.Blink
 	case "r":
 		return m.loadUsers()
-	case "d":
+	case "x":
 		if len(indices) > 0 {
 			m.deleteUser = m.items[indices[m.cursor]].name
 			m.mode = usersConfirmDelete
 		}
-	case "enter", "right":
+	case "R":
+		if !m.loading {
+			m.mode = usersRefreshPolicies
+			m.refreshInput.SetValue("")
+			m.refreshInput.Focus()
+			m.message, m.messageErr, m.messageError = "", nil, false
+			return m, textinput.Blink
+		}
+	case "enter", "right", "l", "e", "a":
 		if len(indices) > 0 {
+			// a opens the add-bucket picker once the user's current access
+			// has loaded, so the new grant never replaces unread access.
+			m.assignAfterLoad = msg.String() == "a"
 			m.detailUser = m.items[indices[m.cursor]].name
 			m.detailCursor = 0
 			m.detailOffset = 0
@@ -811,6 +852,35 @@ func (m usersModel) updateCreateReview(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	}
 	return m, nil
 }
+
+// updateRefreshPolicies handles the R review: typing REFRESH and Enter
+// re-applies every managed user's current access, which adds self-read.
+func (m usersModel) updateRefreshPolicies(msg tea.KeyMsg) (usersModel, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.mode = usersList
+		m.refreshInput.Blur()
+		return m, nil
+	case "enter":
+		if m.refreshInput.Value() != "REFRESH" {
+			m.message = "Type REFRESH to confirm."
+			m.messageErr = nil
+			m.messageError = true
+			return m, nil
+		}
+		m.refreshInput.Blur()
+		ctx := m.beginMutation()
+		id, client := m.mutationRequest, m.client
+		return m, func() tea.Msg {
+			n, err := client.RefreshManagedPolicies(ctx)
+			return usersResultMsg{id: id, kind: "refresh", count: n, message: fmt.Sprintf("Refreshed s3m policies for %s.", plural(n, "managed user")), err: err}
+		}
+	}
+	var cmd tea.Cmd
+	m.refreshInput, cmd = m.refreshInput.Update(msg)
+	return m, cmd
+}
+
 func (m usersModel) updateConfirmDelete(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if msg.String() != "y" && msg.String() != "Y" {
 		m.mode = usersList
@@ -847,7 +917,7 @@ func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			m.pendingAction = "add"
 			return m.loadBucketPicker()
 		}
-	case "d":
+	case "x":
 		if !m.detailLoading && len(indices) > 0 {
 			a := m.detailAccess[indices[m.detailCursor]]
 			m.pendingBucket = a.Bucket
@@ -861,7 +931,7 @@ func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	case "K":
 		m.mode = usersKeys
 		return m.loadKeys()
-	case "esc", "left":
+	case "esc", "left", "h":
 		m.mode = usersList
 		m.resetDetailState()
 	}
@@ -937,7 +1007,7 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.mode == usersKeys {
 		userMove(&m.keyCursor, msg.String(), len(m.keys), m.rows())
 		switch msg.String() {
-		case "esc", "left":
+		case "esc", "left", "h":
 			m.mode = usersDetail
 			return m, nil
 		case "r":
@@ -960,12 +1030,12 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			}
 			m.keyAction = "create"
 			m.mode = usersKeyReview
-		case "d", "x", "a":
+		case "x", "t":
 			if m.keyLoading || len(m.keys) == 0 {
 				return m, nil
 			}
 			m.keyTarget = m.keys[m.keyCursor]
-			if msg.String() == "d" {
+			if msg.String() == "x" {
 				if m.keyTarget.Status != "Inactive" {
 					m.detailMessage = "Deactivate this key and verify its replacement before deleting it."
 					m.detailErr = nil
@@ -978,16 +1048,14 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 				m.mode = usersKeyDelete
 				return m, textinput.Blink
 			}
-			if msg.String() == "x" {
-				if m.keyTarget.Status != "Active" {
-					return m, nil
-				}
+			// t toggles: an active key is deactivated, an inactive one activated.
+			switch m.keyTarget.Status {
+			case "Active":
 				m.keyAction = "deactivate"
-			} else {
-				if m.keyTarget.Status != "Inactive" {
-					return m, nil
-				}
+			case "Inactive":
 				m.keyAction = "activate"
+			default:
+				return m, nil
 			}
 			m.mode = usersKeyReview
 		}
@@ -1160,9 +1228,6 @@ func userBounds(cursor, offset, count, rows int) (int, int) {
 	}
 	return offset, min(count, offset+rows)
 }
-func (m usersModel) userHeading(location, title string) string {
-	return breadcrumbStyle.Render(location) + "\n" + titleStyle.Render(title) + "\n"
-}
 func (m usersModel) notice(text string, isError bool) string {
 	if text == "" {
 		return ""
@@ -1172,144 +1237,259 @@ func (m usersModel) notice(text string, isError bool) string {
 	}
 	return successStyle.Render(text) + "\n"
 }
-func (m usersModel) view() string {
-	if m.inspectText != "" {
-		return renderScrollablePanel("Error details", m.inspectText, "Up/Down: Scroll  Esc: Back", m.width, m.height, m.inspectOffset)
-	}
-	content := m.viewContent()
+
+// size is the area the users screens draw in, below the top bar.
+func (m usersModel) size() (int, int) {
 	width, height := m.width, m.height
 	if width <= 0 {
 		width = 80
 	}
 	if height <= 0 {
-		height = 24
+		height = 23
 	}
-	lines := strings.Split(strings.TrimRight(wrapText(content, width), "\n"), "\n")
-	if len(lines) <= height {
-		return strings.Join(lines, "\n")
-	}
-	footer := lines[len(lines)-1]
-	body := lines[:len(lines)-1]
-	available := max(1, height-1)
-	offset := max(0, min(m.dialogOffset, max(0, len(body)-available)))
-	if m.mode == usersList || m.mode == usersDetail || m.mode == usersKeys || m.mode == usersCreateBuckets || m.mode == usersDetailPickBucket {
-		offset = 0
-	}
-	return strings.Join(body[offset:min(len(body), offset+available)], "\n") + "\n" + footer
+	return width, height
 }
 
-func (m usersModel) viewContent() string {
-	if m.mode == usersShowCreds {
-		return m.viewCredentials()
-	}
-	s := m.userHeading("Users", "Managed users") + m.errorNotice(m.message, m.messageError, m.messageErr)
+// messageStatus is the users list status line.
+func (m usersModel) messageStatus() string {
 	if m.mutating {
-		s += warningStyle.Render(m.mutationStatus()) + "\n"
+		return warningStyle.Render(m.mutationStatus())
+	}
+	if m.messageError && isDenial(m.messageErr) {
+		return "" // shown as a permission notice (userNotice)
+	}
+	return strings.TrimSuffix(m.errorNotice(m.message, m.messageError, m.messageErr), "\n")
+}
+
+// userNotice is the permission notice for a denied users-screen action,
+// pinned above the bottom border, or inside a dialog of width dw.
+func (m usersModel) userNotice(err error, isError bool, dw int) []string {
+	if !isError || !isDenial(err) {
+		return nil
+	}
+	lines := denialLines(err, "")
+	lines[len(lines)-1] += "   " + m.detailsKey() + ": Details"
+	return noticeLines(noticeTitle, lines, innerWidth(dw))
+}
+
+// detailStatus is the status line of a user's access and keys screens.
+func (m usersModel) detailStatus() string {
+	if m.mutating {
+		return warningStyle.Render(m.mutationStatus())
+	}
+	if m.detailError && isDenial(m.detailErr) {
+		return "" // shown as a permission notice (userNotice)
+	}
+	return strings.TrimSuffix(m.errorNotice(m.detailMessage, m.detailError, m.detailErr), "\n")
+}
+
+// filterLine is the filter shown above a list, or "" when none is set.
+func filterLine(f userFilter, count, total int) string {
+	if f.query == "" && !f.active {
+		return ""
+	}
+	return strings.TrimSuffix(f.view(count, total), "\n")
+}
+
+func filterHints(f userFilter) []keyHint {
+	if f.active {
+		return []keyHint{{"Enter", "keep results"}, {"Esc", "clear filter"}}
+	}
+	return nil
+}
+
+func (m usersModel) view() string {
+	width, height := m.size()
+	if m.inspectText != "" {
+		return renderScrollablePanel("Error details", m.inspectText, "Up/Down: Scroll  Esc: Back", width, height, m.inspectOffset)
 	}
 	switch m.mode {
+	case usersShowCreds:
+		return m.viewCredentials()
 	case usersCreate:
-		return s + "Name > Bucket > Permission > Review\n\nNew username:\n" + m.nameInput.View() + "\n\n" + helpStyle.Render("enter: next  esc: cancel")
+		body := "Name > Bucket > Permission > Review\n\nNew username:\n" + m.nameInput.View()
+		if status := m.messageStatus(); status != "" {
+			body += "\n\n" + status
+		}
+		body += m.userDialogNotice(m.messageErr, m.messageError)
+		return renderScrollablePanel("New user", body, "enter: next  esc: cancel", width, height, m.dialogOffset)
 	case usersCreateBuckets:
 		return m.viewBucketPicker(true)
 	case usersCreatePerm:
-		return m.userHeading("Users > New user > Permission", "Choose permission") + "Bucket: " + m.pendingBucket + "\n\n" + permissionChoices() + "\n" + helpStyle.Render("1/2/3: choose  esc: back")
+		return renderScrollablePanel("New user: permission", "Bucket: "+m.pendingBucket+"\n\n"+permissionChoices(), "1/2/3: choose  esc: back", width, height, m.dialogOffset)
 	case usersCreateReview:
-		s = m.userHeading("Users > New user > Review", "Review new user") + m.errorNotice(m.message, m.messageError, m.messageErr)
-		s += fmt.Sprintf("Username: %s\nBucket: %s\nAccess: %s\n", m.nameInput.Value(), m.pendingBucket, permissionLabel(m.pendingPermission))
+		body := fmt.Sprintf("Username: %s\nBucket: %s\nAccess: %s\n", m.nameInput.Value(), m.pendingBucket, permissionLabel(m.pendingPermission))
+		footer := "enter: Create user  esc: back"
 		if m.partialCreate {
-			return s + "\nCreation stopped after creating the user.\nReview the existing user in IAM.\nDo not repeat Create.\n" + helpStyle.Render("esc: back")
+			body += "\nCreation stopped after creating the user.\nReview the existing user in IAM.\nDo not repeat Create.\n"
+			footer = "esc: back"
 		}
-		if m.mutating {
-			return s + "\n" + m.mutationStatus()
+		if status := m.messageStatus(); status != "" {
+			body += "\n" + status
 		}
-		return s + "\n" + helpStyle.Render("enter: Create user  esc: back")
+		body += m.userDialogNotice(m.messageErr, m.messageError)
+		return renderScrollablePanel("Review new user", body, footer, width, height, m.dialogOffset)
 	case usersConfirmDelete:
-		return s + warningStyle.Render(fmt.Sprintf("Delete user %q and all their access keys?", m.deleteUser)) + "\n\n" + helpStyle.Render("y: Delete user  any other key: cancel")
+		base := m
+		base.mode = usersList
+		body := warningStyle.Render(fmt.Sprintf("Delete user %q and all their access keys?", m.deleteUser))
+		if status := m.messageStatus(); status != "" {
+			body += "\n\n" + status
+		}
+		body += m.userDialogNotice(m.messageErr, m.messageError)
+		return renderDialog(base.viewList(), panel{tabs: []string{"Delete user"}, footer: "y: Delete user  any other key: cancel"}, body, width, height, 64, m.dialogOffset)
+	case usersRefreshPolicies:
+		base := m
+		base.mode = usersList
+		body := fmt.Sprintf("Re-apply current access for %s\n(adds self-read). Type REFRESH to confirm.\nEach user's access stays the same.\n\n", plural(len(m.items), "managed user")) + m.refreshInput.View()
+		if m.mutating {
+			body += "\n\n" + m.mutationStatus()
+		} else if status := m.messageStatus(); status != "" {
+			body += "\n\n" + status
+		}
+		body += m.userDialogNotice(m.messageErr, m.messageError)
+		return renderDialog(base.viewList(), panel{tabs: []string{"Refresh s3m policies"}, hints: []keyHint{{"Enter", "refresh"}, {"Esc", "cancel"}}, keepLast: true}, body, width, height, 64, m.dialogOffset)
 	case usersDetail:
 		return m.viewDetail()
 	case usersDetailPickBucket:
 		return m.viewPickBucket()
-	case usersDetailPickPerm:
-		return m.viewPickPerm()
-	case usersDetailReview, usersDetailConfirmRemove:
-		return m.viewConfirmRemove()
-	case usersKeys, usersKeyReview, usersKeyDelete:
+	case usersDetailPickPerm, usersDetailReview, usersDetailConfirmRemove:
+		base := m
+		base.mode = usersDetail
+		title, body, footer := m.detailDialog()
+		return renderDialog(base.viewDetail(), panel{tabs: []string{title}, footer: footer}, body, width, height, 64, m.dialogOffset)
+	case usersKeys:
 		return m.viewKeys()
+	case usersKeyReview, usersKeyDelete:
+		base := m
+		base.mode = usersKeys
+		return renderDialog(base.viewKeys(), panel{tabs: []string{"Access key"}, footer: "enter: Confirm action  esc: cancel"}, m.keyDialogBody(), width, height, 68, m.dialogOffset)
+	}
+	return m.viewList()
+}
+
+// rows is how many list rows fit: borders, filter, column header and status.
+func (m usersModel) rows() int {
+	_, height := m.size()
+	return max(1, height-5)
+}
+
+func (m usersModel) viewList() string {
+	width, height := m.size()
+	inner := innerWidth(width)
+	p := panel{tabs: []string{"Managed users"}, keepLast: true, status: m.messageStatus()}
+	if len(m.items) > 0 || !m.messageError {
+		p.notice = m.userNotice(m.messageErr, m.messageError, width)
+	}
+	p.hints = filterHints(m.filter)
+	if p.hints == nil {
+		p.hints = []keyHint{{"Enter", "open"}, {"c", "create"}, {"e", "permission"}, {"a", "assign"}, {"K", "keys"}, {"x", "delete"}, {"/", "filter"}, {"R", "refresh policies"}, {"?", "commands"}}
+		p.hints = permittedHints(p.hints, screenIDUsers, m.record, "", "")
 	}
 	if m.loading {
-		return s + "Loading users...\n" + helpStyle.Render("r: refresh")
+		p.lines = []string{"Loading users..."}
+		return p.render(width, height)
 	}
 	indices := m.userIndices()
-	s += m.filter.view(len(indices), len(m.items))
-	if len(indices) == 0 {
-		if len(m.items) == 0 {
-			if m.messageError {
-				s += "User list is unavailable. Press r to retry.\n"
-			} else {
-				s += "No managed users found.\n"
-			}
-		} else {
-			s += "No users match this filter. Press / then Escape to clear.\n"
-		}
-	} else {
-		width := 30
-		if m.width > 0 {
-			width = max(10, m.width-27)
-		}
-		s += fmt.Sprintf("  %s  KEYS  CREATED\n", pad("USERNAME", width))
-		start, end := userBounds(m.cursor, m.offset, len(indices), m.rows())
-		for row := start; row < end; row++ {
-			u := m.items[indices[row]]
-			prefix := "  "
-			name := truncate(u.name, width)
-			if row == m.cursor {
-				prefix = "> "
-				name = rowSelectedStyle.Render(pad(name, width))
-			}
-			count := "Unknown"
-			if u.keyCountKnown {
-				count = fmt.Sprint(u.keyCount)
-			}
-			s += fmt.Sprintf("%s%s  %-7s %s\n", prefix, pad(name, width), count, u.created)
-		}
-		s += fmt.Sprintf("Showing %d-%d of %d\n", start+1, end, len(indices))
+	p.right = plural(len(m.items), "user")
+	if line := filterLine(m.filter, len(indices), len(m.items)); line != "" {
+		p.lines = append(p.lines, line)
 	}
-	return s + "\n" + helpStyle.Render("enter: access K: keys c: new d: delete r: refresh /: filter")
+	if len(indices) == 0 {
+		switch {
+		case len(m.items) == 0 && m.messageError && isDenial(m.messageErr):
+			lines := denialLines(m.messageErr, "Managed users can't be shown.")
+			lines[len(lines)-1] += "   " + m.detailsKey() + ": Details"
+			p.lines = append(p.lines, "")
+			p.lines = append(p.lines, noticeLines(noticeTitle, lines, inner)...)
+			p.lines = append(p.lines, "", "  Press r to retry.")
+		case len(m.items) == 0 && m.messageError:
+			p.lines = append(p.lines, "", "  User list is unavailable. Press r to retry.")
+		case len(m.items) == 0:
+			p.lines = append(p.lines, "", "  No managed users found. Press c to create one.")
+		default:
+			p.lines = append(p.lines, "", "  No users match this filter. Press / then Escape to clear.")
+		}
+		return p.render(width, height)
+	}
+	nameWidth := 16
+	for _, i := range indices {
+		nameWidth = max(nameWidth, ansi.StringWidth(m.items[i].name)+2)
+	}
+	nameWidth = max(10, min(nameWidth, inner-2-2-7-2-10))
+	p.lines = append(p.lines, dimStyle.Render("  "+pad("USERNAME", nameWidth)+"  "+pad("KEYS", 7)+"  CREATED"))
+	start, end := userBounds(m.cursor, m.offset, len(indices), m.rows())
+	for row := start; row < end; row++ {
+		u := m.items[indices[row]]
+		count := "Unknown"
+		if u.keyCountKnown {
+			count = fmt.Sprint(u.keyCount)
+		}
+		cells := pad(middleTruncate(u.name, nameWidth), nameWidth) + "  " + pad(count, 7) + "  "
+		if row == m.cursor {
+			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+cells+u.created, inner)))
+			continue
+		}
+		p.lines = append(p.lines, "  "+cells+dimStyle.Render(u.created))
+	}
+	return p.render(width, height)
 }
+
 func (m usersModel) viewDetail() string {
-	s := m.userHeading("Users > "+m.detailUser, "Bucket access: "+m.detailUser) + m.errorNotice(m.detailMessage, m.detailError, m.detailErr)
+	width, height := m.size()
+	inner := innerWidth(width)
+	p := panel{tabs: []string{"Bucket access · " + m.detailUser}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr, m.detailError, width)}
+	p.hints = filterHints(m.detailFilter)
+	if p.hints == nil {
+		p.hints = []keyHint{{"e", "edit"}, {"a", "add"}, {"x", "remove"}, {"K", "keys"}, {"/", "filter"}, {"Esc", "back"}, {"?", "commands"}}
+		p.hints = permittedHints(p.hints, screenIDUserAccess, m.record, "", "")
+	}
 	if m.detailLoading {
-		return s + "Loading access...\n" + helpStyle.Render("r: retry  esc: back")
+		p.lines = []string{"Loading access..."}
+		return p.render(width, height)
 	}
 	if !m.detailKnown && m.detailAccess == nil {
-		return s + "Current bucket access is unavailable.\n" + helpStyle.Render("r: retry  K: keys  esc: back")
+		p.lines = []string{"", "  Current bucket access is unavailable. Press r to retry."}
+		p.hints = permittedHints([]keyHint{{"r", "retry"}, {"K", "keys"}, {"Esc", "back"}, {"?", "commands"}}, screenIDUserAccess, m.record, "", "")
+		return p.render(width, height)
 	}
 	indices := m.accessIndices()
-	s += m.detailFilter.view(len(indices), len(m.detailAccess))
-	if len(indices) == 0 {
-		s += "No matching bucket access. Press a to add access.\n"
-	} else {
-		start, end := userBounds(m.detailCursor, m.detailOffset, len(indices), m.rows())
-		for row := start; row < end; row++ {
-			a := m.detailAccess[indices[row]]
-			prefix := "  "
-			if row == m.detailCursor {
-				prefix = "> "
-			}
-			s += prefix + truncate(a.Bucket, max(15, m.width-29)) + "  " + permissionLabel(a.Permission) + "\n"
-		}
-		s += fmt.Sprintf("Showing %d-%d of %d\n", start+1, end, len(indices))
+	p.right = plural(len(m.detailAccess), "bucket")
+	if line := filterLine(m.detailFilter, len(indices), len(m.detailAccess)); line != "" {
+		p.lines = append(p.lines, line)
 	}
-	return s + "\n" + helpStyle.Render("enter: edit  a: add  d: remove  K: keys  r: refresh  /: filter  esc: back")
+	if len(indices) == 0 {
+		p.lines = append(p.lines, "", "  No matching bucket access. Press a to add access.")
+		return p.render(width, height)
+	}
+	nameWidth := 24
+	for _, i := range indices {
+		nameWidth = max(nameWidth, ansi.StringWidth(m.detailAccess[i].Bucket)+2)
+	}
+	nameWidth = max(10, min(nameWidth, inner-2-2-26))
+	p.lines = append(p.lines, dimStyle.Render("  "+pad("BUCKET", nameWidth)+"  PERMISSION"))
+	start, end := userBounds(m.detailCursor, m.detailOffset, len(indices), m.rows())
+	for row := start; row < end; row++ {
+		a := m.detailAccess[indices[row]]
+		cells := pad(middleTruncate(a.Bucket, nameWidth), nameWidth) + "  " + permissionLabel(a.Permission)
+		if row == m.detailCursor {
+			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+cells, inner)))
+			continue
+		}
+		p.lines = append(p.lines, "  "+cells)
+	}
+	return p.render(width, height)
 }
+
 func (m usersModel) viewBucketPicker(create bool) string {
-	title := "Add bucket access"
+	width, height := m.size()
+	title := "Add bucket access · " + m.detailUser
 	if create {
 		title = "New user: choose bucket"
 	}
-	s := m.userHeading("Users > Bucket", title) + m.errorNotice(m.message, m.messageError, m.messageErr)
+	s := m.errorNotice(m.message, m.messageError, m.messageErr)
 	if m.loading || m.detailLoading {
-		return s + "Loading buckets...\n" + helpStyle.Render("r: retry  esc: back")
+		return renderPanel(title, s+"Loading buckets...", "r: retry  esc: back", width, height)
 	}
 	if m.pickerErr != nil {
 		s += m.errorNotice("Error: "+errorLine(m.pickerErr), true, m.pickerErr)
@@ -1324,80 +1504,117 @@ func (m usersModel) viewBucketPicker(create bool) string {
 		start, end := userBounds(m.pickerCursor, m.pickerOffset, len(indices), m.rows())
 		for row := start; row < end; row++ {
 			b := m.availableBuckets[indices[row]]
-			prefix := "  "
+			line := pad(middleTruncate(b.name, max(15, innerWidth(width)-20)), max(15, innerWidth(width)-20)) + "  " + b.region
 			if row == m.pickerCursor {
-				prefix = "> "
+				s += rowSelectedStyle.Render(pad("▸ "+line, innerWidth(width))) + "\n"
+				continue
 			}
-			s += prefix + truncate(b.name, max(15, m.width-20)) + "  " + b.region + "\n"
+			s += "  " + line + "\n"
 		}
-		s += fmt.Sprintf("Showing %d-%d of %d\n", start+1, end, len(indices))
+		s += dimStyle.Render(fmt.Sprintf("Showing %d-%d of %d", start+1, end, len(indices))) + "\n"
 	}
-	return s + "\n" + helpStyle.Render("enter: select  /: filter  r: refresh  esc: back")
+	return renderPanel(title, s, "enter: select  /: filter  r: refresh  esc: back", width, height)
 }
 func (m usersModel) viewPickBucket() string { return m.viewBucketPicker(false) }
-func (m usersModel) viewPickPerm() string {
-	return m.userHeading("Users > "+m.detailUser+" > Permission", "Choose permission") + "Bucket: " + m.pendingBucket + "\nCurrent: " + permissionLabel(m.pendingOld) + "\n\n" + permissionChoices() + "\n" + helpStyle.Render("1/2/3: choose  esc: back")
-}
-func (m usersModel) viewConfirmRemove() string {
-	s := m.userHeading("Users > "+m.detailUser+" > Review", "Review permission change") + m.errorNotice(m.detailMessage, m.detailError, m.detailErr)
-	s += fmt.Sprintf("User: %s\nBucket: %s\nCurrent: %s\n", m.detailUser, m.pendingBucket, permissionLabel(m.pendingOld))
+
+// detailDialog is the permission choice or review dialog over the access list.
+func (m usersModel) detailDialog() (title, body, footer string) {
+	if m.mode == usersDetailPickPerm {
+		return "Choose permission", "Bucket: " + m.pendingBucket + "\nCurrent: " + permissionLabel(m.pendingOld) + "\n\n" + strings.TrimSuffix(permissionChoices(), "\n"), "1/2/3: choose  esc: back"
+	}
+	body = fmt.Sprintf("User: %s\nBucket: %s\nCurrent: %s\n", m.detailUser, m.pendingBucket, permissionLabel(m.pendingOld))
 	if m.pendingAction == "remove" {
-		s += "Requested: Remove bucket access\n"
+		body += "Requested: Remove bucket access"
 	} else {
-		s += "Requested: " + permissionLabel(m.pendingPermission) + "\n"
+		body += "Requested: " + permissionLabel(m.pendingPermission)
 	}
+	if status := m.detailStatus(); status != "" {
+		body += "\n\n" + status
+	}
+	body += m.userDialogNotice(m.detailErr, m.detailError)
+	footer = "enter: Apply  esc: cancel"
 	if m.mutating {
-		return s + "\n" + m.mutationStatus()
+		footer = "Esc / Ctrl+C: Cancel and wait"
 	}
-	return s + "\n" + helpStyle.Render("enter: Apply  esc: cancel")
+	return "Review permission change", body, footer
 }
-func (m usersModel) viewKeys() string {
-	s := m.userHeading("Users > "+m.detailUser+" > Keys", "Access keys: "+m.detailUser) + m.errorNotice(m.detailMessage, m.detailError, m.detailErr)
-	if m.mode != usersKeys {
-		if m.keyAction == "create" {
-			s += "Create new key. Existing keys remain active.\n\n1. Save or copy the new secret.\n2. Update dependent applications.\n3. Select the old key and explicitly deactivate it.\n4. Verify applications before deleting the old key.\n"
-		} else {
-			s += fmt.Sprintf("Selected key: %s\nCurrent status: %s\nAction: %s\n", m.keyTarget.AccessKeyID, m.keyTarget.Status, m.keyAction)
-			if m.currentSessionKeyID != "" && m.keyTarget.AccessKeyID == m.currentSessionKeyID {
-				s += warningStyle.Render("This key is used by the current session. Access may stop.") + "\n"
-			}
-			if m.keyAction == "deactivate" {
-				s += "Confirm dependent applications use a replacement.\nYou can reactivate this key if needed.\n"
-			}
-			if m.keyAction == "delete" {
-				s += "Verify the replacement works before deleting this key.\nDeletion cannot be reversed. Type the complete key ID:\n" + m.keyConfirm.View() + "\n"
-			}
+
+func (m usersModel) keyDialogBody() string {
+	var s string
+	if m.keyAction == "create" {
+		s = "Create new key. Existing keys remain active.\n\n1. Save or copy the new secret.\n2. Update dependent applications.\n3. Select the old key and explicitly deactivate it.\n4. Verify applications before deleting the old key."
+	} else {
+		s = fmt.Sprintf("Selected key: %s\nCurrent status: %s\nAction: %s", m.keyTarget.AccessKeyID, m.keyTarget.Status, m.keyAction)
+		if m.currentSessionKeyID != "" && m.keyTarget.AccessKeyID == m.currentSessionKeyID {
+			s += "\n" + warningStyle.Render("This key is used by the current session. Access may stop.")
 		}
-		if m.mutating {
-			return s + "\n" + m.mutationStatus()
+		if m.keyAction == "deactivate" {
+			s += "\nConfirm dependent applications use a replacement.\nYou can reactivate this key if needed."
 		}
-		return s + "\n" + helpStyle.Render("enter: Confirm action  esc: cancel")
+		if m.keyAction == "delete" {
+			s += "\nVerify the replacement works before deleting this key.\nDeletion cannot be reversed. Type the complete key ID:\n" + m.keyConfirm.View()
+		}
 	}
+	if status := m.detailStatus(); status != "" {
+		s += "\n\n" + status
+	}
+	s += m.userDialogNotice(m.detailErr, m.detailError)
+	return s
+}
+
+// userDialogNotice is a permission notice inside a 64-column dialog, or "".
+func (m usersModel) userDialogNotice(err error, isError bool) string {
+	width, _ := m.size()
+	lines := m.userNotice(err, isError, dialogWidth(width, 64))
+	if lines == nil {
+		return ""
+	}
+	return "\n\n" + strings.Join(lines, "\n")
+}
+
+func (m usersModel) viewKeys() string {
+	width, height := m.size()
+	inner := innerWidth(width)
+	p := panel{tabs: []string{"Access keys · " + m.detailUser}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr, m.detailError, width),
+		hints: permittedHints([]keyHint{{"c", "create key"}, {"t", "toggle active"}, {"x", "delete"}, {"r", "refresh"}, {"Esc", "back"}, {"?", "commands"}}, screenIDUserKeys, m.record, "", "")}
 	if m.keyLoading {
-		return s + "Loading keys...\n" + helpStyle.Render("r: retry  esc: back")
+		p.lines = []string{"Loading keys..."}
+		return p.render(width, height)
 	}
 	if len(m.keys) == 0 {
-		s += "No keys found.\n"
-	} else {
-		start, end := userBounds(m.keyCursor, m.keyOffset, len(m.keys), m.rows())
-		for row := start; row < end; row++ {
-			key := m.keys[row]
-			prefix := "  "
-			if row == m.keyCursor {
-				prefix = "> "
-			}
-			status := key.Status
-			if status == "" {
-				status = "Unknown"
-			}
-			s += fmt.Sprintf("%s%s  %s  %s\n", prefix, key.AccessKeyID, status, key.CreateDate.Format("2006-01-02"))
-		}
+		p.lines = []string{"", "  No keys found. Press c to create one."}
+		return p.render(width, height)
 	}
-	return s + "\n" + helpStyle.Render("c: new key  x: deactivate  a: reactivate  d: delete inactive  r: refresh  esc: back")
+	p.right = plural(len(m.keys), "key")
+	idWidth := max(12, min(24, inner-2-2-10-2-10))
+	p.lines = []string{dimStyle.Render("  " + pad("KEY ID", idWidth) + "  " + pad("STATUS", 10) + "  CREATED")}
+	start, end := userBounds(m.keyCursor, m.keyOffset, len(m.keys), m.rows())
+	for row := start; row < end; row++ {
+		key := m.keys[row]
+		status := key.Status
+		if status == "" {
+			status = "Unknown"
+		}
+		state := dotUnknown
+		switch status {
+		case "Active":
+			state = dotGood
+		case "Inactive":
+			state = dotBad
+		}
+		created := key.CreateDate.Format("2006-01-02")
+		if row == m.keyCursor {
+			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+pad(key.AccessKeyID, idWidth)+"  "+pad("● "+status, 10)+"  "+created, inner)))
+			continue
+		}
+		p.lines = append(p.lines, "  "+pad(key.AccessKeyID, idWidth)+"  "+stateDot(state)+" "+pad(status, 8)+"  "+dimStyle.Render(created))
+	}
+	return p.render(width, height)
 }
+
 func (m usersModel) viewCredentials() string {
-	s := m.userHeading("Users > Credentials", "New credentials")
-	s += fmt.Sprintf("Username: %s\nAccess key ID: %s\n", m.creds.username, m.creds.accessKeyID)
+	width, height := m.size()
+	s := fmt.Sprintf("Username: %s\nAccess key ID: %s\n", m.creds.username, m.creds.accessKeyID)
 	secret := "********************************"
 	if m.creds.revealed {
 		secret = m.creds.secretKey
@@ -1411,22 +1628,16 @@ func (m usersModel) viewCredentials() string {
 	if m.creds.saved {
 		s += "Saved: " + m.creds.savePath + "\n"
 	}
-	if m.creds.confirmExit {
-		return s + "\nLeave without saving?\nConfirm you captured the secret before leaving.\n\n" + helpStyle.Render("a: I captured it, Done  esc: stay")
-	}
-	if m.creds.editingPath {
-		return s + "\nSave to a new file (existing files stay unchanged):\n" + m.creds.pathInput.View() + "\n\n" + helpStyle.Render("enter: Save  esc: cancel")
-	}
-	if !m.creds.saved {
+	footer := "v: reveal  c: copy  s: save  a: captured  enter: Done"
+	switch {
+	case m.creds.confirmExit:
+		s += "\nLeave without saving?\nConfirm you captured the secret before leaving."
+		footer = "a: I captured it, Done  esc: stay"
+	case m.creds.editingPath:
+		s += "\nSave to a new file (existing files stay unchanged):\n" + m.creds.pathInput.View()
+		footer = "enter: Save  esc: cancel"
+	case !m.creds.saved:
 		s += "Save destination: " + m.creds.savePath + "\n"
 	}
-	return s + "\n" + helpStyle.Render("v: reveal  c: copy  s: save  a: captured  enter: Done")
-}
-
-// viewBucketsUnavailable replaces the Users bucket picker after a failed load.
-func viewBucketsUnavailable(err error) string {
-	if deniedListBuckets(err) {
-		return "These credentials can't list buckets. Open one directly: s3m --bucket <name>"
-	}
-	return "Could not load buckets. Press r to retry."
+	return renderScrollablePanel("New credentials", s, footer, width, height, m.dialogOffset)
 }

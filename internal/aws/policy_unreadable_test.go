@@ -141,6 +141,10 @@ func TestSetPrefixPublicRestoresBlockWhenGrantFails(t *testing.T) {
 	if !strings.Contains(err.Error(), "not applied") || !strings.Contains(err.Error(), "restored") {
 		t.Fatalf("both outcomes not reported: %v", err)
 	}
+	var loosened *PublicSettingsLoosenedError
+	if errors.As(err, &loosened) {
+		t.Fatal("a restored rollback reported loosened settings")
+	}
 }
 
 func TestSetPrefixPublicReportsFailedRestore(t *testing.T) {
@@ -153,6 +157,10 @@ func TestSetPrefixPublicReportsFailedRestore(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "could not be restored") {
 		t.Fatalf("failed restore not reported: %v", err)
+	}
+	var loosened *PublicSettingsLoosenedError
+	if !errors.As(err, &loosened) || loosened.Prefix != "folder/" {
+		t.Fatalf("failed restore is not typed: %#v", err)
 	}
 }
 
@@ -193,6 +201,10 @@ func TestSetPrefixPublicUnknownPreviousBlockIsReported(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "changed") {
 		t.Fatalf("loosened settings not reported: %v", err)
+	}
+	var loosened *PublicSettingsLoosenedError
+	if !errors.As(err, &loosened) {
+		t.Fatalf("unrestored settings are not typed: %#v", err)
 	}
 }
 

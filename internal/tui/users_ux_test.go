@@ -139,7 +139,7 @@ func TestUserListScrollsToLastEntry(t *testing.T) {
 	}
 	m.cursor = 49
 	view := m.view()
-	if !strings.Contains(view, "> user-49") || strings.Contains(view, "user-00") {
+	if !strings.Contains(view, "▸ user-49") || strings.Contains(view, "user-00") {
 		t.Fatal("viewport must show the focused final entry")
 	}
 	if len(strings.Split(view, "\n")) > 15 {
@@ -235,12 +235,12 @@ func TestKeyDeletionRequiresInactiveKeyAndTypedID(t *testing.T) {
 	m.detailUser = "alice"
 	m.keyListKnown = true
 	m.keys = []model.AccessKey{{AccessKeyID: "active", Status: "Active"}}
-	m, cmd := m.update(userKey("d"))
+	m, cmd := m.update(userKey("x"))
 	if cmd != nil || m.mode != usersKeys {
 		t.Fatal("active key deletion must be rejected")
 	}
 	m.keys[0].Status = "Inactive"
-	m, _ = m.update(userKey("d"))
+	m, _ = m.update(userKey("x"))
 	if m.mode != usersKeyDelete {
 		t.Fatal("inactive key requires a separate confirmation")
 	}

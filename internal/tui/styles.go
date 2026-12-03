@@ -26,10 +26,6 @@ var (
 
 // --- Shared Styles ---
 var (
-	titleStyle = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(colorPageTitle)
-
 	screenTitleStyle = lipgloss.NewStyle().
 				Bold(true).
 				Foreground(colorPageTitle).
@@ -148,3 +144,22 @@ func formatSize(bytes int64) string {
 		return fmt.Sprintf("%d B", bytes)
 	}
 }
+
+// --- Frame styles (btop-like panels) ---
+var (
+	// borderStyle draws panel borders.
+	borderStyle = lipgloss.NewStyle().Foreground(colorBorder)
+	// accentStyle marks keys, the active tab and the cursor gutter.
+	accentStyle = lipgloss.NewStyle().Foreground(colorPrimary)
+	// activeTabStyle is the highlighted panel title.
+	activeTabStyle = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true)
+	// sectionStyle is a small dim uppercase heading inside a panel.
+	sectionStyle = lipgloss.NewStyle().Foreground(colorDim)
+	// folderStyle colours folder names in file listings.
+	folderStyle = lipgloss.NewStyle().Foreground(colorPrimary)
+	// strongStyle is the single bold element of a row (current folder, item name).
+	strongStyle = lipgloss.NewStyle().Foreground(colorText).Bold(true)
+	// State dots: green for allowed or safe, red for denied or public.
+	dotGoodStyle = lipgloss.NewStyle().Foreground(colorSuccess)
+	dotBadStyle  = lipgloss.NewStyle().Foreground(colorDanger)
+)

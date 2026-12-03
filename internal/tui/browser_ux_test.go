@@ -19,7 +19,7 @@ func TestBucketFilterUpdatesWhileTypingAndProtectsShortcuts(t *testing.T) {
 	a := NewApp(nil)
 	a.buckets.loading = false
 	a.buckets.items = []bucketItem{{name: "archive"}, {name: "Quarterly"}, {name: "uploads"}}
-	for _, s := range []string{"/", "q", "u"} {
+	for _, s := range []string{"/", "q", "U"} {
 		next, _ := a.Update(key(s))
 		a = next.(App)
 	}
@@ -128,7 +128,7 @@ func TestBucketFilesAndDialogsFitSupportedTerminalSizes(t *testing.T) {
 	}
 }
 
-func TestFileBrowserSeparatesLocationListingAndFocus(t *testing.T) {
+func TestFileBrowserShowsLocationListingAndPinnedHints(t *testing.T) {
 	for _, size := range [][2]int{{60, 12}, {60, 15}, {80, 24}, {120, 40}} {
 		for _, status := range []string{"", "Upload complete."} {
 			a := screenFixture(size[0], size[1])
@@ -138,29 +138,34 @@ func TestFileBrowserSeparatesLocationListingAndFocus(t *testing.T) {
 			view := a.View()
 			assertFixtureBounds(t, view, size[0], size[1])
 			lines := strings.Split(ansi.Strip(view), "\n")
-			location, header, focused, detail := -1, -1, -1, -1
+			location, header, focused := -1, -1, -1
 			for i, line := range lines {
 				switch {
 				case strings.Contains(line, "s3://example-bucket/"):
 					location = i
 				case strings.Contains(line, "NAME") && strings.Contains(line, "SIZE"):
 					header = i
-				case strings.HasPrefix(line, "> [ ] sample-49"):
+				case strings.Contains(line, "▸ sample-49"):
 					focused = i
-				case strings.HasPrefix(line, "Focus: sample-49"):
-					detail = i
 				}
 			}
-			if location < 0 || header <= location || focused <= header || detail <= focused {
-				t.Fatalf("missing location, listing, or focused-file context at %v:\n%s", size, ansi.Strip(view))
+			if location < 0 || header <= location || focused <= header {
+				t.Fatalf("missing location, listing, or focused row at %v:\n%s", size, ansi.Strip(view))
 			}
-			if !strings.Contains(strings.Join(lines[location+1:header], "\n"), strings.Repeat("─", size[0])) ||
-				!strings.Contains(strings.Join(lines[focused+1:detail], "\n"), strings.Repeat("─", size[0])) {
-				t.Fatalf("file list needs visible boundaries at %v:\n%s", size, ansi.Strip(view))
+			if len(lines) != size[1] || !strings.HasPrefix(lines[len(lines)-1], "╰") {
+				t.Fatalf("hints are not pinned to the last line at %v:\n%s", size, ansi.Strip(view))
 			}
-			for _, label := range []string{"Checked: 0", "Enter: Open", "m: Actions"} {
+			for _, label := range []string{"d download", "? commands", "50 items", "Files"} {
 				if !strings.Contains(ansi.Strip(view), label) {
 					t.Fatalf("missing %q at %v:\n%s", label, size, ansi.Strip(view))
+				}
+			}
+			if status != "" && !strings.Contains(ansi.Strip(view), status) {
+				t.Fatalf("status line hidden at %v:\n%s", size, ansi.Strip(view))
+			}
+			for _, removed := range []string{"Checked:", "Focus:", "[ ]"} {
+				if strings.Contains(ansi.Strip(view), removed) {
+					t.Fatalf("old layout text %q at %v:\n%s", removed, size, ansi.Strip(view))
 				}
 			}
 		}

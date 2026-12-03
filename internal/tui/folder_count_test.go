@@ -63,16 +63,16 @@ func TestStaleFolderCountCannotOpenDeleteInAnotherBucket(t *testing.T) {
 	}
 	runes := func(value string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(value)} }
 
-	countBatch := step(runes("d"))
+	countBatch := step(runes("x"))
 	if countBatch == nil || !app.buckets.loading || app.buckets.mode != bucketDetail {
-		t.Fatal("d must start count while staying in bucket detail")
+		t.Fatal("x must start count while staying in bucket detail")
 	}
 	batch, ok := countBatch().(tea.BatchMsg)
 	if !ok || len(batch) != 2 {
 		t.Fatalf("expected spinner and count commands, got %#v", batch)
 	}
 	// Execute only mocked reads and hold the result to model delayed delivery.
-	lateCount, ok := batch[1]().(folderCountedMsg)
+	lateCount, ok := unstamp(batch[1]()).(folderCountedMsg)
 	if !ok || stub.countBucket != "bucket-a" || lateCount.count != 3 {
 		t.Fatalf("expected actual count command result from A, got %#v, bucket=%q", lateCount, stub.countBucket)
 	}
@@ -120,7 +120,7 @@ func TestFolderCountResultsAndFailuresIgnoreNewerBrowse(t *testing.T) {
 			m.mode = bucketDetail
 			m.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
 			m.browseItems = []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}
-			m, cmd := m.updateBrowse(key("d"))
+			m, cmd := m.updateBrowse(key("x"))
 			batch := cmd().(tea.BatchMsg)
 			if failure {
 				stub.readErr = errFolderReviewStop
@@ -144,7 +144,7 @@ func TestFolderCountKeepsCurrentDeletionWorking(t *testing.T) {
 	m.mode = bucketDetail
 	m.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
 	m.browseItems = []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}
-	m, cmd := m.updateBrowse(key("d"))
+	m, cmd := m.updateBrowse(key("x"))
 	batch := cmd().(tea.BatchMsg)
 	m, _ = m.update(batch[1]())
 	if m.mode != bucketDetailDeleteFolder || m.folderDeleteKey != "folder/" || m.folderDeleteCnt != 3 {

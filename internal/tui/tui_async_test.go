@@ -133,7 +133,7 @@ func TestBrowseKeysIgnoredDuringTransferExceptCancel(t *testing.T) {
 		},
 	}
 
-	updated, cmd := m.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	updated, cmd := m.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
 	if cmd != nil {
 		t.Fatal("expected no command for non-cancel key during transfer")
 	}
@@ -225,7 +225,7 @@ func TestBrowseDeleteUsesOneBulkConfirmationForSelection(t *testing.T) {
 	}
 	m.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
 
-	updated, _ := m.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	updated, _ := m.updateBrowse(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
 	if updated.mode != bucketDetailDeleteSelection {
 		t.Fatalf("expected one bulk-delete confirmation mode, got %v", updated.mode)
 	}
@@ -244,7 +244,7 @@ func TestBrowseViewMarksSelectedRows(t *testing.T) {
 	}
 
 	view := m.viewDetail()
-	if !strings.Contains(view, "[x]") {
+	if !strings.Contains(view, "● file.txt") {
 		t.Fatalf("expected selected-row marker in browse view, got %q", view)
 	}
 }
@@ -571,7 +571,7 @@ func TestDirectBucketDetailKeepsLoadingStateUntilUsersArrive(t *testing.T) {
 	}
 }
 
-func TestBucketDetailShowsUnknownCreatedWhenUnavailable(t *testing.T) {
+func TestBucketDetailOmitsCreatedWhenUnknown(t *testing.T) {
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-a", region: "us-west-2"}},
 		mode:  bucketDetail,
@@ -580,8 +580,8 @@ func TestBucketDetailShowsUnknownCreatedWhenUnavailable(t *testing.T) {
 
 	view := m.viewDetail()
 
-	if !strings.Contains(view, "Unknown") {
-		t.Fatalf("expected detail view to label missing created date as unknown, got %q", view)
+	if strings.Contains(view, "Created") || !strings.Contains(view, "us-west-2") {
+		t.Fatalf("expected Details to omit an unknown created date and keep the region, got %q", view)
 	}
 }
 

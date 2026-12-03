@@ -98,7 +98,13 @@ func Explain(err error) *Failure // nil for nil
   - Errors are tracked per kind, so the policy error no longer sticks on every tab.
   - The user picker renders its load error.
   - A failed listing shows the error, not "This folder is empty" or "No buckets found".
-  - The bucket list's denied state suggests `--bucket`.
+  - The bucket list's denied state suggests opening a bucket by name with `o`. No TUI screen suggests CLI flags (`--bucket`, `s3m …`); the CLI's own hints are unchanged.
+- **Permission notices: the one exception to "no boxes inside boxes".** A denial is drawn as a small rounded box in the error colour, titled in its border (`╭─┤ Not permitted ├──╮`), wrapped (never truncated) to the width of the section it sits in, with one column of padding. Line 1 says what can't be done (`errorLine`/`Message`), line 2 the IAM action or reason (`Failure.Action`/`Reason`), and an optional line 3 what it means for the user. Placement:
+  - Where content is missing because of a denial, the notice replaces that content: the Files table (with "Press r to retry" under it), the bucket list (with "Press o to open a bucket by name"), the Users list, Access's MANAGED USERS body, a notice at the top of Access's PUBLIC ACCESS (rows still show `○ Unknown`), and Details' STORAGE body. Created gets a small notice only when it is the only missing field.
+  - An action that just failed with a denial puts the notice just above the bottom border, in place of the status line. It clears on the next key (not the details key); `e` details still work. Non-denial errors stay one red status line.
+  - Dialogs (share, upload review, open by name, profile switch, confirmations) show their denial inside the dialog; the screen behind does not repeat it.
+  - A failure is reported in one place only.
+- **Partial-state failures open a modal popup.** A partial user creation or deletion, a partial bucket creation, a folder or selection delete that stopped after removing objects, a bucket deletion that stopped after emptying some of it, a public-access change whose rollback failed (settings left loosened), and credentials rejected after the session has already worked. The popup is centred with a red border and a title such as "Deletion stopped partway"; its body says what was done, what wasn't, and what to do next; its hints are `Enter ok · e details`. Other keys are ignored until it is dismissed, and the error is not also shown as a status line or notice. After dismissal the screen refreshes as before.
 - **Session access record** (`internal/tui/access.go`). One `*sessionAccess` on `App`, shared by pointer with sub-models and written only in `Update`, like the existing request counters.
   - Key: `{bucket, prefix, capability}`. An empty bucket means account-level; an empty prefix means bucket-wide.
   - Entry: `{state: unknown|allowed|denied, source: policy|probe|deduced|observed, reason, at}`.

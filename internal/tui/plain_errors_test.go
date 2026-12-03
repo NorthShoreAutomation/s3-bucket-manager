@@ -96,7 +96,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 	}
 	userModes := []usersMode{usersList, usersCreate, usersCreateBuckets, usersCreatePerm, usersCreateReview, usersConfirmDelete,
 		usersShowCreds, usersDetail, usersDetailPickBucket, usersDetailPickPerm, usersDetailConfirmRemove, usersDetailReview,
-		usersKeys, usersKeyReview, usersKeyDelete}
+		usersKeys, usersKeyReview, usersKeyDelete, usersRefreshPolicies}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 15}} {
 		for _, c := range bucketCases {
 			t.Run(fmt.Sprintf("%dx%d/bucket-mode-%d/tab-%d", size[0], size[1], c.mode, c.tab), func(t *testing.T) {
@@ -132,6 +132,39 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
 				assertNoRawIdentifiers(t, view)
+			}
+		})
+		t.Run(fmt.Sprintf("%dx%d/commands-with-denied-rows", size[0], size[1]), func(t *testing.T) {
+			for _, tab := range []int{0, 1, 2} {
+				a := withErrors(screenFixture(size[0], size[1]))
+				a.buckets.mode = bucketDetail
+				a.buckets.detailTab = tab
+				a.buckets.clearError(bucketErrorKinds...)
+				step(&a, key("?"))
+				if a.commands == nil {
+					t.Fatal("? did not open Commands")
+				}
+				view := a.View()
+				if tab == 0 && size[1] >= 24 && !strings.Contains(ansi.Strip(view), "not permitted") {
+					t.Fatalf("no denied row:\n%s", ansi.Strip(view))
+				}
+				assertFixtureBounds(t, view, size[0], size[1])
+				assertNoRawIdentifiers(t, view)
+			}
+		})
+		t.Run(fmt.Sprintf("%dx%d/profile-dialog", size[0], size[1]), func(t *testing.T) {
+			a := withErrors(screenFixture(size[0], size[1]))
+			signIn := deniedWithIDs("STS", "GetCallerIdentity", "sts:GetCallerIdentity")
+			a.profiles = &profileDialog{names: []string{"default", "broken", "other"}, current: "default", cursor: 1,
+				ident: map[string]profileOutcome{"broken": {err: signIn}, "other": {err: errors.New("operation error STS: GetCallerIdentity, RequestID: abc, arn:aws:iam::123456789012:user/x")}},
+				err:   signIn, loadErr: errors.New("open /home/x/.aws/config: arn:aws:iam::123456789012:root")}
+			for _, details := range []bool{false, true} {
+				a.profiles.details = details
+				view := a.View()
+				assertFixtureBounds(t, view, size[0], size[1])
+				if !details {
+					assertNoRawIdentifiers(t, view)
+				}
 			}
 		})
 		t.Run(fmt.Sprintf("%dx%d/empty-lists", size[0], size[1]), func(t *testing.T) {
@@ -240,11 +273,17 @@ func TestDeniedListBucketsSuggestsOpeningABucket(t *testing.T) {
 	}
 	step(msg)
 	plain := ansi.Strip(app.View())
-	if !strings.Contains(plain, "This key can't list buckets. Press o to open one by name.") || !strings.Contains(plain, "o: Open by name") {
-		t.Fatalf("missing open-by-name hint:\n%s", plain)
+	for _, want := range []string{"Not permitted", "This key can't list buckets.", "Needs s3:ListAllMyBuckets", "Press o to open a bucket by name.", "o open by name"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("missing %q:\n%s", want, plain)
+		}
 	}
-	if strings.Contains(plain, "No buckets found") {
-		t.Fatalf("denied list shown as empty:\n%s", plain)
+	// The empty state replaces the error line, the table and the actions
+	// this key cannot take.
+	for _, unwanted := range []string{"No buckets found", "Error:", "NAME", "0 entries", "c create", "x delete", "U users"} {
+		if strings.Contains(plain, unwanted) {
+			t.Fatalf("denied list shows %q:\n%s", unwanted, plain)
+		}
 	}
 	assertNoRawIdentifiers(t, plain)
 }
@@ -326,7 +365,7 @@ func TestUsersBucketPickerShowsDeniedListBuckets(t *testing.T) {
 	}
 	step(cmd())
 	plain := ansi.Strip(app.View())
-	for _, want := range []string{"List buckets not permitted", "These credentials can't list buckets. Open one directly: s3m --bucket <name>", "e: Details"} {
+	for _, want := range []string{"List buckets not permitted", "These credentials can't list buckets.", "e: Details"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q:\n%s", want, plain)
 		}
@@ -352,20 +391,29 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 	app.users.deleteUser = "sample-user"
 	app.users.mutationRequest = 7
 	step(usersResultMsg{id: 7, kind: "delete", username: "sample-user", err: err})
-	plain := strings.ReplaceAll(ansi.Strip(app.View()), "\n", "")
-	for _, want := range []string{"sample-user", "stopped at deleting access key", "Delete access key not permitted", "Completed: removed policy", "still exists", "e: Details"} {
+	// A partial deletion opens the partial-failure popup.
+	if app.popup == nil {
+		t.Fatalf("no popup:\n%s", ansi.Strip(app.View()))
+	}
+	plain := strings.Join(app.popup.lines, " ")
+	for _, want := range []string{"sample-user", "stopped at deleting access key", "Delete access key not permitted", "Done: removed policy", "still exists"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q:\n%s", want, plain)
 		}
 	}
-	assertNoRawIdentifiers(t, plain)
+	view := ansi.Strip(app.View())
+	if !strings.Contains(view, "Enter ok · e details") || strings.Contains(view, "Error:") {
+		t.Fatalf("popup hints or a repeated error line:\n%s", view)
+	}
+	assertNoRawIdentifiers(t, view)
 	step(key("e"))
-	if !strings.Contains(app.users.inspectText, "RequestID") {
+	if !strings.Contains(ansi.Strip(app.View()), "RequestID") {
 		t.Fatal("e did not open user deletion details")
 	}
 	step(tea.KeyMsg{Type: tea.KeyEsc})
-	if app.users.inspectText != "" || app.users.mode != usersConfirmDelete {
-		t.Fatal("Esc did not close details")
+	step(tea.KeyMsg{Type: tea.KeyEnter})
+	if app.popup != nil || app.users.mode != usersConfirmDelete {
+		t.Fatal("Esc then Enter did not close details and the popup")
 	}
 }
 

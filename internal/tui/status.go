@@ -100,6 +100,11 @@ func (m bucketsModel) errorScope() []string {
 		switch m.detailTab {
 		case 1:
 			kinds = accessErrorKinds
+			// A denied user listing is explained in the Managed users
+			// section, so the status line does not repeat it.
+			if deniedIAM(m.errorFor("users")) {
+				kinds = withoutKind(kinds, "users")
+			}
 		case 2:
 			kinds = detailsErrorKinds
 		default:
@@ -107,6 +112,26 @@ func (m bucketsModel) errorScope() []string {
 		}
 	}
 	return append(append([]string{}, kinds...), "other")
+}
+
+// noticeScope is errorScope without the kinds whose denial is explained
+// inline where the content would be: a denied folder listing on Files and
+// a denied folder or policy read on Access.
+func (m bucketsModel) noticeScope() []string {
+	kinds := m.errorScope()
+	if m.mode == bucketDetail {
+		switch m.detailTab {
+		case 0:
+			if isDenial(m.errorFor("browse")) {
+				kinds = withoutKind(kinds, "browse")
+			}
+		case 1:
+			if isDenial(m.errorFor("prefixes")) {
+				kinds = withoutKind(kinds, "prefixes")
+			}
+		}
+	}
+	return kinds
 }
 
 // visibleError is the error the current screen or dialog shows, if any.
@@ -187,4 +212,14 @@ func (m bucketsModel) matchesError(msg bucketErrorMsg) bool {
 		return currentRequest(m.listRequests, msg.request)
 	}
 	return true
+}
+
+func withoutKind(kinds []string, drop string) []string {
+	var out []string
+	for _, k := range kinds {
+		if k != drop {
+			out = append(out, k)
+		}
+	}
+	return out
 }

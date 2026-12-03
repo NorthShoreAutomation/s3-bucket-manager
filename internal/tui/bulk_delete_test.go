@@ -51,14 +51,25 @@ func TestBulkDeletePreservesCompletedCountAfterStop(t *testing.T) {
 				if !strings.Contains(app.View(), "1,200 objects removed") {
 					t.Fatal("completed-deletion count must survive in the rendered failure state")
 				}
+				// A service failure after some deletions opens the partial
+				// failure popup, which holds the stop reason; Enter closes it.
+				if (app.popup != nil) != (failure == "service") {
+					t.Fatalf("popup open = %v for %s", app.popup != nil, failure)
+				}
+				if app.popup != nil {
+					if !strings.Contains(strings.Join(app.popup.lines, " "), "1,200 objects were removed") || !strings.Contains(strings.Join(app.popup.lines, " "), "service rejected deletion") {
+						t.Fatalf("popup lacks the count or reason: %q", app.popup.lines)
+					}
+					step(tea.KeyMsg{Type: tea.KeyEnter})
+				}
 				step(browseLoadedMsg{bucket: "bucket-a", request: app.buckets.browseRequests.Load()})
 				if !strings.Contains(app.View(), "1,200 objects removed") {
 					t.Fatal("completed-deletion count must remain visible after refresh")
 				}
-				// The stop reason stays visible after the refresh; only a
-				// cancellation leaves no error.
-				if app.buckets.loading || (app.buckets.errorFor("delete") == nil) != (failure == "cancel") {
-					t.Fatal("expected successful browse refresh to clear busy state and keep the delete error")
+				// The stop reason was reported once, in the popup, so no error
+				// line repeats it after the refresh.
+				if app.buckets.loading || app.buckets.errorFor("delete") != nil || app.popup != nil {
+					t.Fatal("expected successful browse refresh to clear busy state with the stop reported once")
 				}
 			})
 		}

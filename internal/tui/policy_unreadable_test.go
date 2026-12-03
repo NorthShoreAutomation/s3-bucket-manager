@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
@@ -115,9 +117,10 @@ func TestUnreadablePolicyKeepsPrefixesAsUnknown(t *testing.T) {
 		t.Fatalf("unreadable policy set a sticky error: %v", m.anyError())
 	}
 
-	view := m.viewAccess("bucket-a", 100)
-	for _, want := range []string{"docs/  Unknown", "images/  Unknown", "Bucket policy not readable with these credentials (s3:GetBucketPolicy)"} {
-		if !strings.Contains(view, want) {
+	m.width = 100
+	view := ansi.Strip(m.viewAccess())
+	for _, want := range []string{`docs/\s+Unknown`, `images/\s+Unknown`, `Bucket\s+Unknown`, `Not permitted`, `bucket policy isn't readable with this key`, `Needs s3:GetBucketPolicy`} {
+		if !regexp.MustCompile(want).MatchString(view) {
 			t.Fatalf("access view missing %q:\n%s", want, view)
 		}
 	}
@@ -154,12 +157,12 @@ func TestUnreadablePolicyFolderDeleteReachesConfirm(t *testing.T) {
 	app, step := unreadablePolicyApp(stub, "bucket-a")
 	app.buckets.browseItems = []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}
 
-	batch, ok := step(key("d"))().(tea.BatchMsg)
+	batch, ok := step(key("x"))().(tea.BatchMsg)
 	if !ok || len(batch) != 2 {
 		t.Fatalf("expected spinner and count commands, got %#v", batch)
 	}
 	counted := batch[1]()
-	if _, ok := counted.(folderCountedMsg); !ok {
+	if _, ok := unstamp(counted).(folderCountedMsg); !ok {
 		t.Fatalf("unreadable policy blocked folder delete: %#v", counted)
 	}
 	step(counted)
@@ -172,7 +175,7 @@ func TestUnreadablePolicyFolderDeleteReachesConfirm(t *testing.T) {
 
 	app.buckets.deleteInput.SetValue("delete")
 	cmd := step(tea.KeyMsg{Type: tea.KeyEnter})
-	done, ok := cmd().(operationDoneMsg)
+	done, ok := unstamp(cmd()).(operationDoneMsg)
 	if !ok {
 		t.Fatalf("folder delete reported failure")
 	}
@@ -196,7 +199,7 @@ func TestUnreadablePolicySelectionDeleteWarnsInsteadOfFailing(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("confirmed deletion queued nothing")
 	}
-	msg := cmd()
+	msg := unstamp(cmd())
 	done, ok := msg.(operationDoneMsg)
 	if !ok {
 		t.Fatalf("selection delete reported failure: %#v", msg)
@@ -240,7 +243,7 @@ func TestOpeningAnotherBucketNeverShowsPreviousPrefixes(t *testing.T) {
 	if len(app.buckets.prefixes) != 0 || app.buckets.errorFor("prefixes") == nil {
 		t.Fatalf("failed bucket-b load: prefixes=%#v err=%v", app.buckets.prefixes, app.buckets.anyError())
 	}
-	if view := app.buckets.viewAccess("bucket-b", 100); strings.Contains(view, "a-only/") {
+	if view := app.buckets.viewAccess(); strings.Contains(view, "a-only/") {
 		t.Fatalf("bucket-a prefix shown for bucket-b:\n%s", view)
 	}
 }

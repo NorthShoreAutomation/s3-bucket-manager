@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -33,51 +32,90 @@ type App struct {
 	height     int
 	buckets    bucketsModel
 	users      usersModel
-	showHelp   bool
 	quitPrompt bool
-	helpOffset int
+	commands   *commandsPanel
 	// access is the session access record, shared with the sub-models by
 	// pointer and written only in Update.
 	access *sessionAccess
+	// session counts profile switches; command results carry it.
+	session uint64
+	// profiles is the p "Switch profile" dialog, when open.
+	profiles *profileDialog
+	// popup is the modal for a half-done failure; started is set once this
+	// session has worked, so a later credentials failure means expiry.
+	popup   *failurePopup
+	started bool
+	// newClient and listProfiles default to the AWS implementations.
+	newClient    clientFactory
+	listProfiles profileLister
 }
 
 // NewApp creates the root app model.
 func NewApp(client *awsClient.Client) App {
 	b := newBucketsModel(client)
-	return App{
+	a := App{
 		client:  client,
 		screen:  screenBuckets,
 		buckets: b,
 		users:   newUsersModel(client),
 		access:  b.access,
 	}
+	a.users.record = a.access
+	return a
 }
 
 func (a App) Init() tea.Cmd {
 	if a.buckets.directBucket {
-		return tea.Batch(
+		return stampCmd(a.session, tea.Batch(
 			a.buckets.spinner.Tick,
 			a.buckets.loadDirectBucketMetadata(),
 			a.buckets.loadBrowse(),
 			a.buckets.loadPrefixes(),
 			a.buckets.loadBucketUsers(),
 			loadOwnAccess(a.client),
-		)
+		))
 	}
-	return tea.Batch(a.buckets.init(), loadOwnAccess(a.client), loadRecentBuckets(a.client))
+	return stampCmd(a.session, tea.Batch(a.buckets.init(), loadOwnAccess(a.client), loadRecentBuckets(a.client)))
 }
 
+// Update unwraps a result from a command of this session and drops one
+// from an earlier session (before a profile switch), so a stale result never
+// reaches the new client's screens or access record. Commands it returns are
+// stamped with the current session.
 func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if s, ok := msg.(sessionMsg); ok {
+		if s.session != a.session {
+			return a, nil
+		}
+		msg = s.msg
+	}
+	before := a.errorSlots()
+	next, cmd := a.handle(msg)
+	app := next.(App)
+	app.openPopup(before)
+	switch m := msg.(type) {
+	case bucketsLoadedMsg, browseLoadedMsg:
+		app.started = true
+	case usersResultMsg:
+		app.started = app.started || m.err == nil
+	}
+	if app.buckets.listDenied {
+		app.started = true
+	}
+	return app, stampCmd(app.session, cmd)
+}
+
+func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
 		a.width = size.Width
 		a.height = size.Height
+		// The top bar takes one line; panels fill the rest.
 		a.buckets.width = size.Width
-		// Preserve browser context and actions at the 12-line minimum window size.
-		a.buckets.height = max(11, size.Height-3)
+		a.buckets.height = max(1, size.Height-1)
 		a.users.width = size.Width
-		a.users.height = max(1, size.Height-3)
+		a.users.height = max(1, size.Height-1)
 		a.buckets.filePicker.width = size.Width
-		a.buckets.filePicker.height = max(1, size.Height-7)
+		a.buckets.filePicker.height = max(1, size.Height-1)
 		return a, nil
 	}
 	if k, ok := msg.(tea.KeyMsg); ok {
@@ -90,18 +128,27 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return a, nil
 		}
-		if a.showHelp {
-			switch k.String() {
-			case "down", "j":
-				a.helpOffset++
-			case "up", "k":
-				a.helpOffset = max(0, a.helpOffset-1)
-			case "pgdown":
-				a.helpOffset += max(1, a.height-7)
-			case "pgup":
-				a.helpOffset = max(0, a.helpOffset-max(1, a.height-7))
-			default:
-				a.showHelp = false
+		if a.popup != nil && k.String() != "ctrl+c" {
+			if !a.popup.update(k) {
+				a.popup = nil
+			}
+			return a, nil
+		}
+		if a.profiles != nil && k.String() != "ctrl+c" {
+			next, cmd, _ := a.updateProfiles(k)
+			return next, cmd
+		}
+		if a.commands != nil && k.String() != "ctrl+c" {
+			run, open, denied := a.commands.update(k)
+			if !open {
+				a.commands = nil
+			}
+			if denied != "" {
+				a.setStatus(denied)
+				return a, nil
+			}
+			if run != nil {
+				return a.handle(keyMsgFor(run.press))
 			}
 			return a, nil
 		}
@@ -117,11 +164,20 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch k.String() {
 			case "q", "ctrl+c":
 				return a, tea.Quit
-			case "?", "m":
-				a.showHelp = true
-				a.helpOffset = 0
+			case "?":
+				// ? lists the commands of the current screen.
+				if id := a.currentScreenID(); id != screenNone {
+					bucket, prefix := a.scope()
+					a.commands = newCommandsPanel(id, a.access, bucket, prefix)
+				}
 				return a, nil
-			case "u":
+			case "p":
+				if a.operationActive() || a.currentScreenID() == screenNone {
+					break
+				}
+				cmd := a.openProfiles()
+				return a, cmd
+			case "U":
 				a.screen = screenUsers
 				if len(a.users.items) == 0 {
 					cmd := a.users.init()
@@ -133,6 +189,14 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, nil
 			}
 		}
+	}
+	switch msg.(type) {
+	case profilesLoadedMsg, profileIdentityMsg, profileSwitchedMsg:
+		if a.profiles == nil {
+			return a, nil
+		}
+		next, cmd, _ := a.updateProfiles(msg)
+		return next, cmd
 	}
 	a.learn(msg)
 	var cmd tea.Cmd
@@ -166,7 +230,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	default:
 		if a.screen == screenUsers || a.screen == screenUserDetail || a.screen == screenCreateUser || a.screen == screenCredentials {
-			if k, ok := msg.(tea.KeyMsg); ok && k.String() == "esc" && a.users.mode == usersList && !a.users.ownsInput() && a.users.filter.query == "" {
+			if k, ok := msg.(tea.KeyMsg); ok && (k.String() == "esc" || k.String() == "left" || k.String() == "h") && a.users.mode == usersList && !a.users.ownsInput() && a.users.filter.query == "" {
 				a.screen = screenBuckets
 				return a, nil
 			}
@@ -214,36 +278,175 @@ func (a *App) cancelOperation() tea.Cmd {
 	return nil
 }
 
+func (a App) usersScreen() bool {
+	return a.screen == screenUsers || a.screen == screenUserDetail || a.screen == screenCreateUser || a.screen == screenCredentials
+}
+
 func (a App) View() string {
 	if a.width > 0 && (a.width < 60 || a.height < 12) {
 		return fitTerminal("Resize to at least 60 columns and 12 lines. Your place is preserved.", a.width, a.height)
 	}
-	if a.quitPrompt {
-		return renderPanel("Cancel task and quit?", "Completed changes will remain. Stay to continue monitoring.", "y: Cancel and quit after completion  Any other key: Stay", a.width, a.height)
+	width, height := a.width, a.height
+	if width <= 0 {
+		width = 80
 	}
-	if a.showHelp {
-		return a.viewHelp()
+	if height <= 0 {
+		height = 24
 	}
+	bodyHeight := max(1, height-1)
 	var content string
-	if a.screen == screenUsers || a.screen == screenUserDetail || a.screen == screenCreateUser || a.screen == screenCredentials {
+	if a.usersScreen() {
 		content = a.users.view()
 	} else {
 		content = a.buckets.view()
 	}
-	account, profile, region := "Unknown", "default", "Unknown"
-	if a.client != nil {
-		if a.client.Account != "" {
-			account = a.client.Account
+	content = fitTerminal(content, width, bodyHeight)
+	switch {
+	case a.popup != nil:
+		content = a.popup.render(content, width, bodyHeight)
+	case a.quitPrompt:
+		content = renderDialog(content, panel{tabs: []string{"Cancel task and quit?"}, footer: "y: Cancel and quit after completion  Any other key: Stay"},
+			"Completed changes will remain. Stay to continue monitoring.", width, bodyHeight, 60, 0)
+	case a.commands != nil:
+		content = a.commands.render(content, width, bodyHeight)
+	case a.profiles != nil:
+		content = a.profiles.render(content, width, bodyHeight)
+	}
+	return fitTerminal(a.topBar(width)+"\n"+content, width, height)
+}
+
+// topBar is "s3m · <bucket> (<region>)" on the left (just "s3m" outside a
+// bucket) and "<identity> · Access: <level> · profile <name>" on the right.
+func (a App) topBar(width int) string {
+	bucket, region := "", ""
+	if !a.usersScreen() {
+		if b, ok := a.buckets.openBucket(); ok {
+			bucket, region = b.name, b.region
 		}
+	}
+	identity, profile := "", "default"
+	if a.client != nil {
+		identity = callerIdentityName(a.client.CallerARN)
 		if a.client.Profile != "" {
 			profile = a.client.Profile
 		}
-		if a.client.Region != "" {
-			region = a.client.Region
+	}
+	left, right := topBarText(bucket, region, identity, a.accessSummary().label, profile, width)
+	return topBar(left, right, width)
+}
+
+// callerIdentityName is the name to show for the caller ARN: the IAM user
+// name, the role name of an assumed role, the federated user name, or
+// "root". Empty when the ARN is unknown.
+func callerIdentityName(arn string) string {
+	_, resource, ok := strings.Cut(arn, ":"+"iam::")
+	if !ok {
+		_, resource, ok = strings.Cut(arn, ":sts::")
+	}
+	if !ok {
+		return ""
+	}
+	// resource is "<account>:<type>/<path...>/<name>" or "<account>:root".
+	_, resource, _ = strings.Cut(resource, ":")
+	kind, rest, _ := strings.Cut(resource, "/")
+	switch kind {
+	case "root":
+		return "root"
+	case "user", "federated-user":
+		if slash := strings.LastIndex(rest, "/"); slash >= 0 {
+			rest = rest[slash+1:]
+		}
+		return sanitizeDisplay(rest)
+	case "assumed-role":
+		role, _, _ := strings.Cut(rest, "/")
+		return sanitizeDisplay(role)
+	case "role":
+		if slash := strings.LastIndex(rest, "/"); slash >= 0 {
+			rest = rest[slash+1:]
+		}
+		return sanitizeDisplay(rest)
+	}
+	return ""
+}
+
+// topBarText builds the top bar's two halves for width columns. When they do
+// not fit, the bucket name is middle-truncated first (down to 8 columns),
+// then "profile …" is dropped, then the access level; the identity is never
+// dropped. The profile is shown only when it differs from the identity.
+func topBarText(bucket, region, identity, access, profile string, width int) (string, string) {
+	var parts []string
+	if identity != "" {
+		parts = append(parts, identity)
+	}
+	withAccess := parts
+	if access != "" {
+		withAccess = append(append([]string{}, parts...), "Access: "+access)
+	}
+	full := withAccess
+	if profile != "" && profile != identity {
+		full = append(append([]string{}, withAccess...), "profile "+profile)
+	}
+	rights := []string{strings.Join(full, " · "), strings.Join(withAccess, " · "), strings.Join(parts, " · ")}
+	regionText := ""
+	if region != "" {
+		regionText = " (" + region + ")"
+	}
+	leftFor := func(room int) (string, bool) {
+		if bucket == "" {
+			return "s3m", room >= 3
+		}
+		nameRoom := room - ansi.StringWidth("s3m · ") - ansi.StringWidth(regionText)
+		if nameRoom >= ansi.StringWidth(bucket) {
+			return "s3m · " + bucket + regionText, true
+		}
+		if nameRoom < 8 {
+			return "s3m · " + middleTruncate(bucket, max(1, nameRoom)) + regionText, false
+		}
+		return "s3m · " + middleTruncate(bucket, nameRoom) + regionText, true
+	}
+	for _, right := range rights {
+		room := width
+		if right != "" {
+			room -= ansi.StringWidth(right) + 2
+		}
+		if left, ok := leftFor(room); ok {
+			return left, right
 		}
 	}
-	header := headerLine(account, profile, region, a.accessSummary(), a.width)
-	return fitTerminal(header+"\n"+content, a.width, a.height)
+	right := rights[len(rights)-1]
+	room := width
+	if right != "" {
+		room -= ansi.StringWidth(right) + 2
+	}
+	if bucket == "" || room < 12 {
+		return "s3m", right
+	}
+	left, _ := leftFor(room)
+	return left, right
+}
+
+// scope is the bucket and folder whose capabilities the current screen
+// uses: the open bucket and folder, or the account.
+func (a App) scope() (bucket, prefix string) {
+	if a.usersScreen() {
+		return "", ""
+	}
+	return a.buckets.openScope()
+}
+
+// setStatus shows text on the current screen's status line.
+func (a *App) setStatus(text string) {
+	if a.usersScreen() {
+		a.users.message = text
+		a.users.messageErr = nil
+		a.users.messageError = false
+		return
+	}
+	if a.buckets.mode == bucketsList {
+		a.buckets.message = text
+		return
+	}
+	a.buckets.detailMessage = text
 }
 
 // accessSummary summarises access for the open bucket and folder, or for the
@@ -256,55 +459,40 @@ func (a App) accessSummary() accessSummary {
 	return a.access.Summary(bucket, prefix)
 }
 
-// headerLine is the top line: account, profile, region and the access
-// summary. When it is too wide, the bucket name in the summary is shortened
-// first; then the account is left out; then the bucket name is dropped, never
-// the access level. fitTerminal truncates whatever still does not fit.
-func headerLine(account, profile, region string, summary accessSummary, width int) string {
-	if width <= 0 {
-		width = 80
-	}
-	withAccount := fmt.Sprintf("s3m  Account: %s  Profile: %s  Region: %s", account, profile, region)
-	if summary.label == "" {
-		return withAccount
-	}
-	withoutAccount := fmt.Sprintf("s3m  Profile: %s  Region: %s", profile, region)
-	for _, base := range []string{withAccount, withoutAccount} {
-		if line, ok := withAccessSummary(base, summary, width); ok {
-			return line
+// currentScreenID is the screen whose Commands panel m opens, or
+// screenNone when a dialog or text field is active.
+func (a App) currentScreenID() screenID {
+	if a.usersScreen() {
+		switch a.users.mode {
+		case usersList:
+			return screenIDUsers
+		case usersDetail:
+			return screenIDUserAccess
+		case usersKeys:
+			return screenIDUserKeys
 		}
+		return screenNone
 	}
-	line, _ := withAccessSummary(withoutAccount, accessSummary{label: summary.label}, width)
-	return line
-}
-
-// withAccessSummary appends "Access: ..." to header, shortening the bucket
-// name to fit width. ok is false when it does not fit.
-func withAccessSummary(header string, summary accessSummary, width int) (string, bool) {
-	line := header + "  Access: " + summary.label
-	if summary.bucket == "" {
-		return line, ansi.StringWidth(line) <= width
+	b := a.buckets
+	if b.inspectText != "" || b.filePanel != nil {
+		return screenNone
 	}
-	const sep, minBucket = " · ", 6
-	room := width - ansi.StringWidth(line) - ansi.StringWidth(sep)
-	if room < minBucket && room < ansi.StringWidth(summary.bucket) {
-		return line, false
+	switch b.mode {
+	case bucketsList:
+		return screenIDBuckets
+	case bucketDetail:
+		if b.transferSnap != nil || b.bulkDeleting || b.showFilePicker || b.share != nil || b.urlUpload != nil || b.transferReview != nil {
+			return screenNone
+		}
+		switch b.detailTab {
+		case 1:
+			return screenIDAccess
+		case 2:
+			return screenIDDetails
+		}
+		return screenIDFiles
 	}
-	return line + sep + truncate(summary.bucket, room), true
-}
-
-func (a App) viewHelp() string {
-	text := "b: Buckets   u: Managed users   q: Quit\n/: Filter names as you type\nEnter in filter: Keep results   Esc: Clear filter\nUp/Down: Move   PgUp/PgDn: Page   r: Refresh\nEnter/Right: Open   Left/Esc: Back\n"
-	if a.screen == screenUsers {
-		text += "c: Create user   d: Review deletion\ne: Review permission   a: Assign bucket\nK: Manage access keys\nKeys: c Create, x Deactivate, a Activate, d Delete inactive\nCredentials: v Reveal, c Copy, s Save, Enter Done\n"
-	} else if a.buckets.mode == bucketsList {
-		text += "c: Create bucket   d: Review bucket deletion\n"
-	} else {
-		text += "Tab: Files / Access / Details\nSpace: Select   a: Select displayed results or clear\nn: New folder   d: Review deletion   i: Full path\np: Upload local file   U: Upload from URL\ng: Download to a chosen path\ns: Create a temporary download link\nAccess: Enter Review edit, a Add user, d Remove\nEsc / Ctrl+C during a task: Cancel and wait\n"
-	}
-	lines := strings.Split(text, "\n")
-	a.helpOffset = min(a.helpOffset, max(0, len(lines)-max(1, a.height-5)))
-	return renderPanel("Help", strings.Join(lines[a.helpOffset:], "\n"), "Up/Down: Scroll   Esc: Close", a.width, a.height)
+	return screenNone
 }
 
 func (a App) isTextInputActive() bool {
@@ -329,6 +517,7 @@ type bucketStatsMsg struct {
 	sizeBytes int64
 	known     bool
 	updated   time.Time
+	err       error
 }
 
 type bucketNotEmptyMsg struct {
@@ -495,11 +684,13 @@ func NewAppForBucket(ctx context.Context, client *awsClient.Client, bucket strin
 	b.loading = true
 	b.bucketUsersLoading = true
 	b.directBucket = true
-	return App{
+	a := App{
 		client:  client,
 		screen:  screenBucketDetail,
 		buckets: b,
 		users:   newUsersModel(client),
 		access:  b.access,
 	}
+	a.users.record = a.access
+	return a
 }

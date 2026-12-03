@@ -152,18 +152,8 @@ func (fp filePickerModel) update(msg tea.KeyMsg) (filePickerModel, tea.Cmd, stri
 	case ".":
 		fp.showHidden = !fp.showHidden
 		fp = fp.loadDir()
-	case "up", "k":
-		if fp.cursor > 0 {
-			fp.cursor--
-		}
-	case "down", "j":
-		if fp.cursor < len(fp.items)-1 {
-			fp.cursor++
-		}
-	case "pgup":
-		fp.cursor = max(0, fp.cursor-fp.visibleRows())
-	case "pgdown":
-		fp.cursor = max(0, min(len(fp.items)-1, fp.cursor+fp.visibleRows()))
+	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
+		fp.cursor, _ = listMove(msg.String(), fp.cursor, len(fp.items), fp.visibleRows(), true)
 	case "left", "h":
 		parent := filepath.Dir(fp.path)
 		if parent != fp.path {
