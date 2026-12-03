@@ -14,6 +14,7 @@ import (
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
 )
 
 // sdkErr builds the error shape the AWS SDK returns for a failed call,
@@ -349,5 +350,16 @@ func TestDropRestatedLeavesQuotedTextAlone(t *testing.T) {
 	}
 	if got := dropRestated(`could not list buckets: could not read "x": `); got != "" {
 		t.Fatalf("leading clauses kept: %q", got)
+	}
+}
+
+// The real S3 error text carries a host ID; scrub removes it with the request ID.
+func TestScrubRemovesTheS3HostID(t *testing.T) {
+	raw := awstest.Denied("S3", "GetObject", "s3:GetObject").Error()
+	if !strings.Contains(raw, awstest.HostID) {
+		t.Fatalf("fixture lacks the host ID: %s", raw)
+	}
+	if got := scrub(raw); strings.Contains(got, "HostID") || strings.Contains(got, awstest.HostID) || strings.Contains(got, awstest.RequestID) {
+		t.Fatalf("scrub kept an identifier: %q", got)
 	}
 }
