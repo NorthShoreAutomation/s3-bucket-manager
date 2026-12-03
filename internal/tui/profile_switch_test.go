@@ -72,7 +72,8 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 		t.Fatal("p did not open the dialog")
 	}
 	// Every profile is checked at once, except the current one (its client is
-	// reused), the credential_process one (checked on focus) and the MFA one.
+	// reused), the credential_process one (checked only on switching) and
+	// the MFA one.
 	calls := append([]string(nil), fake.calls...)
 	sort.Strings(calls)
 	if strings.Join(calls, ",") != "broken,default,other" {
@@ -85,7 +86,7 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 		"AWSReservedSSO_Dev_abc · SSO · us-east-1 · ✗ can't list buckets",
 		"✗ can't sign in",
 		"role · ✗ needs MFA",
-		"process · ap-southeast-2 · checks when selected",
+		"process · ap-southeast-2 · checks when you switch",
 		"restricted · IAM user · us-east-1 · ✓ can list buckets  (curr",
 	} {
 		if !strings.Contains(view, want) {
@@ -99,12 +100,19 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 	}
 	assertNoRawIdentifiers(t, strings.ReplaceAll(a.body(), "111122223333", ""))
 
-	// Focusing the credential_process profile checks it.
+	// Focusing the credential_process profile does not run its command: it
+	// may prompt on the terminal Bubble Tea owns. Review: #98 comment
+	// 4785342773.
 	for a.app.profiles.names[a.app.profiles.cursor] != "proc" {
 		a.feed(a.step(key("up")))
 	}
-	if !strings.Contains(a.view(), "proc-user · process · ap-southeast-2 · ✓ can list buckets") {
-		t.Fatalf("focused credential_process profile not checked:\n%s", a.view())
+	for _, c := range fake.calls {
+		if c == "proc" {
+			t.Fatalf("focusing the credential_process profile signed in: %v", fake.calls)
+		}
+	}
+	if !strings.Contains(a.view(), "process · ap-southeast-2 · checks when you switch") {
+		t.Fatalf("focused credential_process profile lost its note:\n%s", a.view())
 	}
 	// Moving around and reopening does not sign in again: results are kept
 	// for the session.
@@ -116,10 +124,26 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 	if len(fake.calls) != n {
 		t.Fatalf("signed in again: %v", fake.calls[n:])
 	}
-	// r checks every profile again.
+	// r checks every profile again, still not the credential_process one.
 	a.feed(a.step(key("r")))
 	if len(fake.calls) <= n {
 		t.Fatal("r did not check again")
+	}
+	for _, c := range fake.calls {
+		if c == "proc" {
+			t.Fatalf("r signed in to the credential_process profile: %v", fake.calls)
+		}
+	}
+	// Enter on it is the only thing that runs it: the switch itself.
+	for a.app.profiles.names[a.app.profiles.cursor] != "proc" {
+		a.feed(a.step(key("up")))
+	}
+	cmd := a.step(key("enter"))
+	if cmd == nil {
+		t.Fatal("Enter did not start the switch")
+	}
+	if msg, ok := unstamp(cmd()).(profileSwitchedMsg); !ok || msg.profile != "proc" || fake.calls[len(fake.calls)-1] != "proc" {
+		t.Fatalf("Enter did not sign in to proc: calls %v", fake.calls)
 	}
 }
 
