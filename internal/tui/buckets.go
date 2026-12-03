@@ -91,6 +91,7 @@ type bucketsModel struct {
 	access                                                    *sessionAccess // shared with App; written only in Update
 	checks                                                    *checker       // eager checks of this session
 	focusPause                                                latest         // the latest folder-focus pause
+	filterPause                                               latest         // the latest bucket-filter pause
 	parentPositions                                           map[string]browsePosition
 	pendingBrowseKey                                          string
 	pendingDelete                                             []awsClient.BrowseItem
@@ -663,6 +664,12 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 
 	case folderFocusMsg:
 		return m, m.focusCheck(msg)
+
+	case filterPauseMsg:
+		if !m.filterPause.current(msg.id) || m.mode != bucketsList {
+			return m, nil
+		}
+		return m, m.checkBucketList()
 
 	case bucketOpenResolvedMsg:
 		return m.openResolved(msg)

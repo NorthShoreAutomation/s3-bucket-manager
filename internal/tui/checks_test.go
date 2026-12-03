@@ -362,3 +362,29 @@ func TestReturningToTheBucketListChecksVisibleRows(t *testing.T) {
 	b.feed(b.step(key("esc")))
 	assertVisibleRowsClaimed(t, b, "after Esc out of the filter")
 }
+
+// Typing a bucket filter checks only where the typing pauses, not every
+// intermediate result. Review: #101 comment 4785344374 (follow-up).
+func TestQuickFilterChangesAreDebounced(t *testing.T) {
+	old := focusCheckDelay
+	focusCheckDelay = time.Millisecond
+	defer func() { focusCheckDelay = old }()
+	a, s := manyBuckets(t, 500)
+	before := len(s.listInputs)
+	a.feed(a.step(key("/")))
+	var cmds []tea.Cmd
+	for i, r := range "0123456789" {
+		cmds = append(cmds, a.step(key(string(r))))
+		if i < 9 {
+			cmds = append(cmds, a.step(key("backspace")))
+		}
+	}
+	for _, cmd := range cmds {
+		a.feed(cmd)
+	}
+	rows := a.app.buckets.visibleRows()
+	if sent := len(s.listInputs) - before; sent > 2*rows {
+		t.Fatalf("10 quick filter changes sent %d checks, want at most %d", sent, 2*rows)
+	}
+	assertVisibleRowsClaimed(t, a, "after the typing paused")
+}

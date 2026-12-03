@@ -292,6 +292,20 @@ func (m bucketsModel) checkBucketList() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// filterPauseMsg fires focusCheckDelay after the bucket filter changed.
+type filterPauseMsg struct{ id uint64 }
+
+// scheduleFilterCheck starts the pause before checking the rows a bucket
+// filter shows. Each change makes earlier pauses stale, so typing a filter
+// checks only the rows shown where it stops, not every result on the way.
+func (m *bucketsModel) scheduleFilterCheck() tea.Cmd {
+	id := m.filterPause.next()
+	if !m.checksEnabled() {
+		return nil
+	}
+	return tea.Tick(focusCheckDelay, func(time.Time) tea.Msg { return filterPauseMsg{id: id} })
+}
+
 // scheduleFocusCheck starts the pause before checking the folder under the
 // cursor. Any move makes earlier pauses stale.
 func (m *bucketsModel) scheduleFocusCheck() tea.Cmd {

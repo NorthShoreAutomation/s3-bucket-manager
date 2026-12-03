@@ -99,8 +99,9 @@ func (m bucketsModel) updateFilter(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		m.filterInput, cmd = m.filterInput.Update(msg)
 		m.applyFilter()
 		if m.filterScope == filterBuckets {
-			// The filter brings other buckets on screen.
-			return m, tea.Batch(cmd, m.checkBucketList())
+			// The filter brings other buckets on screen; they are checked
+			// once the typing pauses.
+			return m, tea.Batch(cmd, m.scheduleFilterCheck())
 		}
 		return m, cmd
 	}
