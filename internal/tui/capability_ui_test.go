@@ -203,6 +203,44 @@ func TestAccessEnterHintFollowsTheRowsAction(t *testing.T) {
 	}
 }
 
+// With public-access changes denied and user management allowed, a user
+// row's edit is still offered and runs, from the keyboard and from ?.
+// Review: #98 comment 4785342767.
+func TestAccessUserRowEditRunsWhenPublicChangesAreDenied(t *testing.T) {
+	for _, viaPanel := range []bool{false, true} {
+		a := layoutApp(100, 30)
+		accessReadableScene(&a)
+		for range 3 { // past the bucket and both folders to the first user
+			step(&a, key("j"))
+		}
+		a.access.record("demo-media-archive", "", capChangePublic, stateDenied, sourceProbe, "")
+		a.access.record("", "", capManageUsers, stateAllowed, sourceProbe, "")
+		if hints := lastLine(a.View()); !strings.Contains(hints, "Enter edit") {
+			t.Fatalf("Enter edit not hinted on a user row: %q", hints)
+		}
+		if viaPanel {
+			step(&a, key("?"))
+			if a.commands == nil {
+				t.Fatal("? did not open the commands")
+			}
+			found := false
+			for i, act := range a.commands.items {
+				if act.press == "e" {
+					found = act.label == "Edit user access" && a.commands.statusAt(i).state == stateAllowed
+					a.commands.cursor = i
+				}
+			}
+			if !found {
+				t.Fatal("? does not offer Edit user access as allowed")
+			}
+		}
+		step(&a, key("enter"))
+		if a.commands != nil || a.buckets.mode != bucketDetailPickPerm || a.buckets.pendingUser != "demo-uploader" {
+			t.Fatalf("via panel %v: mode %d, user %q, panel open %v", viaPanel, a.buckets.mode, a.buckets.pendingUser, a.commands != nil)
+		}
+	}
+}
+
 // The selection border hints delete like the plain Files border: hidden
 // where deleting is known denied.
 func TestSelectionHintsFollowDeletePermission(t *testing.T) {
