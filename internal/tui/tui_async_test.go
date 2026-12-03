@@ -225,11 +225,11 @@ func TestBrowseNavigationClearsSelection(t *testing.T) {
 
 func TestBrowseDeleteUsesOneBulkConfirmationForSelection(t *testing.T) {
 	m := newBucketsModel(nil)
-	m.items = []bucketItem{{name: "bucket-a"}}
-	m.browseItems = []awsClient.BrowseItem{
+	setBuckets(&m, []bucketItem{{name: "bucket-a"}}...)
+	setBrowse(&m, []awsClient.BrowseItem{
 		{Name: "folder/", Key: "folder/", IsFolder: true},
 		{Name: "file.txt", Key: "file.txt"},
-	}
+	}...)
 	m.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
 
 	updated, _ := m.updateBrowse(key("x"))
@@ -259,12 +259,12 @@ func TestBrowseViewMarksSelectedRows(t *testing.T) {
 func TestBrowseBulkDeleteRunsFilesAndFoldersAfterOneConfirmation(t *testing.T) {
 	s3Client := &publicFolderS3{}
 	m := newBucketsModel(&awsClient.Client{S3: s3Client})
-	m.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
+	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	m.mode = bucketDetailDeleteSelection
-	m.browseItems = []awsClient.BrowseItem{
+	setBrowse(&m, []awsClient.BrowseItem{
 		{Name: "folder/", Key: "folder/", IsFolder: true},
 		{Name: "file.txt", Key: "file.txt"},
-	}
+	}...)
 	m.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
 	m.confirmField.input.SetValue("delete 2 items")
 

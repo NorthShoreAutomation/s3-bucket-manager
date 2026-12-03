@@ -48,12 +48,12 @@ func TestListMoveWrapsAndClamps(t *testing.T) {
 
 // manyFiles fills the Files list with n files.
 func manyFiles(a *App, n int) {
-	a.buckets.browseItems = nil
+	var files []awsClient.BrowseItem
 	for i := 0; i < n; i++ {
 		name := fmt.Sprintf("file-%02d.txt", i)
-		a.buckets.browseItems = append(a.buckets.browseItems, awsClient.BrowseItem{Name: name, Key: "clients/acme/" + name, Size: 1})
+		files = append(files, awsClient.BrowseItem{Name: name, Key: "clients/acme/" + name, Size: 1})
 	}
-	setBrowse(&a.buckets, a.buckets.browseItems...)
+	setBrowse(&a.buckets, files...)
 	a.buckets.browseCursor, a.buckets.browseOffset = 0, 0
 }
 
@@ -151,7 +151,7 @@ func TestVimKeysMoveOpenAndGoBack(t *testing.T) {
 	b := layoutApp(100, 30)
 	b.screen = screenBuckets
 	b.buckets.mode = bucketsList
-	b.buckets.items = append(b.buckets.items, bucketItem{name: "second", region: "us-west-2"})
+	setBuckets(&b.buckets, append(b.buckets.items, bucketItem{name: "second", region: "us-west-2"})...)
 	b.buckets.cursor = 0
 	step(&b, key("k"))
 	if b.buckets.cursor != 1 {

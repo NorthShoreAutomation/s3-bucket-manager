@@ -33,19 +33,17 @@ func layoutApp(width, height int) App {
 	step(&a, tea.WindowSizeMsg{Width: width, Height: height})
 	b := &a.buckets
 	b.loading = false
-	b.items = []bucketItem{{name: "demo-media-archive", region: "us-west-2", created: "2026-06-30", accessKnown: true, statsChecked: true,
-		statsErr: awstest.Denied("CloudWatch", "GetMetricStatistics", "cloudwatch:GetMetricStatistics")}}
-	setBuckets(b, b.items...)
+	setBuckets(b, bucketItem{name: "demo-media-archive", region: "us-west-2", created: "2026-06-30", accessKnown: true, statsChecked: true,
+		statsErr: awstest.Denied("CloudWatch", "GetMetricStatistics", "cloudwatch:GetMetricStatistics")})
 	b.mode = bucketDetail
 	b.browsePrefix = "clients/acme/"
 	modified := time.Date(2026, 11, 2, 13, 28, 0, 0, time.Local)
-	b.browseItems = []awsClient.BrowseItem{
+	setBrowse(b, []awsClient.BrowseItem{
 		{Name: "archive/", Key: "clients/acme/archive/", IsFolder: true},
 		{Name: "2026-11-2_ACM_v1.zip", Key: "clients/acme/2026-11-2_ACM_v1.zip", Size: 56728371, LastModified: modified},
 		{Name: "ACME quarterly reconciliation export with all regional subsidiaries FINAL (3).xlsx", Key: "clients/acme/ACME quarterly reconciliation export with all regional subsidiaries FINAL (3).xlsx", Size: 4812, LastModified: modified.Add(-48 * time.Hour)},
 		{Name: "notes.txt", Key: "clients/acme/notes.txt", Size: 912, LastModified: modified.Add(-72 * time.Hour)},
-	}
-	setBrowse(b, b.browseItems...)
+	}...)
 	b.browseCursor = 1
 	b.prefixes = []prefixItem{{prefix: "clients/"}, {prefix: "public/"}}
 	b.policyNote = policyUnreadableNote(awstest.Denied("S3", "GetBucketPolicy", "s3:GetBucketPolicy"))
@@ -67,12 +65,12 @@ var layoutScenes = []layoutScene{
 	}},
 	{"files-root-folders", func(a *App) {
 		a.buckets.browsePrefix = ""
-		a.buckets.browseItems = []awsClient.BrowseItem{{Name: "clients/", Key: "clients/", IsFolder: true}, {Name: "public/", Key: "public/", IsFolder: true}}
+		setBrowse(&a.buckets, []awsClient.BrowseItem{{Name: "clients/", Key: "clients/", IsFolder: true}, {Name: "public/", Key: "public/", IsFolder: true}}...)
 		a.buckets.browseCursor = 0
 	}},
 	{"empty-folder", func(a *App) { setBrowse(&a.buckets); a.buckets.browseCursor = 0 }},
 	{"files-list-denied", func(a *App) {
-		a.buckets.browseItems = nil
+		setBrowse(&a.buckets)
 		a.buckets.setError("browse", awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"))
 	}},
 	{"files-marked", func(a *App) {
@@ -282,7 +280,7 @@ var layoutScenes = []layoutScene{
 func setupBucketsList(a *App) {
 	a.screen = screenBuckets
 	a.buckets.mode = bucketsList
-	a.buckets.items = append(a.buckets.items, bucketItem{name: "app-render-farm-scratch", region: "us-east-1", created: "2025-02-11"}, bucketItem{name: "app-logs", region: "us-west-2"})
+	setBuckets(&a.buckets, append(a.buckets.items, bucketItem{name: "app-render-farm-scratch", region: "us-east-1", created: "2025-02-11"}, bucketItem{name: "app-logs", region: "us-west-2"})...)
 	setBuckets(&a.buckets, a.buckets.items...)
 	a.buckets.clearError(bucketErrorKinds...)
 }

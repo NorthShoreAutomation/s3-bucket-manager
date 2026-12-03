@@ -144,11 +144,11 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		})
 		t.Run(fmt.Sprintf("%dx%d/empty-lists", size[0], size[1]), func(t *testing.T) {
 			a := withErrors(screenFixture(size[0], size[1]))
-			a.buckets.items = nil
+			setBuckets(&a.buckets)
 			assertNoRawIdentifiers(t, a.View())
-			a.buckets.items = []bucketItem{{name: "example-bucket"}}
+			setBuckets(&a.buckets, []bucketItem{{name: "example-bucket"}}...)
 			a.buckets.mode = bucketDetail
-			a.buckets.browseItems = nil
+			setBrowse(&a.buckets)
 			assertNoRawIdentifiers(t, a.View())
 		})
 		for _, mode := range allUsersModes() {
@@ -227,7 +227,7 @@ func TestDeniedBrowseShowsErrorNotEmptyFolder(t *testing.T) {
 func TestDeniedListBucketsSuggestsOpeningABucket(t *testing.T) {
 	app := deniedApp(t)
 	app.buckets.mode = bucketsList
-	app.buckets.items = nil
+	setBuckets(&app.buckets)
 	msg := runUntil(t, app.buckets.init(), func(m tea.Msg) bool { _, ok := m.(bucketErrorMsg); return ok })
 	if msg == nil {
 		t.Fatal("bucket load did not fail")

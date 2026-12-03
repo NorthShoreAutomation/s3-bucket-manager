@@ -338,7 +338,7 @@ func TestEmptyFolderProbesUploadOnlyWhenDownloadIsKnown(t *testing.T) {
 	setup := func(s *accessS3) *accessApp {
 		a := newAccessApp(t, s, nil)
 		a.app.buckets.loading = false
-		a.app.buckets.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
+		setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 		a.app.buckets.mode = bucketDetail
 		return a
 	}
@@ -645,7 +645,7 @@ func TestMetadataErrorsAreRecorded(t *testing.T) {
 func TestActionResultsUpdateTheRecord(t *testing.T) {
 	a := newAccessApp(t, newAccessS3(), nil)
 	a.app.buckets.loading = false
-	a.app.buckets.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
+	setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	a.app.buckets.mode = bucketDetail
 	a.app.buckets.browsePrefix = "docs/"
 	access := a.app.access
@@ -717,7 +717,7 @@ func TestSubfolderUploadProbeIgnoresBucketLevelDownload(t *testing.T) {
 	s := newAccessS3()
 	a := newAccessApp(t, s, nil)
 	a.app.buckets.loading = false
-	a.app.buckets.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
+	setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	a.app.buckets.mode = bucketDetail
 	a.app.buckets.browsePrefix = "sub/"
 	a.app.access.ObserveSuccess("bucket-a", "", capDownload)

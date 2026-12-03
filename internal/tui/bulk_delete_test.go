@@ -17,7 +17,7 @@ func TestBulkDeletePreservesCompletedCountAfterStop(t *testing.T) {
 				app := NewApp(&awsClient.Client{})
 				app.width, app.height = 100, 28
 				app.buckets.width, app.buckets.height = 100, 25
-				app.buckets.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
+				setBuckets(&app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 				app.buckets.mode = bucketDetail
 				app.buckets.bulkDeleting = true
 				app.buckets.bulkDeleteCancel = func() {}

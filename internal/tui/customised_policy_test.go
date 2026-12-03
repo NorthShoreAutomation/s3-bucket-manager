@@ -56,7 +56,7 @@ func (s *noGrantS3) GetBucketPolicy(context.Context, *s3.GetBucketPolicyInput, .
 func TestPrivateToggleWithoutGrantSaysNothingChanged(t *testing.T) {
 	stub := &noGrantS3{}
 	m := newBucketsModel(&awsClient.Client{S3: stub})
-	m.items = []bucketItem{{name: "bucket-a", region: "us-east-1", policyKnown: true}}
+	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-east-1", policyKnown: true}}...)
 	m.prefixes = []prefixItem{{prefix: "docs/", isPublic: true}} // stale: the grant is already gone
 	m.detailCursor = 1
 	m, _ = m.toggleSelected()

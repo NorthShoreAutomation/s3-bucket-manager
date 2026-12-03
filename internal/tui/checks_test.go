@@ -169,7 +169,7 @@ func TestImpossibleChecksSayWhy(t *testing.T) {
 	a := newAccessApp(t, s, nil)
 	a.step(tea.WindowSizeMsg{Width: 160, Height: 40})
 	a.app.buckets.loading = false
-	a.app.buckets.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
+	setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	a.app.buckets.mode = bucketDetail
 	a.app.screen = screenBucketDetail
 	a.feed(a.step(browseLoadedMsg{bucket: "bucket-a", items: nil}))

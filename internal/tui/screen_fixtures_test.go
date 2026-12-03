@@ -22,7 +22,7 @@ func screenFixture(width, height int) App {
 	step(&a, tea.WindowSizeMsg{Width: width, Height: height})
 	a.buckets.loading = false
 	a.users.loading = false
-	a.buckets.items = []bucketItem{{name: "example-bucket", region: "us-west-2", created: "2026-01-02", statsKnown: true, accessKnown: true}}
+	setBuckets(&a.buckets, []bucketItem{{name: "example-bucket", region: "us-west-2", created: "2026-01-02", statsKnown: true, accessKnown: true}}...)
 	a.buckets.browsePrefix = "資料/" + strings.Repeat("long-folder/", 3)
 	a.buckets.folderDeleteKey = a.buckets.browsePrefix + "old/"
 	a.buckets.folderDeleteCnt = 50
@@ -47,6 +47,7 @@ func screenFixture(width, height int) App {
 	a.users.creds = newCredentials("sample-user", "EXAMPLE_KEY_ID", "sample-secret-not-a-credential")
 	a.users.creds.savePath = "/example/credentials/sample-user-EXAMPLE_KEY_ID-credentials.json"
 	a.users.creds.pathInput.SetValue(a.users.creds.savePath)
+	var files []awsClient.BrowseItem
 	for i := 0; i < 50; i++ {
 		name := fmt.Sprintf("sample-%02d-資料", i)
 		a.users.items = append(a.users.items, userItem{name: name, keyCount: 1, keyCountKnown: true, created: "2026-01-02"})
@@ -54,8 +55,9 @@ func screenFixture(width, height int) App {
 		a.users.availableBuckets = append(a.users.availableBuckets, bucketItem{name: name, region: "us-west-2"})
 		a.buckets.availableUsers = append(a.buckets.availableUsers, userItem{name: name, created: "2026-01-02"})
 		a.buckets.bucketUsers = append(a.buckets.bucketUsers, bucketUserItem{username: name, permission: model.PermRead})
-		a.buckets.browseItems = append(a.buckets.browseItems, awsClient.BrowseItem{Name: name + ".txt", Key: a.buckets.browsePrefix + name + ".txt", Size: 1024})
+		files = append(files, awsClient.BrowseItem{Name: name + ".txt", Key: a.buckets.browsePrefix + name + ".txt", Size: 1024})
 	}
+	setBrowse(&a.buckets, append(a.buckets.browseItems, files...)...)
 	return a
 }
 
@@ -208,10 +210,11 @@ func TestUserAndBucketListsKeepPagedFocusVisible(t *testing.T) {
 					a.buckets.mode = bucketDetail
 				case "buckets":
 					a.screen = screenBuckets
-					a.buckets.items = nil
+					var buckets []bucketItem
 					for i := 0; i < 50; i++ {
-						a.buckets.items = append(a.buckets.items, bucketItem{name: fmt.Sprintf("sample-%02d-資料", i), region: "us-west-2"})
+						buckets = append(buckets, bucketItem{name: fmt.Sprintf("sample-%02d-資料", i), region: "us-west-2"})
 					}
+					setBuckets(&a.buckets, buckets...)
 				}
 				for i := 0; i < 50; i++ {
 					step(&a, key("pgdown"))

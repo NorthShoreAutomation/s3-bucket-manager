@@ -25,10 +25,10 @@ func bucketsUpdate(m bucketsModel, k tea.KeyMsg) (bucketsModel, tea.Cmd) { retur
 func filesModel(file string) bucketsModel {
 	m := newBucketsModel(&awsClient.Client{})
 	m.loading = false
-	m.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
+	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	m.mode = bucketDetail
 	m.browsePrefix = "docs/"
-	m.browseItems = []awsClient.BrowseItem{{Name: file, Key: "docs/" + file}, {Name: "old/", Key: "docs/old/", IsFolder: true}}
+	setBrowse(&m, []awsClient.BrowseItem{{Name: file, Key: "docs/" + file}, {Name: "old/", Key: "docs/old/", IsFolder: true}}...)
 	return m
 }
 
@@ -120,7 +120,7 @@ func TestDeletingAFolderOrSelectionNeedsItsName(t *testing.T) {
 func TestDeletingABucketNeedsItsName(t *testing.T) {
 	m := newBucketsModel(&awsClient.Client{})
 	m.loading = false
-	m.items = []bucketItem{{name: "media-archive", region: "us-west-2"}}
+	setBuckets(&m, []bucketItem{{name: "media-archive", region: "us-west-2"}}...)
 	m, _ = m.update(key("x"))
 	for _, typed := range []string{"y", "yes", "Media-Archive"} {
 		m.confirmField.input.SetValue(typed)

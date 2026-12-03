@@ -77,10 +77,11 @@ func (s *unreadablePolicyS3) DeleteObjects(_ context.Context, in *s3.DeleteObjec
 
 func unreadablePolicyApp(stub *unreadablePolicyS3, buckets ...string) *App {
 	app := NewApp(&awsClient.Client{S3: stub})
+	var items []bucketItem
 	for _, b := range buckets {
-		app.buckets.items = append(app.buckets.items, bucketItem{name: b, region: "us-west-2"})
+		items = append(items, bucketItem{name: b, region: "us-west-2"})
 	}
-	setBuckets(&app.buckets, app.buckets.items...)
+	setBuckets(&app.buckets, items...)
 	app.buckets.mode = bucketDetail
 	app.buckets.loading = false
 	app.buckets.width = 100
@@ -146,7 +147,7 @@ func TestPrefixListFailureStillReportsError(t *testing.T) {
 func TestUnreadablePolicyFolderDeleteReachesConfirm(t *testing.T) {
 	stub := &unreadablePolicyS3{objects: []string{"folder/a.txt", "folder/b.txt"}}
 	app := unreadablePolicyApp(stub, "bucket-a")
-	app.buckets.browseItems = []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}
+	setBrowse(&app.buckets, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}...)
 
 	batch, ok := step(app, key("x"))().(tea.BatchMsg)
 	if !ok || len(batch) != 2 {
@@ -182,7 +183,7 @@ func TestUnreadablePolicySelectionDeleteWarnsInsteadOfFailing(t *testing.T) {
 	stub := &unreadablePolicyS3{objects: []string{"folder/a.txt", "folder/b.txt"}}
 	app := unreadablePolicyApp(stub, "bucket-a")
 	app.buckets.mode = bucketDetailDeleteSelection
-	app.buckets.browseItems = []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}, {Name: "file.txt", Key: "file.txt"}}
+	setBrowse(&app.buckets, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}, {Name: "file.txt", Key: "file.txt"}}...)
 	app.buckets.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
 	app.buckets.confirmField.input.SetValue("delete 2 items")
 

@@ -14,7 +14,7 @@ func TestDownloadReviewDoesNotWriteOrReplaceBeforeConsent(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newBucketsModel(nil)
-	m.items = []bucketItem{{name: "bucket"}}
+	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.mode = bucketDetail
 	m, _ = m.prepareDownload(awsClient.BrowseItem{Name: "report.txt", Key: "report.txt"})
 	m.transferReview.path.SetValue(dest)
@@ -38,7 +38,7 @@ func TestDownloadReviewDoesNotWriteOrReplaceBeforeConsent(t *testing.T) {
 
 func TestUploadCheckFailurePreservesSourceAndCannotStart(t *testing.T) {
 	m := newBucketsModel(nil)
-	m.items = []bucketItem{{name: "bucket"}}
+	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.mode = bucketDetail
 	m, _ = m.prepareLocalUpload("/local/report.txt")
 	m, _ = m.updateTransferChecked(transferCheckedMsg{id: m.transferReview.id, err: os.ErrPermission})

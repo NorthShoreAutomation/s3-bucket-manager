@@ -108,7 +108,7 @@ func TestInlineNoticesReplaceTheMissingContent(t *testing.T) {
 		want  []string
 	}{
 		{"files listing", func(a *App) {
-			a.buckets.browseItems = nil
+			setBrowse(&a.buckets)
 			a.buckets.setError("browse", awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"))
 		}, []string{"List files not permitted", "Press r to retry."}},
 		{"access policy and users", func(a *App) { step(a, key("tab")) },

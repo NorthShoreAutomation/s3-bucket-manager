@@ -63,7 +63,7 @@ func uploadReviewModel(t *testing.T, stub *writeOnlyS3) bucketsModel {
 		t.Fatal(err)
 	}
 	m := newBucketsModel(&awsClient.Client{S3: stub})
-	m.items = []bucketItem{{name: "bucket"}}
+	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.mode = bucketDetail
 	m, cmd := m.prepareLocalUpload(source)
 	checked, ok := cmd().(transferCheckedMsg)

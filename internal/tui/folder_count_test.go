@@ -54,7 +54,7 @@ func TestStaleFolderCountCannotOpenDeleteInAnotherBucket(t *testing.T) {
 	app.buckets.loading = false
 	app.buckets.width = 100
 	app.buckets.height = 25
-	app.buckets.browseItems = []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}
+	setBrowse(&app.buckets, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}...)
 
 	countBatch := step(&app, key("x"))
 	if countBatch == nil || !app.buckets.loading || app.buckets.mode != bucketDetail {
@@ -111,8 +111,8 @@ func TestFolderCountResultsAndFailuresIgnoreNewerBrowse(t *testing.T) {
 			m := newBucketsModel(&awsClient.Client{S3: stub})
 			m.loading = false
 			m.mode = bucketDetail
-			m.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
-			m.browseItems = []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}
+			setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
+			setBrowse(&m, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}...)
 			m, cmd := m.updateBrowse(key("x"))
 			batch := cmd().(tea.BatchMsg)
 			if failure {
@@ -135,8 +135,8 @@ func TestFolderCountKeepsCurrentDeletionWorking(t *testing.T) {
 	m := newBucketsModel(&awsClient.Client{S3: stub})
 	m.loading = false
 	m.mode = bucketDetail
-	m.items = []bucketItem{{name: "bucket-a", region: "us-west-2"}}
-	m.browseItems = []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}
+	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
+	setBrowse(&m, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}...)
 	m, cmd := m.updateBrowse(key("x"))
 	batch := cmd().(tea.BatchMsg)
 	m, _ = m.update(batch[1]())

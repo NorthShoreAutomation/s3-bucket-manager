@@ -261,7 +261,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 func TestViewBackstopEscapesMissedText(t *testing.T) {
 	a := screenFixture(80, 24)
 	a.buckets.mode = bucketsList
-	a.buckets.items = []bucketItem{{name: "x"}}
+	setBuckets(&a.buckets, []bucketItem{{name: "x"}}...)
 	view := a.View()
 	assertNoHostileRunes(t, view)
 	if got := safetext.Terminal("a\x1b]0;t\x07b"); strings.ContainsRune(got, 0x1b) {
