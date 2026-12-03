@@ -254,8 +254,7 @@ func isEmojiModifier(r rune) bool { return r >= 0x1f3fb && r <= 0x1f3ff }
 //   - a variation selector U+FE0E/U+FE0F straight after an
 //     Extended_Pictographic rune, and VS16 in a keycap (# * or a digit,
 //     VS16, U+20E3);
-//   - tag characters in a well-formed subdivision flag
-//     (inSubdivisionFlag);
+//   - tag characters in an RGI subdivision flag (inSubdivisionFlag);
 //   - ZWNJ or ZWJ between two letters or marks of the same script, when
 //     that script's spelling uses joiners (joiningScripts), as Persian
 //     and Indic names do;
@@ -304,34 +303,39 @@ func unsafeAt(s string, i int, r rune) bool {
 // subdivision code: U+E0020-U+E007E. U+E007F CANCEL TAG ends the code.
 func isTagSpec(r rune) bool { return r >= 0xe0020 && r <= 0xe007e }
 
+// subdivisionFlags are the RGI subdivision flags, the only tag sequences
+// kept: U+1F3F4 WAVING BLACK FLAG, the code in tag characters, and U+E007F
+// CANCEL TAG. Any other tag text would show as a plain black flag, so two
+// names could look the same.
+var subdivisionFlags = []string{
+	subdivisionFlag("gbeng"), // England
+	subdivisionFlag("gbsct"), // Scotland
+	subdivisionFlag("gbwls"), // Wales
+}
+
+func subdivisionFlag(code string) string {
+	var b strings.Builder
+	b.WriteRune(0x1f3f4)
+	for _, c := range code {
+		b.WriteRune(0xe0000 + c)
+	}
+	b.WriteRune(0xe007f)
+	return b.String()
+}
+
 // inSubdivisionFlag reports whether the tag character at byte i of s is
-// part of a well-formed subdivision flag: U+1F3F4 WAVING BLACK FLAG, one
-// or more tag characters U+E0020-U+E007E, and U+E007F CANCEL TAG, as in
-// the England, Scotland and Wales flags.
+// part of one of subdivisionFlags. Every rune of those sequences is four
+// bytes long, so each candidate start is a fixed offset before i, and the
+// check costs the same however long a run of tags is.
 func inSubdivisionFlag(s string, i int) bool {
-	// Back over the tag characters before i to the rune before them.
-	start := i
-	for start > 0 {
-		r, size := utf8.DecodeLastRuneInString(s[:start])
-		if !isTagSpec(r) {
-			break
+	for _, f := range subdivisionFlags {
+		for off := 4; off < len(f); off += 4 {
+			if start := i - off; start >= 0 && strings.HasPrefix(s[start:], f) {
+				return true
+			}
 		}
-		start -= size
 	}
-	if flag, _ := utf8.DecodeLastRuneInString(s[:start]); flag != 0x1f3f4 {
-		return false
-	}
-	// Forward from i over tag characters to the cancel tag.
-	end := i
-	r, size := utf8.DecodeRuneInString(s[end:])
-	if r == 0xe007f {
-		return end > start // at least one tag character before it
-	}
-	for isTagSpec(r) {
-		end += size
-		r, size = utf8.DecodeRuneInString(s[end:])
-	}
-	return r == 0xe007f
+	return false
 }
 
 // joiningScripts are the scripts whose ordinary spelling uses ZWNJ or ZWJ

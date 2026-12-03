@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -205,12 +206,17 @@ func TestCleanKeepsKeycapsAndSubdivisionFlags(t *testing.T) {
 		}
 	}
 	escape := []string{
-		"a" + r(0xfe0f) + r(0x20e3),                              // not a keycap base
-		"invoice" + tags("x") + ".pdf",                           // stray tag
-		r(0x1f3f4) + tags("gbeng") + ".png",                      // no cancel tag
-		"a" + tags("gbeng") + r(0xe007f),                         // no black flag
-		r(0x1f3f4) + r(0xe007f),                                  // cancel tag alone
-		"x" + r(0xe007f),                                         // stray cancel tag
+		"a" + r(0xfe0f) + r(0x20e3),         // not a keycap base
+		"invoice" + tags("x") + ".pdf",      // stray tag
+		r(0x1f3f4) + tags("gbeng") + ".png", // no cancel tag
+		"a" + tags("gbeng") + r(0xe007f),    // no black flag
+		r(0x1f3f4) + r(0xe007f),             // cancel tag alone
+		"x" + r(0xe007f),                    // stray cancel tag
+		// Well formed but not RGI: a black flag carrying any tag text
+		// would make two names look the same.
+		flag("usca"), flag("gbeng1"), flag("zz"), flag("hidden text"),
+		"a" + flag("gbeng"[:4]) + ".png",
+		r(0x1f3f4) + tags("xgbeng") + r(0xe007f),                 // RGI code inside a longer run
 		r(0x1f3f4) + tags("gb") + "x" + tags("eng") + r(0xe007f), // broken run
 	}
 	for _, s := range escape {
@@ -221,6 +227,20 @@ func TestCleanKeepsKeycapsAndSubdivisionFlags(t *testing.T) {
 		if Terminal(s) != got {
 			t.Errorf("Terminal(%q) = %q, want %q", s, Terminal(s), got)
 		}
+	}
+}
+
+// A long run of tag characters is checked in linear time: each tag looks
+// at a bounded window, not the whole run.
+func TestCleanLongTagRunIsLinear(t *testing.T) {
+	long := r(0x1f3f4) + strings.Repeat(tags("g"), 200000) + r(0xe007f)
+	start := time.Now()
+	out := Clean(long)
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("Clean of a %d-byte tag run took %v", len(long), d)
+	}
+	if strings.ContainsRune(out, 0xe0067) {
+		t.Fatal("tag run not escaped")
 	}
 }
 
