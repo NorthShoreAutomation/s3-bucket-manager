@@ -64,8 +64,8 @@ func TestDenialsRenderAsNoticesAndOtherErrorsAsALine(t *testing.T) {
 		}},
 		{"users list action", func(a *App, err error) {
 			a.screen = screenUsers
-			a.users.loading = false
-			a.users.items = []userItem{{name: "demo-uploader"}}
+			a.users.list.loading = false
+			a.users.list.items = []userItem{{name: "demo-uploader"}}
 			a.users.setMessageError("", err)
 		}},
 		{"user keys action", func(a *App, err error) {
@@ -117,7 +117,7 @@ func TestInlineNoticesReplaceTheMissingContent(t *testing.T) {
 			[]string{"Read bucket statistics not permitted: needs cloudwatch:GetMetricStatistics.", "Object count and size are unknown."}},
 		{"users list", func(a *App) {
 			a.screen = screenUsers
-			a.users.loading = false
+			a.users.list.loading = false
 			a.users.setMessageError("", awstest.Denied("IAM", "ListUsers", "iam:ListUsers"))
 		}, []string{"List users not permitted", "Press r to retry."}},
 		{"bucket list", func(a *App) {

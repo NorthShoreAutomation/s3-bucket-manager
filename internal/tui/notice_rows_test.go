@@ -32,9 +32,9 @@ func TestCursorStaysAboveAPinnedNotice(t *testing.T) {
 	}{
 		{"users", func(a *App) string {
 			usersListScene(a)
-			a.users.items = nil
+			a.users.list.items = nil
 			for i := range 40 {
-				a.users.items = append(a.users.items, userItem{name: fmt.Sprintf("user-%02d", i), keyCountKnown: true})
+				a.users.list.items = append(a.users.list.items, userItem{name: fmt.Sprintf("user-%02d", i), keyCountKnown: true})
 			}
 			step(a, key("end"))
 			a.users.errs.set(errUserAction, denied)

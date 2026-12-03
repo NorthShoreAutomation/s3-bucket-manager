@@ -152,9 +152,9 @@ func TestTheLastRowIsReachableAtSmallHeights(t *testing.T) {
 	// Users, at the smallest height.
 	a := layoutApp(60, 12)
 	a.screen = screenUsers
-	a.users.loading = false
+	a.users.list.loading = false
 	for i := 0; i < 20; i++ {
-		a.users.items = append(a.users.items, userItem{name: fmt.Sprintf("user-%02d", i)})
+		a.users.list.items = append(a.users.list.items, userItem{name: fmt.Sprintf("user-%02d", i)})
 	}
 	for i := 0; i < 19; i++ {
 		step(&a, key("j"))

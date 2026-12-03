@@ -53,7 +53,7 @@ func (k keyMakingIAM) CreateAccessKey(_ context.Context, in *iam.CreateAccessKey
 func TestCreateUserShowsTheSelfReadNote(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{IAM: keyMakingIAM{tooBigOnce()}})
 	m.width, m.height = 100, 40
-	m.loading = false
+	m.list.loading = false
 	setUsersMode(&m, usersCreateReview)
 	editUsersDraft(&m, func(d *usersDraft) { d.name, d.bucket, d.permission = "new-user", "demo-media-archive", model.PermRead })
 	m, cmd := m.update(key("enter"))

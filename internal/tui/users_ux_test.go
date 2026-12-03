@@ -22,33 +22,33 @@ import (
 func TestUserRefreshDoesNotCreateKey(t *testing.T) {
 	service := &fakeIAM{}
 	m := newUsersModel(&awsClient.Client{IAM: service})
-	m.loading = false
-	m.items = []userItem{{name: "alice"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "alice"}}
 	updated, cmd := m.update(key("r"))
-	if cmd == nil || !updated.loading {
+	if cmd == nil || !updated.list.loading {
 		t.Fatal("refresh must load users")
 	}
 	if strings.Contains(updated.view(), "Rotate") {
 		t.Fatal("refresh must not advertise key creation")
 	}
 	updated, _ = updated.update(cmd())
-	if created, _ := service.counts(); updated.loading || created != 0 {
+	if created, _ := service.counts(); updated.list.loading || created != 0 {
 		t.Fatal("refresh created a credential or failed to complete")
 	}
 }
 
 func TestUserSlashFilterKeepsShortcutCharactersAndClears(t *testing.T) {
 	m := newUsersModel(nil)
-	m.loading = false
-	m.items = []userItem{{name: "s3m-alice"}, {name: "UPPER-qr"}, {name: "other"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "s3m-alice"}, {name: "UPPER-qr"}, {name: "other"}}
 	m, _ = m.update(key("/"))
 	m, _ = m.update(key("q"))
 	m, _ = m.update(key("r"))
-	if !m.ownsInput() || len(m.userIndices()) != 1 || m.items[m.userIndices()[0]].name != "UPPER-qr" {
+	if !m.ownsInput() || len(m.list.indices()) != 1 || m.list.items[m.list.indices()[0]].name != "UPPER-qr" {
 		t.Fatal("filter must apply each character without taking shortcuts")
 	}
 	m, _ = m.update(key("esc"))
-	if m.filter.active || m.filter.query != "" || len(m.userIndices()) != 3 {
+	if m.list.filter.active || m.list.filter.query != "" || len(m.list.indices()) != 3 {
 		t.Fatal("Escape must clear and restore the list")
 	}
 }
@@ -94,11 +94,11 @@ func TestPermissionFailureKeepsConfirmedStateAndRetry(t *testing.T) {
 
 func TestUserListScrollsToLastEntry(t *testing.T) {
 	m := newUsersModel(nil)
-	m.loading = false
+	m.list.loading = false
 	m.height = 15
 	m.width = 60
 	for i := 0; i < 50; i++ {
-		m.items = append(m.items, userItem{name: fmt.Sprintf("user-%02d", i)})
+		m.list.items = append(m.list.items, userItem{name: fmt.Sprintf("user-%02d", i)})
 	}
 	m.list.cursor = 49
 	view := m.view()
@@ -400,12 +400,12 @@ func TestCredentialSaveAndCopyFailuresHaveDetails(t *testing.T) {
 func TestUserActionErrorSurvivesAListReload(t *testing.T) {
 	m := newUsersModel(nil)
 	m.setMessageError("", errors.New("delete refused"))
-	m, _ = m.update(usersResultMsg{id: m.listLoad.next(), kind: resultList, items: []userItem{{name: "alice"}}})
+	m, _ = m.update(usersResultMsg{id: m.list.load.next(), kind: resultList, items: []userItem{{name: "alice"}}})
 	if m.visibleError() == nil || !strings.Contains(m.messageStatus(), "delete refused") {
 		t.Fatalf("action error lost on reload: %q", m.messageStatus())
 	}
 	m.setListLineError(errUserList, "Could not load users: ", errors.New("throttled"))
-	m, _ = m.update(usersResultMsg{id: m.listLoad.next(), kind: resultList, items: []userItem{{name: "alice"}}})
+	m, _ = m.update(usersResultMsg{id: m.list.load.next(), kind: resultList, items: []userItem{{name: "alice"}}})
 	if m.visibleError() != nil || m.messageStatus() != "" {
 		t.Fatalf("list error kept after a good reload: %q", m.messageStatus())
 	}

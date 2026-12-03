@@ -326,7 +326,7 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 	app := deniedApp(t)
 	app.screen = screenUsers
 	setUsersMode(&app.users, usersConfirmDelete)
-	app.users.loading = false
+	app.users.list.loading = false
 	editUsersDraft(&app.users, func(d *usersDraft) { d.deleteUser = "sample-user" })
 	app.users.mutation.id = 7
 	step(app, usersResultMsg{id: 7, kind: "delete", username: "sample-user", err: err})

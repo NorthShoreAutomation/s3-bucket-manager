@@ -6,12 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
-	"github.com/dcorbell/s3m/internal/confirm"
 	"github.com/dcorbell/s3m/internal/model"
 )
 
@@ -22,15 +19,15 @@ type userItem struct {
 	keyCountKnown bool
 }
 
+// usersMode is the users screen showing. The dialogs open over it in
+// usersModel.popup.
 type usersMode int
 
 const (
-	usersList usersMode = iota
-	usersConfirmDelete
-	usersShowCreds
-	usersDetail
-	usersKeys
-	usersRefreshPolicies
+	usersList      usersMode = iota // the managed users
+	usersShowCreds                  // a new key's credentials, over the list or the keys
+	usersDetail                     // a user's bucket access
+	usersKeys                       // a user's access keys
 )
 
 // usersResultMsg belongs to the users model even when another screen is visible.
@@ -118,9 +115,7 @@ type usersModel struct {
 	// record is the session access record, shared with App.
 	record        *sessionAccess
 	client        *awsClient.Client
-	items         []userItem
-	list          listState
-	loading       bool
+	list          userList
 	width, height int
 	mode          usersMode
 	confirmField  confirmField // the typed text of the open confirmation
@@ -133,16 +128,13 @@ type usersModel struct {
 	detail           userAccess
 	// detailMessage is the access and keys status line when it shows no error.
 	detailMessage string
-	filter        userFilter
-	// listLoad is the latest read of the users; older results are dropped.
-	listLoad latest
 	// mutation is the change on its way; Esc or Ctrl+C asks to cancel it.
-	mutation   task
-	deleteUser string
-	keys       keyManager
+	mutation task
+	keys     keyManager
 	// popup is the dialog open over the screen, or nil.
-	popup        usersPopup
-	dialogOffset int
+	popup usersPopup
+	// credsOffset is how far the credentials popup is scrolled.
+	credsOffset int
 	// errs holds the failures on the list line (errUserList, errUserAction),
 	// the detail line (errUserDetail) and the bucket picker (errUserPicker).
 	errs    errorSet
@@ -150,7 +142,7 @@ type usersModel struct {
 }
 
 func newUsersModel(client *awsClient.Client) usersModel {
-	m := usersModel{client: client, confirmField: newConfirmField(), loading: true}
+	m := usersModel{client: client, confirmField: newConfirmField(), list: userList{loading: true}}
 	if client != nil {
 		m.keys.sessionKeyID = client.CurrentAccessKeyID
 	}
@@ -205,7 +197,7 @@ func (m usersModel) screenID() screenID {
 }
 
 func (m usersModel) ownsInput() bool {
-	return m.popup != nil || m.errView != nil || m.mutation.running || m.filter.active || m.detail.filter.active || (m.mode != usersList && m.mode != usersDetail)
+	return m.popup != nil || m.errView != nil || m.mutation.running || m.list.filter.active || m.detail.filter.active || (m.mode != usersList && m.mode != usersDetail)
 }
 
 // messageErr is the failure on the users list line, or nil.
@@ -258,7 +250,7 @@ func (m usersModel) visibleError() error {
 	switch m.mode {
 	case usersShowCreds:
 		return detailsOf(m.creds.saveErr)
-	case usersList, usersConfirmDelete, usersRefreshPolicies:
+	case usersList:
 		return detailsOf(m.messageErr())
 	case usersDetail, usersKeys:
 		return detailsOf(m.detailErr())
@@ -270,33 +262,15 @@ func (m usersModel) visibleError() error {
 // focus and takes "!" as a character.
 func (m usersModel) detailsKey() string {
 	switch {
-	case m.filter.active, m.detail.filter.active:
+	case m.list.filter.active, m.detail.filter.active:
 		return "ctrl+o"
 	case m.popup != nil && m.popup.typing(m):
 		return "ctrl+o"
 	case m.mode == usersShowCreds && m.creds.editingPath:
 		return "ctrl+o"
-	case m.mode == usersConfirmDelete, m.mode == usersRefreshPolicies:
-		if m.confirmSpec().tier != confirm.Review {
-			return "ctrl+o"
-		}
 	}
 	return "!"
 }
-
-func (m *usersModel) init() tea.Cmd {
-	m.loading = true
-	id, client := m.listLoad.next(), m.client
-	return func() tea.Msg {
-		users, err := client.ListManagedUsers(context.Background())
-		items := make([]userItem, len(users))
-		for i, u := range users {
-			items[i] = userItem{name: u.Name, keyCount: u.KeyCount, keyCountKnown: u.KeyCountKnown, created: u.CreateDate.Format("2006-01-02")}
-		}
-		return usersResultMsg{id: id, kind: resultList, items: items, err: err}
-	}
-}
-func (m usersModel) loadUsers() (usersModel, tea.Cmd) { cmd := m.init(); return m, cmd }
 
 // busy reports whether a change is on its way.
 func (m usersModel) busy() bool { return m.mutation.running }
@@ -315,7 +289,7 @@ func (m usersModel) update(msg tea.Msg) (usersModel, tea.Cmd) {
 	if key, ok := msg.(tea.KeyMsg); ok && m.errView == nil && !isDetailsKey(key.String(), m.detailsKey()) {
 		// An action's denial notice clears on the next key; a denied list
 		// stays explained in place of the list.
-		if m.popup == nil && m.mode == usersList && isDenial(m.messageErr()) && len(m.items) > 0 {
+		if m.popup == nil && m.mode == usersList && isDenial(m.messageErr()) && len(m.list.items) > 0 {
 			m.setMessage("")
 		}
 		if m.popup == nil && (m.mode == usersDetail && m.detail.known || m.mode == usersKeys && m.keys.known) && isDenial(m.detailErr()) {
@@ -324,7 +298,7 @@ func (m usersModel) update(msg tea.Msg) (usersModel, tea.Cmd) {
 	}
 	updated, cmd := m.updateContent(msg)
 	if updated.mode != previousMode {
-		updated.dialogOffset = 0
+		updated.credsOffset = 0
 	}
 	return updated, cmd
 }
@@ -360,23 +334,9 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 			m.popup = next
 			return m, cmd
 		}
-		if m.mode != usersList && m.mode != usersDetail && m.mode != usersKeys && !m.creds.editingPath {
-			if msg.String() == "pgdown" {
-				m.dialogOffset += max(1, m.height-3)
-				return m, nil
-			}
-			if msg.String() == "pgup" {
-				m.dialogOffset = max(0, m.dialogOffset-max(1, m.height-3))
-				return m, nil
-			}
-		}
 		switch m.mode {
 		case usersList:
 			return m.updateList(msg)
-		case usersConfirmDelete:
-			return m.updateConfirmDelete(msg)
-		case usersRefreshPolicies:
-			return m.updateRefreshPolicies(msg)
 		case usersShowCreds:
 			return m.updateShowCreds(msg)
 		case usersDetail:
@@ -397,19 +357,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 	}
 	switch r.kind {
 	case resultList:
-		if !m.listLoad.current(r.id) {
-			return m, nil
-		}
-		m.loading = false
-		m.replaceUsers(r.items)
-		switch {
-		case r.err != nil && len(r.items) == 0:
-			m.setListLineError(errUserList, "Could not load users: ", r.err)
-		case r.err != nil:
-			m.setListLineError(errUserList, "Partial user list: ", r.err)
-		case m.errs.get(errUserList) != nil:
-			m.setMessage("")
-		}
+		return m.applyList(r)
 	case resultAccess:
 		return m.applyAccess(r)
 	case resultBuckets:
@@ -426,7 +374,6 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			return m, nil
 		}
 		m.mutation.finish()
-		m.loading = false
 		if r.err != nil && r.key == nil {
 			m.setMessageError("", r.err)
 			if r.kind == resultNewKey {
@@ -454,140 +401,11 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			}
 		}
 	case resultKeys:
-		if !m.keys.load.current(r.id) || r.username != m.detail.user {
-			return m, nil
-		}
-		m.keys.apply(r.keys, r.err)
-		if r.err != nil {
-			m.setDetailError(r.err)
-		} else {
-			m.setDetailMessage("")
-		}
+		return m.applyKeys(r)
 	case resultKeyChange:
-		if !m.mutation.current(r.id) || r.username != m.detail.user {
-			return m, nil
-		}
-		m.mutation.finish()
-		if r.err != nil {
-			m.setDetailError(r.err)
-			return m, nil
-		}
-		m.popup = nil
-		m.mode = usersKeys
-		m.setDetailMessage(r.message)
-		return m.loadKeys()
-	case resultRefresh:
-		if !m.mutation.current(r.id) {
-			return m, nil
-		}
-		m.mutation.finish()
-		m.mode = usersList
-		switch {
-		case r.err != nil && errors.Is(r.err, context.Canceled):
-			// The policies written before the cancel stay written.
-			line := "Refresh cancelled after updating " + plural(r.count, "user")
-			if len(r.skipped) > 0 {
-				line += fmt.Sprintf(", with %d skipped (%s)", len(r.skipped), quoteNames(r.skipped))
-			}
-			m.setMessageError("", reword(line+"."+r.notes, r.err))
-		case r.err != nil:
-			// The error already says how many were updated and skipped.
-			m.setMessageError("", reword(shownLine(r.err)+r.notes, r.err))
-			if isDenial(r.err) {
-				// A denial shows as a notice of its own, without the
-				// rewording; the notes go in it as its last sentences.
-				r.note = strings.TrimSpace(r.notes + " " + r.note)
-			}
-		default:
-			m.setMessage(r.message + r.notes)
-		}
-		m.note = r.note
-		return m, nil
-	case resultDelete:
-		if !m.mutation.current(r.id) {
-			return m, nil
-		}
-		m.mutation.finish()
-		if r.err != nil {
-			m.setMessageError("", r.err)
-			return m, nil
-		}
-		m.setMessage(r.message)
-		m.mode = usersList
-		return m.loadUsers()
-	}
-	return m, nil
-}
-func (m *usersModel) replaceUsers(items []userItem) {
-	focused := ""
-	indices := m.userIndices()
-	if m.list.cursor >= 0 && m.list.cursor < len(indices) {
-		focused = m.items[indices[m.list.cursor]].name
-	}
-	m.items = append([]userItem(nil), items...)
-	indices = m.userIndices()
-	m.list.cursor = max(0, min(m.list.cursor, len(indices)-1))
-	for i, index := range indices {
-		if m.items[index].name == focused {
-			m.list.cursor = i
-			break
-		}
-	}
-}
-func (m usersModel) userIndices() []int {
-	var out []int
-	for i, u := range m.items {
-		if m.filter.matches(u.name) {
-			out = append(out, i)
-		}
-	}
-	return out
-}
-func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	if m.filter.key(msg) {
-		m.list = listState{}
-		return m, nil
-	}
-	indices := m.userIndices()
-	m.list.move(msg.String(), len(indices), m.listRows())
-	switch msg.String() {
-	case "esc":
-		if m.filter.query != "" {
-			m.filter.query = ""
-			m.list = listState{}
-		}
-	case "c":
-		m.closeUser()
-		m.popup = newNewUserWizard()
-		m.setMessage("")
-		return m, textinput.Blink
-	case "r":
-		return m.loadUsers()
-	case "x":
-		if len(indices) > 0 {
-			m.deleteUser = m.items[indices[m.list.cursor]].name
-			m.mode = usersConfirmDelete
-			return m, m.confirmField.start()
-		}
-	case "R":
-		if !m.loading {
-			m.mode = usersRefreshPolicies
-			m.setMessage("")
-			return m, m.confirmField.start()
-		}
-	case "enter", "right", "l", "e", "a":
-		if len(indices) > 0 {
-			// a opens the add-bucket picker once the user's current access
-			// has loaded, so the new grant never replaces unread access.
-			m.detail.assignAfterLoad = msg.String() == "a"
-			return m.openUser(m.items[indices[m.list.cursor]].name)
-		}
-	case "K":
-		if len(indices) > 0 {
-			m.detail.user = m.items[indices[m.list.cursor]].name
-			m.mode = usersKeys
-			return m.loadKeys()
-		}
+		return m.applyKeyChange(r)
+	case resultRefresh, resultDelete:
+		return m.applyListChange(r)
 	}
 	return m, nil
 }
@@ -601,159 +419,6 @@ func permissionKey(key string) (model.PermissionLevel, bool) {
 		return model.PermReadWriteDelete, true
 	}
 	return "", false
-}
-
-// updateRefreshPolicies handles the R review: typing REFRESH and Enter
-// re-applies every managed user's current access, which adds self-read.
-func (m usersModel) updateRefreshPolicies(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
-	switch result {
-	case confirmCancelled:
-		m.mode = usersList
-		return m, nil
-	case confirmOpen:
-		return m, typed
-	}
-	ctx, id := m.mutation.start()
-	client := m.client
-	return m, func() tea.Msg {
-		res, err := client.RefreshManagedPolicies(ctx)
-		msg := fmt.Sprintf("Refreshed s3m policies for %s.", plural(res.Updated, "managed user"))
-		return usersResultMsg{id: id, kind: resultRefresh, count: res.Updated, skipped: res.Skipped, message: msg, notes: refreshNotes(res), note: selfReadNote(res.SelfReadOmitted...), err: err}
-	}
-}
-
-// refreshNotes are the sentences a refresh adds to its result line: the
-// users left alone for their customised policies, named, or "". Users whose policy left
-// out self-read are named in the note box (selfReadNote).
-func refreshNotes(res awsClient.RefreshResult) string {
-	var notes string
-	if n := len(res.Customised); n > 0 {
-		notes += fmt.Sprintf(" Skipped %s with customised policies (%s); edit in IAM.", plural(n, "user"), quoteNames(res.Customised))
-	}
-	return notes
-}
-
-// quoteNames lists up to five names, quoted, and counts the rest.
-func quoteNames(names []string) string {
-	shown := names[:min(5, len(names))]
-	quoted := make([]string, len(shown))
-	for i, n := range shown {
-		quoted[i] = fmt.Sprintf("%q", clean(n))
-	}
-	out := strings.Join(quoted, ", ")
-	if rest := len(names) - len(shown); rest > 0 {
-		out += fmt.Sprintf(" and %d more", rest)
-	}
-	return out
-}
-
-// updateConfirmDelete deletes the user once their name is typed.
-func (m usersModel) updateConfirmDelete(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
-	switch result {
-	case confirmCancelled:
-		m.mode = usersList
-		return m, nil
-	case confirmOpen:
-		return m, typed
-	}
-	ctx, id := m.mutation.start()
-	client, username := m.client, m.deleteUser
-	return m, func() tea.Msg {
-		err := client.DeleteManagedUser(ctx, username)
-		return usersResultMsg{id: id, kind: resultDelete, username: username, message: fmt.Sprintf("Deleted user %q", username), err: err}
-	}
-}
-func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	if m.creds.editingPath {
-		// Esc stops editing; a path the user changed asks first.
-		if handled, discard := m.creds.discard.key(msg.String(), strings.TrimSpace(m.creds.pathInput.Value()) != m.creds.savePath); handled {
-			if discard {
-				m.creds.editingPath = false
-				m.creds.pathInput.SetValue(m.creds.savePath)
-			}
-			return m, nil
-		}
-		switch msg.String() {
-		case "enter":
-			path := strings.TrimSpace(m.creds.pathInput.Value())
-			if path == "" {
-				m.creds.saveErr = plainError("Enter a destination path.")
-				return m, nil
-			}
-			if err := saveCredentialsAt(path, m.creds.username, m.creds.accessKeyID, m.creds.secretKey); err != nil {
-				m.creds.saveErr = err
-				return m, nil
-			}
-			m.creds.saved = true
-			m.creds.savePath = path
-			m.creds.saveErr = nil
-			m.creds.editingPath = false
-			m.creds.message = "Credentials saved."
-			return m, nil
-		default:
-			var cmd tea.Cmd
-			m.creds.pathInput, cmd = m.creds.pathInput.Update(msg)
-			return m, cmd
-		}
-	}
-	if m.creds.confirmExit {
-		switch msg.String() {
-		case "esc", "n":
-			m.creds.confirmExit = false
-		case "a":
-			m.creds.captured = true
-			return m.closeCredentials()
-		}
-		return m, nil
-	}
-	switch msg.String() {
-	case "v":
-		m.creds.revealed = !m.creds.revealed
-	case "c":
-		writer := m.creds.copyText
-		if writer == nil {
-			writer = newCredentials("", "", "").copyText
-		}
-		data := fmt.Sprintf("AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s", m.creds.accessKeyID, m.creds.secretKey)
-		if err := writer(data); err != nil {
-			m.creds.saveErr = reword("Copy failed: "+errorLine(err), err)
-			m.creds.message = "The secret remains available. Press c to retry."
-		} else {
-			m.creds.saveErr = nil
-			m.creds.message = copiedSecretNote + " Save the credentials before leaving."
-		}
-	case "s":
-		if m.creds.pathInput.Value() == "" {
-			m.creds = newCredentials(m.creds.username, m.creds.accessKeyID, m.creds.secretKey)
-		}
-		m.creds.editingPath = true
-		m.creds.pathInput.Focus()
-		return m, textinput.Blink
-	case "a":
-		m.creds.captured = true
-	case "esc", "q":
-		// Never closes by accident: Esc says what closing means.
-		m.creds.warned = true
-	case "enter", "ctrl+c":
-		if m.creds.saved || m.creds.captured {
-			return m.closeCredentials()
-		}
-		m.creds.confirmExit = true
-	}
-	return m, nil
-}
-func (m usersModel) closeCredentials() (usersModel, tea.Cmd) {
-	returnKeys := m.creds.returnKeys
-	m.creds = credentialsModel{}
-	if returnKeys {
-		m.mode = usersKeys
-		return m.loadKeys()
-	}
-	m.mode = usersList
-	m.closeUser()
-	return m.loadUsers()
 }
 
 // permissionLabel names a level in the users screens, where an admin
@@ -881,100 +546,12 @@ func (m usersModel) view() string {
 	switch m.mode {
 	case usersShowCreds:
 		return m.viewCredentials()
-	case usersConfirmDelete, usersRefreshPolicies:
-		base := m
-		base.mode = usersList
-		extra := ""
-		if lines := m.dialogStatus(m.listErr(), m.message, popupInner(popupMedium, width)); lines != nil {
-			extra = "\n\n" + strings.Join(lines, "\n")
-		}
-		return m.confirmSpec().render(m.confirmField, base.viewList(), width, height, popupMedium, m.dialogOffset, extra)
 	case usersDetail:
 		return m.viewDetail()
 	case usersKeys:
 		return m.viewKeys()
 	}
 	return m.viewList()
-}
-
-// listRows is how many users show: the panel's body less the filter line,
-// the column header and its rule.
-func (m usersModel) listRows() int {
-	width, height := m.size()
-	return max(1, m.listChrome(width).bodyRows(height)-len(m.listHead())-2)
-}
-
-// listChrome is the users list panel without its body: its title, status
-// and pinned notice.
-func (m usersModel) listChrome(width int) panel {
-	p := panel{tabs: []string{"Managed users"}, keepLast: true, status: m.messageStatus()}
-	if len(m.items) > 0 || m.messageErr() == nil {
-		// A refresh's notes go in its denial notice, else in a note box.
-		p.notice = denialNotice(m.listErr(), clean(m.note), innerWidth(width), m.detailsKey())
-	}
-	p.note = noteBox(m.note, innerWidth(width))
-	return p
-}
-
-// listHead is the lines above the users table: the filter, when set.
-func (m usersModel) listHead() []string {
-	if line := filterLine(m.filter, len(m.userIndices()), len(m.items)); line != "" {
-		return []string{line}
-	}
-	return nil
-}
-
-func (m usersModel) viewList() string {
-	width, height := m.size()
-	inner := innerWidth(width)
-	p := m.listChrome(width)
-	p.hints = filterHints(m.filter.active)
-	if p.hints == nil {
-		p.hints = screenHints(screenIDUsers, m.record, "", "", "enter", "c", "e", "a", "K", "x", "/", "R")
-	}
-	if m.loading {
-		p.lines = []string{"Loading users..."}
-		return p.render(width, height)
-	}
-	indices := m.userIndices()
-	p.right = plural(len(m.items), "user")
-	p.lines = m.listHead()
-	if len(indices) == 0 {
-		switch {
-		case len(m.items) == 0 && isDenial(m.messageErr()):
-			p.lines = append(p.lines, "")
-			p.lines = append(p.lines, denialNotice(m.listErr(), "Managed users can't be shown.", inner, m.detailsKey())...)
-			p.lines = append(p.lines, "", "  Press r to retry.")
-		case len(m.items) == 0 && m.messageErr() != nil:
-			p.lines = append(p.lines, "", "  User list is unavailable. Press r to retry.")
-		case len(m.items) == 0:
-			p.lines = append(p.lines, "", "  No managed users found. Press c to create one.")
-		default:
-			p.lines = append(p.lines, "", "  No users match this filter. Press / then Escape to clear.")
-		}
-		return p.render(width, height)
-	}
-	nameWidth := 16
-	for _, i := range indices {
-		nameWidth = max(nameWidth, ansi.StringWidth(m.items[i].label())+2)
-	}
-	nameWidth = max(10, min(nameWidth, inner-2-2-7-2-10))
-	p.lines = append(p.lines, tableHeader("  "+pad("USERNAME", nameWidth)+"  "+pad("KEYS", 7)+"  CREATED", inner)...)
-	start, end := m.list.window(len(indices), m.listRows())
-	for row := start; row < end; row++ {
-		u := m.items[indices[row]]
-		count := "Unknown"
-		if u.keyCountKnown {
-			count = fmt.Sprint(u.keyCount)
-		}
-		cells := pad(middleTruncate(u.label(), nameWidth), nameWidth) + "  " + pad(count, 7) + "  "
-		if row == m.list.cursor {
-			p.lines = append(p.lines, cursorRow(cells+u.created, inner))
-			continue
-		}
-		p.lines = append(p.lines, "  "+cells+dimStyle.Render(u.created))
-	}
-	return p.render(width, height)
 }
 
 // detailChrome is a user's bucket access or keys panel without its body:
@@ -996,90 +573,4 @@ func (m usersModel) detailExtra() string {
 		return "\n\n" + strings.Join(lines, "\n")
 	}
 	return ""
-}
-
-// confirmSpec is the confirmation the current mode asks for.
-func (m usersModel) confirmSpec() confirmSpec {
-	switch m.mode {
-	case usersConfirmDelete:
-		return confirmSpec{tier: confirm.TypeName, title: "Delete user", action: "Delete user", want: m.deleteUser, lines: []string{
-			warningStyle.Render("Delete user " + clean(m.deleteUser) + " and all their access keys?"),
-			"Their policies are removed too. This cannot be undone."}}
-	case usersRefreshPolicies:
-		return confirmSpec{tier: confirm.TypeName, title: "Refresh s3m policies", action: "Refresh", want: "REFRESH", lines: []string{
-			fmt.Sprintf("Re-apply current access for %s", plural(len(m.items), "managed user")),
-			"(adds self-read). Each user's access stays the same."}}
-	}
-	return confirmSpec{tier: confirm.TypeYes, title: "Confirm", action: "Apply"}
-}
-
-// viewCredentials draws the new key's credentials as a popup over the
-// screen it was created from. It closes only with Enter: Esc shows why.
-func (m usersModel) viewCredentials() string {
-	width, height := m.size()
-	base := m
-	base.mode = usersList
-	if m.creds.returnKeys {
-		base.mode = usersKeys
-	}
-	base.creds = credentialsModel{}
-	return m.credentialsFrame().render(base.view(), width, height)
-}
-
-// credentialsFrame is the credentials popup, amber while a secret shows.
-func (m usersModel) credentialsFrame() popupFrame {
-	width, _ := m.size()
-	inner := popupInner(popupMedium, width)
-	secret := "********************************"
-	if m.creds.revealed {
-		secret = m.creds.secretKey
-	}
-	// Values wrap under their label rather than being cut short: without a
-	// working clipboard the user reads the secret by eye.
-	lines := kvBlock([]kv{{"User", clean(m.creds.username)}, {"Access key ID", clean(m.creds.accessKeyID)}, {"Secret", secret}}, inner, kvWrap)
-	// Wrap, then style each line, so a wrapped line keeps the style.
-	lines = append(lines, "")
-	for _, line := range wrap("Save this secret now. It cannot be retrieved later.", inner) {
-		lines = append(lines, warningStyle.Render(line))
-	}
-	if m.creds.returnKeys {
-		lines = append(lines, wrap("Existing keys remain active. Update applications first.", inner)...)
-	}
-	if m.creds.note != "" {
-		lines = append(append(lines, ""), wrap(clean(m.creds.note), inner)...)
-	}
-	lines = append(lines, errorLines(m.creds.saveErr, "", inner, m.detailsKey())...)
-	if m.creds.message != "" {
-		for _, line := range wrap(clean(m.creds.message), inner) {
-			lines = append(lines, successStyle.Render(line))
-		}
-	}
-	if m.creds.saved {
-		lines = append(lines, wrap("Saved: "+clean(m.creds.savePath), inner)...)
-	}
-	f := popupFrame{title: "New credentials", size: popupMedium, tone: popupWarn, keepLast: true, cursor: -1, offset: m.dialogOffset,
-		hints: []keyHint{{"v", "reveal"}, {"c", "copy"}, {"s", "save"}, {"a", "captured"}, {"Enter", "done"}}}
-	if m.creds.revealed {
-		f.hints[0].label = "hide"
-	}
-	switch {
-	case m.creds.confirmExit:
-		lines = append(lines, "", warningStyle.Render(secretGoneWarning+" Leave without saving?"), "Confirm you captured the secret before leaving.")
-		f.hints = []keyHint{{"a", "close, I saved it"}, {"Esc", "stay"}}
-	case m.creds.editingPath:
-		m.creds.pathInput.Width = max(8, inner-4)
-		lines = append(lines, "", "Save to a new file (existing files stay unchanged):", m.creds.pathInput.View())
-		f.hints = []keyHint{{"Enter", "save"}, {"Esc", "cancel"}}
-		if m.creds.discard.asking {
-			f.status = m.creds.discard.status()
-			f.hints = discardHints
-		}
-	case !m.creds.saved:
-		lines = append(lines, wrap("Save destination: "+clean(m.creds.savePath), inner)...)
-	}
-	if m.creds.warned && !m.creds.confirmExit && !m.creds.editingPath {
-		f.status = warningStyle.Render(secretGoneWarning + " Press Enter to close.")
-	}
-	f.lines = lines
-	return f
 }

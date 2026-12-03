@@ -119,14 +119,14 @@ func TestVimKeysTypeIntoTextFields(t *testing.T) {
 		t.Fatalf("new folder name = %q", got)
 	}
 	u := newUsersModel(nil)
-	u.loading = false
-	u.items = []userItem{{name: "alice"}}
+	u.list.loading = false
+	u.list.items = []userItem{{name: "alice"}}
 	u, _ = u.update(key("/"))
 	for _, r := range "jkhl" {
 		u, _ = u.update(key(string(r)))
 	}
-	if u.filter.query != "jkhl" || usersModeOf(u) != usersList {
-		t.Fatalf("users filter = %q, mode %v", u.filter.query, usersModeOf(u))
+	if u.list.filter.query != "jkhl" || usersModeOf(u) != usersList {
+		t.Fatalf("users filter = %q, mode %v", u.list.filter.query, usersModeOf(u))
 	}
 }
 
@@ -160,8 +160,8 @@ func TestVimKeysMoveOpenAndGoBack(t *testing.T) {
 
 	// Users list, user access and keys.
 	u := newUsersModel(nil)
-	u.loading = false
-	u.items = []userItem{{name: "alice"}, {name: "bob"}}
+	u.list.loading = false
+	u.list.items = []userItem{{name: "alice"}, {name: "bob"}}
 	u, _ = u.update(key("k"))
 	if u.list.cursor != 1 {
 		t.Fatalf("k wrapped to %d", u.list.cursor)
@@ -285,10 +285,10 @@ func firstListedUser(t *testing.T, view string) string {
 // the cursor leaves it, so moving back up does not scroll at once.
 func TestUsersListKeepsItsScrollUntilTheCursorLeavesTheView(t *testing.T) {
 	m := newUsersModel(nil)
-	m.loading = false
+	m.list.loading = false
 	m.width, m.height = 80, 16
 	for i := 0; i < 50; i++ {
-		m.items = append(m.items, userItem{name: fmt.Sprintf("user-%02d", i)})
+		m.list.items = append(m.list.items, userItem{name: fmt.Sprintf("user-%02d", i)})
 		m.detail.items = append(m.detail.items, model.BucketAccess{Bucket: fmt.Sprintf("user-%02d", i), Permission: model.PermRead})
 	}
 	m, _ = m.update(key("end"))

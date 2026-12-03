@@ -100,6 +100,37 @@ func (m usersModel) loadKeys() (usersModel, tea.Cmd) {
 	return m, cmd
 }
 
+// applyKeys shows a key list result for the open user.
+func (m usersModel) applyKeys(r usersResultMsg) (usersModel, tea.Cmd) {
+	if !m.keys.load.current(r.id) || r.username != m.detail.user {
+		return m, nil
+	}
+	m.keys.apply(r.keys, r.err)
+	if r.err != nil {
+		m.setDetailError(r.err)
+	} else {
+		m.setDetailMessage("")
+	}
+	return m, nil
+}
+
+// applyKeyChange shows an activated, deactivated or deleted key, closing
+// the review and reading the keys again.
+func (m usersModel) applyKeyChange(r usersResultMsg) (usersModel, tea.Cmd) {
+	if !m.mutation.current(r.id) || r.username != m.detail.user {
+		return m, nil
+	}
+	m.mutation.finish()
+	if r.err != nil {
+		m.setDetailError(r.err)
+		return m, nil
+	}
+	m.popup = nil
+	m.mode = usersKeys
+	m.setDetailMessage(r.message)
+	return m.loadKeys()
+}
+
 // updateKeys handles a key on the access keys screen.
 func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	k := &m.keys

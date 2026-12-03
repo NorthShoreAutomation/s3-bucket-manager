@@ -19,12 +19,12 @@ func usersInFlight(mode usersMode) usersModel {
 	m := newUsersModel(&awsClient.Client{IAM: &fakeIAM{}})
 	m.width, m.height = 100, 30
 	m.detail.user = "alice"
-	m.items = []userItem{{name: "alice"}}
+	m.list.items = []userItem{{name: "alice"}}
 	m.detail.items = []model.BucketAccess{{Bucket: "old-bucket", Permission: model.PermRead}}
 	setUsersMode(&m, mode)
-	m.listLoad, m.detail.load, m.mutation.id, m.keys.load = current, current, current, current
+	m.list.load, m.detail.load, m.mutation.id, m.keys.load = current, current, current, current
 	setPickerRequest(&m, current)
-	m.loading, m.detail.loading, m.keys.loading, m.mutation.running = true, true, true, true
+	m.list.loading, m.detail.loading, m.keys.loading, m.mutation.running = true, true, true, true
 	return m
 }
 
@@ -35,7 +35,7 @@ const current, stale = 5, 4
 // of it.
 func usersState(m usersModel) string {
 	return fmt.Sprintf("mode=%d loading=%v/%v/%v/%v mutating=%v items=%v access=%v buckets=%v keys=%v picker=%v msg=%q detail=%q creds=%v",
-		usersModeOf(m), m.loading, m.detail.loading, m.keys.loading, pickerLoading(m), m.mutation.running, m.items, m.detail.items, pickerBuckets(m), m.keys.items,
+		usersModeOf(m), m.list.loading, m.detail.loading, m.keys.loading, pickerLoading(m), m.mutation.running, m.list.items, m.detail.items, pickerBuckets(m), m.keys.items,
 		m.errs.get(errUserPicker), m.message, m.detailMessage, m.creds.username)
 }
 
@@ -52,7 +52,7 @@ func TestUsersResultsFromOldRequestsOrOtherUsersAreDropped(t *testing.T) {
 		applies func(m usersModel) bool
 	}{
 		{resultList, usersList, usersResultMsg{items: []userItem{{name: "new"}}}, false,
-			func(m usersModel) bool { return !m.loading && m.items[0].name == "new" }},
+			func(m usersModel) bool { return !m.list.loading && m.list.items[0].name == "new" }},
 		{resultAccess, usersDetail, usersResultMsg{access: []model.BucketAccess{{Bucket: "new-bucket", Permission: model.PermRead}}}, true,
 			func(m usersModel) bool { return !m.detail.loading && m.detail.items[0].Bucket == "new-bucket" }},
 		{resultBuckets, usersDetailPickBucket, usersResultMsg{buckets: []bucketItem{{name: "new-bucket"}}}, true,

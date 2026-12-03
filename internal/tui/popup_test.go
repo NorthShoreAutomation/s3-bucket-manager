@@ -21,14 +21,14 @@ var partialCases = []struct {
 }{
 	{"user creation", "User creation stopped partway", `user "new-user" was created`, func(a *App) {
 		a.screen = screenUsers
-		a.users.loading = false
+		a.users.list.loading = false
 		setUsersMode(&a.users, usersCreateReview)
 		a.users.mutation.id = 9
 		step(a, usersResultMsg{id: 9, kind: "create", username: "new-user", err: &awsClient.PartialUserCreationError{Username: "new-user", Step: "attaching access", Err: awstest.Denied("IAM", "PutUserPolicy", "iam:PutUserPolicy")}})
 	}},
 	{"user deletion", "Deletion stopped partway", `"old-user" still exists`, func(a *App) {
 		a.screen = screenUsers
-		a.users.loading = false
+		a.users.list.loading = false
 		setUsersMode(&a.users, usersConfirmDelete)
 		editUsersDraft(&a.users, func(d *usersDraft) { d.deleteUser = "old-user" })
 		a.users.mutation.id = 9

@@ -195,8 +195,8 @@ func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 func TestUserConfirmationTiers(t *testing.T) {
 	// Delete a user: the name, not y.
 	m := newUsersModel(&awsClient.Client{})
-	m.loading = false
-	m.items = []userItem{{name: "alice"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "alice"}}
 	m, _ = m.update(key("x"))
 	if next, _ := m.update(key("y")); next.mutation.running || usersModeOf(next) != usersConfirmDelete {
 		t.Fatal("y deleted the user")

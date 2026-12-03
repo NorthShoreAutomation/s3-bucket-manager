@@ -81,8 +81,8 @@ func TestCommandsShowThreeStatesAndEnterOnDeniedDoesNotRun(t *testing.T) {
 func TestUsersScreensHideDeniedHints(t *testing.T) {
 	a := layoutApp(160, 30)
 	a.screen = screenUsers
-	a.users.loading = false
-	a.users.items = []userItem{{name: "alice"}}
+	a.users.list.loading = false
+	a.users.list.items = []userItem{{name: "alice"}}
 	for _, want := range []string{"c create", "K keys", "x delete", "R refresh policies"} {
 		if !strings.Contains(lastLine(a.View()), want) {
 			t.Fatalf("missing %q: %q", want, lastLine(a.View()))
@@ -124,8 +124,8 @@ func TestShareWarnsWhenDownloadIsDenied(t *testing.T) {
 func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
 	fake := &fakeIAM{users: []string{"alice", "bob"}, policy: rwPolicy}
 	m := newUsersModel(&awsClient.Client{IAM: fake})
-	m.loading = false
-	m.items = []userItem{{name: "alice"}, {name: "bob"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "alice"}, {name: "bob"}}
 	m.width, m.height = 100, 30
 	m, _ = m.update(key("R"))
 	if usersModeOf(m) != usersRefreshPolicies {
@@ -271,8 +271,8 @@ func runRefresh(t *testing.T, fake *fakeIAM) usersModel {
 func runRefreshAt(t *testing.T, fake *fakeIAM, width, height int) usersModel {
 	t.Helper()
 	m := newUsersModel(&awsClient.Client{IAM: fake})
-	m.loading = false
-	m.items = []userItem{{name: "alice"}, {name: "bob"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "alice"}, {name: "bob"}}
 	m.width, m.height = width, height
 	m, _ = m.update(key("R"))
 	m.confirmField.input.SetValue("REFRESH")
@@ -346,7 +346,7 @@ func assertNoteShown(t *testing.T, view, want string) {
 // Integration item A.
 func TestCancelledRefreshSaysHowManyWereUpdated(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{IAM: &fakeIAM{}})
-	m.loading = false
+	m.list.loading = false
 	m.width, m.height = 160, 30
 	_, id := m.mutation.start()
 	m.mutation.cancelling = true
@@ -382,7 +382,7 @@ func TestRefreshDenialNoticeKeepsTheSelfReadNote(t *testing.T) {
 // A cancelled refresh also names the users it skipped before the cancel.
 func TestCancelledRefreshNamesSkippedUsers(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{IAM: &fakeIAM{}})
-	m.loading = false
+	m.list.loading = false
 	m.width, m.height = 160, 30
 	_, id := m.mutation.start()
 	m.mutation.cancelling = true

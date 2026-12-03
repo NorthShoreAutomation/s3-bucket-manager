@@ -289,8 +289,8 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 
 func TestUsersKeymap(t *testing.T) {
 	m := newUsersModel(nil)
-	m.loading = false
-	m.items = []userItem{{name: "alice"}, {name: "bob"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "alice"}, {name: "bob"}}
 	m, _ = m.update(key("k"))
 	if usersModeOf(m) != usersList || m.list.cursor != 1 {
 		t.Fatal("k must move up (wrapping), not open access keys")
@@ -314,8 +314,8 @@ func TestUsersKeymap(t *testing.T) {
 		t.Fatalf("t on an inactive key: action=%q", m.keys.action)
 	}
 	m = newUsersModel(nil)
-	m.loading = false
-	m.items = []userItem{{name: "alice"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "alice"}}
 	m, _ = m.update(key("d"))
 	if usersModeOf(m) != usersList {
 		t.Fatal("d must no longer delete a user")
@@ -328,8 +328,8 @@ func TestUsersKeymap(t *testing.T) {
 
 func TestUsersAssignOpensPickerAfterAccessLoads(t *testing.T) {
 	m := newUsersModel(nil)
-	m.loading = false
-	m.items = []userItem{{name: "alice"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "alice"}}
 	m, cmd := m.update(key("a"))
 	if cmd == nil || usersModeOf(m) != usersDetail || !m.detail.assignAfterLoad {
 		t.Fatal("a did not load the user's access first")

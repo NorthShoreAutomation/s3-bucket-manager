@@ -395,8 +395,8 @@ func assignScene(a *App) {
 // addAccessScene opens Add bucket access for a user with buckets listed.
 func addAccessScene(a *App) {
 	a.screen = screenUsers
-	a.users.loading = false
-	a.users.items = []userItem{{name: "demo-uploader", keyCount: 1, keyCountKnown: true, created: "2026-06-30"}}
+	a.users.list.loading = false
+	a.users.list.items = []userItem{{name: "demo-uploader", keyCount: 1, keyCountKnown: true, created: "2026-06-30"}}
 	setUsersMode(&a.users, usersDetail)
 	a.users.detail.user = "demo-uploader"
 	a.users.detail.known = true
@@ -408,8 +408,8 @@ func addAccessScene(a *App) {
 // usersListScene is the users list with two managed users.
 func usersListScene(a *App) {
 	a.screen = screenUsers
-	a.users.loading = false
-	a.users.items = []userItem{{name: "demo-uploader", keyCount: 1, keyCountKnown: true, created: "2026-06-30"}, {name: "reviewer", keyCount: 2, keyCountKnown: true, created: "2026-07-14"}}
+	a.users.list.loading = false
+	a.users.list.items = []userItem{{name: "demo-uploader", keyCount: 1, keyCountKnown: true, created: "2026-06-30"}, {name: "reviewer", keyCount: 2, keyCountKnown: true, created: "2026-07-14"}}
 }
 
 // newUserScene runs the New user wizard to step n.

@@ -19,11 +19,13 @@ const (
 	usersDetailPickPerm                             // Add or change access: the level
 	usersDetailReview                               // Add or change access: the review
 	usersDetailConfirmRemove                        // Remove access: the review
+	usersConfirmDelete                              // deleting a user, over the list
+	usersRefreshPolicies                            // refreshing the policies, over the list
 )
 
 // usersDialogs are the tests' own places.
 var usersDialogs = []usersMode{usersKeyReview, usersKeyDelete, usersCreate, usersCreateBuckets, usersCreatePerm, usersCreateReview,
-	usersDetailPickBucket, usersDetailPickPerm, usersDetailReview, usersDetailConfirmRemove}
+	usersDetailPickBucket, usersDetailPickPerm, usersDetailReview, usersDetailConfirmRemove, usersConfirmDelete, usersRefreshPolicies}
 
 // wizardModes are the New user wizard's steps as places.
 var wizardModes = map[wizardStep]usersMode{stepName: usersCreate, stepBucket: usersCreateBuckets, stepPermission: usersCreatePerm, stepReview: usersCreateReview}
@@ -48,6 +50,10 @@ func usersModeOf(m usersModel) usersMode {
 			return usersDetailConfirmRemove
 		}
 		return usersDetailReview
+	case deleteUser:
+		return usersConfirmDelete
+	case refreshPolicies:
+		return usersRefreshPolicies
 	}
 	return m.mode
 }
@@ -86,6 +92,12 @@ func setUsersMode(m *usersModel, mode usersMode) {
 	case usersDetailConfirmRemove:
 		m.mode = usersDetail
 		m.popup = accessEdit{action: editRemove, step: editReview}
+	case usersConfirmDelete:
+		m.mode = usersList
+		m.popup = deleteUser{}
+	case usersRefreshPolicies:
+		m.mode = usersList
+		m.popup = refreshPolicies{}
 	default:
 		m.mode = mode
 	}
@@ -105,8 +117,10 @@ type usersDraft struct {
 
 // draftOf is what m's dialogs hold.
 func draftOf(m usersModel) usersDraft {
-	d := usersDraft{deleteUser: m.deleteUser}
+	var d usersDraft
 	switch p := m.popup.(type) {
+	case deleteUser:
+		d.deleteUser = p.user
 	case newUserWizard:
 		d.name, d.bucket, d.permission = p.name.Value(), p.bucket, p.permission
 	case accessEdit:
@@ -129,8 +143,10 @@ func editUsersDraft(m *usersModel, edit func(d *usersDraft)) {
 	case accessEdit:
 		p.bucket, p.permission, p.old, p.action, p.access = d.bucket, d.permission, d.old, d.action, d.access
 		m.popup = p
+	case deleteUser:
+		p.user = d.deleteUser
+		m.popup = p
 	}
-	m.deleteUser = d.deleteUser
 }
 
 // pickerOf is the open bucket picker.

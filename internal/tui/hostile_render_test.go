@@ -104,8 +104,8 @@ func hostilize(a *App) {
 	b.transfer.label = hostile("Uploading")
 	b.errs.set(errOther, hostileError())
 	u := &a.users
-	for i := range u.items {
-		u.items[i].name = hostile(u.items[i].name)
+	for i := range u.list.items {
+		u.list.items[i].name = hostile(u.list.items[i].name)
 	}
 	u.detail.user = hostile("user")
 	editUsersDraft(u, func(d *usersDraft) { d.deleteUser, d.bucket = hostile("user"), hostile("bucket") })

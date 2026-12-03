@@ -191,7 +191,7 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, cmd
 			case "U":
 				a.screen = screenUsers
-				if len(a.users.items) == 0 {
+				if len(a.users.list.items) == 0 {
 					cmd := a.users.init()
 					return a, cmd
 				}
@@ -241,7 +241,7 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	default:
 		if a.usersScreen() {
-			if k, ok := msg.(tea.KeyMsg); ok && (k.String() == "esc" || k.String() == "left" || k.String() == "h") && a.users.mode == usersList && !a.users.ownsInput() && a.users.filter.query == "" {
+			if k, ok := msg.(tea.KeyMsg); ok && (k.String() == "esc" || k.String() == "left" || k.String() == "h") && a.users.mode == usersList && !a.users.ownsInput() && a.users.list.filter.query == "" {
 				a.screen = screenBuckets
 				return a, nil
 			}

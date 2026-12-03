@@ -21,7 +21,7 @@ func screenFixture(width, height int) App {
 	a := NewApp(nil)
 	step(&a, tea.WindowSizeMsg{Width: width, Height: height})
 	a.buckets.loading = false
-	a.users.loading = false
+	a.users.list.loading = false
 	setBuckets(&a.buckets, []bucketItem{{name: "example-bucket", region: "us-west-2", created: "2026-01-02", statsKnown: true, accessKnown: true}}...)
 	*openItem(&a.buckets) = a.buckets.items[0] // the bucket the detail modes show
 	a.buckets.files.prefix = "資料/" + strings.Repeat("long-folder/", 3)
@@ -44,7 +44,7 @@ func screenFixture(width, height int) App {
 	var files []awsClient.BrowseItem
 	for i := 0; i < 50; i++ {
 		name := fmt.Sprintf("sample-%02d-資料", i)
-		a.users.items = append(a.users.items, userItem{name: name, keyCount: 1, keyCountKnown: true, created: "2026-01-02"})
+		a.users.list.items = append(a.users.list.items, userItem{name: name, keyCount: 1, keyCountKnown: true, created: "2026-01-02"})
 		a.users.detail.items = append(a.users.detail.items, model.BucketAccess{Bucket: name, Permission: model.PermRead})
 		a.buckets.assign.users = append(a.buckets.assign.users, userItem{name: name, created: "2026-01-02"})
 		a.buckets.open.users = append(a.buckets.open.users, bucketUserItem{username: name, permission: model.PermRead})
@@ -298,12 +298,12 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 func TestUserLoadFinishesAfterSwitchingToBuckets(t *testing.T) {
 	a := NewApp(&awsClient.Client{IAM: &fakeIAM{users: []string{"sample-user"}}})
 	cmd := step(&a, key("U"))
-	if cmd == nil || a.users.listLoad == 0 {
+	if cmd == nil || a.users.list.load == 0 {
 		t.Fatal("opening users must retain the new request identity")
 	}
 	step(&a, key("b"))
 	step(&a, cmd())
-	if a.screen != screenBuckets || len(a.users.items) != 1 || a.users.items[0].name != "sample-user" || a.users.loading {
+	if a.screen != screenBuckets || len(a.users.list.items) != 1 || a.users.list.items[0].name != "sample-user" || a.users.list.loading {
 		t.Fatal("inactive user result was lost or reopened its screen")
 	}
 }

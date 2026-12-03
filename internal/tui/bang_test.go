@@ -117,11 +117,11 @@ func TestBangIsTypedIntoFocusedFields(t *testing.T) {
 	}
 	// The users filter.
 	u := sceneApp(t, "users-list", 100, 30)
-	u.users.items = append(u.users.items, userItem{name: "x"})
+	u.users.list.items = append(u.users.list.items, userItem{name: "x"})
 	u.users.setMessageError("", awstest.Denied("IAM", "DeleteUser", "iam:DeleteUser"))
 	step(&u, key("/"))
 	step(&u, key("!"))
-	if detailsOpen(u) || !strings.Contains(u.users.filter.query, "!") {
+	if detailsOpen(u) || !strings.Contains(u.users.list.filter.query, "!") {
 		t.Fatalf("users filter: details %v", detailsOpen(u))
 	}
 }
