@@ -68,3 +68,59 @@ func TestFilePickerPathEntryExpandsBackslashHome(t *testing.T) {
 		t.Fatalf("path = %q, want %q", fp.path, want)
 	}
 }
+
+func TestWindowsSafeName(t *testing.T) {
+	for _, tt := range []struct{ in, want string }{
+		{"report.txt", "report.txt"},
+		{"a:b*c?d\"e<f>g|h.txt", "a_b_c_d_e_f_g_h.txt"},
+		{"tab\there\x00\x1f\x7f.txt", "tab_here___.txt"},
+		{"trailing.", "trailing"},
+		{"trailing . .", "trailing"},
+		{"name ", "name"},
+		{"CON", "_CON"},
+		{"con", "_con"},
+		{"aux.txt", "_aux.txt"},
+		{"NUL.tar.gz", "_NUL.tar.gz"},
+		{"PRN", "_PRN"},
+		{"COM1", "_COM1"},
+		{"lpt9.log", "_lpt9.log"},
+		{"COM0", "COM0"},
+		{"LPT10", "LPT10"},
+		{"console", "console"},
+		{"CON.", "_CON"},
+		{"...", "_"},
+		{"", "_"},
+		{"résumé.pdf", "résumé.pdf"},
+	} {
+		if got := windowsSafeName(tt.in); got != tt.want {
+			t.Errorf("windowsSafeName(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestSuggestedDownloadNameByOS(t *testing.T) {
+	for _, tt := range []struct{ goos, key, want string }{
+		{"windows", "logs/aux.txt", "_aux.txt"},
+		{"windows", "logs/12:00?.csv", "12_00_.csv"},
+		{"linux", "logs/aux.txt", "aux.txt"},
+		{"linux", "logs/12:00?.csv", "12:00?.csv"},
+		{"darwin", "logs/CON", "CON"},
+		// The visible escape for a hidden character must not become a path
+		// separator on Windows.
+		{"windows", "logs/a\u202eb.txt", "a_u202eb.txt"},
+		{"linux", "logs/a\u202eb.txt", `a\u202eb.txt`},
+	} {
+		t.Run(tt.goos+" "+tt.key, func(t *testing.T) {
+			old := hostOS
+			t.Cleanup(func() { hostOS = old })
+			hostOS = tt.goos
+			m := newBucketsModel(nil)
+			setBuckets(&m, []bucketItem{{name: "bucket"}}...)
+			openListed(&m)
+			m, _ = m.prepareDownload(awsClient.BrowseItem{Name: filepath.Base(tt.key), Key: tt.key})
+			if got := filepath.Base(reviewPopup(m).path.Value()); got != tt.want {
+				t.Fatalf("suggested %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
