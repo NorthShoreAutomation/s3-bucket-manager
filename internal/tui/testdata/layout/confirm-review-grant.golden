@@ -11,10 +11,10 @@ s3m dev                                               demo-uploader · 1 bucket 
 │                                                                                                  │
 │                                                                                                  │
 │             ╭─┤ Grant access ├─────────────────────────────────────────────────────╮             │
-│             │ User: reviewer                                                       │             │
-│             │ Bucket: app-logs                                                     │             │
-│             │ Current: None                                                        │             │
-│             │ Requested: Read                                                      │             │
+│             │   User        reviewer                                               │             │
+│             │   Bucket      app-logs                                               │             │
+│             │   Current     None                                                   │             │
+│             │   Requested   Read                                                   │             │
 │             ╰─ Enter grant access ─ Esc cancel ────────────────────────────────────╯             │
 │                                                                                                  │
 │                                                                                                  │

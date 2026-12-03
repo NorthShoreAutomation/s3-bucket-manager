@@ -10,8 +10,8 @@ s3m dev                                               demo-uploader · 1 bucket 
 │                                                                                                  │
 │                                                                                                  │
 │             ╭─┤ Add bucket access · 2/2 ├──────────────────────────────────────────╮             │
-│             │ User: demo-uploader                                                  │             │
-│             │ Bucket: app-logs                                                     │             │
+│             │   User     demo-uploader                                             │             │
+│             │   Bucket   app-logs                                                  │             │
 │             │                                                                      │             │
 │             │ Choose the access:                                                   │             │
 │             │   [1] Read: list and download files                                  │             │

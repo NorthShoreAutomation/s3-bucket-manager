@@ -329,7 +329,7 @@ func (m bucketsModel) bucketInfoPanel() panel {
 	if b.access != "" {
 		pairs = append(pairs, kv{"Access", clean(b.access)})
 	}
-	p.lines = append([]string{strongStyle.Render(b.label()), ""}, kvLines(pairs, innerWidth(infoWidth(m.width)))...)
+	p.lines = append([]string{strongStyle.Render(b.label()), ""}, kvBlock(pairs, innerWidth(infoWidth(m.width)))...)
 	return p
 }
 
@@ -854,24 +854,6 @@ func (m bucketsModel) filesPanel(width int) panel {
 	return p
 }
 
-// kvLines is kvBlock with values shortened to fit width.
-func kvLines(pairs []kv, width int) []string {
-	labelWidth := 0
-	for _, p := range pairs {
-		labelWidth = max(labelWidth, ansi.StringWidth(p.label))
-	}
-	room := max(4, width-labelWidth-5)
-	fitted := make([]kv, len(pairs))
-	for i, p := range pairs {
-		value := p.value
-		if ansi.StringWidth(ansi.Strip(value)) > room {
-			value = middleTruncate(ansi.Strip(value), room)
-		}
-		fitted[i] = kv{p.label, value}
-	}
-	return kvBlock(fitted)
-}
-
 func (m bucketsModel) fileFacts(item awsClient.BrowseItem) []kv {
 	folder := clean(m.browsePrefix)
 	if folder == "" {
@@ -903,7 +885,7 @@ func (m bucketsModel) fileInfoPanel(width int) panel {
 	}
 	item := m.browseItems[m.browse.cursor]
 	facts := append(m.fileFacts(item), m.regionFact()...)
-	p.lines = append([]string{strongStyle.Render(middleTruncate(itemLabel(item), inner)), ""}, kvLines(facts, inner)...)
+	p.lines = append([]string{strongStyle.Render(middleTruncate(itemLabel(item), inner)), ""}, kvBlock(facts, inner)...)
 	scope := m.browsePrefix
 	if item.IsFolder {
 		// A focused folder shows its own access, which a focus check fills in.
@@ -924,7 +906,7 @@ func (m bucketsModel) viewFilePanel(backdrop string) string {
 	if !item.IsFolder {
 		facts = []kv{{"Size", formatSize(item.Size)}, {"Modified", fileModifiedText(item)}}
 	}
-	lines := append([]string{strongStyle.Render(middleTruncate(itemLabel(item), innerWidth(dw))), ""}, kvLines(facts, innerWidth(dw))...)
+	lines := append([]string{strongStyle.Render(middleTruncate(itemLabel(item), innerWidth(dw))), ""}, kvBlock(facts, innerWidth(dw))...)
 	lines = append(lines, "", section("Path"), clean("s3://"+m.currentBucketName()+"/"+item.Key))
 	if m.filePanelNote != "" {
 		lines = append(lines, "", dimStyle.Render(clean(m.filePanelNote)))
@@ -1273,7 +1255,7 @@ func (m bucketsModel) detailsLines(inner int) []string {
 	if b.created != "" {
 		bucket = append(bucket, kv{"Created", b.created})
 	}
-	lines := append([]string{section("Bucket")}, kvLines(bucket, inner)...)
+	lines := append([]string{section("Bucket")}, kvBlock(bucket, inner)...)
 	// Created is only missing on its own when the bucket list is denied.
 	if b.created == "" && b.region != "" && m.access.lookup("", "", capListBuckets).state == stateDenied {
 		lines = append(lines, indentLines(noticeLines(noticeTitle, []string{"The creation date isn't available with this key.", "Needs s3:ListAllMyBuckets"}, inner-2, ""), 2)...)
@@ -1285,7 +1267,7 @@ func (m bucketsModel) detailsLines(inner int) []string {
 		if !b.statsUpdated.IsZero() {
 			size += "   " + dimStyle.Render("as of "+b.statsUpdated.Local().Format("2006-01-02"))
 		}
-		lines = append(lines, kvBlock([]kv{{"Objects", formatCount(b.objects)}, {"Size", size}})...)
+		lines = append(lines, kvBlock([]kv{{"Objects", formatCount(b.objects)}, {"Size", size}}, 0)...)
 		lines = append(lines, "  "+dimStyle.Render("Size counts Standard storage; CloudWatch updates daily."))
 	} else if b.statsChecked && isDenial(b.statsErr) {
 		lines = append(lines, indentLines(denialNotice(b.statsErr, "Object count and size are unknown.", inner-2, m.detailsKey()), 2)...)
@@ -1309,7 +1291,7 @@ func (m bucketsModel) detailsLines(inner int) []string {
 		key = append(key, kv{"Access", summary.label})
 	}
 	lines = append(lines, "", section("Your key"))
-	lines = append(lines, kvLines(key, inner)...)
+	lines = append(lines, kvBlock(key, inner)...)
 	if rows := accessRowLines(m.accessRows(b.name, m.browsePrefix), inner); rows != nil {
 		lines = append(append(lines, ""), rows...)
 	}
@@ -1376,7 +1358,7 @@ func (m bucketsModel) folderInfoPanel(p panel, inner int) panel {
 	}
 	pairs := []kv{{"In", parent}, {"Type", "Folder"}, {"Contains", plural(len(m.browseItems), "item")}}
 	pairs = append(pairs, m.regionFact()...)
-	p.lines = append([]string{strongStyle.Render(middleTruncate(name, inner)), ""}, kvLines(pairs, inner)...)
+	p.lines = append([]string{strongStyle.Render(middleTruncate(name, inner)), ""}, kvBlock(pairs, inner)...)
 	if rows := accessRowLines(m.accessRows(m.currentBucketName(), m.browsePrefix), inner); rows != nil {
 		p.lines = append(append(p.lines, ""), rows...)
 	}

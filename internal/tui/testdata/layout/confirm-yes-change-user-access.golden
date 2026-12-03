@@ -10,10 +10,10 @@ s3m dev                                               demo-uploader · 1 bucket 
 │                                                                                                  │
 │                                                                                                  │
 │             ╭─┤ Change access ├────────────────────────────────────────────────────╮             │
-│             │ User: demo-uploader                                                  │             │
-│             │ Bucket: app-logs                                                     │             │
-│             │ Current: Read                                                        │             │
-│             │ Requested: Read and upload                                           │             │
+│             │   User        demo-uploader                                          │             │
+│             │   Bucket      app-logs                                               │             │
+│             │   Current     Read                                                   │             │
+│             │   Requested   Read and upload                                        │             │
 │             │                                                                      │             │
 │             │ Type yes to confirm:                                                 │             │
 │             │ >                                                                    │             │

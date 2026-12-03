@@ -1189,10 +1189,11 @@ var permissionHints = []keyHint{{"1/2/3", "choose"}, {"Esc", "back"}}
 // selected one highlighted. user and bucket are raw; current and selected
 // may be "".
 func permissionPicker(user, bucket string, current, selected model.PermissionLevel, inner int) []string {
-	lines := []string{"User: " + clean(user), "Bucket: " + clean(bucket)}
+	head := []kv{{"User", clean(user)}, {"Bucket", clean(bucket)}}
 	if current != "" {
-		lines = append(lines, "Current: "+permissionLabel(current))
+		head = append(head, kv{"Current", permissionLabel(current)})
 	}
+	lines := kvBlock(head, inner)
 	choices, cursor := make([]string, len(permissionLevels)), -1
 	for i, level := range permissionLevels {
 		choices[i] = fmt.Sprintf("[%d] %s: %s", i+1, permissionLabel(level), permissionHelp[level])
@@ -1534,7 +1535,7 @@ func (m usersModel) newUserFrame() popupFrame {
 	case usersCreateReview:
 		f.step = 4
 		f.lines = append(f.lines, "Review the new user:", "")
-		f.lines = append(f.lines, kvBlock([]kv{{"Username", clean(m.nameInput.Value())}, {"Bucket", clean(m.pendingBucket)}, {"Access", permissionLabel(m.pendingPermission)}})...)
+		f.lines = append(f.lines, kvBlock([]kv{{"Username", clean(m.nameInput.Value())}, {"Bucket", clean(m.pendingBucket)}, {"Access", permissionLabel(m.pendingPermission)}}, inner)...)
 		f.lines = append(f.lines, "", dimStyle.Render("Creates the IAM user, its s3m policy and one access key."))
 		f.hints = []keyHint{{"Enter", "Create user"}, {"Esc", "back"}}
 		if m.partialCreate {
@@ -1670,12 +1671,13 @@ func (m usersModel) confirmSpec() confirmSpec {
 			fmt.Sprintf("Re-apply current access for %s", plural(len(m.items), "managed user")),
 			"(adds self-read). Each user's access stays the same."}}
 	case usersDetailReview, usersDetailConfirmRemove:
-		lines := []string{"User: " + clean(m.detailUser), "Bucket: " + clean(m.pendingBucket), "Current: " + permissionLabel(m.pendingOld)}
+		width, _ := m.size()
+		rows := []kv{{"User", clean(m.detailUser)}, {"Bucket", clean(m.pendingBucket)}, {"Current", permissionLabel(m.pendingOld)}}
 		if m.mode == usersDetailConfirmRemove || m.pendingAction == accessRemove {
-			lines = append(lines, "Requested: Remove bucket access")
-			return confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: lines}
+			rows = append(rows, kv{"Requested", "Remove bucket access"})
+			return confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: kvBlock(rows, innerWidth(dialogWidth(width, 64)))}
 		}
-		lines = append(lines, "Requested: "+permissionLabel(m.pendingPermission))
+		lines := kvBlock(append(rows, kv{"Requested", permissionLabel(m.pendingPermission)}), innerWidth(dialogWidth(width, 64)))
 		if m.pendingAction == accessAdd {
 			// A new grant is safe: a review is enough.
 			return confirmSpec{tier: confirm.Review, title: "Grant access", action: "Grant access", lines: lines}
@@ -1777,7 +1779,7 @@ func (m usersModel) credentialsFrame() popupFrame {
 	if m.creds.revealed {
 		secret = m.creds.secretKey
 	}
-	lines := kvBlock([]kv{{"User", clean(m.creds.username)}, {"Access key ID", clean(m.creds.accessKeyID)}, {"Secret", secret}})
+	lines := kvBlock([]kv{{"User", clean(m.creds.username)}, {"Access key ID", clean(m.creds.accessKeyID)}, {"Secret", secret}}, 0)
 	lines = append(lines, "", warningStyle.Render("Save this secret now. It cannot be retrieved later."))
 	if m.creds.returnKeys {
 		lines = append(lines, "Existing keys remain active. Update applications first.")

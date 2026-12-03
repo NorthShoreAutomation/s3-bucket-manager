@@ -450,10 +450,13 @@ func (m urlUploadModel) frame(width, _ int) popupFrame {
 		f.hints = []keyHint{{"Esc", "cancel"}}
 	case urlUploadPhaseReview:
 		f.step = 2
-		body := "From: " + clean(m.resolved.URL) + "\n  →  " + clean("s3://"+m.bucket+"/"+m.resolved.Key) + "\n"
+		rows := []kv{{"From", clean(m.resolved.URL)}, {"To", clean("s3://" + m.bucket + "/" + m.resolved.Key)}}
 		if m.resolved.BytesTotal >= 0 {
-			body += "Size: " + formatSize(m.resolved.BytesTotal) + "\n"
+			rows = append(rows, kv{"Size", formatSize(m.resolved.BytesTotal)})
 		}
+		// The source stays whole (wrapped), so the review shows exactly
+		// what will be fetched.
+		body := strings.Join(kvBlock(rows, 0), "\n") + "\n"
 		switch {
 		case m.condition != nil:
 			body += "\n" + overwriteSpec().body(m.overwrite)

@@ -13,7 +13,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/confirm"
@@ -261,18 +260,19 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 			to = clean("s3://" + m.currentBucketName() + "/" + r.key)
 		}
 	}
-	var body string
+	// A long path is shortened in the middle so it stays on one line and
+	// keeps its file name; the full path is in the field when editing.
+	rows := []kv{{"From", clean("s3://" + m.currentBucketName() + "/" + r.key)}, {"To", to}}
 	if r.upload {
-		body = reviewRow("From", clean(r.source), inner) + reviewRow("To", to, inner)
+		rows[0].value = clean(r.source)
 		if r.editing {
-			body += reviewRow("In", clean("s3://"+m.currentBucketName()+"/"), inner)
+			rows = append(rows, kv{"In", clean("s3://" + m.currentBucketName() + "/")})
 		}
-	} else {
-		body = reviewRow("From", clean("s3://"+m.currentBucketName()+"/"+r.key), inner) + reviewRow("To", to, inner)
 	}
 	if r.size >= 0 {
-		body += reviewRow("Size", formatSize(r.size), inner)
+		rows = append(rows, kv{"Size", formatSize(r.size)})
 	}
+	body := strings.Join(kvBlock(rows, inner), "\n") + "\n"
 	if r.err != nil {
 		body += "\n" + strings.Join(errorLines(uploadFailure(r.err, r.unverifiable), "Use r to edit and retry.", inner, m.detailsKey()), "\n")
 	} else if !r.editing && !r.checked {
@@ -308,18 +308,6 @@ func uploadFailure(err error, unverifiable bool) error {
 		return reword("An object already exists at this key. Nothing was overwritten.", err)
 	}
 	return err
-}
-
-// reviewRow is one aligned "Label  value" line of a transfer review. A long
-// path is shortened in the middle so it stays on one line and keeps its
-// file name; the full path is in the destination field when editing.
-func reviewRow(label, value string, inner int) string {
-	const labelWidth = 6
-	room := max(8, inner-labelWidth)
-	if ansi.StringWidth(value) > room {
-		value = middleTruncate(value, room)
-	}
-	return dimStyle.Render(pad(label, labelWidth)) + value + "\n"
 }
 
 // transferProgress is one reading of a transfer in flight.

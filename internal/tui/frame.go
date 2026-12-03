@@ -670,16 +670,23 @@ func section(title string) string { return sectionStyle.Render(strings.ToUpper(t
 // kv is one label/value pair of a key-value block.
 type kv struct{ label, value string }
 
-// kvBlock renders pairs indented two columns, labels dim and padded to a
-// common width, values in the normal colour.
-func kvBlock(pairs []kv) []string {
+// kvBlock renders label/value rows indented two columns, labels dim and
+// padded to a common width, values in the normal colour. With width > 0 a
+// value too wide for its row is shortened in the middle (losing its
+// styles), so a path keeps its file name.
+func kvBlock(pairs []kv, width int) []string {
 	labelWidth := 0
 	for _, p := range pairs {
 		labelWidth = max(labelWidth, ansi.StringWidth(p.label))
 	}
+	room := max(4, width-labelWidth-5)
 	lines := make([]string, 0, len(pairs))
 	for _, p := range pairs {
-		lines = append(lines, "  "+dimStyle.Render(pad(p.label, labelWidth))+"   "+p.value)
+		value := p.value
+		if width > 0 && ansi.StringWidth(value) > room {
+			value = middleTruncate(ansi.Strip(value), room)
+		}
+		lines = append(lines, "  "+dimStyle.Render(pad(p.label, labelWidth))+"   "+value)
 	}
 	return lines
 }

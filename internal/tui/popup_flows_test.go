@@ -239,7 +239,7 @@ func TestAssignUserIsAListThenPermissionInOnePopup(t *testing.T) {
 	}
 	view := a.View()
 	assertPopupOver(t, view, "Assign user · 2/2", "Access")
-	if text := strings.Join(popupLines(t, view, "Assign user"), " "); !strings.Contains(text, "User: reviewer") || !strings.Contains(text, "[1] Read") {
+	if text := strings.Join(popupLines(t, view, "Assign user"), " "); !hasRow(text, "User", "reviewer") || !strings.Contains(text, "[1] Read") {
 		t.Fatalf("step 2:\n%s", ansi.Strip(view))
 	}
 	// Esc steps back to the list, cursor kept.
