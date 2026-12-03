@@ -286,6 +286,7 @@ func TestAutoPartSize(t *testing.T) {
 		{"unknown negative", -1, 256 * mib},
 		{"small rounds up to minimum", 1 * mib, 64 * mib},
 		{"5.6GB stays at minimum", 6012954214, 64 * mib},
+		{"700GiB scales past the minimum", 700 * gib, (700*gib + 9499) / 9500},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -301,8 +302,8 @@ func TestAutoPartSize(t *testing.T) {
 	if parts := huge / got; parts > 9500 {
 		t.Errorf("AutoPartSize(5TiB) = %d gives %d parts; want <= 9500", got, parts)
 	}
-	if got < 64*mib {
-		t.Errorf("AutoPartSize(5TiB) = %d; want >= 64MiB", got)
+	if got < 64*mib || got > 5*gib {
+		t.Errorf("AutoPartSize(5TiB) = %d; want 64MiB..5GiB", got)
 	}
 }
 

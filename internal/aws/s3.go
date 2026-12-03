@@ -510,8 +510,8 @@ func (c *Client) ListContents(ctx context.Context, bucket, prefix, region string
 
 // AutoPartSize returns an appropriate S3 multipart part size for the given
 // content length, keeping the part count comfortably under the 10,000-part
-// S3 cap. Mirrors httpcopy.ComputePartSize so disk uploads and URL uploads
-// size parts identically. Pass 0 or negative for unknown size.
+// S3 cap. Disk uploads and URL copies (httpcopy) both use it. Pass 0 or
+// negative for unknown size.
 func AutoPartSize(contentLength int64) int64 {
 	const (
 		minPart      = 64 << 20  // 64 MiB, S3 minimum for non-final parts
