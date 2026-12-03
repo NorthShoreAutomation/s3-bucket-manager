@@ -110,8 +110,8 @@ func TestFolderCountResultsAndFailuresIgnoreNewerBrowse(t *testing.T) {
 			stub := &folderCountReviewS3{t: t}
 			m := newBucketsModel(&awsClient.Client{S3: stub})
 			m.loading = false
-			openListed(&m)
 			setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
+			openListed(&m)
 			setBrowse(&m, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}...)
 			m, cmd := m.updateBrowse(key("x"))
 			batch := cmd().(tea.BatchMsg)
@@ -134,8 +134,8 @@ func TestFolderCountKeepsCurrentDeletionWorking(t *testing.T) {
 	stub := &folderCountReviewS3{t: t}
 	m := newBucketsModel(&awsClient.Client{S3: stub})
 	m.loading = false
-	openListed(&m)
 	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
+	openListed(&m)
 	setBrowse(&m, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}...)
 	m, cmd := m.updateBrowse(key("x"))
 	batch := cmd().(tea.BatchMsg)

@@ -34,8 +34,8 @@ func TestBucketFilterUpdatesWhileTypingAndProtectsShortcuts(t *testing.T) {
 func TestFileFilterSearchesWholeListingAndActionsUseFullKeys(t *testing.T) {
 	m := newBucketsModel(nil)
 	m.loading = false
-	openListed(&m)
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
+	openListed(&m)
 	var files []awsClient.BrowseItem
 	for i := 0; i < 1500; i++ {
 		files = append(files, awsClient.BrowseItem{Name: fmt.Sprintf("file-%04d", i), Key: fmt.Sprintf("dir/file-%04d", i)})
@@ -104,8 +104,8 @@ func TestBucketFilesAndDialogsFitSupportedTerminalSizes(t *testing.T) {
 		m.width = size[0]
 		m.height = size[1]
 		m.loading = false
-		openListed(&m)
 		setBuckets(&m, []bucketItem{{name: strings.Repeat("long", 15)}}...)
+		openListed(&m)
 		var files []awsClient.BrowseItem
 		for i := 0; i < 100; i++ {
 			files = append(files, awsClient.BrowseItem{Name: strings.Repeat("資料", 30), Key: fmt.Sprint(i)})
@@ -271,10 +271,10 @@ func TestLeavingBucketInvalidatesDelayedBrowseResults(t *testing.T) {
 func TestInspectShowsFullObjectPathAndReturnsToSelection(t *testing.T) {
 	m := newBucketsModel(nil)
 	m.loading = false
-	openListed(&m)
 	m.width = 80
 	m.height = 24
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
+	openListed(&m)
 	setBrowse(&m, []awsClient.BrowseItem{{Name: "report.txt", Key: "archive/report.txt"}}...)
 	m, _ = m.update(key("i"))
 	if !strings.Contains(m.view(), "Full object path") || !strings.Contains(m.view(), "s3://bucket/archive/report.txt") {

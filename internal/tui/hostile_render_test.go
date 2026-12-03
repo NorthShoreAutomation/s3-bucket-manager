@@ -239,7 +239,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 
 			for _, upload := range []bool{true, false} {
 				a = base()
-				r := &transferReview{upload: upload, source: "/tmp/" + hostileText, key: a.buckets.files.prefix + hostile("file"), name: hostile("file"), checked: true, err: hostileError()}
+				r := &transferReview{bucket: a.buckets.open.bucket, upload: upload, source: "/tmp/" + hostileText, key: a.buckets.files.prefix + hostile("file"), name: hostile("file"), checked: true, err: hostileError()}
 				if !upload {
 					// A download suggests a local name from the key.
 					next, _ := a.buckets.prepareDownload(aws.BrowseItem{Name: hostile("file"), Key: a.buckets.files.prefix + hostile("file")})
