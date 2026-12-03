@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -260,5 +261,49 @@ func TestProfileSwitchCancelsWaitingChecks(t *testing.T) {
 	a.step(sessionMsg{session: old, msg: listCheckMsg{bucket: "b", outcome: probeOutcome{ran: true, allowed: true, known: true}}})
 	if st := a.app.access.lookup("b", "", capListFiles).state; st != stateUnknown {
 		t.Fatal("an old session's check reached the new record")
+	}
+}
+
+// The bucket-list check is bounded: only the rows on screen plus one page
+// are checked up front, and more as they scroll into view. Review: #101
+// comment 4785344374.
+func TestBucketListChecksOnlyVisibleRowsPlusAPage(t *testing.T) {
+	s := newAccessS3()
+	a := newAccessApp(t, s, nil)
+	a.app.buckets.loading = false
+	items := make([]bucketItem, 500)
+	for i := range items {
+		items[i] = bucketItem{name: fmt.Sprintf("example-bucket-%03d", i), region: "us-east-1"}
+	}
+	a.feed(a.step(bucketsLoadedMsg{request: uint64(a.app.buckets.listLoad), buckets: items}))
+	rows := a.app.buckets.visibleRows()
+	if got := len(s.listInputs); got == 0 || got > 2*rows {
+		t.Fatalf("sent %d list checks up front for %d visible rows, want at most %d", got, rows, 2*rows)
+	}
+	checked := func(name string) bool {
+		return a.app.access.isClaimed(name, "", capListFiles)
+	}
+	if !checked("example-bucket-000") || checked("example-bucket-499") {
+		t.Fatal("checked the wrong rows up front")
+	}
+	// The end of the list is checked once it scrolls into view.
+	before := len(s.listInputs)
+	a.feed(a.step(key("end")))
+	if !checked("example-bucket-499") || len(s.listInputs) > before+2*rows {
+		t.Fatalf("End: last row checked %v, %d more checks", checked("example-bucket-499"), len(s.listInputs)-before)
+	}
+	if body := a.body(); strings.Contains(body, "checking…") {
+		t.Fatalf("finished checks still pending:\n%s", body)
+	}
+	// A taller terminal checks the rows it brings on screen.
+	a.feed(a.step(key("home")))
+	before = len(s.listInputs)
+	a.feed(a.step(tea.WindowSizeMsg{Width: 100, Height: 100}))
+	if tall := a.app.buckets.visibleRows(); !checked(fmt.Sprintf("example-bucket-%03d", tall-1)) || len(s.listInputs) == before {
+		t.Fatalf("resize to %d rows checked %d more", tall, len(s.listInputs)-before)
+	}
+	// Rows never scrolled past stay unchecked.
+	if checked("example-bucket-300") {
+		t.Fatal("checked a row that never came into view")
 	}
 }

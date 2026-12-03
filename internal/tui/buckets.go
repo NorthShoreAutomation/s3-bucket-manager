@@ -886,7 +886,7 @@ func (m bucketsModel) updateList(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		return m, nil
 	}
 	if m.list.move(msg.String(), len(m.items), m.visibleRows()) {
-		return m, nil
+		return m, m.checkBucketList()
 	}
 	switch msg.String() {
 	case "c":

@@ -258,15 +258,21 @@ func (m bucketsModel) checkFolder(bucket bucketItem, prefix string, listed bool,
 	})
 }
 
-// checkBucketList checks list access for each listed bucket whose region is
-// known, once per session: one ListObjectsV2 with MaxKeys=1. A bucket the
-// s3m policy already covers needs no check.
+// checkBucketList checks list access for the buckets on screen plus one
+// page below, once per session each: one ListObjectsV2 with MaxKeys=1 per
+// bucket whose region is known. A bucket the s3m policy already covers
+// needs no check. Rows further down are checked as they scroll into view,
+// so an account with hundreds of buckets does not send hundreds of
+// requests; a row not checked yet shows nothing in ACCESS.
 func (m bucketsModel) checkBucketList() tea.Cmd {
 	if !m.checksEnabled() || m.access == nil {
 		return nil
 	}
+	rows := m.visibleRows()
+	start, _ := m.list.window(len(m.items), rows)
+	end := min(len(m.items), start+2*rows)
 	var cmds []tea.Cmd
-	for _, b := range m.fullBucketsOrItems() {
+	for _, b := range m.items[start:end] {
 		if b.region == "" || b.name == "" {
 			continue
 		}
