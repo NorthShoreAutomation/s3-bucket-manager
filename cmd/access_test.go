@@ -118,7 +118,7 @@ func TestAskYesNoReadsTheCommandInput(t *testing.T) {
 
 func TestUserListWarningIsPlain(t *testing.T) {
 	var out, warnings bytes.Buffer
-	denied := awstest.APIErr("S3", "ListUserTags", "AccessDenied", "User: arn:aws:iam::123456789012:user/alice is not authorized")
+	denied := awstest.APIErr("IAM", "ListUserTags", "AccessDenied", "User: arn:aws:iam::123456789012:user/alice is not authorized")
 	if err := writeUserList(&out, &warnings, []model.User{{Name: "alice"}}, denied, false); err != nil {
 		t.Fatal(err)
 	}

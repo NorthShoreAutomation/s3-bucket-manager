@@ -13,7 +13,7 @@ func TestNotManagedUserMessageKeepsContext(t *testing.T) {
 	if !strings.Contains(plain, `"bob"`) || !strings.Contains(plain, "not managed by s3m") {
 		t.Fatalf("message: %q", plain)
 	}
-	denied := cliMessage(&awsClient.NotManagedUserError{Username: "bob", Err: awstest.APIErr("S3", "ListUserTags", "AccessDenied", "denied")})
+	denied := cliMessage(&awsClient.NotManagedUserError{Username: "bob", Err: awstest.APIErr("IAM", "ListUserTags", "AccessDenied", "denied")})
 	if !strings.Contains(denied, "could not confirm") && !strings.Contains(denied, "Could not confirm") {
 		t.Fatalf("denied tag read lost its context: %q", denied)
 	}
