@@ -440,7 +440,8 @@ func newUserScene(a *App, n int) {
 // credentialsScene shows a new user's credentials over the users list.
 func credentialsScene(a *App) {
 	usersListScene(a)
-	step(a, credentialsMsg{username: "editor-jo", accessKeyID: "EXAMPLEKEYID0003", secretKey: "sample-secret-not-a-credential"})
+	a.users.creds = newCredentials("editor-jo", "EXAMPLEKEYID0003", "sample-secret-not-a-credential")
+	a.users.mode = usersShowCreds
 	a.users.creds.savePath = "/home/editor/.s3m/credentials/editor-jo-EXAMPLEKEYID0003.json"
 	a.users.creds.pathInput.SetValue(a.users.creds.savePath)
 }

@@ -122,7 +122,7 @@ func TestBucketMutationCancellationWaitsForResult(t *testing.T) {
 				t.Fatalf("no waiting notice:\n%s", view)
 			}
 			// The result, cancelled, ends the wait.
-			m, _ = m.update(errMsg{err: context.Canceled})
+			m, _ = m.failRun(context.Canceled)
 			if m.cancelling || m.mutationPending || m.mutationCancel != nil {
 				t.Fatalf("still waiting after the result: cancelling %v, pending %v", m.cancelling, m.mutationPending)
 			}

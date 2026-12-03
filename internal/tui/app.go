@@ -237,17 +237,11 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.users, refresh = a.users.loadAccess()
 			cmd = tea.Batch(cmd, refresh)
 		}
-	case usersResultMsg, usersLoadedMsg, credentialsMsg, userAccessLoadedMsg, createBucketPickerLoadedMsg, detailBucketPickerLoadedMsg, accessUpdatedMsg:
+	case usersResultMsg:
 		a.users, cmd = a.users.update(msg)
-		if result, ok := msg.(usersResultMsg); ok && result.kind == "permission" && result.err == nil && a.buckets.mode == bucketDetail && len(a.buckets.items) > 0 {
+		if msg.kind == "permission" && msg.err == nil && a.buckets.mode == bucketDetail && len(a.buckets.items) > 0 {
 			a.buckets.bucketUsersLoading = true
 			cmd = tea.Batch(cmd, a.buckets.loadBucketUsers())
-		}
-	case errMsg:
-		if a.screen == screenUsers {
-			a.users, cmd = a.users.update(msg)
-		} else {
-			a.buckets, cmd = a.buckets.update(msg)
 		}
 	default:
 		if a.screen == screenUsers || a.screen == screenUserDetail || a.screen == screenCreateUser || a.screen == screenCredentials {
@@ -562,8 +556,6 @@ func (a App) isTextInputActive() bool {
 
 // Message types
 
-type errMsg struct{ err error }
-
 type bucketsLoadedMsg struct {
 	buckets []bucketItem
 	request uint64
@@ -582,10 +574,6 @@ type deleteProgressMsg struct {
 	deleted int64
 }
 
-type usersLoadedMsg struct {
-	users []userItem
-}
-
 type prefixesLoadedMsg struct {
 	bucket     string
 	prefixes   []prefixItem
@@ -595,12 +583,6 @@ type prefixesLoadedMsg struct {
 	rootCustomised bool
 	known          bool
 	policyErr      error // set when known is false because the policy read was denied
-}
-
-type credentialsMsg struct {
-	accessKeyID string
-	secretKey   string
-	username    string
 }
 
 // operationDoneMsg reports a finished change. caps, bucket and prefix say
@@ -649,26 +631,6 @@ type downloadDoneMsg struct {
 
 type uploadDoneMsg struct {
 	filename string
-}
-
-type userAccessLoadedMsg struct {
-	username string
-	access   []model.BucketAccess
-}
-
-type createBucketPickerLoadedMsg struct {
-	items []bucketItem
-}
-
-type detailBucketPickerLoadedMsg struct {
-	username string
-	items    []bucketItem
-}
-
-type accessUpdatedMsg struct {
-	username string
-	access   []model.BucketAccess
-	message  string
 }
 
 type bucketUsersLoadedMsg struct {

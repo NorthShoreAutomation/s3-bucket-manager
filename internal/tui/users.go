@@ -351,51 +351,6 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case usersResultMsg:
 		return m.applyResult(msg)
-	case errMsg:
-		m.loading = false
-		m.detailLoading = false
-		m.keyLoading = false
-		m.finishMutation()
-		m.setMessageError("", msg.err)
-	case usersLoadedMsg:
-		m.replaceUsers(msg.users)
-		m.loading = false
-	case credentialsMsg:
-		m.creds = newCredentials(msg.username, msg.accessKeyID, msg.secretKey)
-		m.mode = usersShowCreds
-		m.loading = false
-		m.finishMutation()
-	case userAccessLoadedMsg:
-		if msg.username == m.detailUser && m.mode != usersList && m.mode != usersCreateBuckets {
-			m.detailAccess = append([]model.BucketAccess(nil), msg.access...)
-			m.detailLoading = false
-			m.detailKnown = true
-			m.clampDetail()
-		}
-	case accessUpdatedMsg:
-		if msg.username == m.detailUser && m.mode != usersList {
-			m.detailAccess = append([]model.BucketAccess(nil), msg.access...)
-			m.detailKnown = true
-			m.detailLoading = false
-			m.finishMutation()
-			m.detailMessage = msg.message
-			m.detailErr = nil
-			m.detailError = false
-			m.clampDetail()
-		}
-	case createBucketPickerLoadedMsg:
-		if m.mode == usersCreateBuckets {
-			m.availableBuckets = append([]bucketItem(nil), msg.items...)
-			m.loading = false
-			m.pickerCursor = 0
-		}
-	case detailBucketPickerLoadedMsg:
-		if msg.username == m.detailUser && m.mode == usersDetailPickBucket {
-			m.setAvailableBuckets(msg.items)
-			m.loading = false
-			m.detailLoading = false
-			m.pickerCursor = 0
-		}
 	case operationDoneMsg:
 		m.message = msg.message
 		m.messageErr = nil

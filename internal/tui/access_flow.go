@@ -92,7 +92,7 @@ func (a *App) learn(msg tea.Msg) {
 		s.ObserveSuccess(or(msg.bucket, bucket), or(msg.prefix, prefix), msg.caps...)
 	case bucketDeleteCompleteMsg:
 		s.ObserveSuccess("", "", capDeleteBucket)
-	case bucketAccessUpdatedMsg, accessUpdatedMsg:
+	case bucketAccessUpdatedMsg:
 		s.ObserveSuccess("", "", capManageUsers)
 	case prefixesLoadedMsg:
 		s.ObserveSuccess(msg.bucket, "", capListFiles)

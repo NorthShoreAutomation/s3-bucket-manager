@@ -479,50 +479,8 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			m.mode = bucketsCreate
 		}
 		m.mutationPending = false
-		updated, cmd := m.update(errMsg{err: msg.err})
+		updated, cmd := m.failRun(msg.err)
 		return updated, tea.Batch(cmd, forget)
-	case errMsg:
-		m.mutationCancel = nil
-		m.loading = false
-		m.mutationPending = false
-		m.cancelling = false
-		m.bucketUsersLoading = false
-		wasTransfer := m.transferSnap != nil
-		if wasTransfer {
-			if !errors.Is(msg.err, context.Canceled) && m.failedTransferReview != nil {
-				m.transferReview = m.failedTransferReview
-				m.transferReview.err = msg.err
-			}
-			m.transferSnap = nil
-			m.transferCancel = nil
-			m.transferLabel = ""
-		}
-		if wasTransfer && errors.Is(msg.err, context.Canceled) {
-			m.detailMessage = "Cancelled"
-			return m, nil
-		}
-		if m.bulkDeleting {
-			completed := m.deleteProgress
-			m.bulkDeleting = false
-			m.bulkDeleteCancel = nil
-			m.browseSelected = nil
-			m.deleteProgress = ""
-			m.detailMessage = "Delete stopped. " + completed
-			m.clearError("other")
-			var stopped error = &annotatedError{prefix: completed + "; ", err: msg.err}
-			if m.deleteRemoved > 0 {
-				// The popup states the count itself.
-				stopped = &stoppedDeleteError{removed: m.deleteRemoved, err: msg.err}
-			}
-			m.setError("delete", stopped)
-			if errors.Is(msg.err, context.Canceled) {
-				m.detailMessage = "Delete cancelled. " + completed
-				m.clearError("delete")
-			}
-			m.loading = true
-			return m, tea.Batch(m.spinner.Tick, m.loadBrowse())
-		}
-		return m, nil
 
 	case bucketsLoadedMsg:
 		if !currentRequest(m.listRequests, msg.request) {
@@ -898,6 +856,51 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		case bucketsOpenByName:
 			return m.updateOpenByName(msg)
 		}
+	}
+	return m, nil
+}
+
+// failRun ends the running change, transfer or bulk delete after err.
+func (m bucketsModel) failRun(err error) (bucketsModel, tea.Cmd) {
+	m.mutationCancel = nil
+	m.loading = false
+	m.mutationPending = false
+	m.cancelling = false
+	m.bucketUsersLoading = false
+	wasTransfer := m.transferSnap != nil
+	if wasTransfer {
+		if !errors.Is(err, context.Canceled) && m.failedTransferReview != nil {
+			m.transferReview = m.failedTransferReview
+			m.transferReview.err = err
+		}
+		m.transferSnap = nil
+		m.transferCancel = nil
+		m.transferLabel = ""
+	}
+	if wasTransfer && errors.Is(err, context.Canceled) {
+		m.detailMessage = "Cancelled"
+		return m, nil
+	}
+	if m.bulkDeleting {
+		completed := m.deleteProgress
+		m.bulkDeleting = false
+		m.bulkDeleteCancel = nil
+		m.browseSelected = nil
+		m.deleteProgress = ""
+		m.detailMessage = "Delete stopped. " + completed
+		m.clearError("other")
+		var stopped error = &annotatedError{prefix: completed + "; ", err: err}
+		if m.deleteRemoved > 0 {
+			// The popup states the count itself.
+			stopped = &stoppedDeleteError{removed: m.deleteRemoved, err: err}
+		}
+		m.setError("delete", stopped)
+		if errors.Is(err, context.Canceled) {
+			m.detailMessage = "Delete cancelled. " + completed
+			m.clearError("delete")
+		}
+		m.loading = true
+		return m, tea.Batch(m.spinner.Tick, m.loadBrowse())
 	}
 	return m, nil
 }
