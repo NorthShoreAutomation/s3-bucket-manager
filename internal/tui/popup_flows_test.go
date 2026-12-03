@@ -12,6 +12,7 @@ import (
 
 	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/httpcopy"
+	"github.com/dcorbell/s3m/internal/httpresolve"
 	"github.com/dcorbell/s3m/internal/model"
 )
 
@@ -580,10 +581,12 @@ func TestTransferReviewKeepsPathsOnOneLine(t *testing.T) {
 }
 
 // A source URL too long for the review wraps under the value column, so
-// "From" keeps the URL's start on its line and the URL reads whole.
+// "From" keeps the URL's start on its line and the URL reads whole. What
+// reads whole is the redacted URL: the signed query is never shown.
 func TestURLReviewWrapsALongSourceUnderItsValue(t *testing.T) {
-	// A presigned-style link with fake values only.
-	url := "https://example-bucket.s3.us-east-1.amazonaws.com/exports/2026-11-2_ACM_v1.zip" +
+	// A presigned-style link with fake values only, under a long path so
+	// the redacted URL still wraps.
+	url := "https://example-bucket.s3.us-east-1.amazonaws.com/exports/clients/acme/quarterly/2026-11-2_ACM_v1.zip" +
 		"?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=EXAMPLEKEYID%2F20261202%2Fus-east-1%2Fs3%2Faws4_request" +
 		"&X-Amz-Date=20261202T000000Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=0000000000000000fake"
 	for _, width := range []int{80, 100, 160} {
@@ -620,8 +623,8 @@ func TestURLReviewWrapsALongSourceUnderItsValue(t *testing.T) {
 			}
 			got += value(cell)
 		}
-		if got != url {
-			t.Fatalf("URL does not read whole at %d:\ngot  %q\nwant %q", width, got, url)
+		if want := httpresolve.RedactURL(url); got != want {
+			t.Fatalf("URL does not read whole at %d:\ngot  %q\nwant %q", width, got, want)
 		}
 	}
 }

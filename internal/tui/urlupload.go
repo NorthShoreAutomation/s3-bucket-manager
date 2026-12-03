@@ -14,6 +14,7 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/httpcopy"
+	"github.com/dcorbell/s3m/internal/httpresolve"
 	"github.com/dcorbell/s3m/internal/progress"
 )
 
@@ -441,7 +442,10 @@ func (m urlUploadModel) frame(width, _ int) popupFrame {
 		f.hints = []keyHint{{"Esc", "cancel"}}
 	case urlUploadPhaseReview:
 		f.step = 2
-		rows := []kv{{"From", clean(m.resolved.URL)}, {"To", clean("s3://" + m.bucket + "/" + m.resolved.Key)}}
+		// The source is redacted: for WeTransfer it is the signed download
+		// URL the resolver fetched, and any URL may carry userinfo or a
+		// signed query.
+		rows := []kv{{"From", httpresolve.RedactURL(m.resolved.URL)}, {"To", clean("s3://" + m.bucket + "/" + m.resolved.Key)}}
 		if m.resolved.BytesTotal >= 0 {
 			rows = append(rows, kv{"Size", progress.FormatBytes(m.resolved.BytesTotal)})
 		}

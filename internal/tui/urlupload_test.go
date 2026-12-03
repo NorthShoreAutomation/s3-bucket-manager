@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/dcorbell/s3m/internal/httpcopy"
 )
 
@@ -189,5 +191,28 @@ func TestTransferETAUsesTheMeasuredRate(t *testing.T) {
 	got := r.status(transferProgress{done: 0, total: 104 * mib})
 	if !strings.Contains(got, "1.0 MiB/s") || !strings.HasSuffix(got, "ETA 1m40s") {
 		t.Fatalf("status %q, want the rate shown rounded and ETA 1m40s", got)
+	}
+}
+
+// The review shows the source only through httpresolve.RedactURL: no
+// userinfo, no signed query. Review: #102 comment 4785344736.
+func TestURLUploadReviewRedactsTheSourceURL(t *testing.T) {
+	m := newURLUpload(nil, "example-bucket", "us-east-1", "folder/")
+	m.urlInput.SetValue("https://example.com/file")
+	m, _ = m.Update(key("enter"))
+	signed := "https://alice:hunter2@downloads.example.com/files/report.txt?X-Amz-Signature=deadbeefcafe&X-Amz-Credential=EXAMPLEKEYID"
+	m, _ = m.Update(urlUploadResolvedMsg{ID: m.id, resolved: httpcopy.Resolved{URL: signed, Key: "folder/report.txt", BytesTotal: 4}})
+	if m.phase != urlUploadPhaseReview {
+		t.Fatal("missing review")
+	}
+	view := ansi.Strip(m.View())
+	flat := strings.Join(strings.Fields(strings.ReplaceAll(view, "│", " ")), "")
+	for _, secret := range []string{"alice", "hunter2", "Signature", "deadbeefcafe", "EXAMPLEKEYID"} {
+		if strings.Contains(flat, secret) {
+			t.Fatalf("review shows %q:\n%s", secret, view)
+		}
+	}
+	if !strings.Contains(flat, "https://downloads.example.com/files/report.txt?…") {
+		t.Fatalf("review lacks the redacted source:\n%s", view)
 	}
 }
