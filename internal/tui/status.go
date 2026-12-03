@@ -193,34 +193,24 @@ func (m bucketsModel) ownsTask(id uint64) bool {
 	return m.mutation.current(id) || m.transfer.current(id) || m.bulkDelete.current(id)
 }
 
+// taskResult is what a task closure returns: a message that takes the
+// task's id. A result without the id could never end its task, so the
+// closures return this type and a result type without a stamp does not
+// compile.
+type taskResult interface {
+	stamped(id uint64) tea.Msg
+}
+
+func (m bucketErrorMsg) stamped(id uint64) tea.Msg          { m.task = id; return m }
+func (m operationDoneMsg) stamped(id uint64) tea.Msg        { m.task = id; return m }
+func (m browseFolderCreatedMsg) stamped(id uint64) tea.Msg  { m.task = id; return m }
+func (m bucketAccessUpdatedMsg) stamped(id uint64) tea.Msg  { m.task = id; return m }
+func (m uploadDoneMsg) stamped(id uint64) tea.Msg           { m.task = id; return m }
+func (m downloadDoneMsg) stamped(id uint64) tea.Msg         { m.task = id; return m }
+func (m bucketDeleteCompleteMsg) stamped(id uint64) tea.Msg { m.task = id; return m }
+
 // withTask stamps the result of run with task id, so the result can only
 // end that task.
-func withTask(id uint64, run func() tea.Msg) tea.Cmd {
-	return func() tea.Msg {
-		switch msg := run().(type) {
-		case bucketErrorMsg:
-			msg.task = id
-			return msg
-		case operationDoneMsg:
-			msg.task = id
-			return msg
-		case browseFolderCreatedMsg:
-			msg.task = id
-			return msg
-		case bucketAccessUpdatedMsg:
-			msg.task = id
-			return msg
-		case uploadDoneMsg:
-			msg.task = id
-			return msg
-		case downloadDoneMsg:
-			msg.task = id
-			return msg
-		case bucketDeleteCompleteMsg:
-			msg.task = id
-			return msg
-		default:
-			return msg
-		}
-	}
+func withTask(id uint64, run func() taskResult) tea.Cmd {
+	return func() tea.Msg { return run().stamped(id) }
 }

@@ -130,7 +130,7 @@ type bucketsModel struct {
 	prefixInput    textinput.Model // for adding new prefixes
 	pendingConfirm confirmSpec     // the bucketDetailConfirm confirmation
 	confirmAction  string          // description of what will happen
-	confirmFunc    func(context.Context) tea.Msg
+	confirmFunc    func(context.Context) taskResult
 	detailMessage  string // status message in detail view
 	accessNote     string // boxed note on Access: the self-read note of the last edit
 
@@ -996,7 +996,7 @@ func (m bucketsModel) updateCreate(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			return m, nil
 		}
 		ctx, id := m.mutation.start()
-		return m, withTask(id, func() tea.Msg {
+		return m, withTask(id, func() taskResult {
 			err := m.client.CreateBucket(ctx, name, m.client.Region)
 			if err != nil {
 				return bucketErrorMsg{err: err, kind: errCreate}
@@ -1033,7 +1033,7 @@ func (m bucketsModel) updateConfirmDeleteNonEmpty(msg tea.KeyMsg) (bucketsModel,
 		m.deleteRemoved = 0
 		m.mode = bucketsList
 		m.deleteProgress = "Deleting bucket contents... 0 objects removed"
-		return m, withTask(id, func() tea.Msg {
+		return m, withTask(id, func() taskResult {
 			err := m.client.EmptyBucket(ctx, bucket.name, bucket.region, func(deleted int64) {
 				if prog != nil {
 					prog.Send(deleteProgressMsg{deleted: deleted})
@@ -1285,7 +1285,7 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 	m.mode = bucketDetailConfirm
 	m.permFromPicker = false
 	blink := m.confirmField.start()
-	m.confirmFunc = func(ctx context.Context) tea.Msg {
+	m.confirmFunc = func(ctx context.Context) taskResult {
 		access, err := m.client.GetUserBucketAccess(ctx, username)
 		if err != nil {
 			return bucketErrorMsg{err: err, kind: errAccess, bucket: bucket.name}
@@ -1331,7 +1331,7 @@ func (m bucketsModel) updateBucketDetailConfirmRemoveUser(msg tea.KeyMsg) (bucke
 			m.loading = true
 			m.mode = bucketDetail
 			ctx, id := m.mutation.start()
-			return m, withTask(id, func() tea.Msg {
+			return m, withTask(id, func() taskResult {
 				// Get user's full access, remove entry for this bucket
 				access, err := m.client.GetUserBucketAccess(ctx, username)
 				if err != nil {
@@ -1394,7 +1394,7 @@ func (m bucketsModel) toggleSelected() (bucketsModel, tea.Cmd) {
 		action, title = "Remove managed public read grant", "Make private"
 	}
 	m.confirmAction = fmt.Sprintf("%s for s3://%s/%s? This changes the bucket policy and public settings. Other grants may still apply.", action, bucket.name, prefix)
-	m.confirmFunc = func(ctx context.Context) tea.Msg {
+	m.confirmFunc = func(ctx context.Context) taskResult {
 		var err error
 		removed := true
 		if current {
@@ -1451,7 +1451,7 @@ func (m bucketsModel) updateBrowseAddFolder(msg tea.KeyMsg) (bucketsModel, tea.C
 		m.loading = true
 		m.mode = bucketDetail
 		ctx, id := m.mutation.start()
-		return m, withTask(id, func() tea.Msg {
+		return m, withTask(id, func() taskResult {
 			err := m.client.CreatePrefix(ctx, bucket.name, newKey, bucket.region)
 			if err != nil {
 				return bucketErrorMsg{err: err, kind: errFolder, bucket: bucket.name}
@@ -1483,7 +1483,7 @@ func (m bucketsModel) updateDetailConfirm(msg tea.KeyMsg) (bucketsModel, tea.Cmd
 		m.mode = bucketDetail
 		ctx, id := m.mutation.start()
 		action := m.confirmFunc
-		return m, withTask(id, func() tea.Msg { return action(ctx) })
+		return m, withTask(id, func() taskResult { return action(ctx) })
 	case confirmCancelled:
 		m.mode = bucketDetail
 	}
@@ -1800,7 +1800,7 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			m.confirmAction = "Delete " + clean("s3://"+bucket.name+"/"+item.Key) + "?"
 			m.pendingConfirm = confirmSpec{tier: confirm.TypeName, title: "Delete file", action: "Delete", want: item.Name,
 				lines: []string{m.confirmAction, "This cannot be undone."}}
-			m.confirmFunc = func(ctx context.Context) tea.Msg {
+			m.confirmFunc = func(ctx context.Context) taskResult {
 				err := m.client.DeleteObject(ctx, bucket.name, item.Key, bucket.region)
 				if err != nil {
 					return bucketErrorMsg{err: err, kind: errDelete}
@@ -1966,7 +1966,7 @@ func (m bucketsModel) updateDeleteSelection(msg tea.KeyMsg) (bucketsModel, tea.C
 		m.mode = bucketDetail
 		m.deleteProgress = "Deleting selected items..."
 		m.deleteRemoved = 0
-		return m, withTask(id, func() tea.Msg {
+		return m, withTask(id, func() taskResult {
 			var deleted int64
 			fileKeys := make([]string, 0, len(selected))
 			folderKeys := make([]string, 0, len(selected))
@@ -2044,7 +2044,7 @@ func (m bucketsModel) updateDeleteFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd)
 		folderKey := m.folderDeleteKey
 		ctx, id := m.bulkDelete.start()
 		m.deleteRemoved = 0
-		return m, withTask(id, func() tea.Msg {
+		return m, withTask(id, func() taskResult {
 			err := m.client.DeletePrefix(ctx, bucket.name, folderKey, bucket.region, func(deleted int64) {
 				if prog != nil {
 					prog.Send(folderDeleteProgressMsg{deleted: deleted})

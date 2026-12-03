@@ -207,7 +207,7 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	if r.upload {
 		m.transferLabel = "Uploading " + r.name
 	}
-	return m, tea.Batch(transferTick(id), withTask(id, func() tea.Msg {
+	return m, tea.Batch(transferTick(id), withTask(id, func() taskResult {
 		if r.upload {
 			f, err := os.Open(r.source)
 			if err != nil {
