@@ -27,8 +27,10 @@ const (
 	KindThrottled
 	// KindPrecondition means a conditional request did not hold.
 	KindPrecondition
-	// KindNotFound means the object (key) does not exist. A missing bucket
-	// is not this kind.
+	// KindNotFound means the target was not found: code NotFound, NoSuchKey
+	// or 404, or a body-less HTTP 404. That is usually a missing key, but
+	// HeadBucket on a missing bucket also returns NotFound. NoSuchBucket from
+	// other calls stays KindOther.
 	KindNotFound
 )
 

@@ -36,9 +36,13 @@ func isAccessDenied(err error) bool {
 	return f != nil && f.Kind == KindDenied
 }
 
-// SummaryError reports that one kind of request failed for Count users.
-// It unwraps to the first failure, so Explain and errors.Is/As still see the
-// original error.
+// SummaryError reports that one kind of request failed for Count users and
+// keeps only the first error. First is Explain of that error, so it is a
+// *Failure even when the error did not come from AWS (a
+// CustomisedPolicyError, for example, has Kind KindOther). Error returns
+// the raw text, for --debug and the details view; errtext words it for
+// display. Unwrap returns First, so errors.Is and errors.As reach the
+// original error through it.
 type SummaryError struct {
 	What  string // what failed, such as "could not read tags"
 	Count int
