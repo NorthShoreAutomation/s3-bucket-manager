@@ -81,6 +81,17 @@ func actionsForPermission(level model.PermissionLevel) []string {
 
 var permissionLevels = []model.PermissionLevel{model.PermRead, model.PermReadWrite, model.PermReadWriteDelete}
 
+// LevelForAction returns the lowest s3m permission level that grants action,
+// or false when no level does.
+func LevelForAction(action string) (model.PermissionLevel, bool) {
+	for _, level := range permissionLevels {
+		if slices.Contains(actionsForPermission(level), action) {
+			return level, true
+		}
+	}
+	return "", false
+}
+
 // levelForActions returns the level whose action set equals actions exactly.
 // Any other set, including a subset, a superset or a wildcard, is not s3m's.
 func levelForActions(actions []string) (model.PermissionLevel, bool) {
