@@ -61,13 +61,13 @@ func detailsWhy(f *awsClient.Failure) string {
 	switch f.Kind {
 	case awsClient.KindDenied:
 		switch f.Reason {
-		case "explicit deny":
+		case awsClient.ReasonExplicitDeny:
 			return "A policy explicitly denies " + action + "."
-		case "service control policy":
+		case awsClient.ReasonSCP:
 			return "An organisation service control policy blocks " + action + "."
-		case "permissions boundary":
+		case awsClient.ReasonBoundary:
 			return "The key's permissions boundary does not allow " + action + "."
-		case "Block Public Access":
+		case awsClient.ReasonBlockPublicAccess:
 			return "Block Public Access settings on the bucket or account prevent this."
 		}
 		if action != "" {

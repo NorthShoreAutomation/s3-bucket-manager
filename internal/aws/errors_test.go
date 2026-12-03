@@ -61,7 +61,7 @@ type explainCase struct {
 	service  string
 	op       string
 	action   string
-	reason   string
+	reason   DenyReason
 	code     string
 	resource string
 }
@@ -69,7 +69,7 @@ type explainCase struct {
 func explainCases() []explainCase {
 	return []explainCase{
 		{name: "explicit deny", err: sdkErr("S3", "GetBucketPolicy", 403, "AccessDenied", explicitDenyMsg),
-			kind: KindDenied, service: "S3", op: "GetBucketPolicy", action: "s3:GetBucketPolicy", reason: "explicit deny", code: "AccessDenied", resource: "arn:aws:s3:::acme-drop"},
+			kind: KindDenied, service: "S3", op: "GetBucketPolicy", action: "s3:GetBucketPolicy", reason: ReasonExplicitDeny, code: "AccessDenied", resource: "arn:aws:s3:::acme-drop"},
 		{name: "iam access denied exception", err: sdkErr("IAM", "ListUsers", 403, "AccessDeniedException", "not authorized"),
 			kind: KindDenied, service: "IAM", op: "ListUsers", action: "iam:ListUsers", code: "AccessDeniedException"},
 		{name: "cloudwatch access denied", err: sdkErr("CloudWatch", "GetMetricStatistics", 403, "AccessDenied", "User is not authorized"),
@@ -81,11 +81,11 @@ func explainCases() []explainCase {
 		{name: "kms decrypt", err: sdkErr("S3", "GetObject", 403, "AccessDenied", kmsMsg),
 			kind: KindDenied, service: "S3", op: "GetObject", action: "kms:Decrypt", code: "AccessDenied", resource: "arn:aws:kms:us-east-1:123456789012:key/abcd"},
 		{name: "block public access", err: sdkErr("S3", "PutBucketPolicy", 403, "AccessDenied", bpaMsg),
-			kind: KindDenied, service: "S3", op: "PutBucketPolicy", action: "s3:PutBucketPolicy", reason: "Block Public Access", code: "AccessDenied", resource: "arn:aws:s3:::acme-drop"},
+			kind: KindDenied, service: "S3", op: "PutBucketPolicy", action: "s3:PutBucketPolicy", reason: ReasonBlockPublicAccess, code: "AccessDenied", resource: "arn:aws:s3:::acme-drop"},
 		{name: "service control policy", err: sdkErr("S3", "DeleteObject", 403, "AccessDenied", scpMsg),
-			kind: KindDenied, service: "S3", op: "DeleteObject", action: "s3:DeleteObject", reason: "service control policy", code: "AccessDenied", resource: "arn:aws:s3:::acme-drop/a.txt"},
+			kind: KindDenied, service: "S3", op: "DeleteObject", action: "s3:DeleteObject", reason: ReasonSCP, code: "AccessDenied", resource: "arn:aws:s3:::acme-drop/a.txt"},
 		{name: "permissions boundary", err: sdkErr("IAM", "ListUsers", 403, "AccessDenied", boundaryMsg),
-			kind: KindDenied, service: "IAM", op: "ListUsers", action: "iam:ListUsers", reason: "permissions boundary", code: "AccessDenied", resource: "arn:aws:iam::123456789012:user/"},
+			kind: KindDenied, service: "IAM", op: "ListUsers", action: "iam:ListUsers", reason: ReasonBoundary, code: "AccessDenied", resource: "arn:aws:iam::123456789012:user/"},
 		{name: "list buckets denied", err: sdkErr("S3", "ListBuckets", 403, "AccessDenied", "Access Denied"),
 			kind: KindDenied, service: "S3", op: "ListBuckets", action: "s3:ListAllMyBuckets", code: "AccessDenied"},
 		{name: "expired token", err: sdkErr("STS", "GetCallerIdentity", 403, "ExpiredToken", "The security token included in the request is expired"),
@@ -135,7 +135,7 @@ func checkFailure(t *testing.T, f *Failure, tc explainCase) {
 		t.Errorf("Action = %q, want %q", f.Action, tc.action)
 	}
 	if f.Reason != tc.reason {
-		t.Errorf("Reason = %q, want %q", f.Reason, tc.reason)
+		t.Errorf("Reason = %v, want %v", f.Reason, tc.reason)
 	}
 	if f.Code != tc.code {
 		t.Errorf("Code = %q, want %q", f.Code, tc.code)
@@ -374,5 +374,28 @@ func TestIsAccessDeniedAcceptsForbidden(t *testing.T) {
 	}
 	if isAccessDenied(nil) {
 		t.Fatal("nil is not access denied")
+	}
+}
+
+func TestDenyReasonString(t *testing.T) {
+	want := map[DenyReason]string{
+		ReasonNone:              "",
+		ReasonExplicitDeny:      "explicit deny",
+		ReasonSCP:               "service control policy",
+		ReasonBoundary:          "permissions boundary",
+		ReasonBlockPublicAccess: "Block Public Access",
+	}
+	for r, s := range want {
+		if r.String() != s {
+			t.Errorf("%d.String() = %q, want %q", int(r), r.String(), s)
+		}
+	}
+}
+
+func TestEveryOpHasActionAndVerb(t *testing.T) {
+	for op, info := range ops {
+		if info.action == "" || info.verb == "" || OpVerb(op) != info.verb {
+			t.Errorf("%s: %+v", op, info)
+		}
 	}
 }

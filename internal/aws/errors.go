@@ -51,12 +51,12 @@ func (k Kind) String() string {
 // Error text is unchanged and errors.Is / errors.As still reach the cause.
 type Failure struct {
 	Kind     Kind
-	Service  string // SDK service ID, e.g. "S3", "IAM"
-	Op       string // SDK operation name, e.g. "HeadObject"
-	Action   string // IAM action, e.g. "s3:GetObject"; empty if unknown
-	Resource string // resource named by the error (ARN or object key); may be empty
-	Reason   string // short human reason for a denial, e.g. "explicit deny"; may be empty
-	Code     string // AWS error code; empty when the response had none
+	Service  string     // SDK service ID, e.g. "S3", "IAM"
+	Op       string     // SDK operation name, e.g. "HeadObject"
+	Action   string     // IAM action, e.g. "s3:GetObject"; empty if unknown
+	Resource string     // resource named by the error (ARN or object key); may be empty
+	Reason   DenyReason // why a denial happened, when AWS said; ReasonNone otherwise
+	Code     string     // AWS error code; empty when the response had none
 	Err      error
 }
 
@@ -210,69 +210,104 @@ func fillFromMessage(f *Failure, message string) {
 	f.Reason = denialReason(message)
 }
 
-func denialReason(message string) string {
-	lower := strings.ToLower(message)
-	switch {
-	case strings.Contains(lower, "blockpublicpolicy"), strings.Contains(lower, "block public access"):
-		return "Block Public Access"
-	case strings.Contains(lower, "service control policy"):
-		return "service control policy"
-	case strings.Contains(lower, "permissions boundary"):
-		return "permissions boundary"
-	case strings.Contains(lower, "explicit deny"):
+// DenyReason is why AWS denied a request, when its message says.
+type DenyReason int
+
+const (
+	// ReasonNone means the message gave no reason.
+	ReasonNone DenyReason = iota
+	// ReasonExplicitDeny is a Deny statement in an identity or resource policy.
+	ReasonExplicitDeny
+	// ReasonSCP is an organisation service control policy.
+	ReasonSCP
+	// ReasonBoundary is the identity's permissions boundary.
+	ReasonBoundary
+	// ReasonBlockPublicAccess is the bucket's or account's Block Public Access.
+	ReasonBlockPublicAccess
+)
+
+// String returns the reason as AWS words it, or "" for ReasonNone.
+func (r DenyReason) String() string {
+	switch r {
+	case ReasonExplicitDeny:
 		return "explicit deny"
+	case ReasonSCP:
+		return "service control policy"
+	case ReasonBoundary:
+		return "permissions boundary"
+	case ReasonBlockPublicAccess:
+		return "Block Public Access"
 	}
 	return ""
 }
 
-// opActions maps SDK operation names used by s3m to the IAM action they need.
-var opActions = map[string]string{
+func denialReason(message string) DenyReason {
+	lower := strings.ToLower(message)
+	switch {
+	case strings.Contains(lower, "blockpublicpolicy"), strings.Contains(lower, "block public access"):
+		return ReasonBlockPublicAccess
+	case strings.Contains(lower, "service control policy"):
+		return ReasonSCP
+	case strings.Contains(lower, "permissions boundary"):
+		return ReasonBoundary
+	case strings.Contains(lower, "explicit deny"):
+		return ReasonExplicitDeny
+	}
+	return ReasonNone
+}
+
+// opInfo is the IAM action an SDK operation needs and a short verb phrase
+// for it, such as "List buckets".
+type opInfo struct{ action, verb string }
+
+// ops describes the SDK operations s3m uses.
+var ops = map[string]opInfo{
 	// S3 reads
-	"ListBuckets":          "s3:ListAllMyBuckets",
-	"HeadBucket":           "s3:ListBucket",
-	"GetBucketLocation":    "s3:GetBucketLocation",
-	"ListObjects":          "s3:ListBucket",
-	"ListObjectsV2":        "s3:ListBucket",
-	"ListObjectVersions":   "s3:ListBucketVersions",
-	"HeadObject":           "s3:GetObject",
-	"GetObject":            "s3:GetObject",
-	"GetBucketPolicy":      "s3:GetBucketPolicy",
-	"GetPublicAccessBlock": "s3:GetBucketPublicAccessBlock",
+	"ListBuckets":          {"s3:ListAllMyBuckets", "List buckets"},
+	"HeadBucket":           {"s3:ListBucket", "Open bucket"},
+	"GetBucketLocation":    {"s3:GetBucketLocation", "Read bucket region"},
+	"ListObjects":          {"s3:ListBucket", "List files"},
+	"ListObjectsV2":        {"s3:ListBucket", "List files"},
+	"ListObjectVersions":   {"s3:ListBucketVersions", "List versions"},
+	"HeadObject":           {"s3:GetObject", "Check file"},
+	"GetObject":            {"s3:GetObject", "Download"},
+	"GetBucketPolicy":      {"s3:GetBucketPolicy", "Read bucket policy"},
+	"GetPublicAccessBlock": {"s3:GetBucketPublicAccessBlock", "Read public settings"},
 	// S3 writes
-	"PutObject":               "s3:PutObject",
-	"CreateMultipartUpload":   "s3:PutObject",
-	"UploadPart":              "s3:PutObject",
-	"CompleteMultipartUpload": "s3:PutObject",
-	"AbortMultipartUpload":    "s3:AbortMultipartUpload",
-	"DeleteObject":            "s3:DeleteObject",
-	"DeleteObjects":           "s3:DeleteObject",
-	"CreateBucket":            "s3:CreateBucket",
-	"DeleteBucket":            "s3:DeleteBucket",
-	"PutBucketPolicy":         "s3:PutBucketPolicy",
-	"DeleteBucketPolicy":      "s3:DeleteBucketPolicy",
-	"PutPublicAccessBlock":    "s3:PutBucketPublicAccessBlock",
+	"PutObject":               {"s3:PutObject", "Upload"},
+	"CreateMultipartUpload":   {"s3:PutObject", "Upload"},
+	"UploadPart":              {"s3:PutObject", "Upload"},
+	"CompleteMultipartUpload": {"s3:PutObject", "Upload"},
+	"AbortMultipartUpload":    {"s3:AbortMultipartUpload", "Cancel upload"},
+	"DeleteObject":            {"s3:DeleteObject", "Delete"},
+	"DeleteObjects":           {"s3:DeleteObject", "Delete"},
+	"CreateBucket":            {"s3:CreateBucket", "Create bucket"},
+	"DeleteBucket":            {"s3:DeleteBucket", "Delete bucket"},
+	"PutBucketPolicy":         {"s3:PutBucketPolicy", "Change bucket policy"},
+	"DeleteBucketPolicy":      {"s3:DeleteBucketPolicy", "Remove bucket policy"},
+	"PutPublicAccessBlock":    {"s3:PutBucketPublicAccessBlock", "Change public settings"},
 	// IAM
-	"ListUsers":        "iam:ListUsers",
-	"ListUserTags":     "iam:ListUserTags",
-	"TagUser":          "iam:TagUser",
-	"CreateUser":       "iam:CreateUser",
-	"DeleteUser":       "iam:DeleteUser",
-	"GetUserPolicy":    "iam:GetUserPolicy",
-	"PutUserPolicy":    "iam:PutUserPolicy",
-	"DeleteUserPolicy": "iam:DeleteUserPolicy",
-	"ListUserPolicies": "iam:ListUserPolicies",
-	"ListAccessKeys":   "iam:ListAccessKeys",
-	"CreateAccessKey":  "iam:CreateAccessKey",
-	"DeleteAccessKey":  "iam:DeleteAccessKey",
-	"UpdateAccessKey":  "iam:UpdateAccessKey",
+	"ListUsers":        {"iam:ListUsers", "List users"},
+	"ListUserTags":     {"iam:ListUserTags", "Read user tags"},
+	"TagUser":          {"iam:TagUser", "Tag user"},
+	"CreateUser":       {"iam:CreateUser", "Create user"},
+	"DeleteUser":       {"iam:DeleteUser", "Delete user"},
+	"GetUserPolicy":    {"iam:GetUserPolicy", "Read user access"},
+	"PutUserPolicy":    {"iam:PutUserPolicy", "Grant user access"},
+	"DeleteUserPolicy": {"iam:DeleteUserPolicy", "Remove user access"},
+	"ListUserPolicies": {"iam:ListUserPolicies", "List user policies"},
+	"ListAccessKeys":   {"iam:ListAccessKeys", "List access keys"},
+	"CreateAccessKey":  {"iam:CreateAccessKey", "Create access key"},
+	"DeleteAccessKey":  {"iam:DeleteAccessKey", "Delete access key"},
+	"UpdateAccessKey":  {"iam:UpdateAccessKey", "Change access key"},
 	// CloudWatch and STS
-	"GetMetricStatistics": "cloudwatch:GetMetricStatistics",
-	"GetCallerIdentity":   "sts:GetCallerIdentity",
+	"GetMetricStatistics": {"cloudwatch:GetMetricStatistics", "Read bucket statistics"},
+	"GetCallerIdentity":   {"sts:GetCallerIdentity", "Check identity"},
 }
 
 func opAction(service, op string) string {
-	if a, ok := opActions[op]; ok {
-		return a
+	if info, ok := ops[op]; ok {
+		return info.action
 	}
 	if service == "IAM" && op != "" {
 		return "iam:" + op
@@ -280,46 +315,9 @@ func opAction(service, op string) string {
 	return ""
 }
 
-// opVerbs gives a short user-facing verb phrase for each operation.
-var opVerbs = map[string]string{
-	"ListBuckets":             "List buckets",
-	"HeadBucket":              "Open bucket",
-	"GetBucketLocation":       "Read bucket region",
-	"ListObjects":             "List files",
-	"ListObjectsV2":           "List files",
-	"ListObjectVersions":      "List versions",
-	"HeadObject":              "Check file",
-	"GetObject":               "Download",
-	"GetBucketPolicy":         "Read bucket policy",
-	"GetPublicAccessBlock":    "Read public settings",
-	"PutObject":               "Upload",
-	"CreateMultipartUpload":   "Upload",
-	"UploadPart":              "Upload",
-	"CompleteMultipartUpload": "Upload",
-	"AbortMultipartUpload":    "Cancel upload",
-	"DeleteObject":            "Delete",
-	"DeleteObjects":           "Delete",
-	"CreateBucket":            "Create bucket",
-	"DeleteBucket":            "Delete bucket",
-	"PutBucketPolicy":         "Change bucket policy",
-	"DeleteBucketPolicy":      "Remove bucket policy",
-	"PutPublicAccessBlock":    "Change public settings",
-	"ListUsers":               "List users",
-	"ListUserTags":            "Read user tags",
-	"TagUser":                 "Tag user",
-	"CreateUser":              "Create user",
-	"DeleteUser":              "Delete user",
-	"GetUserPolicy":           "Read user access",
-	"PutUserPolicy":           "Grant user access",
-	"DeleteUserPolicy":        "Remove user access",
-	"ListUserPolicies":        "List user policies",
-	"ListAccessKeys":          "List access keys",
-	"CreateAccessKey":         "Create access key",
-	"DeleteAccessKey":         "Delete access key",
-	"UpdateAccessKey":         "Change access key",
-	"GetMetricStatistics":     "Read bucket statistics",
-	"GetCallerIdentity":       "Check identity",
-}
+// OpVerb is a short verb phrase for an SDK operation, such as "List buckets"
+// for ListBuckets, or "" when the operation is unknown.
+func OpVerb(op string) string { return ops[op].verb }
 
 const maxMessageCols = 76
 
@@ -351,11 +349,11 @@ func Message(err error) string {
 }
 
 func deniedMessage(f *Failure) string {
-	verb := opVerbs[f.Op]
+	verb := OpVerb(f.Op)
 	if verb == "" {
 		verb = "Action"
 	}
-	if f.Reason == "Block Public Access" {
+	if f.Reason == ReasonBlockPublicAccess {
 		return fit(verb+" not permitted: Block Public Access prevents it.",
 			"Not permitted: Block Public Access prevents it.")
 	}
@@ -416,7 +414,7 @@ func otherMessage(f *Failure) string {
 		}
 	}
 	if msg != "" {
-		if verb := opVerbs[f.Op]; verb != "" {
+		if verb := OpVerb(f.Op); verb != "" {
 			msg = verb + " failed: " + msg
 		}
 	} else if f.Err != nil {
