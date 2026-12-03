@@ -365,17 +365,21 @@ func (r *rateMeter) observe(done int64, now time.Time) {
 
 // status is "<done> / <total> (<pct>%) - <rate> - ETA <eta>", or
 // "<done> - <rate>" while the total is unknown. The ETA appears once a rate
-// is measured.
-func (r rateMeter) status(p transferProgress) string {
+// is measured. Under a meter that shows the percentage, withPct false
+// leaves it out so the line fits the small popup.
+func (r rateMeter) status(p transferProgress, withPct bool) string {
 	done, rate := formatSize(p.done), progress.FormatRate(r.rate)
 	if p.total <= 0 {
 		return fmt.Sprintf("%s - %s", done, rate)
 	}
-	pct := float64(p.done) / float64(p.total) * 100
+	pct := ""
+	if withPct {
+		pct = fmt.Sprintf(" (%.0f%%)", float64(p.done)/float64(p.total)*100)
+	}
 	eta := ""
 	if r.rate > 0 {
 		remaining := float64(p.total-p.done) / r.rate
 		eta = " - ETA " + progress.FormatDuration(time.Duration(remaining*float64(time.Second)))
 	}
-	return fmt.Sprintf("%s / %s (%.0f%%) - %s%s", done, formatSize(p.total), pct, rate, eta)
+	return fmt.Sprintf("%s / %s%s - %s%s", done, formatSize(p.total), pct, rate, eta)
 }

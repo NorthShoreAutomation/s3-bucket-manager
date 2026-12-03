@@ -144,7 +144,7 @@ func TestEnterOnAFileOpensTheFilePanel(t *testing.T) {
 		t.Fatal("Enter on a file did not open its panel")
 	}
 	plain := ansi.Strip(a.View())
-	for _, want := range []string{"54.1 MB", "2026-11-02 13:28", "s3://demo-media-archive/clients/acme/2026-11-2_ACM_v1.zip", "d download", "Esc close"} {
+	for _, want := range []string{"54.1 MiB", "2026-11-02 13:28", "s3://demo-media-archive/clients/acme/2026-11-2_ACM_v1.zip", "d download", "Esc close"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("file panel lacks %q:\n%s", want, plain)
 		}
@@ -327,5 +327,24 @@ func TestUsersAssignOpensPickerAfterAccessLoads(t *testing.T) {
 	m, _ = m.update(usersResultMsg{id: uint64(m.accessLoad), kind: "access", username: "alice", access: []model.BucketAccess{{Bucket: "b", Permission: model.PermRead}}})
 	if m.mode != usersDetailPickBucket || m.pendingAction != "add" {
 		t.Fatalf("picker did not open after access loaded: mode=%v", m.mode)
+	}
+}
+
+// Sizes divide by 1024, so they carry the binary (IEC) unit names.
+func TestFormatSizeNamesBinaryUnits(t *testing.T) {
+	for _, c := range []struct {
+		bytes int64
+		want  string
+	}{
+		{0, "0 B"},
+		{1023, "1023 B"},
+		{1024, "1.0 KiB"},
+		{54 * 1024 * 1024, "54.0 MiB"},
+		{3 << 30, "3.0 GiB"},
+		{2 << 40, "2.0 TiB"},
+	} {
+		if got := formatSize(c.bytes); got != c.want {
+			t.Errorf("formatSize(%d) = %q, want %q", c.bytes, got, c.want)
+		}
 	}
 }

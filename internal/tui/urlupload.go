@@ -490,5 +490,5 @@ func (m urlUploadModel) frame(width, _ int) popupFrame {
 
 // statusLine is the dim progress line under the bar.
 func (m urlUploadModel) statusLine(snap *transferProgress) string {
-	return dimStyle.Render(m.meter.status(*snap))
+	return dimStyle.Render(m.meter.status(*snap, true))
 }

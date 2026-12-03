@@ -6,7 +6,8 @@ import (
 	"time"
 )
 
-// FormatRate formats bytes/s into a human-readable string like "12.3 MB/s".
+// FormatRate formats bytes/s into a human-readable string like "12.3 MiB/s", in
+// binary units like the sizes it is shown with.
 // Zero and negative values render as "—/s".
 func FormatRate(bps float64) string {
 	if bps <= 0 {
@@ -19,11 +20,11 @@ func FormatRate(bps float64) string {
 	)
 	switch {
 	case bps >= gb:
-		return fmt.Sprintf("%.1f GB/s", bps/gb)
+		return fmt.Sprintf("%.1f GiB/s", bps/gb)
 	case bps >= mb:
-		return fmt.Sprintf("%.1f MB/s", bps/mb)
+		return fmt.Sprintf("%.1f MiB/s", bps/mb)
 	case bps >= kb:
-		return fmt.Sprintf("%.1f KB/s", bps/kb)
+		return fmt.Sprintf("%.1f KiB/s", bps/kb)
 	default:
 		return fmt.Sprintf("%.0f B/s", bps)
 	}
@@ -41,7 +42,7 @@ func ParseRateBytesPerSec(r string) float64 {
 	if _, err := fmt.Sscanf(r, "%f %s", &val, &unit); err != nil {
 		return 0
 	}
-	switch {
+	switch unit = strings.Replace(unit, "iB", "B", 1); {
 	case strings.HasPrefix(unit, "GB"):
 		return val * (1 << 30)
 	case strings.HasPrefix(unit, "MB"):

@@ -14,9 +14,9 @@ func TestFormatRate(t *testing.T) {
 		{"zero", 0, "—/s"},
 		{"negative", -1, "—/s"},
 		{"bytes", 512, "512 B/s"},
-		{"kilobytes", 2048, "2.0 KB/s"},
-		{"megabytes", 5 * (1 << 20), "5.0 MB/s"},
-		{"gigabytes", 3 * (1 << 30), "3.0 GB/s"},
+		{"kibibytes", 2048, "2.0 KiB/s"},
+		{"mebibytes", 5 * (1 << 20), "5.0 MiB/s"},
+		{"gibibytes", 3 * (1 << 30), "3.0 GiB/s"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -1550,7 +1550,7 @@ func (m bucketsModel) renderTransferProgress() string {
 	}
 	bar := meterBar(fraction, min(48, popupInner(popupSmall, m.width)-2))
 
-	status := m.transferMeter.status(*snap)
+	status := m.transferMeter.status(*snap, false) // the meter shows the percentage
 
 	return fmt.Sprintf("  %s\n  %s\n  %s\n", label, bar, dimStyle.Render(status))
 }

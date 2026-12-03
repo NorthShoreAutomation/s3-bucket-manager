@@ -6,7 +6,7 @@ s3m dev                                                          demo-uploader �
 │     NAME                                                                  SIZE  MODIFIED         │
 │     ────────────────────────────────────────────────────────────────────────────────────────     │
 │     archive/                                                                 —  —                │
-│ ▸   2026-11-2_ACM_v1.zip                                               54.1 MB  2026-11-02 13:28 │
+│ ▸   2026-11-2_ACM_v1.zip                                              54.1 MiB  2026-11-02 13:28 │
 │     ACME╭─┤ Error details ├────────────────────────────────────────────────────────────╮31 13:28 │
 │     note│ WHAT HAPPENED                                                                │30 13:28 │
 │         │   upload clients/acme/notes.txt: dial tcp: lookup                            │         │
