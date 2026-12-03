@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -73,7 +72,6 @@ type bucketUserItem struct {
 
 type bucketsModel struct {
 	fullBuckets          []bucketItem
-	fullBrowse           []awsClient.BrowseItem
 	filterInput          textinput.Model
 	filterActive         bool
 	filterScope          filterScope
@@ -84,13 +82,11 @@ type bucketsModel struct {
 	// messages first.
 	popup bucketPopup
 	// The latest read of each kind; older results are dropped.
-	listLoad, browseLoad latest
-	access               *sessionAccess // shared with App; written only in Update
-	checks               *checker       // eager checks of this session
-	focusPause           latest         // the latest folder-focus pause
-	filterPause          latest         // the latest bucket-filter pause
-	parentPositions      map[string]browsePosition
-	pendingBrowseKey     string
+	listLoad    latest
+	access      *sessionAccess // shared with App; written only in Update
+	checks      *checker       // eager checks of this session
+	focusPause  latest         // the latest folder-focus pause
+	filterPause latest         // the latest bucket-filter pause
 	// open is the bucket the detail view shows; zero on the list.
 	open openBucket
 	// The changes on their way: a single change, a transfer, a bulk delete.
@@ -134,11 +130,8 @@ type bucketsModel struct {
 	userPicker     listState
 	pendingUser    string // user selected in picker, awaiting permission
 
-	// File browser fields
-	browsePrefix   string                 // current prefix being browsed (empty = root)
-	browseItems    []awsClient.BrowseItem // folders + files at current prefix
-	browse         listState              // cursor and scroll in browse view
-	browseSelected map[string]bool        // selected keys in the current browse listing
+	// files is the open bucket's Files tab.
+	files fileBrowser
 
 	// directBucket is true when the app was launched with --bucket, so the
 	// bucket list is unreachable and esc from the detail view should quit.
@@ -450,7 +443,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.bulkDelete.progress = ""
 		m.bulkDelete.finish()
 		// If we were browsing files, reload the current directory
-		if m.mode == bucketDetail || m.mode == bucketDetailConfirm || m.browsePrefix != "" || len(m.browseItems) > 0 {
+		if m.mode == bucketDetail || m.mode == bucketDetailConfirm || m.files.prefix != "" || len(m.files.items) > 0 {
 			m.mode = bucketDetail
 			m.loading = true
 			if m.open.tab == tabAccess {
@@ -484,37 +477,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		return m, nil
 
 	case browseLoadedMsg:
-		if msg.bucket != "" && (msg.bucket != m.currentBucketName() || msg.prefix != m.browsePrefix) || !m.browseLoad.current(msg.request) {
-			return m, nil
-		}
-		focus := m.pendingBrowseKey
-		if focus == "" && m.browse.cursor >= 0 && m.browse.cursor < len(m.browseItems) {
-			focus = m.browseItems[m.browse.cursor].Key
-		}
-		selection := m.browseSelected
-		// Folders first, each group in listing order.
-		sort.SliceStable(msg.items, func(i, j int) bool { return msg.items[i].IsFolder && !msg.items[j].IsFolder })
-		m.fullBrowse = append([]awsClient.BrowseItem{}, msg.items...)
-		m.browseItems = msg.items
-		if m.filterScope == filterFiles {
-			m.applyFilter()
-		}
-		m.browseSelected = make(map[string]bool)
-		for i, item := range m.browseItems {
-			if item.Key == focus {
-				m.browse.cursor = i
-			}
-			if selection[item.Key] {
-				m.browseSelected[item.Key] = true
-			}
-		}
-		m.loading = false
-		m.errs.clear(errBrowse)
-		m.pendingBrowseKey = ""
-		m.browse.clamp(len(m.browseItems), m.browseVisibleRows())
-		bucket := m.currentItem()
-		cmd := tea.Batch(m.probeFolder(bucket, m.browsePrefix, msg.items), m.rememberOpened(bucket))
-		return m, cmd
+		return m.browseLoaded(msg)
 
 	case browseFolderCreatedMsg:
 		if !m.mutation.current(msg.task) {
@@ -523,19 +486,16 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.mutation.finish()
 		m.errs.clear(errFolder)
 		m.clearFilter()
-		m.fullBrowse = nil
 		m.message = msg.message
 		m.setDetailMessage(msg.message)
-		m.browsePrefix = msg.prefix
-		m.browseItems = nil
-		m.browse = listState{}
+		m.files.goTo(msg.prefix)
 		m.mode = bucketDetail
 		m.loading = true
 		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
 		return m, cmd
 
 	case folderCountedMsg:
-		if m.mode != bucketDetail || msg.bucket.name != m.currentBucketName() || msg.prefix != m.browsePrefix || !m.browseLoad.current(msg.request) {
+		if m.mode != bucketDetail || msg.bucket.name != m.currentBucketName() || msg.prefix != m.files.prefix || !m.files.load.current(msg.request) {
 			return m, nil
 		}
 		m.loading = false
@@ -774,7 +734,7 @@ func (m bucketsModel) failRun(err error, id uint64) (bucketsModel, tea.Cmd) {
 	if m.bulkDelete.current(id) {
 		completed := m.bulkDelete.progress
 		m.bulkDelete.finish()
-		m.browseSelected = nil
+		m.files.selected = nil
 		m.bulkDelete.progress = ""
 		m.setDetailMessage("Delete stopped. " + completed)
 		m.errs.clear(errOther)
@@ -1198,62 +1158,6 @@ func (m bucketsModel) toggleSelected() (bucketsModel, tea.Cmd) {
 	})
 }
 
-func (m bucketsModel) updateBrowseAddFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	if handled, discard := m.discard.key(msg.String(), strings.TrimSpace(m.prefixInput.Value()) != ""); handled {
-		if !discard {
-			return m, nil
-		}
-		msg = tea.KeyMsg{Type: tea.KeyEsc}
-	}
-	switch msg.String() {
-	case "enter":
-		raw := strings.TrimSpace(m.prefixInput.Value())
-		raw = strings.Trim(raw, "/")
-		if raw == "" {
-			return m, nil
-		}
-		newKey := m.browsePrefix + raw + "/"
-		// Reject duplicates within the current view
-		entries := m.fullBrowse
-		if entries == nil {
-			entries = m.browseItems
-		}
-		for _, item := range entries {
-			if item.Key == newKey {
-				m.setDetailMessage(fmt.Sprintf("Folder %q already exists here", raw))
-				m.mode = bucketDetail
-				return m, nil
-			}
-			if !item.IsFolder && item.Name == raw {
-				m.setDetailMessage(fmt.Sprintf("A file named %q already exists here", raw))
-				m.mode = bucketDetail
-				return m, nil
-			}
-		}
-		bucket := m.open.bucket
-		m.loading = true
-		m.mode = bucketDetail
-		ctx, id := m.mutation.start()
-		return m, withTask(id, func() taskResult {
-			err := m.client.CreatePrefix(ctx, bucket.name, newKey, bucket.region)
-			if err != nil {
-				return bucketErrorMsg{err: err, kind: errFolder, bucket: bucket.name}
-			}
-			return browseFolderCreatedMsg{
-				prefix:  newKey,
-				message: fmt.Sprintf("Created folder %s", newKey),
-			}
-		})
-	case "esc":
-		m.mode = bucketDetail
-		return m, nil
-	default:
-		var cmd tea.Cmd
-		m.prefixInput, cmd = m.prefixInput.Update(msg)
-		return m, cmd
-	}
-}
-
 func (m bucketsModel) updateDetailConfirm(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	result, typed := m.confirm.handle(msg)
 	switch result {
@@ -1275,171 +1179,19 @@ func (m bucketsModel) updateDetailConfirm(msg tea.KeyMsg) (bucketsModel, tea.Cmd
 
 // --- File Browser ---
 
-func (m *bucketsModel) loadBrowse() tea.Cmd {
-	bucket := m.open.bucket
-	prefix := m.browsePrefix
-	request, client := m.browseLoad.next(), m.client
-	return func() tea.Msg {
-		ctx := context.Background()
-		items, err := client.ListContents(ctx, bucket.name, prefix, bucket.region)
-		if err != nil {
-			return bucketErrorMsg{err: err, kind: errBrowse, bucket: bucket.name, prefix: prefix, request: request}
-		}
-		return browseLoadedMsg{items: items, bucket: bucket.name, prefix: prefix, request: request}
-	}
-}
-
-func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	if m.transfer.active() {
-		m.transfer.updateKey(msg.String())
-		return m, nil
-	}
-	if m.bulkDelete.running {
-		// Esc stops the delete; the status keeps its progress.
-		if msg.String() == "esc" {
-			m.bulkDelete.stop()
-		}
-		return m, nil
-	}
-
-	switch msg.String() {
-	case "i":
-		if m.browse.cursor >= 0 && m.browse.cursor < len(m.browseItems) {
-			m.popup = &pathPopup{path: "s3://" + m.currentBucketName() + "/" + m.browseItems[m.browse.cursor].Key}
-		}
-	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
-		rows := m.browseVisibleRows()
-		m.browse.move(msg.String(), len(m.browseItems), rows)
-		cmd := m.scheduleFocusCheck()
-		return m, cmd
-	case "enter", "right", "l":
-		if m.browse.cursor >= 0 && m.browse.cursor < len(m.browseItems) && m.browseItems[m.browse.cursor].IsFolder {
-			if m.parentPositions == nil {
-				m.parentPositions = make(map[string]browsePosition)
-			}
-			m.parentPositions[m.browsePrefix] = browsePosition{key: m.browseItems[m.browse.cursor].Key, filter: m.filterInput.Value(), list: m.browse}
-			prefix := m.browseItems[m.browse.cursor].Key
-			m.clearFilter()
-			m.errs.clear(filesMutationKinds...)
-			m.browsePrefix = prefix
-			m.browseSelected = nil
-			m.browseItems = nil
-			m.fullBrowse = nil
-			m.browse = listState{}
-			m.loading = true
-			cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
-			return m, cmd
-		}
-		if m.browse.cursor >= 0 && m.browse.cursor < len(m.browseItems) && msg.String() == "enter" {
-			m.popup = &filePanel{item: m.browseItems[m.browse.cursor], bucket: m.currentBucketName(), prefix: m.browsePrefix, access: m.access}
-		}
-	case "left", "h", "esc":
-		if msg.String() == "esc" && len(m.browseSelected) > 0 {
-			// Esc clears the selection before it leaves the folder.
-			m.browseSelected = nil
-			return m, nil
-		}
-		if m.browsePrefix == "" {
-			return m.leaveBucket()
-		}
-		m.clearFilter()
-		m.errs.clear(filesMutationKinds...)
-		m.browseSelected = nil
-		trimmed := strings.TrimSuffix(m.browsePrefix, "/")
-		parent := ""
-		if slash := strings.LastIndex(trimmed, "/"); slash >= 0 {
-			parent = trimmed[:slash+1]
-		}
-		m.browsePrefix = parent
-		m.browseItems = nil
-		m.fullBrowse = nil
-		m.loading = true
-		position := m.parentPositions[parent]
-		m.pendingBrowseKey = position.key
-		m.browse = position.list
-		if position.filter != "" {
-			m.filterScope = filterFiles
-			m.filterInput.SetValue(position.filter)
-		}
-		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
-		return m, cmd
-	case " ":
-		if m.browse.cursor < len(m.browseItems) {
-			if m.browseSelected == nil {
-				m.browseSelected = make(map[string]bool)
-			}
-			key := m.browseItems[m.browse.cursor].Key
-			if m.browseSelected[key] {
-				delete(m.browseSelected, key)
-			} else {
-				m.browseSelected[key] = true
-			}
-		}
-	case "a":
-		if len(m.browseSelected) > 0 {
-			m.browseSelected = nil
-		} else {
-			m.browseSelected = make(map[string]bool, len(m.browseItems))
-			for _, item := range m.browseItems {
-				m.browseSelected[item.Key] = true
-			}
-		}
-	case "x":
-		if m.browse.cursor < len(m.browseItems) {
-			if len(m.browseSelected) > 0 {
-				return m, m.askDeleteSelection()
-			}
-			item := m.browseItems[m.browse.cursor]
-			if item.IsFolder {
-				return m.countFolder(item)
-			}
-			return m, m.askDeleteFile(item)
-		}
-	case "d":
-		if m.browse.cursor >= 0 && m.browse.cursor < len(m.browseItems) && !m.browseItems[m.browse.cursor].IsFolder {
-			return m.prepareDownload(m.browseItems[m.browse.cursor])
-		}
-	case "s":
-		if m.browse.cursor >= 0 && m.browse.cursor < len(m.browseItems) && !m.browseItems[m.browse.cursor].IsFolder {
-			bucket := m.open.bucket
-			share := newShare(m.client, bucket.name, m.browseItems[m.browse.cursor].Key, bucket.region)
-			if m.access.lookup(bucket.name, m.browsePrefix, capDownload).state == stateDenied {
-				share.downloadDenied = true
-			}
-			m.popup = &share
-			return m, share.Init()
-		}
-	case "n":
-		// Create a new folder at the current browse prefix
-		m.mode = bucketDetailAddFolder
-		m.prefixInput.SetValue("")
-		m.prefixInput.Focus()
-		return m, textinput.Blink
-	case "u":
-		m.popup = &uploadChooser{destination: "s3://" + m.currentBucketName() + "/" + m.browsePrefix}
-		return m, nil
-	case "r":
-		m.loading = true
-		m.access.forgetProbe(m.currentBucketName(), m.browsePrefix)
-		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
-		return m, cmd
-	}
-	return m, nil
-}
-
 // openLocalUpload opens the local file picker for an upload.
 func (m bucketsModel) openLocalUpload() bucketsModel {
 	fp := newFilePicker()
 	fp.width = m.width
 	fp.height = m.height
-	m.popup = &localPicker{picker: fp.loadDir(), destination: "s3://" + m.currentBucketName() + "/" + m.browsePrefix}
+	m.popup = &localPicker{picker: fp.loadDir(), destination: "s3://" + m.currentBucketName() + "/" + m.files.prefix}
 	return m
 }
 
 // openURLUpload opens the upload-from-URL flow.
 func (m bucketsModel) openURLUpload() (bucketsModel, tea.Cmd) {
 	bucket := m.open.bucket
-	um := newURLUpload(m.client, bucket.name, bucket.region, m.browsePrefix)
+	um := newURLUpload(m.client, bucket.name, bucket.region, m.files.prefix)
 	um.width = m.width
 	m.popup = &um
 	return m, um.Init()

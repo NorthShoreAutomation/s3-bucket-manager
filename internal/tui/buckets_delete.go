@@ -75,8 +75,8 @@ func (m *bucketsModel) askDeleteFolder(plan folderDeletePlan) tea.Cmd {
 // askDeleteSelection asks to delete the marked Files rows.
 func (m *bucketsModel) askDeleteSelection() tea.Cmd {
 	m.bulkDelete.pending = nil
-	for _, item := range m.browseItems {
-		if m.browseSelected[item.Key] {
+	for _, item := range m.files.items {
+		if m.files.selected[item.Key] {
 			m.bulkDelete.pending = append(m.bulkDelete.pending, item)
 		}
 	}
@@ -85,7 +85,7 @@ func (m *bucketsModel) askDeleteSelection() tea.Cmd {
 	return m.ask(bucketDetailDeleteSelection, confirmSpec{tier: confirm.TypeName, title: "Delete selection", action: "Delete", want: "delete " + plural(n, "item"), lines: []string{
 		clean(fmt.Sprintf("Delete %s?", describeBrowseSelection(files, folders))),
 		"In:",
-		"  " + clean("s3://"+m.currentBucketName()+"/"+m.browsePrefix),
+		"  " + clean("s3://"+m.currentBucketName()+"/"+m.files.prefix),
 		"Deletes current objects recursively. Previous versions may remain. This cannot be undone."}}, nil)
 }
 
@@ -95,8 +95,8 @@ func (m bucketsModel) countFolder(item awsClient.BrowseItem) (bucketsModel, tea.
 	bucket := m.open.bucket
 	m.loading = true
 	m.bulkDelete.progress = "Counting objects..."
-	request := m.browseLoad.next()
-	prefix := m.browsePrefix
+	request := m.files.load.next()
+	prefix := m.files.prefix
 	return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
 		ctx := context.Background()
 		count, err := m.client.CountObjects(ctx, bucket.name, item.Key, bucket.region)
@@ -143,8 +143,8 @@ func (m bucketsModel) updateConfirmDeleteNonEmpty(msg tea.KeyMsg) (bucketsModel,
 }
 
 func (m bucketsModel) selectedBrowseCounts() (files, folders int) {
-	for _, item := range m.browseItems {
-		if !m.browseSelected[item.Key] {
+	for _, item := range m.files.items {
+		if !m.files.selected[item.Key] {
 			continue
 		}
 		if item.IsFolder {
@@ -180,7 +180,7 @@ func (m bucketsModel) updateDeleteSelection(msg tea.KeyMsg) (bucketsModel, tea.C
 		selected := append([]awsClient.BrowseItem{}, m.bulkDelete.pending...)
 		if len(selected) == 0 {
 			m.mode = bucketDetail
-			m.browseSelected = nil
+			m.files.selected = nil
 			m.setDetailMessage("Delete cancelled: selection is no longer available")
 			return m, nil
 		}
@@ -296,7 +296,7 @@ func (m bucketsModel) updateDeleteFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd)
 
 // askDeleteFile asks for the name of file item before deleting it.
 func (m *bucketsModel) askDeleteFile(item awsClient.BrowseItem) tea.Cmd {
-	bucket, prefix, client := m.open.bucket, m.browsePrefix, m.client
+	bucket, prefix, client := m.open.bucket, m.files.prefix, m.client
 	spec := confirmSpec{tier: confirm.TypeName, title: "Delete file", action: "Delete", want: item.Name,
 		lines: []string{"Delete " + clean("s3://"+bucket.name+"/"+item.Key) + "?", "This cannot be undone."}}
 	return m.ask(bucketDetailConfirm, spec, func(ctx context.Context) taskResult {

@@ -54,35 +54,35 @@ func manyFiles(a *App, n int) {
 		files = append(files, awsClient.BrowseItem{Name: name, Key: "clients/acme/" + name, Size: 1})
 	}
 	setBrowse(&a.buckets, files...)
-	a.buckets.browse.cursor, a.buckets.browse.offset = 0, 0
+	a.buckets.files.list.cursor, a.buckets.files.list.offset = 0, 0
 }
 
 func TestFilesViewportFollowsTheWrap(t *testing.T) {
 	a := layoutApp(100, 20)
 	manyFiles(&a, 40)
 	step(&a, key("up"))
-	if a.buckets.browse.cursor != 39 {
-		t.Fatalf("up on the first row went to %d", a.buckets.browse.cursor)
+	if a.buckets.files.list.cursor != 39 {
+		t.Fatalf("up on the first row went to %d", a.buckets.files.list.cursor)
 	}
 	if !strings.Contains(ansi.Strip(a.View()), "file-39.txt") {
 		t.Fatalf("last row not visible after the wrap:\n%s", ansi.Strip(a.View()))
 	}
 	step(&a, key("j"))
-	if a.buckets.browse.cursor != 0 || a.buckets.browse.offset != 0 || !strings.Contains(ansi.Strip(a.View()), "file-00.txt") {
-		t.Fatalf("down on the last row: cursor %d offset %d", a.buckets.browse.cursor, a.buckets.browse.offset)
+	if a.buckets.files.list.cursor != 0 || a.buckets.files.list.offset != 0 || !strings.Contains(ansi.Strip(a.View()), "file-00.txt") {
+		t.Fatalf("down on the last row: cursor %d offset %d", a.buckets.files.list.cursor, a.buckets.files.list.offset)
 	}
 	step(&a, key("end"))
-	if a.buckets.browse.cursor != 39 {
-		t.Fatalf("End went to %d", a.buckets.browse.cursor)
+	if a.buckets.files.list.cursor != 39 {
+		t.Fatalf("End went to %d", a.buckets.files.list.cursor)
 	}
 	step(&a, key("pgdown"))
-	if a.buckets.browse.cursor != 39 {
-		t.Fatalf("PgDn at the end wrapped to %d", a.buckets.browse.cursor)
+	if a.buckets.files.list.cursor != 39 {
+		t.Fatalf("PgDn at the end wrapped to %d", a.buckets.files.list.cursor)
 	}
 	step(&a, key("home"))
 	step(&a, key("pgup"))
-	if a.buckets.browse.cursor != 0 {
-		t.Fatalf("PgUp at the top wrapped to %d", a.buckets.browse.cursor)
+	if a.buckets.files.list.cursor != 0 {
+		t.Fatalf("PgUp at the top wrapped to %d", a.buckets.files.list.cursor)
 	}
 }
 
@@ -91,8 +91,8 @@ func TestWrapStaysWithinFilteredResults(t *testing.T) {
 	manyFiles(&a, 40)
 	step(&a, key("/"))
 	typeText(&a, "-3")
-	if len(a.buckets.browseItems) != 10 {
-		t.Fatalf("filter kept %d files", len(a.buckets.browseItems))
+	if len(a.buckets.files.items) != 10 {
+		t.Fatalf("filter kept %d files", len(a.buckets.files.items))
 	}
 	// j and k are typed into the filter, not used to move.
 	step(&a, key("j"))
@@ -102,12 +102,12 @@ func TestWrapStaysWithinFilteredResults(t *testing.T) {
 	step(&a, key("backspace"))
 	step(&a, key("enter"))
 	step(&a, key("k"))
-	if a.buckets.browse.cursor != 9 || a.buckets.browseItems[9].Name != "file-39.txt" {
-		t.Fatalf("up wrapped to %d", a.buckets.browse.cursor)
+	if a.buckets.files.list.cursor != 9 || a.buckets.files.items[9].Name != "file-39.txt" {
+		t.Fatalf("up wrapped to %d", a.buckets.files.list.cursor)
 	}
 	step(&a, key("down"))
-	if a.buckets.browse.cursor != 0 {
-		t.Fatalf("down wrapped to %d", a.buckets.browse.cursor)
+	if a.buckets.files.list.cursor != 0 {
+		t.Fatalf("down wrapped to %d", a.buckets.files.list.cursor)
 	}
 }
 
@@ -132,15 +132,15 @@ func TestVimKeysTypeIntoTextFields(t *testing.T) {
 
 func TestVimKeysMoveOpenAndGoBack(t *testing.T) {
 	a := layoutApp(100, 30)
-	a.buckets.browse.cursor = 0 // archive/
+	a.buckets.files.list.cursor = 0 // archive/
 	step(&a, key("l"))
-	if a.buckets.browsePrefix != "clients/acme/archive/" {
-		t.Fatalf("l did not open the folder: %q", a.buckets.browsePrefix)
+	if a.buckets.files.prefix != "clients/acme/archive/" {
+		t.Fatalf("l did not open the folder: %q", a.buckets.files.prefix)
 	}
-	step(&a, browseLoadedMsg{bucket: "demo-media-archive", prefix: "clients/acme/archive/", items: []awsClient.BrowseItem{{Name: "a.txt", Key: "clients/acme/archive/a.txt"}}, request: uint64(a.buckets.browseLoad)})
+	step(&a, browseLoadedMsg{bucket: "demo-media-archive", prefix: "clients/acme/archive/", items: []awsClient.BrowseItem{{Name: "a.txt", Key: "clients/acme/archive/a.txt"}}, request: uint64(a.buckets.files.load)})
 	step(&a, key("h"))
-	if a.buckets.browsePrefix != "clients/acme/" {
-		t.Fatalf("h did not go back: %q", a.buckets.browsePrefix)
+	if a.buckets.files.prefix != "clients/acme/" {
+		t.Fatalf("h did not go back: %q", a.buckets.files.prefix)
 	}
 
 	// Bucket list: k wraps, l opens.

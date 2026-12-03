@@ -52,7 +52,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 			denied("DeleteObject", "s3:DeleteObject"), denied("PutObject", "s3:PutObject"),
 			denied("GetBucketPolicy", "s3:GetBucketPolicy"), denied("ListBuckets", "s3:ListAllMyBuckets"), iamDenied,
 		} {
-			a.access.observeError("example-bucket", a.buckets.browsePrefix, err)
+			a.access.observeError("example-bucket", a.buckets.files.prefix, err)
 		}
 		a.access.recordPolicy([]model.BucketAccess{{Bucket: "example-bucket", Permission: model.PermReadWrite}})
 		return a

@@ -71,7 +71,7 @@ func pickerOpen(m bucketsModel) bool { _, ok := m.popup.(*localPicker); return o
 
 // openPicker opens the local file picker on fp, as u then Enter would.
 func openPicker(m *bucketsModel, fp filePickerModel) {
-	m.popup = &localPicker{picker: fp, destination: "s3://" + m.currentBucketName() + "/" + m.browsePrefix}
+	m.popup = &localPicker{picker: fp, destination: "s3://" + m.currentBucketName() + "/" + m.files.prefix}
 }
 
 // openItem is the open bucket, for a test to change what is known about it.
@@ -94,9 +94,9 @@ func enterMode(m *bucketsModel, mode bucketsMode) {
 	case bucketDetailConfirmRemoveUser:
 		m.askRemoveUser()
 	case bucketDetailConfirm:
-		file := awsClient.BrowseItem{Name: "example.txt", Key: m.browsePrefix + "example.txt"}
-		if m.browse.cursor >= 0 && m.browse.cursor < len(m.browseItems) {
-			file = m.browseItems[m.browse.cursor]
+		file := awsClient.BrowseItem{Name: "example.txt", Key: m.files.prefix + "example.txt"}
+		if m.files.list.cursor >= 0 && m.files.list.cursor < len(m.files.items) {
+			file = m.files.items[m.files.list.cursor]
 		}
 		m.askDeleteFile(file)
 	default:

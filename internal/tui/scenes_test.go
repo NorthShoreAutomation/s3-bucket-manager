@@ -34,7 +34,7 @@ func layoutApp(width, height int) App {
 	setBuckets(b, bucketItem{name: "demo-media-archive", region: "us-west-2", created: "2026-06-30", accessKnown: true, statsChecked: true,
 		statsErr: awstest.Denied("CloudWatch", "GetMetricStatistics", "cloudwatch:GetMetricStatistics")})
 	openListed(b)
-	b.browsePrefix = "clients/acme/"
+	b.files.prefix = "clients/acme/"
 	modified := time.Date(2026, 11, 2, 13, 28, 0, 0, time.Local)
 	setBrowse(b, []awsClient.BrowseItem{
 		{Name: "archive/", Key: "clients/acme/archive/", IsFolder: true},
@@ -42,7 +42,7 @@ func layoutApp(width, height int) App {
 		{Name: "ACME quarterly reconciliation export with all regional subsidiaries FINAL (3).xlsx", Key: "clients/acme/ACME quarterly reconciliation export with all regional subsidiaries FINAL (3).xlsx", Size: 4812, LastModified: modified.Add(-48 * time.Hour)},
 		{Name: "notes.txt", Key: "clients/acme/notes.txt", Size: 912, LastModified: modified.Add(-72 * time.Hour)},
 	}...)
-	b.browse.cursor = 1
+	b.files.list.cursor = 1
 	b.open.prefixes = []prefixItem{{prefix: "clients/"}, {prefix: "public/"}}
 	b.open.policyNote = policyUnreadableNote(awstest.Denied("S3", "GetBucketPolicy", "s3:GetBucketPolicy"))
 	b.open.usersLoading = false
@@ -59,23 +59,23 @@ type layoutScene struct {
 var layoutScenes = []layoutScene{
 	{"files", func(a *App) {}},
 	{"files-selected", func(a *App) {
-		a.buckets.browseSelected = map[string]bool{"clients/acme/notes.txt": true, "clients/acme/2026-11-2_ACM_v1.zip": true}
+		a.buckets.files.selected = map[string]bool{"clients/acme/notes.txt": true, "clients/acme/2026-11-2_ACM_v1.zip": true}
 	}},
 	{"files-root-folders", func(a *App) {
-		a.buckets.browsePrefix = ""
+		a.buckets.files.prefix = ""
 		setBrowse(&a.buckets, []awsClient.BrowseItem{{Name: "clients/", Key: "clients/", IsFolder: true}, {Name: "public/", Key: "public/", IsFolder: true}}...)
-		a.buckets.browse.cursor = 0
+		a.buckets.files.list.cursor = 0
 	}},
-	{"empty-folder", func(a *App) { setBrowse(&a.buckets); a.buckets.browse.cursor = 0 }},
+	{"empty-folder", func(a *App) { setBrowse(&a.buckets); a.buckets.files.list.cursor = 0 }},
 	{"files-list-denied", func(a *App) {
 		setBrowse(&a.buckets)
 		a.buckets.errs.set(errBrowse, awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"))
 	}},
 	{"files-marked", func(a *App) {
-		a.buckets.browseSelected = map[string]bool{"clients/acme/archive/": true, "clients/acme/2026-11-2_ACM_v1.zip": true, "clients/acme/notes.txt": true}
+		a.buckets.files.selected = map[string]bool{"clients/acme/archive/": true, "clients/acme/2026-11-2_ACM_v1.zip": true, "clients/acme/notes.txt": true}
 	}},
 	{"files-deep-path", func(a *App) {
-		a.buckets.browsePrefix = "clients/acme/projects/2026/quarterly-reconciliation-exports/final-deliverables/2026/"
+		a.buckets.files.prefix = "clients/acme/projects/2026/quarterly-reconciliation-exports/final-deliverables/2026/"
 	}},
 	{"access-tab-location", func(a *App) { goToTab(&a.buckets, 1) }},
 	{"error-details-denied", func(a *App) {
@@ -98,7 +98,7 @@ var layoutScenes = []layoutScene{
 		a.access.record("demo-media-archive", "", capListFiles, stateAllowed, sourceProbe, "")
 	}},
 	{"checking-folder", func(a *App) {
-		a.buckets.browse.cursor = 0
+		a.buckets.files.list.cursor = 0
 		a.access.setChecking("demo-media-archive", "clients/acme/archive/", true, capDownload, capShare, capUpload, capNewFolder, capDelete)
 	}},
 	{"confirm-name-folder", func(a *App) {
@@ -106,7 +106,7 @@ var layoutScenes = []layoutScene{
 		a.buckets.confirm.field.input.SetValue("archiv")
 	}},
 	{"confirm-name-selection", func(a *App) {
-		a.buckets.browseSelected = map[string]bool{"clients/acme/notes.txt": true, "clients/acme/archive/": true}
+		a.buckets.files.selected = map[string]bool{"clients/acme/notes.txt": true, "clients/acme/archive/": true}
 		step(a, key("x"))
 	}},
 	{"confirm-yes-public", func(a *App) {
@@ -247,7 +247,7 @@ var layoutScenes = []layoutScene{
 	{"popup-credentials-expired", func(a *App) {
 		a.started = true
 		a.buckets.loading = true
-		step(a, bucketErrorMsg{kind: errBrowse, bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
+		step(a, bucketErrorMsg{kind: errBrowse, bucket: "demo-media-archive", prefix: a.buckets.files.prefix, request: a.buckets.files.load.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
 	}},
 	{"users-list", usersListScene},
 	{"user-access", userAccessScene},
@@ -309,7 +309,7 @@ func setupUserKeys(a *App) {
 // populateRecord fills the access record for the open folder: listing and
 // download allowed, upload and delete denied, the rest unknown.
 func populateRecord(a *App) {
-	bucket, prefix := a.buckets.currentBucketName(), a.buckets.browsePrefix
+	bucket, prefix := a.buckets.currentBucketName(), a.buckets.files.prefix
 	a.access.observeSuccess(bucket, prefix, capListFiles)
 	a.access.observeSuccess(bucket, prefix, capDownload)
 	a.access.observeError(bucket, prefix, awstest.Denied("S3", "PutObject", "s3:PutObject"))

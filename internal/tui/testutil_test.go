@@ -159,8 +159,8 @@ func setBuckets(m *bucketsModel, items ...bucketItem) {
 // setBrowse makes items the open folder's listing, filtered and
 // unfiltered alike.
 func setBrowse(m *bucketsModel, items ...awsClient.BrowseItem) {
-	m.browseItems = items
-	m.fullBrowse = append([]awsClient.BrowseItem(nil), items...)
+	m.files.items = items
+	m.files.full = append([]awsClient.BrowseItem(nil), items...)
 }
 
 // closer returns a func that closes ch once. It also runs at cleanup, so a

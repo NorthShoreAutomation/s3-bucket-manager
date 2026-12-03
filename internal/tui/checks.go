@@ -313,10 +313,10 @@ func (m *bucketsModel) scheduleFilterCheck() tea.Cmd {
 // cursor. Any move makes earlier pauses stale.
 func (m *bucketsModel) scheduleFocusCheck() tea.Cmd {
 	id := m.focusPause.next()
-	if !m.checksEnabled() || m.browse.cursor < 0 || m.browse.cursor >= len(m.browseItems) {
+	if !m.checksEnabled() || m.files.list.cursor < 0 || m.files.list.cursor >= len(m.files.items) {
 		return nil
 	}
-	item := m.browseItems[m.browse.cursor]
+	item := m.files.items[m.files.list.cursor]
 	bucket := m.currentBucketName()
 	if !item.IsFolder || m.access.isClaimed(bucket, item.Key, capListFiles) {
 		return nil
@@ -332,10 +332,10 @@ func (m bucketsModel) focusCheck(msg folderFocusMsg) tea.Cmd {
 	if !m.focusPause.current(msg.id) || m.mode != bucketDetail || m.open.tab != tabFiles {
 		return nil
 	}
-	if m.browse.cursor < 0 || m.browse.cursor >= len(m.browseItems) || m.currentBucketName() != msg.bucket {
+	if m.files.list.cursor < 0 || m.files.list.cursor >= len(m.files.items) || m.currentBucketName() != msg.bucket {
 		return nil
 	}
-	if item := m.browseItems[m.browse.cursor]; !item.IsFolder || item.Key != msg.prefix {
+	if item := m.files.items[m.files.list.cursor]; !item.IsFolder || item.Key != msg.prefix {
 		return nil
 	}
 	return m.checkFolder(m.currentItem(), msg.prefix, false, "")

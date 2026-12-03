@@ -35,8 +35,8 @@ func TestEncodedKeyListsAndShowsAsEscape(t *testing.T) {
 	app.buckets.loading = true
 	app.buckets.open.usersLoading = false
 	step(&app, app.buckets.loadBrowse()())
-	if len(app.buckets.browseItems) != 1 || app.buckets.browseItems[0].Key != "evil\x1b[2Jname.txt" {
-		t.Fatalf("items: %+v", app.buckets.browseItems)
+	if len(app.buckets.files.items) != 1 || app.buckets.files.items[0].Key != "evil\x1b[2Jname.txt" {
+		t.Fatalf("items: %+v", app.buckets.files.items)
 	}
 	view := app.View()
 	if strings.ContainsRune(sgrPattern.ReplaceAllString(view, ""), 0x1b) {

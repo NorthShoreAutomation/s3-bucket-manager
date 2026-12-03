@@ -168,9 +168,9 @@ func (m bucketsModel) matchesError(msg bucketErrorMsg) bool {
 	}
 	switch msg.kind {
 	case errFolderCount:
-		return m.mode == bucketDetail && msg.prefix == m.browsePrefix && m.browseLoad.current(msg.request)
+		return m.mode == bucketDetail && msg.prefix == m.files.prefix && m.files.load.current(msg.request)
 	case errBrowse:
-		return msg.prefix == m.browsePrefix && m.browseLoad.current(msg.request)
+		return msg.prefix == m.files.prefix && m.files.load.current(msg.request)
 	case errPrefixes:
 		return m.open.prefixLoad.current(msg.request)
 	case errBuckets:

@@ -95,7 +95,7 @@ func TestStaleFolderCountCannotOpenDeleteInAnotherBucket(t *testing.T) {
 	if app.buckets.currentBucketName() != "bucket-b" || app.buckets.mode != bucketDetail {
 		t.Fatal("Down then Enter must open B")
 	}
-	step(&app, browseLoadedMsg{bucket: "bucket-b", request: uint64(app.buckets.browseLoad), items: []awsClient.BrowseItem{{Name: "other.txt", Key: "other.txt"}}})
+	step(&app, browseLoadedMsg{bucket: "bucket-b", request: uint64(app.buckets.files.load), items: []awsClient.BrowseItem{{Name: "other.txt", Key: "other.txt"}}})
 	t.Log("4. Down then Enter opens bucket-b; current browseLoadedMsg finishes B listing")
 
 	step(&app, lateCount)
@@ -119,8 +119,8 @@ func TestFolderCountResultsAndFailuresIgnoreNewerBrowse(t *testing.T) {
 				stub.readErr = errFolderReviewStop
 			}
 			result := batch[1]()
-			m.browseLoad.next()
-			m.browsePrefix = "other/"
+			m.files.load.next()
+			m.files.prefix = "other/"
 			m.loading = true
 			m, _ = m.update(result)
 			if !m.loading || m.mode != bucketDetail || m.errs.last() != nil || m.bulkDelete.folder.key != "" {

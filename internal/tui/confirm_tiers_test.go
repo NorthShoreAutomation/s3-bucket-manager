@@ -27,7 +27,7 @@ func filesModel(file string) bucketsModel {
 	m.loading = false
 	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	openListed(&m)
-	m.browsePrefix = "docs/"
+	m.files.prefix = "docs/"
 	setBrowse(&m, []awsClient.BrowseItem{{Name: file, Key: "docs/" + file}, {Name: "old/", Key: "docs/old/", IsFolder: true}}...)
 	return m
 }
@@ -97,7 +97,7 @@ func TestDeletingAFolderOrSelectionNeedsItsName(t *testing.T) {
 	}
 
 	s := filesModel("a.txt")
-	s.browseSelected = map[string]bool{"docs/a.txt": true, "docs/old/": true}
+	s.files.selected = map[string]bool{"docs/a.txt": true, "docs/old/": true}
 	s, _ = s.update(key("x"))
 	if s.mode != bucketDetailDeleteSelection || !strings.Contains(ansi.Strip(s.view()), "Type delete 2 items to confirm:") {
 		t.Fatalf("selection dialog:\n%s", ansi.Strip(s.view()))
@@ -118,7 +118,7 @@ func TestDeletingAFolderOrSelectionNeedsItsName(t *testing.T) {
 // be typed. Review: #101 comment 4785344383.
 func TestDeletingOneSelectedItemUsesTheSingular(t *testing.T) {
 	s := filesModel("a.txt")
-	s.browseSelected = map[string]bool{"docs/a.txt": true}
+	s.files.selected = map[string]bool{"docs/a.txt": true}
 	s, _ = s.update(key("x"))
 	view := ansi.Strip(s.view())
 	if s.mode != bucketDetailDeleteSelection || !strings.Contains(view, "Type delete 1 item to confirm:") {

@@ -80,11 +80,7 @@ func (m bucketsModel) openBucketNamed(name string) (bucketsModel, tea.Cmd) {
 	// A fresh openBucket: what was loaded for the last one is dropped.
 	m.open = openBucket{bucket: m.items[m.list.cursor], usersLoading: true}
 	m.open.bucket.policyKnown = false
-	m.browsePrefix = ""
-	m.browseItems = nil
-	m.fullBrowse = nil
-	m.browse = listState{}
-	m.browseSelected = nil
+	m.files = fileBrowser{}
 	m.detailCursor = 0
 	m.setDetailMessage("")
 	m.popup = nil
@@ -96,9 +92,6 @@ func (m bucketsModel) openBucketNamed(name string) (bucketsModel, tea.Cmd) {
 
 // leaveBucket returns to the bucket list, or quits with --bucket.
 func (m bucketsModel) leaveBucket() (bucketsModel, tea.Cmd) {
-	// Results still on their way belong to the bucket being left; the
-	// zero openBucket below drops its own.
-	m.browseLoad.next()
 	m.clearFilter()
 	m.mode = bucketsList
 	// The list keeps what was learnt about the bucket, as its row.
@@ -111,11 +104,9 @@ func (m bucketsModel) leaveBucket() (bucketsModel, tea.Cmd) {
 	if left.name != "" {
 		m.items[m.list.cursor] = left
 	}
+	// Zero values drop the results still on their way for the bucket left.
 	m.open = openBucket{}
-	m.browsePrefix = ""
-	m.browseItems = nil
-	m.fullBrowse = nil
-	m.browseSelected = nil
+	m.files = fileBrowser{}
 	m.setDetailMessage("")
 	m.errs.clear(bucketErrorKinds...)
 	if m.directBucket {
@@ -215,7 +206,7 @@ func (m bucketsModel) openScope() (bucket, prefix string) {
 	if !m.inBucket() {
 		return "", ""
 	}
-	return m.open.bucket.name, m.browsePrefix
+	return m.open.bucket.name, m.files.prefix
 }
 
 // reloadBucketUsers reloads the users with access to the open bucket.

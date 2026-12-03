@@ -72,13 +72,13 @@ func hostilize(a *App) {
 	if o := openItem(b); o.name != "" {
 		o.name, o.region, o.access = hostile(o.name), hostile("region"), hostile("level")
 	}
-	b.browsePrefix = hostile("folder") + "/" + hostile("sub") + "/"
-	for i := range b.browseItems {
-		name := hostile(b.browseItems[i].Name)
-		b.browseItems[i].Name = name
-		b.browseItems[i].Key = b.browsePrefix + name
+	b.files.prefix = hostile("folder") + "/" + hostile("sub") + "/"
+	for i := range b.files.items {
+		name := hostile(b.files.items[i].Name)
+		b.files.items[i].Name = name
+		b.files.items[i].Key = b.files.prefix + name
 	}
-	setBrowse(b, b.browseItems...)
+	setBrowse(b, b.files.items...)
 	for i := range b.open.prefixes {
 		b.open.prefixes[i].prefix = hostile(b.open.prefixes[i].prefix) + "/"
 	}
@@ -94,7 +94,7 @@ func hostilize(a *App) {
 	for i := range b.recent {
 		b.recent[i].Name = hostile(b.recent[i].Name)
 	}
-	b.bulkDelete.folder.key = b.browsePrefix + hostile("old") + "/"
+	b.bulkDelete.folder.key = b.files.prefix + hostile("old") + "/"
 	b.pendingUser = hostile("pending")
 	b.message = hostile("message")
 	b.detailMessage = hostile("detail message")
@@ -189,7 +189,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				return a
 			}
 			a := base()
-			a.buckets.popup = &filePanel{item: a.buckets.browseItems[0], bucket: a.buckets.currentBucketName(), prefix: a.buckets.browsePrefix, access: a.buckets.access, note: hostile("file note")}
+			a.buckets.popup = &filePanel{item: a.buckets.files.items[0], bucket: a.buckets.currentBucketName(), prefix: a.buckets.files.prefix, access: a.buckets.access, note: hostile("file note")}
 			assertNoHostileRunes(t, a.render())
 
 			a = base()
@@ -197,7 +197,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 			assertNoHostileRunes(t, a.render())
 
 			a = base()
-			a.buckets.browse.cursor = 0
+			a.buckets.files.list.cursor = 0
 			step(&a, key("i"))
 			assertNoHostileRunes(t, a.render())
 
@@ -215,7 +215,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 
 			for _, phase := range []urlUploadPhase{urlUploadPhaseInput, urlUploadPhaseResolve, urlUploadPhaseReview, urlUploadPhaseProgress} {
 				a = base()
-				m := newURLUpload(nil, a.buckets.currentBucketName(), "us-west-2", a.buckets.browsePrefix)
+				m := newURLUpload(nil, a.buckets.currentBucketName(), "us-west-2", a.buckets.files.prefix)
 				m.width = size[0]
 				m.phase = phase
 				m.resolved = httpcopy.Resolved{URL: "https://example.com/" + hostileText, Key: hostile("upload"), BytesTotal: 1024}
@@ -228,7 +228,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 
 			for _, stage := range []shareStage{shareChoose, shareCustom, shareReview, sharePreparing, shareShorter, shareGenerating, shareResult, shareLink} {
 				a = base()
-				m := newShare(nil, a.buckets.currentBucketName(), a.buckets.browsePrefix+hostile("share"), "us-west-2")
+				m := newShare(nil, a.buckets.currentBucketName(), a.buckets.files.prefix+hostile("share"), "us-west-2")
 				m.stage = stage
 				m.plan = &aws.PresignedDownloadPlan{AvailableDuration: 30 * time.Minute}
 				m.result = aws.PresignedDownload{URL: "https://example.com/x", EffectiveDuration: time.Hour}
@@ -239,10 +239,10 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 
 			for _, upload := range []bool{true, false} {
 				a = base()
-				r := &transferReview{upload: upload, source: "/tmp/" + hostileText, key: a.buckets.browsePrefix + hostile("file"), name: hostile("file"), checked: true, err: hostileError()}
+				r := &transferReview{upload: upload, source: "/tmp/" + hostileText, key: a.buckets.files.prefix + hostile("file"), name: hostile("file"), checked: true, err: hostileError()}
 				if !upload {
 					// A download suggests a local name from the key.
-					next, _ := a.buckets.prepareDownload(aws.BrowseItem{Name: hostile("file"), Key: a.buckets.browsePrefix + hostile("file")})
+					next, _ := a.buckets.prepareDownload(aws.BrowseItem{Name: hostile("file"), Key: a.buckets.files.prefix + hostile("file")})
 					r.path = reviewPopup(next).path
 				}
 				a.buckets.popup = r

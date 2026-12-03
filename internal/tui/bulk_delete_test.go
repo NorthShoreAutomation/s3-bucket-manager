@@ -54,7 +54,7 @@ func TestBulkDeletePreservesCompletedCountAfterStop(t *testing.T) {
 					}
 					step(&app, key("enter"))
 				}
-				step(&app, browseLoadedMsg{bucket: "bucket-a", request: uint64(app.buckets.browseLoad)})
+				step(&app, browseLoadedMsg{bucket: "bucket-a", request: uint64(app.buckets.files.load)})
 				if !strings.Contains(app.View(), "1,200 objects removed") {
 					t.Fatal("completed-deletion count must remain visible after refresh")
 				}

@@ -61,7 +61,7 @@ var partialCases = []struct {
 	{"credentials expired", "Credentials stopped working", "AWS now rejects them", func(a *App) {
 		a.started = true
 		a.buckets.loading = true
-		step(a, bucketErrorMsg{kind: errBrowse, bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
+		step(a, bucketErrorMsg{kind: errBrowse, bucket: "demo-media-archive", prefix: a.buckets.files.prefix, request: a.buckets.files.load.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
 	}},
 }
 
@@ -139,7 +139,7 @@ func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
 	a = layoutApp(100, 30)
 	a.started = false
 	a.buckets.loading = true
-	step(&a, bucketErrorMsg{kind: errBrowse, bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
+	step(&a, bucketErrorMsg{kind: errBrowse, bucket: "demo-media-archive", prefix: a.buckets.files.prefix, request: a.buckets.files.load.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
 	if a.popup != nil {
 		t.Fatal("credentials failing at startup opened the expiry popup")
 	}
@@ -149,7 +149,7 @@ func TestSuccessfulLoadMarksTheSessionStarted(t *testing.T) {
 	a := layoutApp(100, 30)
 	a.started = false
 	a.buckets.loading = true
-	step(&a, browseLoadedMsg{bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next()})
+	step(&a, browseLoadedMsg{bucket: "demo-media-archive", prefix: a.buckets.files.prefix, request: a.buckets.files.load.next()})
 	if !a.started {
 		t.Fatal("a successful listing did not mark the session started")
 	}

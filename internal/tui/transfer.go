@@ -63,7 +63,7 @@ type transferCheckedMsg struct {
 
 func (m bucketsModel) prepareLocalUpload(source string) (bucketsModel, tea.Cmd) {
 	input := textinput.New()
-	input.SetValue(m.browsePrefix + filepath.Base(source))
+	input.SetValue(m.files.prefix + filepath.Base(source))
 	size := int64(-1)
 	if info, err := os.Stat(source); err == nil && info.Mode().IsRegular() {
 		size = info.Size()

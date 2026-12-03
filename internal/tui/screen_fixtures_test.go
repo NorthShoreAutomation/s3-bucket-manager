@@ -24,8 +24,8 @@ func screenFixture(width, height int) App {
 	a.users.loading = false
 	setBuckets(&a.buckets, []bucketItem{{name: "example-bucket", region: "us-west-2", created: "2026-01-02", statsKnown: true, accessKnown: true}}...)
 	*openItem(&a.buckets) = a.buckets.items[0] // the bucket the detail modes show
-	a.buckets.browsePrefix = "資料/" + strings.Repeat("long-folder/", 3)
-	a.buckets.bulkDelete.folder.key = a.buckets.browsePrefix + "old/"
+	a.buckets.files.prefix = "資料/" + strings.Repeat("long-folder/", 3)
+	a.buckets.bulkDelete.folder.key = a.buckets.files.prefix + "old/"
 	a.buckets.bulkDelete.folder.count = 50
 	a.buckets.pendingUser = "sample-user"
 	a.buckets.prefixInput.SetValue("new-folder")
@@ -55,9 +55,9 @@ func screenFixture(width, height int) App {
 		a.users.availableBuckets = append(a.users.availableBuckets, bucketItem{name: name, region: "us-west-2"})
 		a.buckets.availableUsers = append(a.buckets.availableUsers, userItem{name: name, created: "2026-01-02"})
 		a.buckets.open.users = append(a.buckets.open.users, bucketUserItem{username: name, permission: model.PermRead})
-		files = append(files, awsClient.BrowseItem{Name: name + ".txt", Key: a.buckets.browsePrefix + name + ".txt", Size: 1024})
+		files = append(files, awsClient.BrowseItem{Name: name + ".txt", Key: a.buckets.files.prefix + name + ".txt", Size: 1024})
 	}
-	setBrowse(&a.buckets, append(a.buckets.browseItems, files...)...)
+	setBrowse(&a.buckets, append(a.buckets.files.items, files...)...)
 	return a
 }
 
@@ -254,7 +254,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 			t.Run(fmt.Sprintf("%dx%d/url-%d", size[0], size[1], phase), func(t *testing.T) {
 				a := screenFixture(size[0], size[1])
 				openListed(&a.buckets)
-				m := newURLUpload(nil, "example-bucket", "us-west-2", a.buckets.browsePrefix)
+				m := newURLUpload(nil, "example-bucket", "us-west-2", a.buckets.files.prefix)
 				m.width = size[0]
 				m.phase = phase
 				m.resolved = httpcopy.Resolved{Key: "sample.txt", BytesTotal: 1024}
@@ -271,7 +271,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 			t.Run(fmt.Sprintf("%dx%d/share-%d", size[0], size[1], stage), func(t *testing.T) {
 				a := screenFixture(size[0], size[1])
 				openListed(&a.buckets)
-				m := newShare(nil, "example-bucket", a.buckets.browsePrefix+"sample.txt", "us-west-2")
+				m := newShare(nil, "example-bucket", a.buckets.files.prefix+"sample.txt", "us-west-2")
 				m.stage = stage
 				m.choice = 3
 				m.plan = &awsClient.PresignedDownloadPlan{AvailableDuration: 30 * time.Minute, KnownCredentialExpiry: time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)}

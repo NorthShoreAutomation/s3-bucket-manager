@@ -340,7 +340,7 @@ func TestEmptyFolderProbesUploadOnlyWhenDownloadIsKnown(t *testing.T) {
 		a.app.buckets.loading = false
 		setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 		openListed(&a.app.buckets)
-		empty.request = a.app.buckets.browseLoad.next()
+		empty.request = a.app.buckets.files.load.next()
 		return a
 	}
 	// Nothing known: Download cannot be probed without a file, so neither is Upload.
@@ -669,7 +669,7 @@ func TestActionResultsUpdateTheRecord(t *testing.T) {
 	a.app.buckets.loading = false
 	setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	openListed(&a.app.buckets)
-	a.app.buckets.browsePrefix = "docs/"
+	a.app.buckets.files.prefix = "docs/"
 	access := a.app.access
 
 	a.step(bucketErrorMsg{err: awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"), kind: errDelete})
@@ -741,7 +741,7 @@ func TestSubfolderUploadProbeIgnoresBucketLevelDownload(t *testing.T) {
 	a.app.buckets.loading = false
 	setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	openListed(&a.app.buckets)
-	a.app.buckets.browsePrefix = "sub/"
+	a.app.buckets.files.prefix = "sub/"
 	a.app.access.observeSuccess("bucket-a", "", capDownload)
 	a.feed(a.step(browseLoadedMsg{bucket: "bucket-a", prefix: "sub/", items: []awsClient.BrowseItem{{Name: "deeper", Key: "sub/deeper/", IsFolder: true}}}))
 	if _, p, _ := s.counts(); p != 0 {

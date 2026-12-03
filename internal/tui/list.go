@@ -37,8 +37,8 @@ func (m *bucketsModel) beginFilter() tea.Cmd {
 	if m.filterScope == filterBuckets && m.fullBuckets == nil {
 		m.fullBuckets = append([]bucketItem{}, m.items...)
 	}
-	if m.filterScope == filterFiles && m.fullBrowse == nil {
-		m.fullBrowse = append(m.fullBrowse, m.browseItems...)
+	if m.filterScope == filterFiles && m.files.full == nil {
+		m.files.full = append(m.files.full, m.files.items...)
 	}
 	m.filterActive = true
 	m.filterInput.Width = max(8, m.width-30)
@@ -59,15 +59,15 @@ func (m *bucketsModel) applyFilter() {
 		m.list.offset = 0
 		m.list.clamp(len(m.items), m.visibleRows())
 	case filterFiles:
-		m.browseItems = nil
-		for _, item := range m.fullBrowse {
+		m.files.items = nil
+		for _, item := range m.files.full {
 			if strings.Contains(strings.ToLower(item.Name), query) {
-				m.browseItems = append(m.browseItems, item)
+				m.files.items = append(m.files.items, item)
 			}
 		}
-		m.browse.offset = 0
-		m.browse.clamp(len(m.browseItems), m.browseVisibleRows())
-		m.browseSelected = nil
+		m.files.list.offset = 0
+		m.files.list.clamp(len(m.files.items), m.browseVisibleRows())
+		m.files.selected = nil
 	}
 }
 

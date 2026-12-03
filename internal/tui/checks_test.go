@@ -97,7 +97,7 @@ func TestFolderFocusIsCheckedAfterAPauseOnce(t *testing.T) {
 	listings := s.listings
 
 	// Move off the folder and back: only the last pause counts.
-	a.app.buckets.browse.cursor = 1
+	a.app.buckets.files.list.cursor = 1
 	stale := a.step(key("k")) // onto sub/
 	a.step(key("j"))
 	latest := a.step(key("k"))
@@ -173,7 +173,7 @@ func TestImpossibleChecksSayWhy(t *testing.T) {
 	setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	openListed(&a.app.buckets)
 	a.app.screen = screenBucketDetail
-	a.feed(a.step(browseLoadedMsg{bucket: "bucket-a", items: nil, request: a.app.buckets.browseLoad.next()}))
+	a.feed(a.step(browseLoadedMsg{bucket: "bucket-a", items: nil, request: a.app.buckets.files.load.next()}))
 	goToTab(&a.app.buckets, 2)
 	body := a.body()
 	for _, want := range []string{noteNoFile[:20], noteNeedsWriting[:20]} {

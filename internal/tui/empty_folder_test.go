@@ -13,7 +13,7 @@ import (
 func TestEmptyFolderShowsOnlyTheMessageAndFolderActions(t *testing.T) {
 	a := layoutApp(100, 30)
 	setBrowse(&a.buckets)
-	a.buckets.browse.cursor = 0
+	a.buckets.files.list.cursor = 0
 	view := ansi.Strip(a.View())
 	if !strings.Contains(view, "This folder is empty") || strings.Contains(view, "NAME") {
 		t.Fatalf("empty folder view:\n%s", view)
@@ -42,7 +42,7 @@ func TestInfoPanelDescribesTheFolderWhenNothingIsFocused(t *testing.T) {
 		}
 	}
 	// At the bucket root the folder is the bucket.
-	a.buckets.browsePrefix = ""
+	a.buckets.files.prefix = ""
 	if view := ansi.Strip(a.View()); !strings.Contains(view, "│ demo-media-archive") && !strings.Contains(view, "0 items") {
 		t.Fatalf("root Info panel:\n%s", view)
 	}

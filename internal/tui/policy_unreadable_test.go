@@ -183,7 +183,7 @@ func TestUnreadablePolicySelectionDeleteWarnsInsteadOfFailing(t *testing.T) {
 	stub := &unreadablePolicyS3{objects: []string{"folder/a.txt", "folder/b.txt"}}
 	app := unreadablePolicyApp(stub, "bucket-a")
 	setBrowse(&app.buckets, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}, {Name: "file.txt", Key: "file.txt"}}...)
-	app.buckets.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
+	app.buckets.files.selected = map[string]bool{"folder/": true, "file.txt": true}
 	enterMode(&app.buckets, bucketDetailDeleteSelection)
 	app.buckets.confirm.field.input.SetValue("delete 2 items")
 
