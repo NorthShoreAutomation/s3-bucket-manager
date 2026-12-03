@@ -47,6 +47,7 @@ var partialCases = []struct {
 	{"emptied bucket", "Bucket deletion stopped partway", "40 objects were removed", func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
+		a.buckets.deleteBucket = a.buckets.items[0] // captured at x
 		a.buckets.bulkDelete = task{running: true, id: 9}
 		step(a, deleteProgressMsg{deleted: 40})
 		step(a, bucketErrorMsg{kind: errDeleteBucket, err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket"), task: 9})
@@ -208,5 +209,37 @@ func TestQuitPromptShowsBothKeysWhenNarrow(t *testing.T) {
 		if !strings.Contains(border, "y cancel and quit") || !strings.Contains(border, "stay") {
 			t.Errorf("at %d the quit prompt's border is %q", width, border)
 		}
+	}
+}
+
+// The bucket-deletion popup names the bucket being deleted, not the one
+// under the cursor when the error arrives: r during a delete reloads the
+// list, and the cursor can then move. Review: #98 comment 4785342756.
+func TestBucketDeletionPopupNamesTheDeletedBucket(t *testing.T) {
+	a := layoutApp(100, 30)
+	a.screen = screenBuckets
+	a.buckets.mode = bucketsList
+	a.buckets.loading = false
+	a.buckets.items = []bucketItem{{name: "alpha"}, {name: "beta"}}
+	a.buckets.list.cursor = 0
+	step(&a, key("x"))
+	if a.buckets.mode != bucketsConfirmDeleteNonEmpty {
+		t.Fatalf("x did not ask to confirm: mode %d", a.buckets.mode)
+	}
+	// The confirmed delete is running; the list is usable again.
+	a.buckets.mode = bucketsList
+	a.buckets.bulkDelete = task{running: true, id: 9}
+	step(&a, key("j"))
+	if got := a.buckets.currentBucketName(); got != "beta" {
+		t.Fatalf("cursor on %q, want beta", got)
+	}
+	step(&a, deleteProgressMsg{deleted: 5})
+	step(&a, bucketErrorMsg{kind: errDeleteBucket, err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket"), task: 9})
+	if a.popup == nil {
+		t.Fatalf("no popup:\n%s", ansi.Strip(a.View()))
+	}
+	flat := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(a.View()), "│", " ")), " ")
+	if !strings.Contains(flat, `"alpha"`) || strings.Contains(flat, `"beta"`) {
+		t.Fatalf("popup does not name alpha:\n%s", flat)
 	}
 }

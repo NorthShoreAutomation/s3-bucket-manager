@@ -431,7 +431,9 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			m.bulkDelete.finish()
 			m.message = "Bucket deletion stopped. Completed deletions remain. " + m.deleteProgress
 			if m.deleteRemoved > 0 && !errors.Is(msg.err, context.Canceled) {
-				m.errs.set(errDeleteBucket, &stoppedDeleteError{bucket: m.currentBucketName(), removed: m.deleteRemoved, err: msg.err})
+				// The bucket captured at x: r may have reloaded the list
+				// and moved the cursor since.
+				m.errs.set(errDeleteBucket, &stoppedDeleteError{bucket: m.deleteBucket.name, removed: m.deleteRemoved, err: msg.err})
 			}
 			return m, nil
 		}
@@ -1001,6 +1003,7 @@ func (m bucketsModel) updateConfirmDeleteNonEmpty(msg tea.KeyMsg) (bucketsModel,
 		bucket := m.deleteBucket
 		if bucket.name == "" {
 			bucket = m.items[m.list.cursor]
+			m.deleteBucket = bucket
 		}
 		ctx, id := m.bulkDelete.start()
 		m.loading = true
