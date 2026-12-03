@@ -29,7 +29,7 @@ func (f *loosenS3) DeletePublicAccessBlock(context.Context, *s3.DeletePublicAcce
 
 func TestCLIAccessPublicReportsLoosenedSettings(t *testing.T) {
 	fake := &loosenS3{&accessS3{cliS3: &cliS3{location: "us-east-1"}}}
-	code, _, stderr := runAccessCLI(t, fake, "access", "set", "example-bucket", "--prefix", "docs/", "--public", "--yes")
+	code, _, stderr := runCmd(t, cliRun{s3: fake}, "access", "set", "example-bucket", "--prefix", "docs/", "--public", "--yes")
 	if code == 0 {
 		t.Fatal("a failed grant must fail")
 	}

@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
 	"strings"
 	"testing"
@@ -9,9 +8,6 @@ import (
 	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
-	"github.com/spf13/cobra"
-
-	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
 
 // accessS3 adds a bucket policy and public access block to cliS3.
@@ -45,30 +41,9 @@ func (f *accessS3) DeleteBucketPolicy(context.Context, *s3.DeleteBucketPolicyInp
 	return &s3.DeleteBucketPolicyOutput{}, nil
 }
 
-func runAccessCLI(t *testing.T, fake awsClient.S3API, args ...string) (int, string, string) {
-	t.Helper()
-	resetCLIGlobals()
-	accessPrefix, accessPublic, accessPrivate, accessYes = "", false, false, false
-	prev := newClient
-	newClient = func(context.Context, string, string) (*awsClient.Client, error) {
-		return &awsClient.Client{S3: fake, Region: "us-east-1"}, nil
-	}
-	t.Cleanup(func() {
-		newClient = prev
-		resetCLIGlobals()
-		accessPrefix, accessPublic, accessPrivate, accessYes = "", false, false, false
-	})
-	root := &cobra.Command{Use: "s3m", SilenceUsage: true, SilenceErrors: true}
-	addPersistentFlags(root)
-	root.AddCommand(accessCmd)
-	var out, errOut bytes.Buffer
-	code := execute(root, args, &out, &errOut)
-	return code, out.String(), errOut.String()
-}
-
 func TestAccessPrivateNoMatchSaysNothingChanged(t *testing.T) {
 	fake := &accessS3{cliS3: &cliS3{location: "us-east-1"}}
-	code, out, stderr := runAccessCLI(t, fake, "access", "set", "bucket", "--prefix", "docs/", "--private")
+	code, out, stderr := runCmd(t, cliRun{s3: fake}, "access", "set", "bucket", "--prefix", "docs/", "--private")
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
@@ -82,7 +57,7 @@ func TestAccessPrivateNoMatchSaysNothingChanged(t *testing.T) {
 
 func TestAccessPrivateReportsRemovedGrant(t *testing.T) {
 	fake := &accessS3{cliS3: &cliS3{location: "us-east-1"}, policy: `{"Version":"2012-10-17","Statement":[{"Sid":"s3m-public-docs","Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::bucket/docs/*"}]}`}
-	code, out, stderr := runAccessCLI(t, fake, "access", "set", "bucket", "--prefix", "docs", "--private")
+	code, out, stderr := runCmd(t, cliRun{s3: fake}, "access", "set", "bucket", "--prefix", "docs", "--private")
 	if code != 0 || !strings.Contains(out, "Removed public grant for bucket/docs/") {
 		t.Fatalf("exit %d\nout: %s\nerr: %s", code, out, stderr)
 	}
@@ -94,7 +69,7 @@ func TestAccessPrivateReportsRemovedGrant(t *testing.T) {
 func TestAccessPublicRejectsWideningPrefix(t *testing.T) {
 	for _, prefix := range []string{"*", "docs*", "a?/", "${aws:username}/"} {
 		fake := &accessS3{cliS3: &cliS3{location: "us-east-1"}}
-		code, _, stderr := runAccessCLI(t, fake, "access", "set", "bucket", "--prefix", prefix, "--public", "--yes")
+		code, _, stderr := runCmd(t, cliRun{s3: fake}, "access", "set", "bucket", "--prefix", prefix, "--public", "--yes")
 		if code == 0 || fake.writes != 0 || !strings.Contains(stderr, "not allowed") {
 			t.Fatalf("%q: exit %d writes %d\n%s", prefix, code, fake.writes, stderr)
 		}
@@ -103,7 +78,7 @@ func TestAccessPublicRejectsWideningPrefix(t *testing.T) {
 
 func TestAccessPublicNormalisesPrefix(t *testing.T) {
 	fake := &accessS3{cliS3: &cliS3{location: "us-east-1"}}
-	code, out, stderr := runAccessCLI(t, fake, "access", "set", "bucket", "--prefix", "docs", "--public", "--yes")
+	code, out, stderr := runCmd(t, cliRun{s3: fake}, "access", "set", "bucket", "--prefix", "docs", "--public", "--yes")
 	if code != 0 || !strings.Contains(fake.policy, `arn:aws:s3:::bucket/docs/*`) {
 		t.Fatalf("exit %d policy %s\n%s%s", code, fake.policy, out, stderr)
 	}

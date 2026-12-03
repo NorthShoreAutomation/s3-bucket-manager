@@ -1,37 +1,18 @@
 package cmd
 
 import (
-	"bytes"
-	"context"
 	"strings"
 	"testing"
-
-	"github.com/spf13/cobra"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
 
-// runWithInput runs args with stdin set to input.
+// runWithInput runs args with stdin set to input and returns stdout and
+// stderr together.
 func runWithInput(t *testing.T, client *awsClient.Client, input string, args ...string) (int, string) {
 	t.Helper()
-	resetCLIGlobals()
-	accessPrefix, accessPublic, accessPrivate, accessYes = "", false, false, false
-	deleteUserYes = false
-	prev := newClient
-	newClient = func(context.Context, string, string) (*awsClient.Client, error) { return client, nil }
-	t.Cleanup(func() {
-		newClient = prev
-		resetCLIGlobals()
-		accessPrefix, accessPublic, accessPrivate, accessYes = "", false, false, false
-		deleteUserYes = false
-	})
-	root := &cobra.Command{Use: "s3m", SilenceUsage: true, SilenceErrors: true}
-	addPersistentFlags(root)
-	root.AddCommand(bucketCmd, accessCmd, userCmd)
-	root.SetIn(strings.NewReader(input))
-	var out, errOut bytes.Buffer
-	code := execute(root, args, &out, &errOut)
-	return code, out.String() + errOut.String()
+	code, stdout, stderr := runCmd(t, cliRun{client: client, stdin: input}, args...)
+	return code, stdout + stderr
 }
 
 func TestBucketDeleteAsksForTheBucketName(t *testing.T) {

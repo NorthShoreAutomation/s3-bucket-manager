@@ -2,40 +2,17 @@ package cmd
 
 import (
 	"bytes"
-	"context"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/spf13/cobra"
-
-	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
-
-func runUserCLI(t *testing.T, args ...string) (int, string) {
-	t.Helper()
-	resetCLIGlobals()
-	userBuckets, userPermission = "", "read-write-delete"
-	prev := newClient
-	newClient = func(context.Context, string, string) (*awsClient.Client, error) {
-		t.Fatal("invalid input must be rejected before connecting to AWS")
-		return nil, nil
-	}
-	t.Cleanup(func() { newClient = prev; resetCLIGlobals(); userBuckets = "" })
-	root := &cobra.Command{Use: "s3m", SilenceUsage: true, SilenceErrors: true}
-	addPersistentFlags(root)
-	root.AddCommand(userCmd)
-	var out, errOut bytes.Buffer
-	code := execute(root, args, &out, &errOut)
-	return code, errOut.String()
-}
 
 func TestUserCreateRejectsBucketPatterns(t *testing.T) {
 	for _, buckets := range []string{"*", "prod-*", "logs,*", "a,,b", "ok-bucket,arn:aws:s3:::x", "Bad_Name"} {
-		code, stderr := runUserCLI(t, "user", "create", "bob", "--buckets", buckets)
+		code, _, stderr := runCmd(t, cliRun{}, "user", "create", "bob", "--buckets", buckets)
 		if code != 1 || !strings.Contains(stderr, "not a valid bucket name") {
 			t.Fatalf("--buckets %q: exit %d\n%s", buckets, code, stderr)
 		}
@@ -97,7 +74,7 @@ func TestCLISaveCredentialsRefusesWithoutHome(t *testing.T) {
 
 func TestCreateBucketHintHasNoAccountID(t *testing.T) {
 	for _, code := range []string{"BucketAlreadyExists", "BucketAlreadyOwnedByYou"} {
-		_, _, stderr := runCLI(t, &cliS3{createErr: apiFailure("CreateBucket", code, "taken")}, "bucket", "create", "photos")
+		_, _, stderr := runCmd(t, cliRun{s3: &cliS3{createErr: apiFailure("CreateBucket", code, "taken")}}, "bucket", "create", "photos")
 		if regexp.MustCompile(`\d{12}`).MatchString(stderr) {
 			t.Fatalf("%s: account ID in output:\n%s", code, stderr)
 		}

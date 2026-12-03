@@ -3,8 +3,6 @@ package cmd
 import (
 	"bytes"
 	"testing"
-
-	"github.com/spf13/cobra"
 )
 
 // ---------------------------------------------------------------------------
@@ -130,17 +128,6 @@ func TestParseByteSize(t *testing.T) {
 // ---------------------------------------------------------------------------
 // TestHTTPCopyCmd_rejectsBadArgs
 // ---------------------------------------------------------------------------
-
-// newTestRoot builds a minimal root command that mirrors the real one just
-// enough to attach httpCopyCmd and capture errors without needing AWS creds.
-func newTestRoot() *cobra.Command {
-	root := &cobra.Command{Use: "s3m", SilenceUsage: true, SilenceErrors: true}
-	root.PersistentFlags().StringVar(&profile, "profile", "", "")
-	root.PersistentFlags().StringVar(&region, "region", "", "")
-	root.PersistentFlags().BoolVar(&jsonOut, "json", false, "")
-	root.AddCommand(httpCopyCmd)
-	return root
-}
 
 func TestHTTPCopyCmd_rejectsBadArgs(t *testing.T) {
 	tests := []struct {
