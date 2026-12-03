@@ -301,8 +301,7 @@ func (c commandsPanel) render(base string, width, height int) string {
 			labelWidth = max(labelWidth, ansi.StringWidth(a.label))
 		}
 	}
-	dw := dialogWidth(width, 80)
-	inner := innerWidth(dw)
+	inner := popupInner(popupLarge, width)
 	var lines []string
 	cursorLine := 0
 	group := ""
@@ -351,19 +350,14 @@ func (c commandsPanel) render(base string, width, height int) string {
 		}
 	}
 	// The legend is pinned under the list, so it shows however far it scrolls.
-	dh := min(height, len(lines)+3)
-	rows := max(1, dh-3)
-	start := 0
-	if cursorLine >= rows {
-		start = cursorLine - rows + 1
-	}
-	p := panel{
-		tabs:   []string{"Commands — " + screenNames[c.screen]},
-		lines:  lines[start:],
+	return popupFrame{
+		title:  "Commands — " + screenNames[c.screen],
+		size:   popupLarge,
+		lines:  lines,
+		cursor: cursorLine,
 		status: dotLegend(),
 		hints:  []keyHint{{"Enter", "run"}, {"Esc", "close"}},
-	}
-	return overlay(base, p.render(dw, dh), width, height)
+	}.render(base, width, height)
 }
 
 // keyCell renders a key column with each key in the accent style and the

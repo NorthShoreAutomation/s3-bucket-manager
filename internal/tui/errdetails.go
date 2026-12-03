@@ -23,9 +23,6 @@ var copyDetails = clipboard.WriteAll
 
 var warnBorderStyle = lipgloss.NewStyle().Foreground(colorWarningTxt)
 
-// detailsMaxWidth is the widest the details box grows.
-const detailsMaxWidth = 96
-
 // detailBlock is one section of the details: plain text lines, bullets, or
 // label/value rows.
 type detailBlock struct {
@@ -287,57 +284,37 @@ func (v *errorDetailsView) update(k tea.KeyMsg) bool {
 	return false
 }
 
-// borderStyle is red for errors, amber for throttling and preconditions.
-func (v *errorDetailsView) borderStyle() lipgloss.Style {
+// tone is red for errors, amber for throttling and preconditions.
+func (v *errorDetailsView) tone() popupTone {
 	if f := awsClient.Explain(v.err); f != nil && (f.Kind == awsClient.KindThrottled || f.Kind == awsClient.KindPrecondition) {
-		return warnBorderStyle
+		return popupWarn
 	}
-	return noticeBorderStyle
+	return popupError
 }
 
-// render draws the details centred over base in a rounded box that fits
-// width x height, scrolled by the offset.
+// render draws the details as a popup over base, scrolled by the offset.
 func (v *errorDetailsView) render(base string, width, height int) string {
-	// A margin keeps the panel's own border visible around the box.
-	dw := max(20, min(width-4, detailsMaxWidth))
-	inner := dw - 4
+	inner := popupInner(popupLarge, width)
 	lines := detailLines(detailBlocks(v.err), inner, true)
-	border := v.borderStyle()
-	room := height - 4
+	for i, line := range lines {
+		lines[i] = ansi.Truncate(line, inner, "")
+	}
+	room := bodyRows(popupLarge, width, height, false)
 	rows := max(1, min(len(lines), room))
 	if v.note != "" {
 		rows = max(1, min(len(lines)+2, room)-2)
 	}
 	v.rows = rows
 	v.offset = max(0, min(v.offset, len(lines)-rows))
-	side := border.Render("│")
-	row := func(text string) string {
-		return side + " " + text + strings.Repeat(" ", max(0, inner-ansi.StringWidth(text))) + " " + side
-	}
-	title := "Error details"
-	out := []string{border.Render("╭─┤ ") + errorStyle.Render(title) + border.Render(" ├"+strings.Repeat("─", max(0, dw-ansi.StringWidth(title)-7))+"╮")}
-	for _, line := range lines[v.offset : v.offset+rows] {
-		out = append(out, row(ansi.Truncate(line, inner, "")))
-	}
+	body := append([]string(nil), lines[v.offset:v.offset+rows]...)
 	if v.note != "" {
-		out = append(out, row(""), row(successStyle.Render(v.note)))
+		body = append(body, "", successStyle.Render(v.note))
 	}
 	hints := []keyHint{{"c", "copy"}, {"↑/↓", "scroll"}, {"Esc", "close"}}
 	if len(lines) <= rows {
 		hints = []keyHint{{"c", "copy"}, {"Esc", "close"}}
 	}
-	middle := renderDotHints(fitHints(hints, dw-4, true), border)
-	out = append(out, border.Render("╰─")+middle+border.Render(strings.Repeat("─", max(0, dw-3-ansi.StringWidth(middle)))+"╯"))
-	return overlay(base, strings.Join(out, "\n"), width, height)
-}
-
-// renderDotHints joins hints with " · " for a box border.
-func renderDotHints(hints []keyHint, border lipgloss.Style) string {
-	parts := make([]string, len(hints))
-	for i, h := range hints {
-		parts[i] = accentStyle.Render(h.key) + " " + helpStyle.Render(h.label)
-	}
-	return " " + strings.Join(parts, border.Render(" · ")) + " "
+	return popupFrame{title: "Error details", size: popupLarge, fit: true, tone: v.tone(), lines: body, hints: hints, keepLast: true, cursor: -1}.render(base, width, height)
 }
 
 // detailsHint is the dim trailing "! details" after a one-line error.

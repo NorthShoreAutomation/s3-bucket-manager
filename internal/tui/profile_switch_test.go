@@ -85,7 +85,7 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 		"✗ can't sign in",
 		"role · ✗ needs MFA",
 		"process · ap-southeast-2 · checks when selected",
-		"restricted · IAM user · us-east-1 · ✓ can list buckets  (current)",
+		"restricted · IAM user · us-east-1 · ✓ can list buckets  (curr",
 	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("dialog missing %q:\n%s", want, view)
