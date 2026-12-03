@@ -128,6 +128,7 @@ func TestProfileChecksRunAtMostFourAtOnce(t *testing.T) {
 	var mu sync.Mutex
 	running, peak := 0, 0
 	release := make(chan struct{})
+	releaseAll := closer(t, release)
 	names := []string{"p1", "p2", "p3", "p4", "p5", "p6", "p7", "work"}
 	started := make(chan struct{}, len(names))
 	a.app.listProfiles = func() ([]string, error) { return names, nil }
@@ -160,7 +161,7 @@ func TestProfileChecksRunAtMostFourAtOnce(t *testing.T) {
 		t.Fatal("a fifth sign-in started while four were running")
 	case <-time.After(20 * time.Millisecond):
 	}
-	close(release)
+	releaseAll()
 	wg.Wait()
 	if peak != 4 {
 		t.Fatalf("peak concurrent sign-ins = %d, want 4", peak)

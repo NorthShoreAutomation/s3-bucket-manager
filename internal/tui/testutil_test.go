@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -157,4 +158,13 @@ func setBuckets(m *bucketsModel, items ...bucketItem) {
 func setBrowse(m *bucketsModel, items ...awsClient.BrowseItem) {
 	m.browseItems = items
 	m.fullBrowse = append([]awsClient.BrowseItem(nil), items...)
+}
+
+// closer returns a func that closes ch once. It also runs at cleanup, so a
+// test that fails before releasing its workers does not leave them blocked.
+func closer(t *testing.T, ch chan struct{}) func() {
+	var once sync.Once
+	release := func() { once.Do(func() { close(ch) }) }
+	t.Cleanup(release)
+	return release
 }

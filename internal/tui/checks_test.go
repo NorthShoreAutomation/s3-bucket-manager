@@ -195,6 +195,7 @@ func TestCheckerRunsAtMostFourAtOnce(t *testing.T) {
 	c := newChecker()
 	var running, peak atomic.Int32
 	release := make(chan struct{})
+	releaseAll := closer(t, release)
 	started := make(chan struct{}, 10)
 	var wg sync.WaitGroup
 	for i := 0; i < 10; i++ {
@@ -220,7 +221,7 @@ func TestCheckerRunsAtMostFourAtOnce(t *testing.T) {
 		t.Fatal("a fifth check started while four were running")
 	case <-time.After(20 * time.Millisecond):
 	}
-	close(release)
+	releaseAll()
 	wg.Wait()
 	if p := peak.Load(); p != checkConcurrency || checkConcurrency != 4 {
 		t.Fatalf("peak concurrency = %d, want 4", p)
@@ -230,6 +231,7 @@ func TestCheckerRunsAtMostFourAtOnce(t *testing.T) {
 func TestProfileSwitchCancelsWaitingChecks(t *testing.T) {
 	c := newChecker()
 	block := make(chan struct{})
+	unblock := closer(t, block)
 	started := make(chan struct{}, checkConcurrency)
 	for i := 0; i < checkConcurrency; i++ {
 		go c.run(func(context.Context) tea.Msg { started <- struct{}{}; <-block; return nil })()
@@ -248,7 +250,7 @@ func TestProfileSwitchCancelsWaitingChecks(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("a waiting check did not stop")
 	}
-	close(block)
+	unblock()
 
 	// An answer from the old session is dropped by the session stamp.
 	s := newAccessS3()
