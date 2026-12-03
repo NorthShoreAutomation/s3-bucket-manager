@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-03
 ### Added
 - **Restricted credentials.** When AWS denies a call, s3m keeps working with what it can read and says what is missing, instead of failing. Fixes #89.
 - **Your access, checked up front.** Opening a bucket or folder checks what your key can do: list, download, upload, delete, share, read public settings, change public access and manage users. The Info panel shows the result. Commands you can't use are marked "not permitted" in footers and in `?`. Your s3m policy is a minimum, not a limit: an action another policy allows shows as allowed once it works, and a Read bucket where an upload works reads "Read + Write" in the top bar.
@@ -27,10 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Public folders must end with `/`. Wildcards and policy variables are refused. Making a folder public is refused while the bucket policy has other public statements. Removing the last public grant turns the public access block back on.
 - Managed users can read their own inline policies (`iam:GetUserPolicy` on their own user only), so s3m can show their access. This includes any other inline policy attached to that user, not only s3m's. Policy ARNs use the account's partition, which fixes GovCloud and China.
 - `http-copy` never overwrites an existing object without `--overwrite`.
+- The bucket and users screens were rebuilt internally (#108). Visible effects: the bucket loading spinner keeps running while Users is open, and the Access border offers "Enter edit" for public access while the policy is still being read.
 - **`s3m access show` fails when public access is unknown.** If the bucket policy can't be read, it still prints every prefix as `unknown` (`"IsPublic": null` with `--json`), then exits 1. Scripts no longer read unknown as private.
 
 ### Fixed
 - Access status works when `s3:GetBucketPolicy` is denied (#89).
+- Emptying a bucket reports the objects it could not delete, and cancelling stops the retry wait.
+- An upload that is sending a part shows "sending…" instead of a frozen speed; a download that stops moving shows "stalled".
 - Uploads are allowed when the destination can't be checked first.
 - The CLI prints each error once, in plain words.
 - Folders whose keys contain control characters can be listed, counted and deleted.
@@ -40,10 +45,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 - Names, keys and error text can't inject terminal escape sequences. Hidden and direction-changing characters show as visible escapes, such as `\x1b` and `\u202e`.
 - `http-copy` and URL upload refuse loopback, private, link-local and cloud metadata addresses, including after redirects and DNS rebinding.
-- Signed URLs, passwords in URLs and WeTransfer hashes are redacted from output and errors.
+- Signed URLs, passwords in URLs and WeTransfer hashes are redacted from output and errors, and `http-copy` sends no `Referer` on a redirect, so a signed source URL never reaches the next host.
 - s3m never rewrites a policy it can't round-trip exactly, so an edit can't turn a Deny into an Allow or drop a Condition.
 - Saved credential files are created exclusively, with mode 0600, and never follow symlinks. `recent.json` is size-limited and validated.
 - The build toolchain is Go 1.26.11, with no reachable standard-library vulnerabilities.
+
+## Earlier changes (0.6.0 – 0.8.1)
+These releases were recorded here without per-version headings. See the GitHub releases for each version.
 
 ### Added
 - Live name filtering with `/` for buckets, current-folder files, managed users, and pickers. Escape restores the full list.
