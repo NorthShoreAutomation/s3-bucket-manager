@@ -102,3 +102,35 @@ func TestMissingAWSDefaultProfileIsLabelledDefault(t *testing.T) {
 		t.Fatal("a missing AWS_PROFILE is an error, as in the SDK")
 	}
 }
+
+// An S3 endpoint from a services section of the shared config never reaches
+// cfg.BaseEndpoint; the S3 client resolves it itself. Probes must still be
+// off for it.
+func TestServicesSectionEndpointTurnsProbesOff(t *testing.T) {
+	profileConfig(t)
+	for _, k := range []string{"AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3", "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS"} {
+		t.Setenv(k, "")
+	}
+	dir := t.TempDir()
+	t.Setenv("AWS_CONFIG_FILE", writeFile(t, dir, "config", `
+[default]
+region = us-east-1
+[profile minio]
+region = us-east-1
+services = local-s3
+[services local-s3]
+s3 =
+  endpoint_url = http://127.0.0.1:9000
+`))
+	c, _, err := configuredClient(context.Background(), "minio", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ProbesEnabled() {
+		t.Fatal("probes must be off for an endpoint from a services section")
+	}
+	c, _, err = configuredClient(context.Background(), "default", "")
+	if err != nil || !c.ProbesEnabled() {
+		t.Fatalf("probes stay on for AWS itself: %v", err)
+	}
+}

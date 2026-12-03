@@ -87,7 +87,8 @@ type Client struct {
 }
 
 // configuredClient loads the AWS config for profile and region and builds the
-// service clients, without sending any request.
+// service clients, without sending any request. Probes are off when S3
+// requests go to a custom endpoint.
 func configuredClient(ctx context.Context, profile, region string) (*Client, aws.Config, error) {
 	var opts []func(*config.LoadOptions) error
 
@@ -108,7 +109,7 @@ func configuredClient(ctx context.Context, profile, region string) (*Client, aws
 	}
 
 	s3Client := s3.NewFromConfig(cfg)
-	return &Client{
+	c := &Client{
 		S3:          s3Client,
 		IAM:         iam.NewFromConfig(cfg),
 		STS:         sts.NewFromConfig(cfg),
@@ -117,7 +118,15 @@ func configuredClient(ctx context.Context, profile, region string) (*Client, aws
 		Profile:     loadedProfile(cfg),
 		PresignS3:   s3.NewPresignClient(s3Client),
 		Credentials: cfg.Credentials,
-	}, cfg, nil
+	}
+	// An S3-compatible server may not honour If-Match, so probes could
+	// write. The S3 client's own BaseEndpoint also covers an endpoint_url
+	// from a services section of the shared config, which never reaches
+	// cfg.BaseEndpoint.
+	if customEndpointConfigured(cfg, os.Getenv) || s3Client.Options().BaseEndpoint != nil {
+		c.DisableProbes()
+	}
+	return c, cfg, nil
 }
 
 // loadedProfile is the shared-config profile the SDK loaded into cfg, or
@@ -151,11 +160,6 @@ func NewClient(ctx context.Context, profile, region string) (*Client, error) {
 	c.CallerARN = aws.ToString(identity.Arn)
 	if credentials, retrieveErr := cfg.Credentials.Retrieve(ctx); retrieveErr == nil {
 		c.CurrentAccessKeyID = credentials.AccessKeyID
-	}
-
-	// An S3-compatible server may not honour If-Match, so probes could write.
-	if customEndpointConfigured(cfg, os.Getenv) {
-		c.DisableProbes()
 	}
 
 	return c, nil

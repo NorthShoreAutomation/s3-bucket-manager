@@ -133,7 +133,7 @@ func Explain(err error) *Failure // nil for nil
        - Unverified: a key with `s3:DeleteObject` but without `s3:GetObject`. If the response is AccessDenied there, it would be a false denial. Mitigation: if Download is denied, report Delete as unknown rather than denied.
      - Probes run only after the listing succeeds, at most one request per capability per folder. The bucket list sends only the list check, never an object probe.
      - A successful upload or delete probe means the server ignored `If-Match`. The result is unknown, s3m deletes what the probe may have stored (the probe object, by version if one is returned, or the delete marker), and probes stay off for the rest of the session.
-     - Probes are off when a custom endpoint is configured (`AWS_ENDPOINT_URL`, `AWS_ENDPOINT_URL_S3`, or `endpoint_url` in the profile) and with `--no-probe`.
+     - Probes are off when a custom endpoint is configured (`AWS_ENDPOINT_URL`, `AWS_ENDPOINT_URL_S3`, `endpoint_url` in the profile, or an `s3` `endpoint_url` in the profile's `services` section; s3m reads the endpoint the built S3 client resolved) and with `--no-probe`.
   3. **Deduced.**
      - Bucket policy unreadable → Change public access denied, because s3m must read the policy before changing it.
      - `iam:ListUsers` denied → Manage users denied.
