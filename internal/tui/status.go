@@ -12,6 +12,9 @@ type bucketErrorMsg struct {
 	bucket, prefix string
 	request        uint64 // the read that failed
 	task           uint64 // the change, transfer or delete that failed
+	// note is shown with an errAccess error: the self-read note of a
+	// policy that was saved before a later step failed.
+	note string
 }
 
 type bucketDeleteCompleteMsg struct {

@@ -122,3 +122,41 @@ func TestBucketAccessRemovalShowsTheSelfReadNote(t *testing.T) {
 	}
 	assertNoteShown(t, a.View(), `"demo-uploader"`)
 }
+
+// listFailingIAM saves policies but cannot list users afterwards.
+type listFailingIAM struct {
+	*fakeIAM
+	err error
+}
+
+func (f listFailingIAM) ListUsers(context.Context, *iam.ListUsersInput, ...func(*iam.Options)) (*iam.ListUsersOutput, error) {
+	return nil, f.err
+}
+
+// The policy was saved without self-read, then reloading the bucket's
+// users failed: the error shows, and so does the self-read note, whether
+// the failure is a denial or not. Review: #111-6.
+func TestBucketAccessReloadFailureKeepsTheSelfReadNote(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		err  error
+	}{
+		{"throttled", awstest.APIErr("IAM", "ListUsers", "Throttling", "Rate exceeded")},
+		{"denied", awstest.Denied("IAM", "ListUsers", "iam:ListUsers")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := layoutApp(100, 40)
+			a.buckets.client.IAM = listFailingIAM{tooBigOnce(), c.err}
+			assignScene(&a)
+			step(&a, key("j"))
+			step(&a, key("enter"))
+			step(&a, key("1"))
+			runApp(&a, step(&a, key("enter")))
+			view := a.View()
+			if a.buckets.errs.get(errAccess) == nil {
+				t.Fatalf("no reload error:\n%s", view)
+			}
+			assertNoteShown(t, view, `"reviewer"`)
+		})
+	}
+}

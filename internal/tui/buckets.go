@@ -418,7 +418,9 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		}
 		m.errs.set(msg.kind, msg.err)
 		if msg.kind == errAccess {
-			m.accessNote = ""
+			// The policy may have been saved before the failure: its
+			// self-read note still applies.
+			m.accessNote = msg.note
 		}
 		if msg.kind == errPrefixes && m.list.cursor >= 0 && m.list.cursor < len(m.items) {
 			m.items[m.list.cursor].policyKnown = false
@@ -1308,7 +1310,7 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 		}
 		users, err := m.client.ListBucketUsers(ctx, bucket.name)
 		if err != nil {
-			return bucketErrorMsg{err: &annotatedError{prefix: "Access saved; refresh failed: ", err: err}, kind: errAccess, bucket: bucket.name}
+			return bucketErrorMsg{err: &annotatedError{prefix: "Access saved; refresh failed: ", err: err}, kind: errAccess, bucket: bucket.name, note: note}
 		}
 		return bucketAccessUpdatedMsg{bucket: bucket.name, users: users, message: fmt.Sprintf("Applied %s access for %s", perm, username), note: note}
 	}
