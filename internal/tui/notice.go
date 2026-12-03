@@ -81,3 +81,45 @@ func denialLines(err error, means string) []string {
 	}
 	return lines
 }
+
+var (
+	ctaBorderStyle = lipgloss.NewStyle().Foreground(colorPrimary)
+	ctaTitleStyle  = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true)
+	// keyCapStyle marks a key to press inside a call to action. Reverse
+	// video keeps it visible without colour.
+	keyCapStyle = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true).Reverse(true)
+)
+
+// ctaMaxWidth is the widest a call-to-action box grows.
+const ctaMaxWidth = 50
+
+// ctaLines is the "Open a bucket" call to action: an accent rounded box,
+// centred in inner columns, naming the keys that get the user somewhere
+// when no bucket can be listed. profiles adds the profile switch.
+func ctaLines(inner int, profiles bool) []string {
+	width := max(12, min(ctaMaxWidth, inner-4))
+	room := width - 4
+	keyLine := func(k, rest string) string {
+		return "Press " + keyCapStyle.Render(" "+k+" ") + " " + rest
+	}
+	rows := []string{keyLine("o", "to open a bucket by name"), dimStyle.Render("e.g. my-bucket or s3://my-bucket/folder/")}
+	if profiles {
+		rows = append(rows, keyLine("p", "to switch profile"))
+	}
+	title := "Open a bucket"
+	top := ctaBorderStyle.Render("╭─┤ ") + ctaTitleStyle.Render(title) + ctaBorderStyle.Render(" ├"+strings.Repeat("─", max(0, width-ansi.StringWidth(title)-7))+"╮")
+	out := []string{top}
+	side := ctaBorderStyle.Render("│")
+	for _, row := range rows {
+		if ansi.StringWidth(row) > room {
+			row = ansi.Truncate(row, room, "…")
+		}
+		out = append(out, side+" "+row+strings.Repeat(" ", max(0, room-ansi.StringWidth(row)))+" "+side)
+	}
+	out = append(out, ctaBorderStyle.Render("╰"+strings.Repeat("─", width-2)+"╯"))
+	indent := strings.Repeat(" ", max(0, (inner-width)/2))
+	for i := range out {
+		out[i] = indent + out[i]
+	}
+	return out
+}

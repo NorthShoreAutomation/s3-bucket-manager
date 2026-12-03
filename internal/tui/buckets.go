@@ -184,6 +184,7 @@ type bucketsModel struct {
 	// Bucket list without s3:ListAllMyBuckets: built from the own s3m policy
 	// and the remembered buckets.
 	listDenied      bool
+	otherProfiles   bool // a profile other than the current one exists
 	listNote        string
 	ownBuckets      []model.BucketAccess
 	recent          []recentBucket

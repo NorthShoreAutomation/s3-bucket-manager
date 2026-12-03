@@ -82,7 +82,7 @@ func (a App) Init() tea.Cmd {
 			loadOwnAccess(a.client),
 		))
 	}
-	return stampCmd(a.session, tea.Batch(a.buckets.init(), loadOwnAccess(a.client), loadRecentBuckets(a.client)))
+	return stampCmd(a.session, tea.Batch(a.buckets.init(), loadOwnAccess(a.client), loadRecentBuckets(a.client), a.loadProfileNames()))
 }
 
 // Update unwraps a result from a command of this session and drops one
@@ -198,6 +198,9 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	switch msg.(type) {
+	case profileNamesMsg:
+		a.buckets.otherProfiles = hasOtherProfile(msg.(profileNamesMsg).names, profileName(a.client))
+		return a, nil
 	case profilesLoadedMsg, profileIdentityMsg, profileSwitchedMsg:
 		if id, ok := msg.(profileIdentityMsg); ok && a.profiles == nil {
 			// Cached for the next time the dialog opens.

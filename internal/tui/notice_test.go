@@ -124,7 +124,7 @@ func TestInlineNoticesReplaceTheMissingContent(t *testing.T) {
 			a.buckets.mode = bucketsList
 			a.buckets.items, a.buckets.fullBuckets = nil, nil
 			a.buckets.listDenied = true
-		}, []string{"This key can't list buckets.", "Needs s3:ListAllMyBuckets", "Press o to open a bucket by name."}},
+		}, []string{"This key can't list buckets.", "Needs s3:ListAllMyBuckets", "Press o to open a bucket by name"}},
 	} {
 		for _, width := range []int{60, 100, 160} {
 			a := layoutApp(width, 40)

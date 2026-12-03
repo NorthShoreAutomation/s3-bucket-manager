@@ -545,7 +545,7 @@ func TestBucketListSourceNotes(t *testing.T) {
 			lines := strings.Split(view, "\n")
 			if tc.note == noteNoSource {
 				// Nothing to list: a permission notice and the o hint.
-				if !strings.Contains(view, "This key can't list buckets.") || !strings.Contains(view, "Press o to open a bucket by name.") {
+				if !strings.Contains(view, "This key can't list buckets.") || !strings.Contains(view, "Press  o  to open a bucket by name") {
 					t.Fatalf("empty fallback:\n%s", view)
 				}
 			} else if len(lines) < 4 || !strings.Contains(lines[2]+lines[3], tc.note) {

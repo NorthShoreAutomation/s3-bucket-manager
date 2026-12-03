@@ -208,7 +208,7 @@ func (m bucketsModel) listPanel(width int) panel {
 			p.lines = []string{"", "  No matching buckets. Esc clears the filter."}
 		case m.listEmptyDenied():
 			p.lines = append([]string{""}, noticeLines(noticeTitle, []string{"This key can't list buckets.", "Needs s3:ListAllMyBuckets"}, inner)...)
-			p.lines = append(p.lines, "", "  Press "+accentStyle.Render("o")+" to open a bucket by name.")
+			p.lines = append(append(p.lines, ""), ctaLines(inner, m.otherProfiles)...)
 		case m.errorFor("buckets") != nil:
 			p.lines = []string{"", "  Could not load buckets. Press r to retry."}
 		default:
@@ -312,9 +312,27 @@ func (m bucketsModel) bucketInfoPanel() panel {
 	return p
 }
 
+// listShowsInfo reports whether the bucket list has the Info panel: in a
+// wide terminal, once there is a bucket to describe.
+func (m bucketsModel) listShowsInfo() bool {
+	width, _ := m.size()
+	return width >= wideWidth && len(m.items) > 0
+}
+
+// filesShowInfo reports whether Files has the Info panel: in a wide
+// terminal, unless the folder listing was denied. An empty folder still
+// describes the folder.
+func (m bucketsModel) filesShowInfo() bool {
+	width, _ := m.size()
+	if width < wideWidth {
+		return false
+	}
+	return len(m.browseItems) > 0 || m.loading || !isDenial(m.errorFor("browse")) || m.filterScope != ""
+}
+
 func (m bucketsModel) viewList() string {
 	width, height := m.size()
-	if width >= wideWidth {
+	if m.listShowsInfo() {
 		info := infoWidth(width)
 		return joinColumns(m.listPanel(width-info).render(width-info, height), m.bucketInfoPanel().render(info, height))
 	}
@@ -428,7 +446,7 @@ func (m bucketsModel) viewDetail() string {
 	case 2:
 		out = m.detailsPanel(width).render(width, height)
 	default:
-		if width >= wideWidth {
+		if m.filesShowInfo() {
 			info := infoWidth(width)
 			out = joinColumns(m.filesPanel(width-info).render(width-info, height), m.fileInfoPanel(info).render(info, height))
 		} else {
@@ -1236,7 +1254,7 @@ func (m bucketsModel) dialogNotice(dw int) string {
 // when it shows.
 func (m bucketsModel) filesWidth() int {
 	width, _ := m.size()
-	if width >= wideWidth {
+	if m.filesShowInfo() {
 		return width - infoWidth(width)
 	}
 	return width

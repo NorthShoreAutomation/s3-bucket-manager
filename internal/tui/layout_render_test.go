@@ -102,6 +102,18 @@ var layoutScenes = []layoutScene{
 		a.buckets.listDenied = true
 		a.buckets.refreshFallbackList()
 	}},
+	{"buckets-denied-fallback-empty", func(a *App) {
+		// Denied, the s3m policy names no bucket, nothing opened before, and
+		// other profiles to switch to.
+		a.screen = screenBuckets
+		a.buckets.mode = bucketsList
+		a.buckets.items, a.buckets.fullBuckets = nil, nil
+		a.buckets.clearError(bucketErrorKinds...)
+		a.buckets.listDenied = true
+		a.buckets.ownBuckets, a.buckets.recent = nil, nil
+		a.buckets.otherProfiles = true
+		a.buckets.refreshFallbackList()
+	}},
 	{"buckets-from-policy", func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
