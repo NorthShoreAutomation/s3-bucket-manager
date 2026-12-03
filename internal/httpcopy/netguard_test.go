@@ -272,3 +272,36 @@ func TestRedirectSendsNoReferer(t *testing.T) {
 		t.Errorf("redirected request Referer = %q, want none", gotSecond)
 	}
 }
+
+// A redirect whose Location does not parse is reported by its status
+// only: net/http's own error quotes the raw Location, which can hold a
+// signed token.
+func TestMalformedRedirectHidesLocation(t *testing.T) {
+	const loc = "http://bad host/file?X-Amz-Signature=SECRET"
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", loc)
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer s.Close()
+	clients := map[string]*http.Client{
+		"guarded": guardedClient(netPolicy{allowAddr: allowOnly(s)}),
+		"caller's": {Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			resp := makeResponse(http.StatusFound, "", http.Header{"Location": {loc}})
+			return resp, nil
+		})},
+	}
+	for name, client := range clients {
+		t.Run(name, func(t *testing.T) {
+			_, err := Resolve(context.Background(), Options{URL: s.URL + "/f", Key: "k", HTTPClient: client})
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if strings.Contains(err.Error(), "SECRET") || strings.Contains(err.Error(), "bad host") {
+				t.Fatalf("error quotes the Location: %v", err)
+			}
+			if !strings.Contains(err.Error(), "302") || !strings.Contains(err.Error(), "invalid redirect") {
+				t.Fatalf("err = %v, want the status and an invalid redirect", err)
+			}
+		})
+	}
+}

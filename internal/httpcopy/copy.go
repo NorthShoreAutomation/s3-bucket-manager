@@ -179,12 +179,47 @@ func Run(ctx context.Context, up Uploader, opt Options) (key string, err error) 
 	return key, nil
 }
 
+// withRedirectCheck is a shallow copy of client whose transport refuses a
+// redirect with a Location that does not parse. net/http's own error for
+// that quotes the raw Location, which can hold a signed token; this one
+// gives only the status.
+func withRedirectCheck(client *http.Client) *http.Client {
+	c := *client
+	c.Transport = redirectCheck{base: client.Transport}
+	return &c
+}
+
+type redirectCheck struct{ base http.RoundTripper }
+
+func (t redirectCheck) RoundTrip(req *http.Request) (*http.Response, error) {
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	resp, err := base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	switch resp.StatusCode {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		if loc := resp.Header.Get("Location"); loc != "" {
+			if _, err := req.URL.Parse(loc); err != nil {
+				resp.Body.Close()
+				return nil, fmt.Errorf("source returned HTTP %d with an invalid redirect location", resp.StatusCode)
+			}
+		}
+	}
+	return resp, nil
+}
+
 // prepare opens the source only long enough to obtain its authoritative name.
 func prepare(ctx context.Context, opt Options) (*http.Response, string, string, error) {
 	client := opt.HTTPClient
 	if client == nil {
 		client = defaultClient(opt)
 	}
+	client = withRedirectCheck(client)
 	directURL := opt.URL
 	fallback := ""
 	parsed, err := url.Parse(opt.URL)
