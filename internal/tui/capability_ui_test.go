@@ -16,17 +16,11 @@ import (
 	"github.com/dcorbell/s3m/internal/model"
 )
 
-// bottomBorder is the last line of the view, where the hints sit.
-func bottomBorder(a App) string {
-	lines := strings.Split(ansi.Strip(a.View()), "\n")
-	return lines[len(lines)-1]
-}
-
 func TestHintsHideKnownDeniedActionsAndKeepUnknownOnes(t *testing.T) {
 	a := layoutApp(100, 30)
 	a.access.Record("demo-media-archive", "clients/acme/", capDelete, stateDenied, sourceProbe, "")
 	a.access.Record("demo-media-archive", "clients/acme/", capDownload, stateAllowed, sourceProbe, "")
-	hints := bottomBorder(a)
+	hints := lastLine(a.View())
 	if strings.Contains(hints, "x delete") {
 		t.Fatalf("denied delete still hinted: %q", hints)
 	}
@@ -47,7 +41,7 @@ func TestHintsHideKnownDeniedActionsAndKeepUnknownOnes(t *testing.T) {
 func TestPolicyLevelAloneNeverHidesAHint(t *testing.T) {
 	a := layoutApp(160, 30)
 	a.access.RecordPolicy([]model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermRead}})
-	hints := bottomBorder(a)
+	hints := lastLine(a.View())
 	for _, want := range []string{"x delete", "u upload", "n folder"} {
 		if !strings.Contains(hints, want) {
 			t.Fatalf("%q hidden on policy grounds alone: %q", want, hints)
@@ -86,42 +80,27 @@ func TestCommandsShowThreeStatesAndEnterOnDeniedDoesNotRun(t *testing.T) {
 	}
 }
 
-func TestAccessTabHidesUserHintsWhenIAMIsDenied(t *testing.T) {
-	a := sceneApp(t, "access-readable-users", 160, 30)
-	if hints := bottomBorder(a); !strings.Contains(hints, "a add user") || !strings.Contains(hints, "x remove") {
-		t.Fatalf("hints = %q", hints)
-	}
-	a.access.Record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
-	a.access.Record("demo-media-archive", "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
-	hints := bottomBorder(a)
-	for _, banned := range []string{"a add user", "x remove", "Enter edit"} {
-		if strings.Contains(hints, banned) {
-			t.Fatalf("%q still hinted: %q", banned, hints)
-		}
-	}
-}
-
 func TestUsersScreensHideDeniedHints(t *testing.T) {
 	a := layoutApp(160, 30)
 	a.screen = screenUsers
 	a.users.loading = false
 	a.users.items = []userItem{{name: "alice"}}
 	for _, want := range []string{"c create", "K keys", "x delete", "R refresh policies"} {
-		if !strings.Contains(bottomBorder(a), want) {
-			t.Fatalf("missing %q: %q", want, bottomBorder(a))
+		if !strings.Contains(lastLine(a.View()), want) {
+			t.Fatalf("missing %q: %q", want, lastLine(a.View()))
 		}
 	}
 	a.access.Record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
 	a.access.Record("", "", capManageKeys, stateDenied, sourceObserved, "iam:ListAccessKeys")
 	for _, banned := range []string{"c create", "K keys", "x delete", "R refresh"} {
-		if strings.Contains(bottomBorder(a), banned) {
-			t.Fatalf("%q still hinted: %q", banned, bottomBorder(a))
+		if strings.Contains(lastLine(a.View()), banned) {
+			t.Fatalf("%q still hinted: %q", banned, lastLine(a.View()))
 		}
 	}
 	a.users.mode = usersKeys
 	a.users.detailUser = "alice"
 	a.users.keyListKnown = true
-	if hints := bottomBorder(a); strings.Contains(hints, "c create key") || strings.Contains(hints, "x delete") {
+	if hints := lastLine(a.View()); strings.Contains(hints, "c create key") || strings.Contains(hints, "x delete") {
 		t.Fatalf("keys hints = %q", hints)
 	}
 }

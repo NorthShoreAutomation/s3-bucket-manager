@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -87,34 +86,6 @@ func TestSharePopupOpensOverFiles(t *testing.T) {
 	}
 }
 
-func TestShareCustomDurationAsksBeforeDiscarding(t *testing.T) {
-	m, _ := newTestShare(time.Time{})
-	for range 3 {
-		m, _ = m.Update(key("down"))
-	}
-	m, _ = m.Update(key("enter"))
-	m, _ = m.Update(key("2"))
-	m, _ = m.Update(key("esc"))
-	if m.stage != shareCustom || !strings.Contains(ansi.Strip(m.View(100, 29)), discardQuestion) {
-		t.Fatalf("Esc with a typed duration must ask:\n%s", ansi.Strip(m.View(100, 29)))
-	}
-	m, _ = m.Update(key("n"))
-	if m.stage != shareCustom || m.customInput.Value() != "2" {
-		t.Fatal("n keeps the typed duration")
-	}
-	m, _ = m.Update(key("esc"))
-	m, _ = m.Update(key("y"))
-	if m.stage != shareChoose || m.customInput.Value() != "" {
-		t.Fatal("y discards and steps back to the choices")
-	}
-	// An empty field steps back at once.
-	m, _ = m.Update(key("enter"))
-	m, _ = m.Update(key("esc"))
-	if m.stage != shareChoose {
-		t.Fatal("Esc on an empty duration steps back without asking")
-	}
-}
-
 func TestPathPopupShowsAndCopiesThePath(t *testing.T) {
 	a := layoutApp(100, 30)
 	var copied string
@@ -171,33 +142,13 @@ func TestTransferReviewOpensOverFilesAndOverwriteNeedsYes(t *testing.T) {
 	}
 }
 
-func TestTransferReviewAsksBeforeDroppingAnEditedPath(t *testing.T) {
+func TestDownloadReviewOpensOverFilesWithThePathField(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("d"))
 	if a.buckets.transferReview == nil || !a.buckets.transferReview.editing {
 		t.Fatal("d opens the download review with the path field")
 	}
 	assertPopupOver(t, a.View(), "Download file", "Files")
-	step(&a, key("x"))
-	step(&a, key("esc"))
-	if a.buckets.transferReview == nil || !strings.Contains(ansi.Strip(a.View()), discardQuestion) {
-		t.Fatalf("Esc on an edited path must ask:\n%s", ansi.Strip(a.View()))
-	}
-	step(&a, key("n"))
-	if a.buckets.transferReview == nil || !strings.HasSuffix(a.buckets.transferReview.path.Value(), "x") {
-		t.Fatal("n keeps the edited path")
-	}
-	step(&a, key("esc"))
-	step(&a, key("y"))
-	if a.buckets.transferReview != nil {
-		t.Fatal("y discards the review")
-	}
-	// The suggested path, unchanged, closes at once.
-	step(&a, key("d"))
-	step(&a, key("esc"))
-	if a.buckets.transferReview != nil {
-		t.Fatal("Esc with the suggested path closes at once")
-	}
 }
 
 func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
@@ -249,34 +200,6 @@ func TestURLUploadIsOnePopupFromURLToReview(t *testing.T) {
 	step(&a, key("esc"))
 	if a.buckets.urlUpload == nil || a.buckets.urlUpload.phase != urlUploadPhaseInput || a.buckets.urlUpload.urlInput.Value() != "https://media.example.com/a.zip" {
 		t.Fatal("Esc on the review steps back to the URL")
-	}
-}
-
-func TestURLUploadAsksBeforeDiscardingATypedURL(t *testing.T) {
-	a := layoutApp(100, 30)
-	urlScene(&a, "https://x")
-	step(&a, key("esc"))
-	if a.buckets.urlUpload == nil || !strings.Contains(ansi.Strip(a.View()), discardQuestion) {
-		t.Fatalf("Esc with a typed URL must ask:\n%s", ansi.Strip(a.View()))
-	}
-	step(&a, key("n"))
-	if a.buckets.urlUpload == nil || a.buckets.urlUpload.urlInput.Value() != "https://x" {
-		t.Fatal("n keeps the URL")
-	}
-	step(&a, key("esc"))
-	cmd := step(&a, key("y"))
-	if cmd == nil {
-		t.Fatal("y must cancel the upload")
-	}
-	step(&a, cmd())
-	if a.buckets.urlUpload != nil {
-		t.Fatal("the popup closes after y")
-	}
-	// An empty field closes at once.
-	urlScene(&a, "")
-	cmd = step(&a, key("esc"))
-	if cmd == nil {
-		t.Fatal("Esc on an empty URL closes at once")
 	}
 }
 
@@ -425,37 +348,6 @@ func TestNewUserBackKeepsEarlierAnswers(t *testing.T) {
 	}
 }
 
-func TestNewUserEscOnStepOneAsksWhenANameWasTyped(t *testing.T) {
-	a := layoutApp(100, 30)
-	newUserScene(&a, 1)
-	step(&a, key("esc"))
-	if a.users.mode != usersCreate || !strings.Contains(ansi.Strip(a.View()), discardQuestion) {
-		t.Fatalf("Esc with a typed name must ask:\n%s", ansi.Strip(a.View()))
-	}
-	step(&a, key("n"))
-	if a.users.mode != usersCreate || a.users.nameInput.Value() != "editor-jo" {
-		t.Fatal("n keeps the name")
-	}
-	// Letters, ! and vim keys type into the field.
-	for _, r := range "!jkhl" {
-		step(&a, key(string(r)))
-	}
-	if a.users.nameInput.Value() != "editor-jo!jkhl" {
-		t.Fatalf("field took %q", a.users.nameInput.Value())
-	}
-	step(&a, key("esc"))
-	step(&a, key("y"))
-	if a.users.mode != usersList {
-		t.Fatal("y cancels the wizard")
-	}
-	// An empty name cancels at once.
-	step(&a, key("c"))
-	step(&a, key("esc"))
-	if a.users.mode != usersList {
-		t.Fatal("Esc on an empty name cancels at once")
-	}
-}
-
 func TestCredentialsPopupClosesOnlyWithEnter(t *testing.T) {
 	withColorProfile(t, termenv.TrueColor)
 	a := layoutApp(100, 30)
@@ -538,45 +430,91 @@ func TestNewKeyCredentialsShowOverTheKeys(t *testing.T) {
 	assertPopupOver(t, a.View(), "New credentials", "Access keys · demo-uploader")
 }
 
+// Every text field with typed text asks before Esc drops it: n keeps the
+// text, y drops it and leaves the field. An untouched field leaves at once.
 func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
+	// press sends k and feeds back what it produces, so a close that
+	// finishes in a later message (the URL upload's cancel) completes.
+	press := func(a *App, k string) {
+		for _, msg := range drain(step(a, key(k))) {
+			step(a, msg)
+		}
+	}
 	cases := []struct {
-		name  string
-		open  func(a *App)
-		mode  bucketsMode
-		after bucketsMode
+		name    string
+		open    func(a *App)
+		text    string             // typed after opening
+		inField func(a App) bool   // the field is open
+		value   func(a App) string // the field's value
+		left    func(a App) bool   // where leaving the field lands
 	}{
-		{"open by name", func(a *App) { setupBucketsList(a); step(a, key("o")) }, bucketsOpenByName, bucketsList},
-		{"create bucket", func(a *App) { setupBucketsList(a); step(a, key("c")) }, bucketsCreate, bucketsList},
-		{"new folder", func(a *App) { step(a, key("n")) }, bucketDetailAddFolder, bucketDetail},
+		{"open by name", func(a *App) { setupBucketsList(a); step(a, key("o")) }, "abc",
+			func(a App) bool { return a.buckets.mode == bucketsOpenByName }, func(a App) string { return a.buckets.openInput.Value() },
+			func(a App) bool { return a.buckets.mode == bucketsList }},
+		{"create bucket", func(a *App) { setupBucketsList(a); step(a, key("c")) }, "abc",
+			func(a App) bool { return a.buckets.mode == bucketsCreate }, func(a App) string { return a.buckets.nameInput.Value() },
+			func(a App) bool { return a.buckets.mode == bucketsList }},
+		{"new folder", func(a *App) { step(a, key("n")) }, "abc",
+			func(a App) bool { return a.buckets.mode == bucketDetailAddFolder }, func(a App) string { return a.buckets.prefixInput.Value() },
+			func(a App) bool { return a.buckets.mode == bucketDetail }},
+		// Leaving the duration steps back to the choices, with the text gone.
+		{"share custom duration", func(a *App) {
+			if a.buckets.share != nil && a.buckets.share.active {
+				press(a, "esc") // close the choices
+			}
+			press(a, "s")
+			for range 3 {
+				step(a, key("down"))
+			}
+			step(a, key("enter"))
+		}, "2",
+			func(a App) bool {
+				return a.buckets.share != nil && a.buckets.share.active && a.buckets.share.stage == shareCustom
+			},
+			func(a App) string { return a.buckets.share.customInput.Value() },
+			func(a App) bool {
+				return a.buckets.share.active && a.buckets.share.stage == shareChoose && a.buckets.share.customInput.Value() == ""
+			}},
+		// The suggested path counts as untouched.
+		{"download path", func(a *App) { step(a, key("d")) }, "x",
+			func(a App) bool { return a.buckets.transferReview != nil }, func(a App) string { return a.buckets.transferReview.path.Value() },
+			func(a App) bool { return a.buckets.transferReview == nil }},
+		{"upload from URL", func(a *App) { urlScene(a, "") }, "https://x",
+			func(a App) bool { return a.buckets.urlUpload != nil }, func(a App) string { return a.buckets.urlUpload.urlInput.Value() },
+			func(a App) bool { return a.buckets.urlUpload == nil }},
+		// Letters, ! and vim keys type into the name.
+		{"new user name", func(a *App) { usersListScene(a); step(a, key("c")) }, "editor-jo!jkhl",
+			func(a App) bool { return a.users.mode == usersCreate }, func(a App) string { return a.users.nameInput.Value() },
+			func(a App) bool { return a.users.mode == usersList }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			a := layoutApp(100, 30)
 			c.open(&a)
-			if a.buckets.mode != c.mode {
-				t.Fatalf("mode %d, want %d", a.buckets.mode, c.mode)
+			if !c.inField(a) {
+				t.Fatalf("did not open:\n%s", ansi.Strip(a.View()))
 			}
-			// Empty: Esc closes at once.
-			step(&a, key("esc"))
-			if a.buckets.mode != c.after {
-				t.Fatal("Esc on an empty field closes at once")
+			press(&a, "esc")
+			if !c.left(a) {
+				t.Fatalf("Esc on an untouched field leaves at once:\n%s", ansi.Strip(a.View()))
 			}
 			c.open(&a)
-			for _, r := range "abc" {
-				step(&a, key(string(r)))
+			typeText(&a, c.text)
+			if !strings.HasSuffix(c.value(a), c.text) {
+				t.Fatalf("field took %q, want it to end with %q", c.value(a), c.text)
 			}
-			step(&a, key("esc"))
-			if a.buckets.mode != c.mode || !strings.Contains(ansi.Strip(a.View()), discardQuestion) {
+			press(&a, "esc")
+			if !c.inField(a) || !strings.Contains(ansi.Strip(a.View()), discardQuestion) {
 				t.Fatalf("Esc with typed text must ask:\n%s", ansi.Strip(a.View()))
 			}
-			step(&a, key("n"))
-			if a.buckets.mode != c.mode {
-				t.Fatal("n keeps editing")
+			press(&a, "n")
+			if !c.inField(a) || !strings.HasSuffix(c.value(a), c.text) {
+				t.Fatalf("n keeps the text, got %q", c.value(a))
 			}
-			step(&a, key("esc"))
-			step(&a, key("y"))
-			if a.buckets.mode != c.after {
-				t.Fatal("y discards and closes")
+			press(&a, "esc")
+			press(&a, "y")
+			if !c.left(a) {
+				t.Fatalf("y discards and leaves the field:\n%s", ansi.Strip(a.View()))
 			}
 		})
 	}

@@ -39,15 +39,6 @@ func TestNothingToListShowsTheCallToActionWithoutInfo(t *testing.T) {
 	}
 }
 
-func TestBangOpensDetailsForTheListBucketsDenial(t *testing.T) {
-	a := sceneApp(t, "buckets-denied", 100, 30)
-	step(&a, key("!"))
-	view := ansi.Strip(a.View())
-	if !strings.Contains(view, "Error details") || !strings.Contains(view, "ListBuckets") {
-		t.Fatalf("! did not open details for the denied bucket list:\n%s", view)
-	}
-}
-
 func TestCallToActionUsesTheAccentNotTheErrorColour(t *testing.T) {
 	withColorProfile(t, termenv.TrueColor)
 	a := sceneApp(t, "buckets-denied", 160, 45)

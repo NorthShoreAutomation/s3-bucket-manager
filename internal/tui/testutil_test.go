@@ -2,10 +2,12 @@ package tui
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 )
 
@@ -89,4 +91,10 @@ func withColorProfile(t *testing.T, p termenv.Profile) {
 // It ignores the padding width, so a label column may grow or shrink.
 func hasRow(text, label, value string) bool {
 	return regexp.MustCompile(regexp.QuoteMeta(label) + ` +` + regexp.QuoteMeta(value)).MatchString(text)
+}
+
+// lastLine is the view's last line, the bottom border with the key hints.
+func lastLine(view string) string {
+	lines := strings.Split(ansi.Strip(view), "\n")
+	return lines[len(lines)-1]
 }

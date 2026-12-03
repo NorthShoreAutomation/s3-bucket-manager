@@ -16,45 +16,68 @@ import (
 // detailsOpen reports whether the app shows an error details view.
 func detailsOpen(a App) bool { return strings.Contains(ansi.Strip(a.View()), "WHAT HAPPENED") }
 
+// On every screen with an error, the notice offers "! details"; ! and
+// ctrl+o open the details for that error, Esc closes them, and E and e do
+// not open them.
 func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 	denied := awstest.Denied("S3", "DeleteObject", "s3:DeleteObject")
 	iamDenied := awstest.Denied("IAM", "DeleteUser", "iam:DeleteUser")
 	for _, tc := range []struct {
 		name  string
 		setup func(a *App)
+		shows string // the error line, when the screen has one
+		op    string // the operation the details name
 	}{
-		{"files", func(a *App) { a.buckets.setError("delete", denied) }},
-		{"access", func(a *App) { a.buckets.detailTab = 1; a.buckets.setError("prefixes", denied) }},
+		{"files", func(a *App) { a.buckets.setError("delete", denied) }, "Delete not permitted", "DeleteObject"},
+		{"files listing denied", func(a *App) { layoutSceneNamed(t, "files-list-denied").setup(a) }, "List files not permitted", "ListObjectsV2"},
+		{"bucket list denied", func(a *App) { layoutSceneNamed(t, "buckets-denied").setup(a) }, "This key can't list buckets.", "ListBuckets"},
+		{"access", func(a *App) { a.buckets.detailTab = 1; a.buckets.setError("prefixes", denied) }, "", "DeleteObject"},
+		{"access listing denied", func(a *App) {
+			a.buckets.detailTab = 1
+			step(a, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "demo-media-archive", request: a.buckets.prefixRequests.Load()})
+		}, "List files not permitted", "ListObjectsV2"},
 		{"users", func(a *App) {
 			layoutSceneNamed(t, "users-list").setup(a)
 			a.users.setMessageError("", iamDenied)
-		}},
+		}, "", "DeleteUser"},
 		{"user access", func(a *App) {
 			layoutSceneNamed(t, "user-access").setup(a)
-			a.users.detailError, a.users.detailErr = true, iamDenied
-		}},
+			a.users.detailRequest = 3
+			step(a, usersResultMsg{id: 3, kind: "access", username: "demo-uploader", err: awstest.Denied("IAM", "GetUserPolicy", "iam:GetUserPolicy")})
+		}, "Read user access not permitted", "GetUserPolicy"},
 		{"keys", func(a *App) {
 			layoutSceneNamed(t, "user-keys").setup(a)
 			a.users.detailError, a.users.detailErr = true, iamDenied
-		}},
+		}, "", "DeleteUser"},
 		{"popup", func(a *App) {
 			a.popup = &failurePopup{title: "Deletion stopped partway", err: denied, lines: []string{"x"}}
-		}},
+		}, "", "DeleteObject"},
 		{"profile dialog", func(a *App) {
 			a.profiles = &profileDialog{names: []string{"dev-profile"}, current: "dev-profile", err: denied, ident: map[string]profileOutcome{}}
-		}},
+		}, "", "DeleteObject"},
 	} {
-		for _, k := range []tea.KeyMsg{key("!"), key("ctrl+o")} {
+		base := layoutApp(100, 30)
+		tc.setup(&base)
+		view := ansi.Strip(base.View())
+		if !strings.Contains(view, "! details") || strings.Contains(view, "E: Details") {
+			t.Fatalf("%s: the notice does not offer ! details:\n%s", tc.name, view)
+		}
+		if tc.shows != "" && !strings.Contains(view, tc.shows) {
+			t.Fatalf("%s: no %q:\n%s", tc.name, tc.shows, view)
+		}
+		for _, k := range []string{"E", "e"} {
 			e := layoutApp(100, 30)
 			tc.setup(&e)
-			if step(&e, key("E")); detailsOpen(e) {
-				t.Fatalf("%s: E opened details", tc.name)
+			if step(&e, key(k)); detailsOpen(e) {
+				t.Fatalf("%s: %s opened details", tc.name, k)
 			}
+		}
+		for _, k := range []tea.KeyMsg{key("!"), key("ctrl+o")} {
 			a := layoutApp(100, 30)
 			tc.setup(&a)
 			step(&a, k)
-			if !detailsOpen(a) {
-				t.Fatalf("%s: %s did not open details:\n%s", tc.name, k, ansi.Strip(a.View()))
+			if !detailsOpen(a) || !strings.Contains(ansi.Strip(a.View()), tc.op) {
+				t.Fatalf("%s: %s did not open details for %s:\n%s", tc.name, k, tc.op, ansi.Strip(a.View()))
 			}
 			step(&a, key("esc"))
 			if detailsOpen(a) {

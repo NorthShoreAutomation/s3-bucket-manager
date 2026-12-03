@@ -258,13 +258,11 @@ func TestDeniedListBucketsSuggestsOpeningABucket(t *testing.T) {
 	assertNoRawIdentifiers(t, plain)
 }
 
-func TestErrorDetailsOpenWithBangAndCloseWithEsc(t *testing.T) {
+// The details for a denied listing name the call; closing them restores
+// the plain error line. TestBangOpensDetailsOnEveryScreen covers the keys.
+func TestErrorDetailsShowTheCallAndCloseToThePlainLine(t *testing.T) {
 	app := deniedApp(t)
 	step(app, app.buckets.loadBrowse()())
-	step(app, key("e"))
-	if app.buckets.inspectText != "" {
-		t.Fatal("e opened details")
-	}
 	step(app, key("!"))
 	plain := strings.Join(strings.Fields(ansi.Strip(app.View())), " ")
 	for _, want := range []string{"Error details", "WHAT HAPPENED", "Service S3", "Operation ListObjectsV2", "Action s3:ListBucket", "Code AccessDenied (HTTP 403)", "Request ID REQ1234567890ABCD"} {
@@ -278,23 +276,6 @@ func TestErrorDetailsOpenWithBangAndCloseWithEsc(t *testing.T) {
 	}
 	if plain := ansi.Strip(app.View()); strings.Contains(plain, "RequestID") || !strings.Contains(plain, "List files not permitted") {
 		t.Fatalf("after closing details:\n%s", plain)
-	}
-}
-
-func TestAccessTabUsesBangForDetails(t *testing.T) {
-	app := deniedApp(t)
-	app.buckets.detailTab = 1
-	step(app, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "bucket-a"})
-	if plain := ansi.Strip(app.View()); !strings.Contains(plain, "─ ! details ─") || strings.Contains(plain, "Details\n") && strings.Contains(plain, "E: Details") {
-		t.Fatalf("Access notice lacks ! details:\n%s", plain)
-	}
-	step(app, key("E"))
-	if app.buckets.inspectText != "" {
-		t.Fatal("E still opens details")
-	}
-	step(app, key("!"))
-	if !strings.Contains(app.buckets.inspectText, awstest.RequestID) {
-		t.Fatal("! did not open details on Access")
 	}
 }
 
@@ -392,30 +373,6 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 	step(app, key("enter"))
 	if app.popup != nil || app.users.mode != usersConfirmDelete {
 		t.Fatal("Esc then Enter did not close details and the popup")
-	}
-}
-
-func TestUsersAccessListUsesBangForDetails(t *testing.T) {
-	app := deniedApp(t)
-	app.screen = screenUsers
-	app.users.mode = usersDetail
-	app.users.detailUser = "sample-user"
-	app.users.detailRequest = 3
-	step(app, usersResultMsg{id: 3, kind: "access", username: "sample-user", err: awstest.Denied("IAM", "GetUserPolicy", "iam:GetUserPolicy")})
-	if plain := ansi.Strip(app.View()); !strings.Contains(plain, "! details") || strings.Contains(plain, "Details") || !strings.Contains(plain, "Read user access not permitted") {
-		t.Fatalf("user access error line:\n%s", plain)
-	}
-	step(app, key("E"))
-	step(app, key("e")) // e edits; it never opens details
-	if app.users.inspectText != "" {
-		t.Fatal("E or e opened details")
-	}
-	if app.users.mode != usersDetail {
-		step(app, key("esc"))
-	}
-	step(app, key("!"))
-	if !strings.Contains(app.users.inspectText, "GetUserPolicy") {
-		t.Fatal("! did not open details")
 	}
 }
 

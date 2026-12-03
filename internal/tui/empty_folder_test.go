@@ -17,7 +17,7 @@ func TestEmptyFolderShowsOnlyTheMessageAndFolderActions(t *testing.T) {
 	if !strings.Contains(view, "This folder is empty") || strings.Contains(view, "NAME") {
 		t.Fatalf("empty folder view:\n%s", view)
 	}
-	hints := bottomBorder(a)
+	hints := lastLine(a.View())
 	for _, want := range []string{"u upload", "n folder", "/ filter", "? commands"} {
 		if !strings.Contains(hints, want) {
 			t.Fatalf("missing %q: %q", want, hints)

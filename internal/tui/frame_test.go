@@ -264,6 +264,16 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 	if a.buckets.mode != bucketDetailConfirmRemoveUser {
 		t.Fatal("x did not start removing the user")
 	}
+	// Readable, then the record learns IAM and public changes are denied.
+	a = sceneApp(t, "access-readable-users", 160, 30)
+	a.access.Record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
+	a.access.Record("demo-media-archive", "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
+	last = lastLine(a.View())
+	for _, hidden := range []string{"a add user", "x remove", "Enter edit"} {
+		if strings.Contains(last, hidden) {
+			t.Fatalf("Access offers %q with users and public changes denied: %q", hidden, last)
+		}
+	}
 }
 
 func TestUsersKeymap(t *testing.T) {
@@ -317,9 +327,4 @@ func TestUsersAssignOpensPickerAfterAccessLoads(t *testing.T) {
 	if m.mode != usersDetailPickBucket || m.pendingAction != "add" {
 		t.Fatalf("picker did not open after access loaded: mode=%v", m.mode)
 	}
-}
-
-func lastLine(view string) string {
-	lines := strings.Split(ansi.Strip(view), "\n")
-	return lines[len(lines)-1]
 }
