@@ -11,6 +11,7 @@ import (
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/confirm"
 	"github.com/dcorbell/s3m/internal/model"
+	"github.com/dcorbell/s3m/internal/progress"
 )
 
 // Terminals at least this wide show the Info panel beside the main panel.
@@ -334,7 +335,7 @@ func (m bucketsModel) bucketInfoPanel() panel {
 		pairs = append(pairs, kv{"Created", b.created})
 	}
 	if b.statsKnown {
-		pairs = append(pairs, kv{"Objects", formatCount(b.objects)}, kv{"Size", formatSize(b.sizeBytes)})
+		pairs = append(pairs, kv{"Objects", formatCount(b.objects)}, kv{"Size", progress.FormatBytes(b.sizeBytes)})
 	}
 	if b.access != "" {
 		pairs = append(pairs, kv{"Access", clean(b.access)})
@@ -742,7 +743,7 @@ func fileSizeText(item awsClient.BrowseItem) string {
 	if item.IsFolder {
 		return "—"
 	}
-	return formatSize(item.Size)
+	return progress.FormatBytes(item.Size)
 }
 
 func fileModifiedText(item awsClient.BrowseItem) string {
@@ -865,7 +866,7 @@ func (m bucketsModel) fileFacts(item awsClient.BrowseItem) []kv {
 	if item.IsFolder {
 		return []kv{{"In", folder}, {"Type", "Folder"}}
 	}
-	return []kv{{"In", folder}, {"Size", formatSize(item.Size)}, {"Modified", fileModifiedText(item)}}
+	return []kv{{"In", folder}, {"Size", progress.FormatBytes(item.Size)}, {"Modified", fileModifiedText(item)}}
 }
 
 // regionFact is the open bucket's region for the Info panel, when known.
@@ -907,7 +908,7 @@ func (m bucketsModel) viewFilePanel(backdrop string) string {
 	inner := popupInner(popupMedium, width)
 	facts := []kv{{"Type", "Folder"}}
 	if !item.IsFolder {
-		facts = []kv{{"Size", formatSize(item.Size)}, {"Modified", fileModifiedText(item)}}
+		facts = []kv{{"Size", progress.FormatBytes(item.Size)}, {"Modified", fileModifiedText(item)}}
 	}
 	lines := append([]string{strongStyle.Render(middleTruncate(itemLabel(item), inner)), ""}, kvBlock(facts, inner)...)
 	lines = append(lines, "", section("Path"), clean("s3://"+m.currentBucketName()+"/"+item.Key))
@@ -1262,7 +1263,7 @@ func (m bucketsModel) detailsLines(inner int) []string {
 
 	lines = append(lines, "", section("Storage"))
 	if b.statsKnown {
-		size := formatSize(b.sizeBytes)
+		size := progress.FormatBytes(b.sizeBytes)
 		if !b.statsUpdated.IsZero() {
 			size += "   " + dimStyle.Render("as of "+b.statsUpdated.Local().Format("2006-01-02"))
 		}

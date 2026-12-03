@@ -18,6 +18,7 @@ import (
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/confirm"
 	"github.com/dcorbell/s3m/internal/model"
+	"github.com/dcorbell/s3m/internal/progress"
 )
 
 type bucketItem struct {
@@ -742,7 +743,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			return m, nil
 		}
 		m.urlUpload = nil
-		m.detailMessage = fmt.Sprintf("Uploaded %s (%s)", msg.Key, formatSize(msg.Bytes))
+		m.detailMessage = fmt.Sprintf("Uploaded %s (%s)", msg.Key, progress.FormatBytes(msg.Bytes))
 		// Reload the browse view to show the new file
 		cmd := tea.Batch(m.spinner.Tick, m.loadBrowse())
 		return m, cmd

@@ -15,6 +15,7 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/httpcopy"
+	"github.com/dcorbell/s3m/internal/progress"
 )
 
 // urlUploadPhase tracks which visual phase the URL upload modal is in.
@@ -443,7 +444,7 @@ func (m urlUploadModel) frame(width, _ int) popupFrame {
 		f.step = 2
 		rows := []kv{{"From", clean(m.resolved.URL)}, {"To", clean("s3://" + m.bucket + "/" + m.resolved.Key)}}
 		if m.resolved.BytesTotal >= 0 {
-			rows = append(rows, kv{"Size", formatSize(m.resolved.BytesTotal)})
+			rows = append(rows, kv{"Size", progress.FormatBytes(m.resolved.BytesTotal)})
 		}
 		// The source and destination stay whole, wrapped under their
 		// values, so the review shows exactly what will be fetched and

@@ -17,6 +17,7 @@ func TestFormatRate(t *testing.T) {
 		{"kibibytes", 2048, "2.0 KiB/s"},
 		{"mebibytes", 5 * (1 << 20), "5.0 MiB/s"},
 		{"gibibytes", 3 * (1 << 30), "3.0 GiB/s"},
+		{"tebibytes", 2 * (1 << 40), "2.0 TiB/s"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -45,5 +46,26 @@ func TestFormatDuration(t *testing.T) {
 				t.Errorf("FormatDuration(%v) = %q, want %q", tc.d, got, tc.want)
 			}
 		})
+	}
+}
+
+// Sizes divide by 1024, so they carry the binary (IEC) unit names, up to
+// TiB.
+func TestFormatBytes(t *testing.T) {
+	for _, c := range []struct {
+		bytes int64
+		want  string
+	}{
+		{0, "0 B"},
+		{1023, "1023 B"},
+		{1024, "1.0 KiB"},
+		{54 * 1024 * 1024, "54.0 MiB"},
+		{3 << 30, "3.0 GiB"},
+		{2 << 40, "2.0 TiB"},
+		{3 << 50, "3072.0 TiB"},
+	} {
+		if got := FormatBytes(c.bytes); got != c.want {
+			t.Errorf("FormatBytes(%d) = %q, want %q", c.bytes, got, c.want)
+		}
 	}
 }

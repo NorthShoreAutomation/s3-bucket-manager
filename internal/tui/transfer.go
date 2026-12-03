@@ -264,7 +264,7 @@ func (m bucketsModel) transferReviewFrame() popupFrame {
 		}
 	}
 	if r.size >= 0 {
-		rows = append(rows, kv{"Size", formatSize(r.size)})
+		rows = append(rows, kv{"Size", progress.FormatBytes(r.size)})
 	}
 	body := strings.Join(kvBlock(rows, inner), "\n") + "\n"
 	if r.err != nil {
@@ -373,14 +373,14 @@ func (r rateMeter) status(p transferProgress) string {
 // amounts is "<done> / <total>", with " (<pct>%)" when withPct, or
 // "<done>" while the total is unknown.
 func (r rateMeter) amounts(p transferProgress, withPct bool) string {
-	done := formatSize(p.done)
+	done := progress.FormatBytes(p.done)
 	if p.total <= 0 {
 		return done
 	}
 	if withPct {
-		return fmt.Sprintf("%s / %s (%.0f%%)", done, formatSize(p.total), float64(p.done)/float64(p.total)*100)
+		return fmt.Sprintf("%s / %s (%.0f%%)", done, progress.FormatBytes(p.total), float64(p.done)/float64(p.total)*100)
 	}
-	return done + " / " + formatSize(p.total)
+	return done + " / " + progress.FormatBytes(p.total)
 }
 
 // pace is "<rate> - ETA <eta>"; the ETA appears once a rate is measured

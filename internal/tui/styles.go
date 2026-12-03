@@ -124,34 +124,6 @@ func formatWithCommas(n int64) string {
 	return string(result)
 }
 
-// formatSize is a byte count in binary units: it divides by 1024, so the
-// units are KiB, MiB, GiB and TiB (a "MB" here would be 4.9% larger than
-// the decimal MB a reader may assume). Binary keeps every shown number as
-// it was and matches the size flags, which read MB as MiB.
-func formatSize(bytes int64) string {
-	if bytes == 0 {
-		return "0 B"
-	}
-	const (
-		kib = 1024
-		mib = 1024 * kib
-		gib = 1024 * mib
-		tib = 1024 * gib
-	)
-	switch {
-	case bytes >= tib:
-		return fmt.Sprintf("%.1f TiB", float64(bytes)/float64(tib))
-	case bytes >= gib:
-		return fmt.Sprintf("%.1f GiB", float64(bytes)/float64(gib))
-	case bytes >= mib:
-		return fmt.Sprintf("%.1f MiB", float64(bytes)/float64(mib))
-	case bytes >= kib:
-		return fmt.Sprintf("%.1f KiB", float64(bytes)/float64(kib))
-	default:
-		return fmt.Sprintf("%d B", bytes)
-	}
-}
-
 // summaryStyle colours the top bar's access summary by tone.
 func summaryStyle(t summaryTone) lipgloss.Style {
 	switch t {

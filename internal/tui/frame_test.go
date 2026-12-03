@@ -339,22 +339,3 @@ func TestUsersAssignOpensPickerAfterAccessLoads(t *testing.T) {
 		t.Fatalf("picker did not open after access loaded: mode=%v", m.mode)
 	}
 }
-
-// Sizes divide by 1024, so they carry the binary (IEC) unit names.
-func TestFormatSizeNamesBinaryUnits(t *testing.T) {
-	for _, c := range []struct {
-		bytes int64
-		want  string
-	}{
-		{0, "0 B"},
-		{1023, "1023 B"},
-		{1024, "1.0 KiB"},
-		{54 * 1024 * 1024, "54.0 MiB"},
-		{3 << 30, "3.0 GiB"},
-		{2 << 40, "2.0 TiB"},
-	} {
-		if got := formatSize(c.bytes); got != c.want {
-			t.Errorf("formatSize(%d) = %q, want %q", c.bytes, got, c.want)
-		}
-	}
-}

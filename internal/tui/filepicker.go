@@ -9,6 +9,8 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/dcorbell/s3m/internal/progress"
 )
 
 type localFileItem struct {
@@ -209,7 +211,7 @@ func (fp filePickerModel) lines(inner int) []string {
 	for i := offset; i < end; i++ {
 		item := fp.items[i]
 		name := clean(item.name)
-		size := formatSize(item.size)
+		size := progress.FormatBytes(item.size)
 		if item.isDir {
 			name += "/"
 			size = "Folder"
