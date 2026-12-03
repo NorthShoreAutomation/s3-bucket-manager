@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"io/fs"
 	"os"
 	"syscall"
 )
@@ -28,7 +29,7 @@ func openRegularFile(path string) (*os.File, os.FileInfo, error) {
 		_ = syscall.Close(fd)
 		return nil, nil, &os.PathError{Op: "stat", Path: path, Err: err}
 	}
-	if uint32(st.Mode)&syscall.S_IFMT != syscall.S_IFREG {
+	if refusedFileMode(unixFileType(uint32(st.Mode))) {
 		_ = syscall.Close(fd)
 		return nil, nil, errNotRegular(path)
 	}
@@ -44,4 +45,26 @@ func openRegularFile(path string) (*os.File, os.FileInfo, error) {
 		return nil, nil, err
 	}
 	return f, info, nil
+}
+
+// unixFileType is the FileMode type bits for a stat(2) mode, as os.Stat
+// reports them.
+func unixFileType(mode uint32) fs.FileMode {
+	switch mode & syscall.S_IFMT {
+	case syscall.S_IFREG:
+		return 0
+	case syscall.S_IFDIR:
+		return fs.ModeDir
+	case syscall.S_IFIFO:
+		return fs.ModeNamedPipe
+	case syscall.S_IFSOCK:
+		return fs.ModeSocket
+	case syscall.S_IFCHR:
+		return fs.ModeDevice | fs.ModeCharDevice
+	case syscall.S_IFBLK:
+		return fs.ModeDevice
+	case syscall.S_IFLNK:
+		return fs.ModeSymlink
+	}
+	return fs.ModeIrregular
 }

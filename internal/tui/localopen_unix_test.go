@@ -4,6 +4,7 @@ package tui
 
 import (
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,6 +108,28 @@ func TestUploadOfFIFOFailsPromptly(t *testing.T) {
 			}
 		case <-deadline:
 			t.Fatal("upload of a FIFO blocked")
+		}
+	}
+}
+
+// TestUnixFileMode: the file type from fstat maps to the same FileMode type
+// bits os.Stat reports.
+func TestUnixFileMode(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		raw  uint32
+		want fs.FileMode
+	}{
+		{"regular", syscall.S_IFREG, 0},
+		{"directory", syscall.S_IFDIR, fs.ModeDir},
+		{"fifo", syscall.S_IFIFO, fs.ModeNamedPipe},
+		{"socket", syscall.S_IFSOCK, fs.ModeSocket},
+		{"char device", syscall.S_IFCHR, fs.ModeDevice | fs.ModeCharDevice},
+		{"block device", syscall.S_IFBLK, fs.ModeDevice},
+		{"symlink", syscall.S_IFLNK, fs.ModeSymlink},
+	} {
+		if got := unixFileType(tt.raw); got != tt.want {
+			t.Errorf("%s: unixFileType(%#o) = %v, want %v", tt.name, tt.raw, got, tt.want)
 		}
 	}
 }

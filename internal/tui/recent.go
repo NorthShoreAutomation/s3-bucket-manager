@@ -3,6 +3,7 @@ package tui
 import (
 	"encoding/json"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -80,11 +81,11 @@ func readRecentFile(path string) recentFile {
 // lstatFile is os.Lstat; tests replace it to swap the file after the check.
 var lstatFile = os.Lstat
 
-// readRegularFile reads path only if it is a regular file (not a symlink,
-// FIFO or device) of at most limit bytes.
+// readRegularFile reads path only if it is a file (not a symlink, folder,
+// FIFO, socket or device) of at most limit bytes.
 func readRegularFile(path string, limit int64) ([]byte, bool) {
 	before, err := lstatFile(path)
-	if err != nil || !before.Mode().IsRegular() || before.Size() > limit {
+	if err != nil || before.Mode().Type()&fs.ModeSymlink != 0 || refusedFileMode(before.Mode()) || before.Size() > limit {
 		return nil, false
 	}
 	// The open does not block and checks the type on the open handle, so a
