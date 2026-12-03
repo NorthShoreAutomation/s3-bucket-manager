@@ -20,10 +20,10 @@ s3m dev                                                          demo-uploader �
 │         │   Resource    arn:aws:s3:::example-bucket                                    │         │
 │         │   Code        AccessDenied   (HTTP 403)                                      │         │
 │         │   Request ID  REQ1234567890ABCD                                              │         │
+│         │   Host ID     Zm9vYmFyHostIDvalue=                                           │         │
 │         │                                                                              │         │
 │         │ FULL MESSAGE                                                                 │         │
 │         │   operation error S3: PutObject, https response error StatusCode: 403,       │         │
-│         │   RequestID: REQ1234567890ABCD, api error AccessDenied: User:                │         │
 │         ╰─ c copy ─ ↑/↓ scroll ─ Esc close ────────────────────────────────────────────╯         │
 │                                                                                                  │
 │                                                                                                  │

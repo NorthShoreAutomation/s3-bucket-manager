@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 
+	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/awstest"
 )
 
@@ -124,5 +125,23 @@ func TestErrorDetailsBorderColourFollowsKind(t *testing.T) {
 	amber := newErrorDetails(awstest.Err("S3", "PutObject", 503, "SlowDown", "slow down")).render("", 100, 30)
 	if !strings.Contains(red, noticeBorderStyle.Render("╭─")) || !strings.Contains(amber, warnBorderStyle.Render("╭─")) {
 		t.Fatal("border colours")
+	}
+}
+
+// S3 errors carry a host ID: the details show it, and nothing else does.
+func TestS3HostIDShowsOnlyInTheDetails(t *testing.T) {
+	err := awstest.Denied("S3", "GetObject", "s3:GetObject")
+	raw := err.Error()
+	if !strings.Contains(raw, "HostID: "+awstest.HostID+",") {
+		t.Fatalf("the fixture lacks the SDK's host ID: %s", raw)
+	}
+	flat := strings.Join(strings.Fields(errorDetails(err)), " ")
+	if !strings.Contains(flat, "Host ID "+awstest.HostID) {
+		t.Fatalf("details lack the Host ID row:\n%s", errorDetails(err))
+	}
+	for name, text := range map[string]string{"scrub": scrub(raw), "Message": awsClient.Message(err), "errorLine": errorLine(err)} {
+		if strings.Contains(text, "HostID") || strings.Contains(text, awstest.HostID) || strings.Contains(text, awstest.RequestID) {
+			t.Errorf("%s keeps an identifier: %q", name, text)
+		}
 	}
 }

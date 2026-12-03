@@ -45,3 +45,26 @@ func TestAPIErrHasNoHTTPLayer(t *testing.T) {
 		t.Fatalf("flat shape: %#v", err)
 	}
 }
+
+func TestWithHostIDMatchesTheSDKShape(t *testing.T) {
+	err := Err("S3", "GetObject", 403, "AccessDenied", "denied", WithRequestID("REQ"), WithHostID("HOST"))
+	want := "operation error S3: GetObject, https response error StatusCode: 403, RequestID: REQ, HostID: HOST, api error AccessDenied: denied"
+	if err.Error() != want {
+		t.Fatalf("Error() = %q\nwant      %q", err.Error(), want)
+	}
+	var host interface{ ServiceHostID() string }
+	if !errors.As(err, &host) || host.ServiceHostID() != "HOST" {
+		t.Fatal("no ServiceHostID")
+	}
+	var resp *awshttp.ResponseError
+	if !errors.As(err, &resp) || resp.HTTPStatusCode() != 403 || resp.ServiceRequestID() != "REQ" {
+		t.Fatal("As does not reach the HTTP response error")
+	}
+	var api smithy.APIError
+	if !errors.As(err, &api) || api.ErrorCode() != "AccessDenied" {
+		t.Fatal("As does not reach the API error")
+	}
+	if errors.As(Denied("IAM", "ListUsers", "iam:ListUsers"), &host) {
+		t.Fatal("only S3 errors carry a host ID")
+	}
+}
