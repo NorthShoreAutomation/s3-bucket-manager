@@ -308,3 +308,36 @@ func TestWriteDownloadSafelyLinkFallback(t *testing.T) {
 		})
 	}
 }
+
+// TestWriteDownloadSafelyFallbackPartialFile pins down that the fallback is not
+// atomic: the destination is visible while the copy runs, and a failed copy
+// removes it.
+func TestWriteDownloadSafelyFallbackPartialFile(t *testing.T) {
+	oldLink, oldCopy := linkFile, copyFile
+	t.Cleanup(func() { linkFile, copyFile = oldLink, oldCopy })
+	linkFile = func(oldname, newname string) error {
+		return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: syscall.EPERM}
+	}
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "file")
+	visible := false
+	copyFile = func(w io.Writer, r io.Reader) (int64, error) {
+		n, _ := io.CopyN(w, r, 3)
+		_, statErr := os.Stat(dst)
+		visible = statErr == nil
+		return n, errors.New("disk full")
+	}
+	_, err := WriteDownloadSafely(context.Background(), dst, false, func(w io.WriterAt) (int64, error) {
+		n, e := w.WriteAt([]byte("new content"), 0)
+		return int64(n), e
+	})
+	if err == nil {
+		t.Fatal("copy failure was not reported")
+	}
+	if !visible {
+		t.Fatal("expected the partial destination to be visible during the copy")
+	}
+	if _, statErr := os.Lstat(dst); !os.IsNotExist(statErr) {
+		t.Fatalf("partial destination left behind: %v", statErr)
+	}
+}
