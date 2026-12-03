@@ -870,6 +870,7 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 		lines = append(lines, indent(noticeLines(noticeTitle, notice, inner-2))...)
 	}
 
+	// Only public rows carry a dot (amber ◉); private and unknown have none.
 	bucketState, bucketText := dotUnknown, ""
 	switch {
 	case !b.policyKnown && m.policyNote != "":
@@ -877,11 +878,11 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	case !b.policyKnown:
 		bucketText = "Unknown"
 	case b.managedPublic:
-		bucketState, bucketText, public = dotBad, "Managed public read grant", true
+		bucketState, bucketText, public = dotPublic, "Public · managed public read grant", true
 	case b.accessKnown && b.isPublic:
-		bucketState, bucketText, public = dotBad, "Public settings not blocked · no managed public grant", true
+		bucketState, bucketText, public = dotPublic, "Public settings not blocked · no managed public grant", true
 	case b.accessKnown:
-		bucketState, bucketText = dotGood, "Public settings blocked · no managed public grant"
+		bucketText = "Private · public settings blocked · no managed public grant"
 	default:
 		bucketText = "No managed public grant · public settings unknown"
 	}
@@ -893,9 +894,9 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 		index := 1 + len(m.bucketUsers) + i
 		state, text := dotUnknown, "Unknown"
 		if b.policyKnown {
-			state, text = dotGood, "No managed public grant"
+			text = "Private · no managed public grant"
 			if p.isPublic {
-				state, text, public = dotBad, "Managed public grant", true
+				state, text, public = dotPublic, "Public · managed public grant", true
 			}
 		}
 		if index == m.detailCursor {
@@ -1132,16 +1133,16 @@ func (m bucketsModel) accessRows(bucket, prefix string) []accessRow {
 	rows := make([]accessRow, 0, len(yourAccessCapabilities))
 	for _, c := range yourAccessCapabilities {
 		v := m.access.View(bucket, prefix, c)
-		row := accessRow{label: c.Label(), note: v.entry.state.String()}
+		row := accessRow{label: c.Label(), note: v.entry.state.String(), short: "?"}
 		switch {
 		case v.checking:
-			row.state, row.note = dotPending, "checking…"
+			row.state, row.note, row.short = dotPending, "checking…", "checking…"
 			rows = append(rows, row)
 			continue
 		case v.entry.state == stateAllowed:
-			row.state = dotGood
+			row.state, row.short = dotGood, "yes"
 		case v.entry.state == stateDenied:
-			row.state = dotBad
+			row.state, row.short = dotBad, "no"
 		case v.note != "":
 			row.note = v.note
 		case m.client != nil && !m.client.ProbesEnabled() && probeCapability(c):

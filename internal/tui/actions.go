@@ -350,16 +350,18 @@ func (c commandsPanel) render(base string, width, height int) string {
 			lines = append(lines, "  "+keyCell(a.key, keyWidth)+"  "+a.label)
 		}
 	}
-	dh := min(height, len(lines)+2)
-	rows := max(1, dh-2)
+	// The legend is pinned under the list, so it shows however far it scrolls.
+	dh := min(height, len(lines)+3)
+	rows := max(1, dh-3)
 	start := 0
 	if cursorLine >= rows {
 		start = cursorLine - rows + 1
 	}
 	p := panel{
-		tabs:  []string{"Commands — " + screenNames[c.screen]},
-		lines: lines[start:],
-		hints: []keyHint{{"Enter", "run"}, {"Esc", "close"}},
+		tabs:   []string{"Commands — " + screenNames[c.screen]},
+		lines:  lines[start:],
+		status: dotLegend(),
+		hints:  []keyHint{{"Enter", "run"}, {"Esc", "close"}},
 	}
 	return overlay(base, p.render(dw, dh), width, height)
 }

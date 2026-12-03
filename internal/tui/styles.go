@@ -162,4 +162,6 @@ var (
 	// State dots: green for allowed or safe, red for denied or public.
 	dotGoodStyle = lipgloss.NewStyle().Foreground(colorSuccess)
 	dotBadStyle  = lipgloss.NewStyle().Foreground(colorDanger)
+	// dotPublicStyle marks public: amber, never the denial red.
+	dotPublicStyle = lipgloss.NewStyle().Foreground(colorWarningTxt)
 )

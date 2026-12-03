@@ -1635,11 +1635,11 @@ func (m usersModel) viewKeys() string {
 		case "Active":
 			state = dotGood
 		case "Inactive":
-			state = dotBad
+			state = dotInactive
 		}
 		created := key.CreateDate.Format("2006-01-02")
 		if row == m.keyCursor {
-			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+pad(id, idWidth)+"  "+pad("● "+status, 10)+"  "+created, inner)))
+			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+pad(id, idWidth)+"  "+pad(ansi.Strip(stateDot(state))+" "+status, 10)+"  "+created, inner)))
 			continue
 		}
 		p.lines = append(p.lines, "  "+pad(id, idWidth)+"  "+stateDot(state)+" "+pad(status, 8)+"  "+dimStyle.Render(created))
