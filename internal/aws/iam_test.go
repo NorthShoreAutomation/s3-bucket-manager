@@ -359,18 +359,22 @@ func TestSetUserBucketAccess(t *testing.T) {
 	var doc struct {
 		Version   string `json:"Version"`
 		Statement []struct {
-			Sid      string   `json:"Sid"`
-			Effect   string   `json:"Effect"`
-			Action   []string `json:"Action"`
-			Resource []string `json:"Resource"`
+			Sid      string      `json:"Sid"`
+			Effect   string      `json:"Effect"`
+			Action   []string    `json:"Action"`
+			Resource interface{} `json:"Resource"`
 		} `json:"Statement"`
 	}
 	if err := json.Unmarshal([]byte(awssdk.ToString(mock.putUserPolicyInput.PolicyDocument)), &doc); err != nil {
 		t.Fatalf("could not parse policy document: %v", err)
 	}
 
-	if len(doc.Statement) != 2 {
-		t.Fatalf("expected 2 statements, got %d", len(doc.Statement))
+	// Two bucket statements plus the self-read statement.
+	if len(doc.Statement) != 3 {
+		t.Fatalf("expected 3 statements, got %d", len(doc.Statement))
+	}
+	if doc.Statement[2].Sid != selfReadSid {
+		t.Errorf("statement[2].Sid: expected %q, got %q", selfReadSid, doc.Statement[2].Sid)
 	}
 	if doc.Statement[0].Sid != "s3m0" {
 		t.Errorf("statement[0].Sid: expected 's3m0', got %q", doc.Statement[0].Sid)
@@ -422,8 +426,12 @@ func TestBuildBucketPolicyWithPermissions(t *testing.T) {
 	if !ok {
 		t.Fatal("Statement is not []map[string]interface{}")
 	}
-	if len(stmts) != 3 {
-		t.Fatalf("expected 3 statements, got %d", len(stmts))
+	// Three bucket statements plus the self-read statement, last.
+	if len(stmts) != 4 {
+		t.Fatalf("expected 4 statements, got %d", len(stmts))
+	}
+	if stmts[3]["Sid"] != selfReadSid {
+		t.Errorf("statement[3].Sid: expected %q, got %v", selfReadSid, stmts[3]["Sid"])
 	}
 
 	// Verify each statement

@@ -14,6 +14,7 @@ import (
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 
 	"github.com/dcorbell/s3m/internal/model"
 )
@@ -36,9 +37,66 @@ func isAccessDenied(err error) bool {
 	return f != nil && f.Kind == KindDenied
 }
 
+// iamWorkers bounds concurrent per-user IAM requests, as ListBuckets does for S3.
+const iamWorkers = 8
+
+// forEachBounded calls fn for every index in [0, n) using at most iamWorkers goroutines.
+func forEachBounded(n int, fn func(idx int)) {
+	jobs := make(chan int)
+	var workers sync.WaitGroup
+	for range min(iamWorkers, n) {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for idx := range jobs {
+				fn(idx)
+			}
+		}()
+	}
+	for i := range n {
+		jobs <- i
+	}
+	close(jobs)
+	workers.Wait()
+}
+
+// summaryError reports that one kind of request failed for several users.
+// Its text gives the count and the first cause; it unwraps to the first
+// failure, so Explain and errors.Is/As still see the original error.
+type summaryError struct {
+	msg   string
+	first *Failure
+}
+
+func (e *summaryError) Error() string { return e.msg }
+func (e *summaryError) Unwrap() error { return e.first }
+
+// summarize returns nil for no errors, otherwise one error of the form
+// "<what> for N user(s): <Message of first>".
+func summarize(what string, errs []error) error {
+	if len(errs) == 0 {
+		return nil
+	}
+	noun := "users"
+	if len(errs) == 1 {
+		noun = "user"
+	}
+	first := Explain(errs[0])
+	return &summaryError{
+		msg:   fmt.Sprintf("%s for %d %s: %s", what, len(errs), noun, Message(first)),
+		first: first,
+	}
+}
+
 // ListManagedUsers returns IAM users tagged with s3m:managed=true.
-// Tag checks and key counts are fetched concurrently for speed.
+// Tag checks and key counts are fetched concurrently, at most iamWorkers at a time.
+// When some reads fail, the users that could be read are returned together with
+// at most one summarised error per kind of read (tags, access keys).
 func (c *Client) ListManagedUsers(ctx context.Context) ([]model.User, error) {
+	return c.listManagedUsers(ctx, true)
+}
+
+func (c *Client) listManagedUsers(ctx context.Context, withKeys bool) ([]model.User, error) {
 	var allUsers []iamtypes.User
 	var marker *string
 	for {
@@ -65,51 +123,56 @@ func (c *Client) ListManagedUsers(ctx context.Context) ([]model.User, error) {
 	type result struct {
 		user    model.User
 		managed bool
-		err     error
+		tagErr  error
+		keysErr error
 	}
 
 	results := make([]result, len(allUsers))
-	var wg sync.WaitGroup
-	for i, u := range allUsers {
-		wg.Add(1)
-		go func(idx int, u iamtypes.User) {
-			defer wg.Done()
-			username := awssdk.ToString(u.UserName)
-			managed, tagErr := c.managedStatus(ctx, username)
-			if tagErr != nil {
-				results[idx].err = fmt.Errorf("tags for %s: %w", username, tagErr)
-				return
-			}
-			if !managed {
-				return
-			}
+	forEachBounded(len(allUsers), func(idx int) {
+		u := allUsers[idx]
+		username := awssdk.ToString(u.UserName)
+		managed, tagErr := c.managedStatus(ctx, username)
+		if tagErr != nil {
+			results[idx].tagErr = tagErr
+			return
+		}
+		if !managed {
+			return
+		}
+		r := result{
+			user: model.User{
+				Name:       username,
+				ARN:        awssdk.ToString(u.Arn),
+				CreateDate: awssdk.ToTime(u.CreateDate),
+			},
+			managed: true,
+		}
+		if withKeys {
 			keys, keysErr := c.ListAccessKeys(ctx, username)
-			results[idx] = result{
-				user: model.User{
-					Name:          username,
-					ARN:           awssdk.ToString(u.Arn),
-					CreateDate:    awssdk.ToTime(u.CreateDate),
-					KeyCount:      len(keys),
-					KeyCountKnown: keysErr == nil,
-				},
-				managed: true,
-				err:     keysErr,
-			}
-		}(i, u)
-	}
-	wg.Wait()
+			r.user.KeyCount = len(keys)
+			r.user.KeyCountKnown = keysErr == nil
+			r.keysErr = keysErr
+		}
+		results[idx] = r
+	})
 
 	var users []model.User
-	var errs []error
+	var tagErrs, keyErrs []error
 	for _, r := range results {
-		if r.err != nil {
-			errs = append(errs, r.err)
+		if r.tagErr != nil {
+			tagErrs = append(tagErrs, r.tagErr)
+		}
+		if r.keysErr != nil {
+			keyErrs = append(keyErrs, r.keysErr)
 		}
 		if r.managed {
 			users = append(users, r.user)
 		}
 	}
-	return users, errors.Join(errs...)
+	return users, errors.Join(
+		summarize("could not read tags", tagErrs),
+		summarize("could not read access keys", keyErrs),
+	)
 }
 
 func (c *Client) managedStatus(ctx context.Context, username string) (bool, error) {
@@ -245,7 +308,8 @@ func permissionFromActions(actions []string) model.PermissionLevel {
 }
 
 // buildBucketPolicyWithPermissions builds an IAM policy document with one statement per bucket,
-// each scoped to the permission level specified in the access list.
+// each scoped to the permission level specified in the access list, plus the
+// self-read statement.
 func buildBucketPolicyWithPermissions(accesses []model.BucketAccess) map[string]interface{} {
 	statements := make([]map[string]interface{}, 0, len(accesses))
 	for i, a := range accesses {
@@ -259,29 +323,64 @@ func buildBucketPolicyWithPermissions(accesses []model.BucketAccess) map[string]
 			},
 		})
 	}
+	statements = append(statements, selfReadStatement())
 	return map[string]interface{}{
+		// ${aws:username} in the self-read statement requires this version.
 		"Version":   "2012-10-17",
 		"Statement": statements,
+	}
+}
+
+// selfReadSid identifies the statement that lets a managed user read its own
+// s3m policy, so s3m can show that user what its key may do.
+const selfReadSid = "s3mSelfRead"
+
+// selfReadStatement allows the calling user to read only its own IAM user and
+// inline policies. ${aws:username} resolves to the caller's user name.
+func selfReadStatement() map[string]interface{} {
+	return map[string]interface{}{
+		"Sid":      selfReadSid,
+		"Effect":   "Allow",
+		"Action":   []string{"iam:GetUser", "iam:GetUserPolicy", "iam:ListUserPolicies"},
+		"Resource": "arn:aws:iam::*:user/${aws:username}",
 	}
 }
 
 // GetUserBucketAccess retrieves the bucket access list for a user by parsing their
 // s3m-bucket-access inline policy.
 func (c *Client) GetUserBucketAccess(ctx context.Context, username string) ([]model.BucketAccess, error) {
+	accesses, _, err := c.readBucketAccess(ctx, username)
+	return accesses, err
+}
+
+// readBucketAccess reads and parses a user's s3m policy. found is false when the
+// user has no s3m policy (NoSuchEntity), which is not an error.
+func (c *Client) readBucketAccess(ctx context.Context, username string) (accesses []model.BucketAccess, found bool, err error) {
 	output, err := c.IAM.GetUserPolicy(ctx, &iam.GetUserPolicyInput{
 		UserName:   awssdk.String(username),
 		PolicyName: awssdk.String(policyName),
 	})
 	if err != nil {
-		// NoSuchEntity means no policy attached, so return an empty slice.
 		var apiErr smithy.APIError
 		if errors.As(err, &apiErr) && apiErr.ErrorCode() == "NoSuchEntity" {
-			return nil, nil
+			return nil, false, nil
 		}
-		return nil, fmt.Errorf("could not get policy for user %q: %w", username, err)
+		return nil, false, fmt.Errorf("could not get policy for user %q: %w", username, err)
 	}
+	if output == nil {
+		return nil, false, errors.New("policy response was empty")
+	}
+	accesses, err = parseBucketAccess(awssdk.ToString(output.PolicyDocument))
+	if err != nil {
+		return nil, false, err
+	}
+	return accesses, true, nil
+}
 
-	docStr, err := url.QueryUnescape(awssdk.ToString(output.PolicyDocument))
+// parseBucketAccess maps a URL-encoded s3m policy document back to bucket access.
+// The self-read statement and any non-S3 resources are ignored.
+func parseBucketAccess(encoded string) ([]model.BucketAccess, error) {
+	docStr, err := url.QueryUnescape(encoded)
 	if err != nil {
 		return nil, fmt.Errorf("could not decode policy document: %w", err)
 	}
@@ -299,6 +398,9 @@ func (c *Client) GetUserBucketAccess(ctx context.Context, username string) ([]mo
 
 	var accesses []model.BucketAccess
 	for _, stmt := range doc.Statement {
+		if stmt.Sid == selfReadSid {
+			continue
+		}
 		actions := toStringSlice(stmt.Action)
 		resources := toStringSlice(stmt.Resource)
 		perm := permissionFromActions(actions)
@@ -310,6 +412,9 @@ func (c *Client) GetUserBucketAccess(ctx context.Context, username string) ([]mo
 
 		seen := make(map[string]bool)
 		for _, r := range resources {
+			if !strings.HasPrefix(r, "arn:aws:s3:::") {
+				continue // not a bucket, e.g. an IAM resource
+			}
 			name := strings.TrimPrefix(r, "arn:aws:s3:::")
 			name = strings.TrimSuffix(name, "/*")
 			if name != "" && !seen[name] {
@@ -391,88 +496,128 @@ func (c *Client) ListBucketUsers(ctx context.Context, bucketName string) ([]mode
 	type result struct {
 		perm  model.UserPermission
 		found bool
+		err   error
 	}
 
 	results := make([]result, len(users))
-	var (
-		wg   sync.WaitGroup
-		mu   sync.Mutex
-		errs []error
-	)
-	for i, u := range users {
-		wg.Add(1)
-		go func(idx int, username string) {
-			defer wg.Done()
-			accesses, err := c.GetUserBucketAccess(ctx, username)
-			if err != nil {
-				mu.Lock()
-				errs = append(errs, fmt.Errorf("%s: %w", username, err))
-				mu.Unlock()
+	forEachBounded(len(users), func(idx int) {
+		username := users[idx].Name
+		accesses, err := c.GetUserBucketAccess(ctx, username)
+		if err != nil {
+			results[idx].err = err
+			return
+		}
+		for _, a := range accesses {
+			if a.Bucket == bucketName {
+				results[idx] = result{
+					perm: model.UserPermission{
+						Username:   username,
+						Permission: a.Permission,
+					},
+					found: true,
+				}
 				return
 			}
-			for _, a := range accesses {
-				if a.Bucket == bucketName {
-					results[idx] = result{
-						perm: model.UserPermission{
-							Username:   username,
-							Permission: a.Permission,
-						},
-						found: true,
-					}
-					return
-				}
-			}
-		}(i, u.Name)
-	}
-	wg.Wait()
+		}
+	})
 
 	var perms []model.UserPermission
+	var errs []error
 	for _, r := range results {
+		if r.err != nil {
+			errs = append(errs, r.err)
+		}
 		if r.found {
 			perms = append(perms, r.perm)
 		}
 	}
 
-	if len(errs) > 0 {
-		return perms, errors.Join(listErr, fmt.Errorf("failed to fetch access for %d user(s)", len(errs)))
+	if fetchErr := summarize("failed to fetch access", errs); fetchErr != nil {
+		return perms, errors.Join(listErr, fetchErr)
 	}
 	return perms, listErr
 }
 
-// DeleteManagedUser removes a user's policies, access keys, and the user itself.
+// PartialUserDeletionError reports that DeleteManagedUser stopped at Step.
+// The steps listed in Completed were done; the user still exists.
+type PartialUserDeletionError struct {
+	Username, Step string
+	Completed      []string
+	Err            error
+}
+
+func (e *PartialUserDeletionError) Error() string {
+	completed := "nothing"
+	if len(e.Completed) > 0 {
+		completed = strings.Join(e.Completed, ", ")
+	}
+	return fmt.Sprintf("Deletion of user %q stopped at %s: %v. Completed: %s. The user still exists; fix the cause and delete again.",
+		e.Username, e.Step, e.Err, completed)
+}
+func (e *PartialUserDeletionError) Unwrap() error { return e.Err }
+
+// DeleteManagedUser removes a user's inline policies, access keys, and the user itself.
+// It stops at the first failing step and returns a *PartialUserDeletionError naming
+// that step; DeleteUser is never attempted after an earlier step failed.
 func (c *Client) DeleteManagedUser(ctx context.Context, username string) error {
+	var completed []string
+	stop := func(step string, err error) error {
+		return &PartialUserDeletionError{Username: username, Step: step, Completed: completed, Err: err}
+	}
+
 	// Delete inline policies
-	policiesOutput, err := c.IAM.ListUserPolicies(ctx, &iam.ListUserPoliciesInput{
-		UserName: awssdk.String(username),
-	})
-	if err == nil {
-		for _, p := range policiesOutput.PolicyNames {
-			c.IAM.DeleteUserPolicy(ctx, &iam.DeleteUserPolicyInput{ //nolint:errcheck // best-effort cleanup during user deletion
-				UserName:   awssdk.String(username),
-				PolicyName: awssdk.String(p),
-			})
+	var policies []string
+	var marker *string
+	for {
+		out, err := c.IAM.ListUserPolicies(ctx, &iam.ListUserPoliciesInput{
+			UserName: awssdk.String(username),
+			Marker:   marker,
+		})
+		if err != nil {
+			return stop("listing policies", err)
 		}
+		if out == nil {
+			return stop("listing policies", errors.New("policy list response was empty"))
+		}
+		policies = append(policies, out.PolicyNames...)
+		if !out.IsTruncated {
+			break
+		}
+		if out.Marker == nil || awssdk.ToString(out.Marker) == awssdk.ToString(marker) {
+			return stop("listing policies", errors.New("policy list pagination did not advance"))
+		}
+		marker = out.Marker
+	}
+	for _, p := range policies {
+		if _, err := c.IAM.DeleteUserPolicy(ctx, &iam.DeleteUserPolicyInput{
+			UserName:   awssdk.String(username),
+			PolicyName: awssdk.String(p),
+		}); err != nil {
+			return stop(fmt.Sprintf("removing policy %q", p), err)
+		}
+		completed = append(completed, fmt.Sprintf("removed policy %q", p))
 	}
 
 	// Delete access keys
-	keysOutput, err := c.IAM.ListAccessKeys(ctx, &iam.ListAccessKeysInput{
-		UserName: awssdk.String(username),
-	})
-	if err == nil {
-		for _, k := range keysOutput.AccessKeyMetadata {
-			c.IAM.DeleteAccessKey(ctx, &iam.DeleteAccessKeyInput{ //nolint:errcheck // best-effort cleanup during user deletion
-				UserName:    awssdk.String(username),
-				AccessKeyId: k.AccessKeyId,
-			})
+	keys, err := c.ListAccessKeys(ctx, username)
+	if err != nil {
+		return stop("listing access keys", err)
+	}
+	for _, k := range keys {
+		if _, err := c.IAM.DeleteAccessKey(ctx, &iam.DeleteAccessKeyInput{
+			UserName:    awssdk.String(username),
+			AccessKeyId: awssdk.String(k.AccessKeyID),
+		}); err != nil {
+			return stop(fmt.Sprintf("deleting access key %q", k.AccessKeyID), err)
 		}
+		completed = append(completed, fmt.Sprintf("deleted access key %q", k.AccessKeyID))
 	}
 
 	// Delete the user
-	_, err = c.IAM.DeleteUser(ctx, &iam.DeleteUserInput{
+	if _, err := c.IAM.DeleteUser(ctx, &iam.DeleteUserInput{
 		UserName: awssdk.String(username),
-	})
-	if err != nil {
-		return fmt.Errorf("could not delete user %q: %w", username, err)
+	}); err != nil {
+		return stop("deleting the user", err)
 	}
 	return nil
 }
@@ -565,4 +710,115 @@ func (c *Client) SetAccessKeyActive(ctx context.Context, username, keyID string,
 		return fmt.Errorf("could not update access key %q: %w", keyID, err)
 	}
 	return nil
+}
+
+// ErrOwnAccessUnavailable means s3m cannot read the caller's own s3m policy:
+// the caller is not an IAM user, or the policy cannot be read.
+var ErrOwnAccessUnavailable = errors.New("own access unavailable")
+
+// OwnAccessUnavailableError carries the reason own access is unavailable.
+// It matches ErrOwnAccessUnavailable with errors.Is and unwraps to the AWS
+// error, if any, so Explain still classifies it.
+type OwnAccessUnavailableError struct {
+	Reason string
+	Err    error
+}
+
+func (e *OwnAccessUnavailableError) Error() string {
+	if e.Err != nil {
+		return fmt.Sprintf("%v: %s: %v", ErrOwnAccessUnavailable, e.Reason, e.Err)
+	}
+	return fmt.Sprintf("%v: %s", ErrOwnAccessUnavailable, e.Reason)
+}
+func (e *OwnAccessUnavailableError) Unwrap() error { return e.Err }
+
+// Is reports whether target is ErrOwnAccessUnavailable.
+func (e *OwnAccessUnavailableError) Is(target error) bool { return target == ErrOwnAccessUnavailable }
+
+// OwnAccess is what the caller's own s3m policy grants.
+type OwnAccess struct {
+	Username string
+	// Managed is true when the caller has an s3m-bucket-access policy.
+	Managed bool
+	Buckets []model.BucketAccess
+}
+
+// OwnAccess reads the caller's own s3m policy. It works for IAM users whose
+// policy includes the self-read statement. For roles, root and federated users
+// it returns an *OwnAccessUnavailableError; a denied read returns one wrapping
+// the denial. A user without an s3m policy gives Managed=false and no error.
+func (c *Client) OwnAccess(ctx context.Context) (OwnAccess, error) {
+	arn := c.CallerARN
+	if arn == "" {
+		if c.STS == nil {
+			return OwnAccess{}, &OwnAccessUnavailableError{Reason: "caller identity is unknown"}
+		}
+		out, err := c.STS.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+		if err != nil {
+			return OwnAccess{}, &OwnAccessUnavailableError{Reason: "could not identify the caller", Err: err}
+		}
+		if out == nil {
+			return OwnAccess{}, &OwnAccessUnavailableError{Reason: "caller identity response was empty"}
+		}
+		arn = awssdk.ToString(out.Arn)
+	}
+	username, reason := iamUserFromARN(arn)
+	if reason != "" {
+		return OwnAccess{}, &OwnAccessUnavailableError{Reason: reason}
+	}
+	accesses, found, err := c.readBucketAccess(ctx, username)
+	if err != nil {
+		return OwnAccess{}, &OwnAccessUnavailableError{Reason: "could not read own s3m policy", Err: err}
+	}
+	return OwnAccess{Username: username, Managed: found, Buckets: accesses}, nil
+}
+
+// iamUserFromARN returns the user name from an IAM user ARN
+// (arn:<partition>:iam::<account>:user/[<path>/]<name>), or a reason it is not one.
+func iamUserFromARN(arn string) (username, reason string) {
+	parts := strings.SplitN(arn, ":", 6)
+	if len(parts) != 6 || parts[0] != "arn" {
+		return "", "caller identity is not an ARN"
+	}
+	resource := parts[5]
+	switch {
+	case parts[2] == "sts" && strings.HasPrefix(resource, "assumed-role/"):
+		return "", "credentials belong to an assumed role, not an IAM user"
+	case parts[2] == "sts" && strings.HasPrefix(resource, "federated-user/"):
+		return "", "credentials belong to a federated user, not an IAM user"
+	case parts[2] == "iam" && resource == "root":
+		return "", "credentials belong to the account root user"
+	case parts[2] != "iam" || !strings.HasPrefix(resource, "user/"):
+		return "", "credentials do not belong to an IAM user"
+	}
+	name := resource[strings.LastIndex(resource, "/")+1:]
+	if name == "" {
+		return "", "credentials do not belong to an IAM user"
+	}
+	return name, ""
+}
+
+// RefreshManagedPolicies rewrites every managed user's s3m policy with its
+// current access unchanged, which adds the self-read statement to policies
+// written before it existed. Users without an s3m policy are skipped. It stops
+// at the first failure and reports how many users were updated before it.
+func (c *Client) RefreshManagedPolicies(ctx context.Context) (updated int, err error) {
+	users, err := c.listManagedUsers(ctx, false)
+	if err != nil {
+		return 0, fmt.Errorf("could not list managed users: %w", err)
+	}
+	for _, u := range users {
+		accesses, found, err := c.readBucketAccess(ctx, u.Name)
+		if err != nil {
+			return updated, fmt.Errorf("refresh stopped at user %q after %d updated: %w", u.Name, updated, err)
+		}
+		if !found || len(accesses) == 0 {
+			continue
+		}
+		if err := c.SetUserBucketAccess(ctx, u.Name, accesses); err != nil {
+			return updated, fmt.Errorf("refresh stopped at user %q after %d updated: %w", u.Name, updated, err)
+		}
+		updated++
+	}
+	return updated, nil
 }
