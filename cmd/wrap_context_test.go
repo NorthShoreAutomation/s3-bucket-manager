@@ -10,9 +10,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/smithy-go"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
 )
 
 // loosenS3 fails the policy write after loosening Block Public Access, and
@@ -20,11 +20,11 @@ import (
 type loosenS3 struct{ *accessS3 }
 
 func (f *loosenS3) PutBucketPolicy(context.Context, *s3.PutBucketPolicyInput, ...func(*s3.Options)) (*s3.PutBucketPolicyOutput, error) {
-	return nil, apiFailure("PutBucketPolicy", "AccessDenied", "Access Denied")
+	return nil, awstest.APIErr("S3", "PutBucketPolicy", "AccessDenied", "Access Denied")
 }
 
 func (f *loosenS3) DeletePublicAccessBlock(context.Context, *s3.DeletePublicAccessBlockInput, ...func(*s3.Options)) (*s3.DeletePublicAccessBlockOutput, error) {
-	return nil, apiFailure("DeletePublicAccessBlock", "AccessDenied", "Access Denied")
+	return nil, awstest.APIErr("S3", "DeletePublicAccessBlock", "AccessDenied", "Access Denied")
 }
 
 func TestCLIAccessPublicReportsLoosenedSettings(t *testing.T) {
@@ -49,8 +49,7 @@ func (deleteIAM) ListUserTags(context.Context, *iam.ListUserTagsInput, ...func(*
 }
 
 func (deleteIAM) ListUserPolicies(context.Context, *iam.ListUserPoliciesInput, ...func(*iam.Options)) (*iam.ListUserPoliciesOutput, error) {
-	return nil, &smithy.OperationError{ServiceID: "IAM", OperationName: "ListUserPolicies",
-		Err: &smithy.GenericAPIError{Code: "AccessDenied", Message: "denied"}}
+	return nil, awstest.APIErr("IAM", "ListUserPolicies", "AccessDenied", "denied")
 }
 
 func TestCLIUserDeleteSaysTheUserStillExists(t *testing.T) {
@@ -64,8 +63,7 @@ func TestCLIUserDeleteSaysTheUserStillExists(t *testing.T) {
 }
 
 func TestCLIMessageKeepsRefreshProgress(t *testing.T) {
-	denied := &smithy.OperationError{ServiceID: "IAM", OperationName: "PutUserPolicy",
-		Err: &smithy.GenericAPIError{Code: "AccessDenied", Message: "denied"}}
+	denied := awstest.APIErr("IAM", "PutUserPolicy", "AccessDenied", "denied")
 	cause := fmt.Errorf("could not set policy for user %q: %w", "bob", denied)
 	got := cliMessage(fmt.Errorf("refresh skipped %s (%s) and updated %d: %w", "1 user", `"bob"`, 2, cause))
 	if !strings.Contains(got, `refresh skipped 1 user ("bob") and updated 2`) || !strings.Contains(got, "iam:PutUserPolicy") {
@@ -81,7 +79,7 @@ func TestCLIMessageKeepsRefreshProgress(t *testing.T) {
 type restoreS3 struct{ *accessS3 }
 
 func (f *restoreS3) PutPublicAccessBlock(context.Context, *s3.PutPublicAccessBlockInput, ...func(*s3.Options)) (*s3.PutPublicAccessBlockOutput, error) {
-	return nil, apiFailure("PutPublicAccessBlock", "AccessDenied", "Access Denied")
+	return nil, awstest.APIErr("S3", "PutPublicAccessBlock", "AccessDenied", "Access Denied")
 }
 
 func TestCLIAccessPrivateReportsUnrestoredBlock(t *testing.T) {
@@ -100,8 +98,7 @@ func TestCLIAccessPrivateReportsUnrestoredBlock(t *testing.T) {
 func TestCLIUserDeleteListsCompletedSteps(t *testing.T) {
 	err := &awsClient.PartialUserDeletionError{Username: "alice", Step: "deleting access keys",
 		Completed: []string{"removed policy s3m-bucket-access"},
-		Err: &smithy.OperationError{ServiceID: "IAM", OperationName: "DeleteAccessKey",
-			Err: &smithy.GenericAPIError{Code: "AccessDenied", Message: "denied"}}}
+		Err:       awstest.APIErr("IAM", "DeleteAccessKey", "AccessDenied", "denied")}
 	got := cliMessage(fmt.Errorf("could not delete user %q: %w", "alice", err))
 	for _, want := range []string{"removed policy s3m-bucket-access", `The user "alice" still exists`, "iam:DeleteAccessKey"} {
 		if !strings.Contains(got, want) {
@@ -112,7 +109,7 @@ func TestCLIUserDeleteListsCompletedSteps(t *testing.T) {
 
 func TestCLIErrorIsNotCutToStatusBarWidth(t *testing.T) {
 	long := "The bucket you tried to delete is not empty. You must delete all versions in the bucket before you delete the bucket itself."
-	got := cliMessage(apiFailure("DeleteBucket", "BucketNotEmpty", long))
+	got := cliMessage(awstest.APIErr("S3", "DeleteBucket", "BucketNotEmpty", long))
 	if !strings.Contains(got, "before you delete the bucket itself.") || strings.HasSuffix(got, "...") {
 		t.Fatalf("CLI error was truncated: %q", got)
 	}
