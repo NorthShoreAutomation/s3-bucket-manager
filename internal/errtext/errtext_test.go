@@ -339,3 +339,15 @@ func TestLineKeepsWrapperTextAroundABareSentinel(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// A quoted name that contains ": could not …: " is part of the context,
+// not a restated operation.
+func TestDropRestatedLeavesQuotedTextAlone(t *testing.T) {
+	err := fmt.Errorf("copy of %q stopped: %w", "a: could not b: c", sdkErr("S3", "PutObject", 403, "AccessDenied", "denied"))
+	if got := Line(err, "retry"); !strings.Contains(got, `"a: could not b: c"`) {
+		t.Fatalf("%q", got)
+	}
+	if got := dropRestated(`could not list buckets: could not read "x": `); got != "" {
+		t.Fatalf("leading clauses kept: %q", got)
+	}
+}

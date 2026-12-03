@@ -261,13 +261,15 @@ func peel(err error, retry string) (string, bool) {
 	return b.String(), true
 }
 
-// restated is a "could not <do something>: " clause. It only restates the
-// failed operation, which the plain AWS message already names.
-var restated = regexp.MustCompile(`(?i)(^|: )could not (?:[^:"]|"(?:[^"\\]|\\.)*")*: `)
+// restated is a leading "could not <do something>: " clause. It only
+// restates the failed operation, which the plain AWS message already names.
+// It is anchored at the start, so text inside a quoted name later in the
+// wrapper is never touched.
+var restated = regexp.MustCompile(`^(?i)could not (?:[^:"]|"(?:[^"\\]|\\.)*")*: `)
 
 func dropRestated(prefix string) string {
 	for {
-		next := restated.ReplaceAllString(prefix, "$1")
+		next := restated.ReplaceAllString(prefix, "")
 		if next == prefix {
 			return prefix
 		}
