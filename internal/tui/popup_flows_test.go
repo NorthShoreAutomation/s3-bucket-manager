@@ -338,14 +338,14 @@ func TestAssignUserIsAListThenPermissionInOnePopup(t *testing.T) {
 	// Filter, typing j and k as letters.
 	step(&a, key("/"))
 	typeText(&a, "rjk")
-	if a.buckets.userPickerFilter.query != "rjk" {
-		t.Fatalf("filter took %q", a.buckets.userPickerFilter.query)
+	if a.buckets.assign.filter.query != "rjk" {
+		t.Fatalf("filter took %q", a.buckets.assign.filter.query)
 	}
 	step(&a, key("esc"))
 	step(&a, key("j"))
 	step(&a, key("enter"))
-	if a.buckets.mode != bucketDetailPickPerm || a.buckets.pendingUser != "reviewer" {
-		t.Fatalf("Enter did not choose reviewer: mode %d user %q", a.buckets.mode, a.buckets.pendingUser)
+	if a.buckets.mode != bucketDetailPickPerm || a.buckets.assign.user != "reviewer" {
+		t.Fatalf("Enter did not choose reviewer: mode %d user %q", a.buckets.mode, a.buckets.assign.user)
 	}
 	view := a.View()
 	assertPopupOver(t, view, "Assign user · 2/2", "Access")
@@ -354,8 +354,8 @@ func TestAssignUserIsAListThenPermissionInOnePopup(t *testing.T) {
 	}
 	// Esc steps back to the list, cursor kept.
 	step(&a, key("esc"))
-	if a.buckets.mode != bucketDetailPickUser || a.buckets.userPicker.cursor != 1 {
-		t.Fatalf("Esc on step 2 goes back to the list: mode %d cursor %d", a.buckets.mode, a.buckets.userPicker.cursor)
+	if a.buckets.mode != bucketDetailPickUser || a.buckets.assign.list.cursor != 1 {
+		t.Fatalf("Esc on step 2 goes back to the list: mode %d cursor %d", a.buckets.mode, a.buckets.assign.list.cursor)
 	}
 	step(&a, key("enter"))
 	step(&a, key("1"))

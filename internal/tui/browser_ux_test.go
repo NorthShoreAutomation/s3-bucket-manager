@@ -190,7 +190,7 @@ func TestBucketUserPickerFiltersAndDoesNotTreatLettersAsCommands(t *testing.T) {
 	m.loading = false
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.mode = bucketDetailPickUser
-	m.availableUsers = []userItem{{name: "alice"}, {name: "quarterly"}, {name: "bob"}}
+	m.assign.users = []userItem{{name: "alice"}, {name: "quarterly"}, {name: "bob"}}
 	m, _ = m.update(key("/"))
 	m, _ = m.update(key("q"))
 	if strings.Contains(m.viewPickUser(), "alice") || !strings.Contains(m.viewPickUser(), "quarterly") {

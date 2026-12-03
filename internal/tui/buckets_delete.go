@@ -21,6 +21,7 @@ type bulkDelete struct {
 	removed  int64                  // objects removed so far
 	pending  []awsClient.BrowseItem // the selection the confirmation names
 	folder   folderDeletePlan       // the folder the confirmation names
+	bucket   bucketItem             // the bucket the list's delete confirmation names
 }
 
 // folderDeletePlan is a folder delete waiting for its confirmation.
@@ -49,10 +50,10 @@ func (b *bulkDelete) progressed(doing string, deleted int64) {
 // post-delete grant cleanup could not read the bucket policy.
 const publicGrantCheckWarning = "could not check public grants (bucket policy not readable)"
 
-// deleteBucketSpec is the confirmation for deleting m.deleteBucket and
+// deleteBucketSpec is the confirmation for deleting m.bulkDelete.bucket and
 // everything in it.
 func (m bucketsModel) deleteBucketSpec() confirmSpec {
-	name := m.deleteBucket.name
+	name := m.bulkDelete.bucket.name
 	return confirmSpec{tier: confirm.TypeName, title: "Delete bucket", action: "Delete bucket", want: name, lines: []string{
 		"Delete this bucket and everything in it?",
 		"  " + clean("s3://"+name),
@@ -118,7 +119,7 @@ func (m bucketsModel) updateConfirmDeleteNonEmpty(msg tea.KeyMsg) (bucketsModel,
 	result, cmd := m.confirm.handle(msg)
 	switch result {
 	case confirmAccepted:
-		bucket := m.deleteBucket
+		bucket := m.bulkDelete.bucket
 		ctx, id := m.bulkDelete.begin("Deleting bucket contents... 0 objects removed")
 		m.loading = true
 		m.mode = bucketsList

@@ -11,6 +11,18 @@ import (
 	"github.com/dcorbell/s3m/internal/model"
 )
 
+// assignUser is the Access tab's user picker and permission choice.
+type assignUser struct {
+	users  []userItem // managed users not yet assigned, after the filter
+	source []userItem // all of them, before the filter
+	filter userFilter
+	list   listState
+	user   string // the user whose permission is being chosen
+	// fromPicker is set when the permission choice is step 2 of assigning
+	// a user picked from the list: Esc goes back to the list.
+	fromPicker bool
+}
+
 // accessSection is a part of the Access tab's list.
 type accessSection string
 
@@ -131,17 +143,17 @@ func (m bucketsModel) updateAccessMsg(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		for _, u := range m.open.users {
 			assigned[u.username] = true
 		}
-		m.availableUsers = nil
+		m.assign.users = nil
 		for _, u := range msg.items {
 			if !assigned[u.name] {
-				m.availableUsers = append(m.availableUsers, u)
+				m.assign.users = append(m.assign.users, u)
 			}
 		}
 		m.loading = false
 		m.errs.clear(errPicker)
-		m.userPicker = listState{}
-		m.userPickerSource = append([]userItem{}, m.availableUsers...)
-		m.userPickerFilter = userFilter{}
+		m.assign.list = listState{}
+		m.assign.source = append([]userItem{}, m.assign.users...)
+		m.assign.filter = userFilter{}
 		return m, nil
 
 	case bucketAccessUpdatedMsg:
@@ -206,8 +218,8 @@ func (m bucketsModel) updateAccess(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		if m.cursorSection() == sectionUsers {
 			idx := m.userIndex()
 			if idx >= 0 && idx < len(m.open.users) {
-				m.pendingUser = m.open.users[idx].username
-				m.permFromPicker = false
+				m.assign.user = m.open.users[idx].username
+				m.assign.fromPicker = false
 				m.mode = bucketDetailPickPerm
 			}
 		} else {
@@ -220,7 +232,7 @@ func (m bucketsModel) updateAccess(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		m.mode = bucketDetailPickUser
 		m.loading = true
 		m.errs.clear(errPicker)
-		m.userPicker.cursor = 0
+		m.assign.list.cursor = 0
 		bucket := m.currentBucketName()
 		return m, func() tea.Msg {
 			users, err := m.client.ListManagedUsers(context.Background())
@@ -242,38 +254,38 @@ func (m bucketsModel) updateAccess(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 }
 
 func (m bucketsModel) updateBucketDetailPickUser(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	if m.userPickerSource == nil {
-		m.userPickerSource = append([]userItem{}, m.availableUsers...)
+	if m.assign.source == nil {
+		m.assign.source = append([]userItem{}, m.assign.users...)
 	}
-	if msg.String() == "esc" && !m.userPickerFilter.active && m.userPickerFilter.query != "" {
-		m.userPickerFilter.active = true
+	if msg.String() == "esc" && !m.assign.filter.active && m.assign.filter.query != "" {
+		m.assign.filter.active = true
 	}
-	if m.userPickerFilter.key(msg) {
-		m.availableUsers = nil
-		for _, item := range m.userPickerSource {
-			if m.userPickerFilter.matches(item.name) {
-				m.availableUsers = append(m.availableUsers, item)
+	if m.assign.filter.key(msg) {
+		m.assign.users = nil
+		for _, item := range m.assign.source {
+			if m.assign.filter.matches(item.name) {
+				m.assign.users = append(m.assign.users, item)
 			}
 		}
-		m.userPicker = listState{}
+		m.assign.list = listState{}
 		return m, nil
 	}
-	if m.userPicker.move(msg.String(), len(m.availableUsers), m.pickUserRows()) {
+	if m.assign.list.move(msg.String(), len(m.assign.users), m.pickUserRows()) {
 		return m, nil
 	}
 	switch msg.String() {
 	case "enter", "right", "l":
-		if len(m.availableUsers) > 0 && m.userPicker.cursor < len(m.availableUsers) {
-			m.pendingUser = m.availableUsers[m.userPicker.cursor].name
+		if len(m.assign.users) > 0 && m.assign.list.cursor < len(m.assign.users) {
+			m.assign.user = m.assign.users[m.assign.list.cursor].name
 			m.mode = bucketDetailPickPerm
-			m.permFromPicker = true
+			m.assign.fromPicker = true
 		}
 	case "esc":
 		m.mode = bucketDetail
-		m.availableUsers = nil
-		m.userPicker.cursor = 0
+		m.assign.users = nil
+		m.assign.list.cursor = 0
 	}
-	m.userPicker.clamp(len(m.availableUsers), m.pickUserRows())
+	m.assign.list.clamp(len(m.assign.users), m.pickUserRows())
 	return m, nil
 }
 
@@ -281,11 +293,11 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 	if msg.String() == "esc" {
 		// Step 2 of assigning goes back to the list; an edit closes.
 		m.mode = bucketDetail
-		if m.permFromPicker {
+		if m.assign.fromPicker {
 			m.mode = bucketDetailPickUser
 		}
-		m.permFromPicker = false
-		m.pendingUser = ""
+		m.assign.fromPicker = false
+		m.assign.user = ""
 		return m, nil
 	}
 	perm, ok := permissionKey(msg.String())
@@ -293,7 +305,7 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 		return m, nil
 	}
 	bucket := m.open.bucket
-	username := m.pendingUser
+	username := m.assign.user
 	old := model.PermissionLevel("")
 	for _, u := range m.open.users {
 		if u.username == username {
@@ -307,7 +319,7 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 	if old != "" {
 		spec = confirmSpec{tier: confirm.TypeYes, title: "Change access", action: "Change access", lines: lines}
 	}
-	m.permFromPicker = false
+	m.assign.fromPicker = false
 	client := m.client
 	return m, m.ask(bucketDetailConfirm, spec, func(ctx context.Context) taskResult {
 		access, err := client.GetUserBucketAccess(ctx, username)

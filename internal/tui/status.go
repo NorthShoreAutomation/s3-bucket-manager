@@ -133,7 +133,7 @@ func (m bucketsModel) detailsKey() string {
 // textFocused reports whether a text field has focus and takes typed keys.
 func (m bucketsModel) textFocused() bool {
 	switch {
-	case m.filterActive, m.userPickerFilter.active:
+	case m.filterActive, m.assign.filter.active:
 		return true
 	case m.popup != nil && m.popup.textFocused():
 		return true

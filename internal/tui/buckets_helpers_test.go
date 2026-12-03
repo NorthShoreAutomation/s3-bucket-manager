@@ -85,7 +85,7 @@ func enterMode(m *bucketsModel, mode bucketsMode) {
 	typed := m.confirm.field.input.Value()
 	switch mode {
 	case bucketsConfirmDeleteNonEmpty:
-		m.deleteBucket = m.cursorItem()
+		m.bulkDelete.bucket = m.cursorItem()
 		m.ask(mode, m.deleteBucketSpec(), nil)
 	case bucketDetailDeleteFolder:
 		m.askDeleteFolder(m.bulkDelete.folder)

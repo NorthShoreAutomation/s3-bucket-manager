@@ -673,7 +673,7 @@ func (m bucketsModel) viewAccessDialog() string {
 	base.open.tab = tabAccess
 	backdrop := base.viewDetail()
 	switch {
-	case m.mode == bucketDetailPickPerm && m.permFromPicker:
+	case m.mode == bucketDetailPickPerm && m.assign.fromPicker:
 		return m.assignFrame().render(backdrop, width, height)
 	case m.mode == bucketDetailPickPerm:
 		return m.editPermissionFrame().render(backdrop, width, height)
@@ -688,12 +688,12 @@ func (m bucketsModel) editPermissionFrame() popupFrame {
 	width, _ := m.size()
 	current := model.PermissionLevel("")
 	for _, u := range m.open.users {
-		if u.username == m.pendingUser {
+		if u.username == m.assign.user {
 			current = u.permission
 		}
 	}
 	return popupFrame{title: "Change access", size: popupMedium, keepLast: true, cursor: -1,
-		lines: permissionPicker(m.pendingUser, "s3://"+m.currentBucketName(), current, "", popupInner(popupMedium, width)), hints: permissionHints}
+		lines: permissionPicker(m.assign.user, "s3://"+m.currentBucketName(), current, "", popupInner(popupMedium, width)), hints: permissionHints}
 }
 
 // viewPickUser draws Assign user over the Access tab.
@@ -707,7 +707,7 @@ func (m bucketsModel) viewPickUser() string {
 
 // pickUserHead is the lines above the user list in the Assign user popup.
 func (m bucketsModel) pickUserHead(inner int) []string {
-	head := []string{dimStyle.Render(middleTruncate(clean("To s3://"+m.currentBucketName()), inner)), m.userPickerFilter.view(len(m.availableUsers), len(m.userPickerSource))}
+	head := []string{dimStyle.Render(middleTruncate(clean("To s3://"+m.currentBucketName()), inner)), m.assign.filter.view(len(m.assign.users), len(m.assign.source))}
 	return append(head, errorLines(m.errs.get(errPicker, errOther), "", inner, m.detailsKey())...)
 }
 
@@ -725,7 +725,7 @@ func (m bucketsModel) assignFrame() popupFrame {
 	f := popupFrame{title: "Assign user", step: 1, steps: 2, size: popupMedium, keepLast: true, cursor: -1}
 	if m.mode == bucketDetailPickPerm {
 		f.step = 2
-		f.lines = permissionPicker(m.pendingUser, "s3://"+m.currentBucketName(), "", "", inner)
+		f.lines = permissionPicker(m.assign.user, "s3://"+m.currentBucketName(), "", "", inner)
 		f.hints = permissionHints
 		return f
 	}
@@ -734,18 +734,18 @@ func (m bucketsModel) assignFrame() popupFrame {
 	switch {
 	case m.loading:
 		lines = append(lines, "Loading managed users...")
-	case len(m.availableUsers) == 0 && err != nil:
+	case len(m.assign.users) == 0 && err != nil:
 		lines = append(lines, "Managed users could not be loaded. Esc returns to Access.")
-	case len(m.availableUsers) == 0:
+	case len(m.assign.users) == 0:
 		lines = append(lines, "No matching users. Clear the filter or refresh Managed users.")
 	}
-	start, end := m.userPicker.window(len(m.availableUsers), m.pickUserRows())
+	start, end := m.assign.list.window(len(m.assign.users), m.pickUserRows())
 	shown := make([]string, 0, end-start)
-	for _, u := range m.availableUsers[start:end] {
+	for _, u := range m.assign.users[start:end] {
 		shown = append(shown, u.label())
 	}
-	f.lines = append(lines, choiceLines(shown, m.userPicker.cursor-start, inner)...)
-	f.hints = filterHints(m.userPickerFilter.active)
+	f.lines = append(lines, choiceLines(shown, m.assign.list.cursor-start, inner)...)
+	f.hints = filterHints(m.assign.filter.active)
 	if f.hints == nil {
 		f.hints = []keyHint{{"Enter", "select"}, {"/", "filter"}, {"Esc", "cancel"}}
 	}

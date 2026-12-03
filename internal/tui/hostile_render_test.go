@@ -85,8 +85,8 @@ func hostilize(a *App) {
 	for i := range b.open.users {
 		b.open.users[i].username = hostile(b.open.users[i].username)
 	}
-	for i := range b.availableUsers {
-		b.availableUsers[i].name = hostile(b.availableUsers[i].name)
+	for i := range b.assign.users {
+		b.assign.users[i].name = hostile(b.assign.users[i].name)
 	}
 	for i := range b.ownBuckets {
 		b.ownBuckets[i].Bucket = hostile(b.ownBuckets[i].Bucket)
@@ -95,7 +95,7 @@ func hostilize(a *App) {
 		b.recent[i].Name = hostile(b.recent[i].Name)
 	}
 	b.bulkDelete.folder.key = b.files.prefix + hostile("old") + "/"
-	b.pendingUser = hostile("pending")
+	b.assign.user = hostile("pending")
 	b.message = hostile("message")
 	b.detailMessage = hostile("detail message")
 	b.bulkDelete.progress = hostile("progress")

@@ -204,10 +204,10 @@ func TestPickersWrap(t *testing.T) {
 	a := layoutApp(100, 30)
 	a.buckets.mode = bucketDetailPickUser
 	a.buckets.loading = false
-	a.buckets.availableUsers = []userItem{{name: "a"}, {name: "b"}, {name: "c"}}
+	a.buckets.assign.users = []userItem{{name: "a"}, {name: "b"}, {name: "c"}}
 	step(&a, key("up"))
-	if a.buckets.userPicker.cursor != 2 {
-		t.Fatalf("user picker up went to %d", a.buckets.userPicker.cursor)
+	if a.buckets.assign.list.cursor != 2 {
+		t.Fatalf("user picker up went to %d", a.buckets.assign.list.cursor)
 	}
 	u := newUsersModel(nil)
 	u.mode = usersDetailPickBucket

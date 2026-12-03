@@ -238,8 +238,8 @@ func TestAccessUserRowEditRunsWhenPublicChangesAreDenied(t *testing.T) {
 			}
 		}
 		step(&a, key("enter"))
-		if a.commands != nil || a.buckets.mode != bucketDetailPickPerm || a.buckets.pendingUser != "demo-uploader" {
-			t.Fatalf("via panel %v: mode %d, user %q, panel open %v", viaPanel, a.buckets.mode, a.buckets.pendingUser, a.commands != nil)
+		if a.commands != nil || a.buckets.mode != bucketDetailPickPerm || a.buckets.assign.user != "demo-uploader" {
+			t.Fatalf("via panel %v: mode %d, user %q, panel open %v", viaPanel, a.buckets.mode, a.buckets.assign.user, a.commands != nil)
 		}
 	}
 }

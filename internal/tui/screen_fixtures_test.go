@@ -27,7 +27,7 @@ func screenFixture(width, height int) App {
 	a.buckets.files.prefix = "資料/" + strings.Repeat("long-folder/", 3)
 	a.buckets.bulkDelete.folder.key = a.buckets.files.prefix + "old/"
 	a.buckets.bulkDelete.folder.count = 50
-	a.buckets.pendingUser = "sample-user"
+	a.buckets.assign.user = "sample-user"
 	a.buckets.prefixInput.SetValue("new-folder")
 	a.buckets.nameInput.SetValue("new-example-bucket")
 	a.buckets.confirm.field.input.SetValue("example-bucket")
@@ -53,7 +53,7 @@ func screenFixture(width, height int) App {
 		a.users.items = append(a.users.items, userItem{name: name, keyCount: 1, keyCountKnown: true, created: "2026-01-02"})
 		a.users.detailAccess = append(a.users.detailAccess, model.BucketAccess{Bucket: name, Permission: model.PermRead})
 		a.users.availableBuckets = append(a.users.availableBuckets, bucketItem{name: name, region: "us-west-2"})
-		a.buckets.availableUsers = append(a.buckets.availableUsers, userItem{name: name, created: "2026-01-02"})
+		a.buckets.assign.users = append(a.buckets.assign.users, userItem{name: name, created: "2026-01-02"})
 		a.buckets.open.users = append(a.buckets.open.users, bucketUserItem{username: name, permission: model.PermRead})
 		files = append(files, awsClient.BrowseItem{Name: name + ".txt", Key: a.buckets.files.prefix + name + ".txt", Size: 1024})
 	}

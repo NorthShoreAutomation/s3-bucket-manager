@@ -47,7 +47,7 @@ var partialCases = []struct {
 	{"emptied bucket", "Bucket deletion stopped partway", "40 objects were removed", func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
-		a.buckets.deleteBucket = a.buckets.items[0] // captured at x
+		a.buckets.bulkDelete.bucket = a.buckets.items[0] // captured at x
 		a.buckets.bulkDelete.task = task{running: true, id: 9}
 		step(a, deleteProgressMsg{deleted: 40})
 		step(a, bucketErrorMsg{kind: errDeleteBucket, err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket"), task: 9})
@@ -259,14 +259,14 @@ func TestSecondDeleteWhileOneRunsIsRefused(t *testing.T) {
 	a.buckets.bulkDelete.task = task{running: true, id: 9}
 	step(&a, key("j"))
 	step(&a, key("x"))
-	if a.buckets.mode == bucketsConfirmDeleteNonEmpty || a.buckets.deleteBucket.name != "alpha" {
-		t.Fatalf("x during a delete opened a confirm: mode %d, deleting %q", a.buckets.mode, a.buckets.deleteBucket.name)
+	if a.buckets.mode == bucketsConfirmDeleteNonEmpty || a.buckets.bulkDelete.bucket.name != "alpha" {
+		t.Fatalf("x during a delete opened a confirm: mode %d, deleting %q", a.buckets.mode, a.buckets.bulkDelete.bucket.name)
 	}
 	if !strings.Contains(ansi.Strip(a.View()), "A bucket deletion is still running") {
 		t.Fatalf("no status line:\n%s", ansi.Strip(a.View()))
 	}
 	// Even with deleteBucket changed, the error names its own bucket.
-	a.buckets.deleteBucket = bucketItem{name: "beta"}
+	a.buckets.bulkDelete.bucket = bucketItem{name: "beta"}
 	step(&a, deleteProgressMsg{deleted: 5})
 	step(&a, bucketErrorMsg{kind: errDeleteBucket, bucket: "alpha", err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket"), task: 9})
 	if a.popup == nil {

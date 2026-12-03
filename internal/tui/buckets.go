@@ -75,27 +75,21 @@ type bucketsModel struct {
 	transfer   transferRun
 	bulkDelete bulkDelete
 	// confirm is the open confirmation of the confirm modes.
-	confirm          confirmation
-	quitAfterCancel  bool
-	deleteBucket     bucketItem
-	userPickerSource []userItem
-	userPickerFilter userFilter
+	confirm         confirmation
+	quitAfterCancel bool
 	// discard asks before Esc drops a typed bucket, folder or open name.
-	discard discardPrompt
-	// permFromPicker is set when the permission choice is step 2 of
-	// assigning a user picked from the list: Esc goes back to the list.
-	permFromPicker bool
-	dialogOffset   int
-	client         *awsClient.Client
-	items          []bucketItem
-	list           listState // the bucket list
-	loading        bool
-	width          int
-	height         int
-	mode           bucketsMode
-	nameInput      textinput.Model
-	message        string
-	spinner        spinner.Model
+	discard      discardPrompt
+	dialogOffset int
+	client       *awsClient.Client
+	items        []bucketItem
+	list         listState // the bucket list
+	loading      bool
+	width        int
+	height       int
+	mode         bucketsMode
+	nameInput    textinput.Model
+	message      string
+	spinner      spinner.Model
 
 	// Detail view fields
 	prefixInput   textinput.Model // for adding new prefixes
@@ -105,10 +99,8 @@ type bucketsModel struct {
 	// note belongs to: only its notice carries the note.
 	accessNoteErr error
 
-	// Bucket user access
-	availableUsers []userItem // for the user picker (managed users not yet assigned)
-	userPicker     listState
-	pendingUser    string // user selected in picker, awaiting permission
+	// assign is the Access tab's user picker and permission choice.
+	assign assignUser
 
 	// files is the open bucket's Files tab.
 	files fileBrowser
@@ -239,7 +231,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 	if key, ok := msg.(tea.KeyMsg); ok && m.mode == bucketsOpenByName {
 		return m.updateOpenByName(key)
 	}
-	if key, ok := msg.(tea.KeyMsg); ok && !m.filterActive && !m.userPickerFilter.active && !m.mutation.running {
+	if key, ok := msg.(tea.KeyMsg); ok && !m.filterActive && !m.assign.filter.active && !m.mutation.running {
 		if err := m.visibleError(); err != nil && isDetailsKey(key.String(), m.detailsKey()) {
 			m.openErrorDetails(err)
 			return m, nil
@@ -324,7 +316,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 				// error: r may have reloaded the list and moved the cursor.
 				name := msg.bucket
 				if name == "" {
-					name = m.deleteBucket.name
+					name = m.bulkDelete.bucket.name
 				}
 				m.errs.set(errDeleteBucket, &stoppedDeleteError{bucket: name, removed: m.bulkDelete.removed, err: msg.err})
 			}
@@ -604,7 +596,7 @@ func (m bucketsModel) updateList(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		}
 		if len(m.items) > 0 {
 			m.errs.clear(errDeleteBucket)
-			m.deleteBucket = m.items[m.list.cursor]
+			m.bulkDelete.bucket = m.items[m.list.cursor]
 			return m, m.ask(bucketsConfirmDeleteNonEmpty, m.deleteBucketSpec(), nil)
 		}
 	case "r":
