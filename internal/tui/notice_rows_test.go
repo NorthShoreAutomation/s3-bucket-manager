@@ -52,12 +52,12 @@ func TestCursorStaysAboveAPinnedNotice(t *testing.T) {
 		}},
 		{"access keys", func(a *App) string {
 			setupUserKeys(a)
-			keys := a.users.keys
-			a.users.keys = nil
+			keys := a.users.keys.items
+			a.users.keys.items = nil
 			for i := range 40 {
 				k := keys[i%2]
 				k.AccessKeyID = fmt.Sprintf("EXAMPLEKEYID%04d", i)
-				a.users.keys = append(a.users.keys, k)
+				a.users.keys.items = append(a.users.keys.items, k)
 			}
 			step(a, key("end"))
 			a.users.errs.set(errUserDetail, denied)

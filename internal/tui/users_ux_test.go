@@ -150,7 +150,7 @@ func TestKeyCreationDisabledWhenMetadataUnknown(t *testing.T) {
 	m := newUsersModel(nil)
 	setUsersMode(&m, usersKeys)
 	m.detailUser = "alice"
-	m.keyLoading = false
+	m.keys.loading = false
 	m, _ = m.update(key("c"))
 	if usersModeOf(m) != usersKeys {
 		t.Fatal("unknown key count must not present creation as available")
@@ -161,7 +161,7 @@ func TestUserKeyReviewKeepsActionsVisibleAndScrolls(t *testing.T) {
 	m := newUsersModel(nil)
 	setUsersMode(&m, usersKeyReview)
 	m.detailUser = "alice"
-	m.keyAction = "create"
+	m.keys.action = "create"
 	m.width = 60
 	m.height = 12
 	view := m.view()
@@ -196,13 +196,13 @@ func TestKeyDeletionRequiresInactiveKeyAndTypedID(t *testing.T) {
 	m := newUsersModel(nil)
 	setUsersMode(&m, usersKeys)
 	m.detailUser = "alice"
-	m.keyListKnown = true
-	m.keys = []model.AccessKey{{AccessKeyID: "active", Status: "Active"}}
+	m.keys.known = true
+	m.keys.items = []model.AccessKey{{AccessKeyID: "active", Status: "Active"}}
 	m, cmd := m.update(key("x"))
 	if cmd != nil || usersModeOf(m) != usersKeys {
 		t.Fatal("active key deletion must be rejected")
 	}
-	m.keys[0].Status = "Inactive"
+	m.keys.items[0].Status = "Inactive"
 	m, _ = m.update(key("x"))
 	if usersModeOf(m) != usersKeyDelete {
 		t.Fatal("inactive key requires a separate confirmation")
@@ -288,8 +288,8 @@ func TestKeyDeletionRechecksInactiveStatusBeforeDelete(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{IAM: service})
 	setUsersMode(&m, usersKeyDelete)
 	m.detailUser = "alice"
-	m.keyAction = "delete"
-	m.keyTarget = model.AccessKey{AccessKeyID: "selected", Status: "Inactive"}
+	m.keys.action = "delete"
+	m.keys.target = model.AccessKey{AccessKeyID: "selected", Status: "Inactive"}
 	m.confirmField.input.SetValue("cted")
 	m, cmd := m.update(key("enter"))
 	m, _ = m.update(cmd())

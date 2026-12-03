@@ -115,12 +115,12 @@ func hostilize(a *App) {
 	for i, b := range pickerBuckets(*u) {
 		pickerBuckets(*u)[i].name = hostile(b.name)
 	}
-	for i := range u.keys {
-		u.keys[i].AccessKeyID = hostile(u.keys[i].AccessKeyID)
-		u.keys[i].UserName = hostile("user")
-		u.keys[i].Status = hostile("Active")
+	for i := range u.keys.items {
+		u.keys.items[i].AccessKeyID = hostile(u.keys.items[i].AccessKeyID)
+		u.keys.items[i].UserName = hostile("user")
+		u.keys.items[i].Status = hostile("Active")
 	}
-	u.keyTarget.AccessKeyID = hostile("key")
+	u.keys.target.AccessKeyID = hostile("key")
 	u.message = hostile("users message")
 	u.detailMessage = hostile("users detail")
 	if a.profiles != nil {

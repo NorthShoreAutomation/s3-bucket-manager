@@ -6,12 +6,45 @@ import "github.com/dcorbell/s3m/internal/model"
 // what an open dialog holds, without knowing which part of usersModel
 // keeps it.
 
+// The places a dialog is open over a users screen. usersModel keeps the
+// dialog in its popup, not its mode, so these are the tests' own.
+const (
+	usersKeyReview usersMode = 100 + iota // a key change's review, over the keys
+	usersKeyDelete                        // deleting a key, over the keys
+)
+
+// usersDialogs are the tests' own places.
+var usersDialogs = []usersMode{usersKeyReview, usersKeyDelete}
+
 // usersModeOf is where m is: its screen and the dialog open over it.
-func usersModeOf(m usersModel) usersMode { return m.mode }
+func usersModeOf(m usersModel) usersMode {
+	switch m.popup.(type) {
+	case keyChange:
+		if m.keys.action == keyDelete {
+			return usersKeyDelete
+		}
+		return usersKeyReview
+	}
+	return m.mode
+}
 
 // setUsersMode puts m at mode, opening the dialog it names over its
 // screen.
-func setUsersMode(m *usersModel, mode usersMode) { m.mode = mode }
+func setUsersMode(m *usersModel, mode usersMode) {
+	m.popup = nil
+	switch mode {
+	case usersKeyReview, usersKeyDelete:
+		m.mode = usersKeys
+		if mode == usersKeyDelete {
+			m.keys.action = keyDelete
+		} else if m.keys.action == keyDelete {
+			m.keys.action = keyDeactivate
+		}
+		m.popup = keyChange{}
+	default:
+		m.mode = mode
+	}
+}
 
 // usersDraft is what the users dialogs hold: the new user's name, the
 // grant being added, changed or removed, and the user being deleted.

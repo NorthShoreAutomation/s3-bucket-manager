@@ -184,11 +184,11 @@ func TestVimKeysMoveOpenAndGoBack(t *testing.T) {
 	if usersModeOf(u) != usersKeys {
 		t.Fatal("K did not open keys")
 	}
-	u.keyLoading = false
-	u.keys = []model.AccessKey{{AccessKeyID: "one"}, {AccessKeyID: "two"}}
+	u.keys.loading = false
+	u.keys.items = []model.AccessKey{{AccessKeyID: "one"}, {AccessKeyID: "two"}}
 	u, _ = u.update(key("k"))
-	if u.keyList.cursor != 1 {
-		t.Fatalf("k in keys went to %d", u.keyList.cursor)
+	if u.keys.cursor != 1 {
+		t.Fatalf("k in keys went to %d", u.keys.cursor)
 	}
 	u, _ = u.update(key("h"))
 	if usersModeOf(u) != usersDetail {

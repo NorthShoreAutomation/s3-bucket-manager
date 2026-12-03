@@ -38,8 +38,6 @@ const (
 	usersCreateReview
 	usersDetailReview
 	usersKeys
-	usersKeyReview
-	usersKeyDelete
 	usersRefreshPolicies
 )
 
@@ -68,17 +66,6 @@ const (
 	accessAdd    accessAction = "add"
 	accessEdit   accessAction = "edit"
 	accessRemove accessAction = "remove"
-)
-
-// keyAction is the change the access-key dialogs make. Its text is shown
-// in the review.
-type keyAction string
-
-const (
-	keyCreate     keyAction = "create"
-	keyActivate   keyAction = "activate"
-	keyDeactivate keyAction = "deactivate"
-	keyDelete     keyAction = "delete"
 )
 
 type usersResultMsg struct {
@@ -177,19 +164,15 @@ type usersModel struct {
 	pendingOld                         model.PermissionLevel
 	filter, pickerFilter, detailFilter userFilter
 	// The latest read of each list; older results are dropped.
-	listLoad, accessLoad, pickerLoad, keyLoad latest
+	listLoad, accessLoad, pickerLoad latest
 	// mutation is the change on its way; Esc or Ctrl+C asks to cancel it.
-	mutation            task
-	partialCreate       bool
-	deleteUser          string
-	keys                []model.AccessKey
-	keyList             listState
-	keyLoading          bool
-	keyListKnown        bool
-	keyTarget           model.AccessKey
-	keyAction           keyAction
-	currentSessionKeyID string
-	dialogOffset        int
+	mutation      task
+	partialCreate bool
+	deleteUser    string
+	keys          keyManager
+	// popup is the dialog open over the screen, or nil.
+	popup        usersPopup
+	dialogOffset int
 	// errs holds the failures on the list line (errUserList, errUserAction),
 	// the detail line (errUserDetail) and the bucket picker (errUserPicker).
 	errs    errorSet
@@ -206,7 +189,7 @@ func newUsersModel(client *awsClient.Client) usersModel {
 	ni.CharLimit = 64
 	m := usersModel{client: client, nameInput: ni, confirmField: newConfirmField(), loading: true}
 	if client != nil {
-		m.currentSessionKeyID = client.CurrentAccessKeyID
+		m.keys.sessionKeyID = client.CurrentAccessKeyID
 	}
 	return m
 }
@@ -221,8 +204,56 @@ func (m *usersModel) resetDetailState() {
 	m.pendingAccess = nil
 	m.detailFilter = userFilter{}
 }
+
+// usersPopup is a dialog open over a users screen. At most one is open,
+// in usersModel.popup; the screen under it stays as it was.
+type usersPopup interface {
+	// update handles a key. It returns the popup to keep open, or nil to
+	// close it, and may change m: start a change, or set a status line.
+	update(m *usersModel, msg tea.KeyMsg) (usersPopup, tea.Cmd)
+	// view draws the popup over m's screen.
+	view(m usersModel) string
+	// visibleError is the failure behind the popup's error line, or nil.
+	visibleError(m usersModel) error
+	// typing reports whether the popup takes "!" as typed text, so ctrl+o
+	// opens error details.
+	typing(m usersModel) bool
+}
+
+// pageKey scrolls a dialog's body a page on PgUp or PgDn, and reports
+// whether msg was one of them.
+func (m usersModel) pageKey(offset *int, msg tea.KeyMsg) bool {
+	page := max(1, m.height-3)
+	switch msg.String() {
+	case "pgdown":
+		*offset += page
+	case "pgup":
+		*offset = max(0, *offset-page)
+	default:
+		return false
+	}
+	return true
+}
+
+// screenID is the screen whose Commands panel m opens, or screenNone
+// while a dialog is open.
+func (m usersModel) screenID() screenID {
+	if m.popup != nil {
+		return screenNone
+	}
+	switch m.mode {
+	case usersList:
+		return screenIDUsers
+	case usersDetail:
+		return screenIDUserAccess
+	case usersKeys:
+		return screenIDUserKeys
+	}
+	return screenNone
+}
+
 func (m usersModel) ownsInput() bool {
-	return m.errView != nil || m.mutation.running || m.filter.active || m.pickerFilter.active || m.detailFilter.active || (m.mode != usersList && m.mode != usersDetail)
+	return m.popup != nil || m.errView != nil || m.mutation.running || m.filter.active || m.pickerFilter.active || m.detailFilter.active || (m.mode != usersList && m.mode != usersDetail)
 }
 
 // messageErr is the failure on the users list line, or nil.
@@ -269,6 +300,9 @@ func (m *usersModel) setDetailError(err error) {
 
 // visibleError is the failure behind the error line the current screen shows.
 func (m usersModel) visibleError() error {
+	if m.popup != nil {
+		return m.popup.visibleError(m)
+	}
 	switch m.mode {
 	case usersShowCreds:
 		return detailsOf(m.creds.saveErr)
@@ -282,7 +316,7 @@ func (m usersModel) visibleError() error {
 		return nil
 	case usersList, usersCreate, usersCreatePerm, usersCreateReview, usersConfirmDelete, usersRefreshPolicies:
 		return detailsOf(m.messageErr())
-	case usersDetail, usersDetailReview, usersDetailConfirmRemove, usersKeys, usersKeyReview, usersKeyDelete:
+	case usersDetail, usersDetailReview, usersDetailConfirmRemove, usersKeys:
 		return detailsOf(m.detailErr())
 	}
 	return nil
@@ -294,9 +328,11 @@ func (m usersModel) detailsKey() string {
 	switch {
 	case m.filter.active, m.pickerFilter.active, m.detailFilter.active:
 		return "ctrl+o"
+	case m.popup != nil && m.popup.typing(m):
+		return "ctrl+o"
 	case m.mode == usersCreate, m.mode == usersShowCreds && m.creds.editingPath:
 		return "ctrl+o"
-	case m.mode == usersConfirmDelete, m.mode == usersRefreshPolicies, m.mode == usersKeyDelete, m.mode == usersKeyReview, m.mode == usersDetailReview, m.mode == usersDetailConfirmRemove:
+	case m.mode == usersConfirmDelete, m.mode == usersRefreshPolicies, m.mode == usersDetailReview, m.mode == usersDetailConfirmRemove:
 		if m.confirmSpec().tier != confirm.Review {
 			return "ctrl+o"
 		}
@@ -323,14 +359,6 @@ func (m usersModel) loadAccess() (usersModel, tea.Cmd) {
 	return m, func() tea.Msg {
 		access, err := client.GetUserBucketAccess(context.Background(), username)
 		return usersResultMsg{id: id, kind: resultAccess, username: username, access: access, err: err}
-	}
-}
-func (m usersModel) loadKeys() (usersModel, tea.Cmd) {
-	m.keyLoading = true
-	id, username, client := m.keyLoad.next(), m.detailUser, m.client
-	return m, func() tea.Msg {
-		keys, err := client.ListAccessKeys(context.Background(), username)
-		return usersResultMsg{id: id, kind: resultKeys, username: username, keys: keys, err: err}
 	}
 }
 func (m usersModel) loadBucketPicker() (usersModel, tea.Cmd) {
@@ -365,10 +393,10 @@ func (m usersModel) update(msg tea.Msg) (usersModel, tea.Cmd) {
 	if key, ok := msg.(tea.KeyMsg); ok && m.errView == nil && !isDetailsKey(key.String(), m.detailsKey()) {
 		// An action's denial notice clears on the next key; a denied list
 		// stays explained in place of the list.
-		if m.mode == usersList && isDenial(m.messageErr()) && len(m.items) > 0 {
+		if m.popup == nil && m.mode == usersList && isDenial(m.messageErr()) && len(m.items) > 0 {
 			m.setMessage("")
 		}
-		if (m.mode == usersDetail && m.detailKnown || m.mode == usersKeys && m.keyListKnown) && isDenial(m.detailErr()) {
+		if m.popup == nil && (m.mode == usersDetail && m.detailKnown || m.mode == usersKeys && m.keys.known) && isDenial(m.detailErr()) {
 			m.setDetailMessage("")
 		}
 	}
@@ -386,6 +414,7 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 		return m.applyResult(msg)
 	case operationDoneMsg:
 		m.setMessage(msg.message)
+		m.popup = nil
 		m.mode = usersList
 		return m.loadUsers()
 	case tea.KeyMsg:
@@ -404,6 +433,11 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 		if err := m.visibleError(); err != nil && isDetailsKey(msg.String(), m.detailsKey()) {
 			m.errView = newErrorDetails(err)
 			return m, nil
+		}
+		if m.popup != nil {
+			next, cmd := m.popup.update(&m, msg)
+			m.popup = next
+			return m, cmd
 		}
 		if m.mode != usersList && m.mode != usersDetail && m.mode != usersKeys && m.mode != usersCreateBuckets && m.mode != usersDetailPickBucket && !m.creds.editingPath {
 			if msg.String() == "pgdown" {
@@ -440,7 +474,7 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 			return m.updateDetailPickPerm(msg)
 		case usersDetailReview, usersDetailConfirmRemove:
 			return m.updateDetailConfirmRemove(msg)
-		case usersKeys, usersKeyReview, usersKeyDelete:
+		case usersKeys:
 			return m.updateKeys(msg)
 		}
 	}
@@ -538,7 +572,6 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 		}
 		m.mutation.finish()
 		m.loading = false
-		m.keyLoading = false
 		if r.err != nil && r.key == nil {
 			m.setMessageError("", r.err)
 			if r.kind == resultNewKey {
@@ -552,6 +585,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.creds = newCredentials(r.username, r.key.AccessKeyID, r.key.SecretAccessKey)
 			m.creds.returnKeys = r.kind == resultNewKey
 			m.creds.note = r.note
+			m.popup = nil
 			m.mode = usersShowCreds
 			m.setMessage("")
 			if wasCancelled {
@@ -562,19 +596,14 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			}
 		}
 	case resultKeys:
-		if !m.keyLoad.current(r.id) || r.username != m.detailUser {
+		if !m.keys.load.current(r.id) || r.username != m.detailUser {
 			return m, nil
 		}
-		m.keyLoading = false
+		m.keys.apply(r.keys, r.err)
 		if r.err != nil {
 			m.setDetailError(r.err)
-			m.keys = nil
-			m.keyListKnown = false
 		} else {
-			m.keys = append([]model.AccessKey(nil), r.keys...)
-			m.keyListKnown = true
 			m.setDetailMessage("")
-			m.keyList.cursor = max(0, min(m.keyList.cursor, len(m.keys)-1))
 		}
 	case resultKeyChange:
 		if !m.mutation.current(r.id) || r.username != m.detailUser {
@@ -585,6 +614,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.setDetailError(r.err)
 			return m, nil
 		}
+		m.popup = nil
 		m.mode = usersKeys
 		m.setDetailMessage(r.message)
 		return m.loadKeys()
@@ -1027,97 +1057,6 @@ func (m usersModel) updateDetailConfirmRemove(msg tea.KeyMsg) (usersModel, tea.C
 	return m, nil
 }
 
-func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
-	if m.mode == usersKeys {
-		m.keyList.move(msg.String(), len(m.keys), m.keyRows())
-		switch msg.String() {
-		case "esc", "left", "h":
-			m.mode = usersDetail
-			return m, nil
-		case "r":
-			return m.loadKeys()
-		case "c":
-			if m.keyLoading {
-				return m, nil
-			}
-			if !m.keyListKnown {
-				m.setDetailError(plainError("Key count is unknown. Refresh the key list before creating a key."))
-				return m, nil
-			}
-			if len(m.keys) >= 2 {
-				m.setDetailError(plainError("Two keys already exist. Deactivate and delete an unused key before creating another."))
-				return m, nil
-			}
-			m.keyAction = keyCreate
-			m.mode = usersKeyReview
-			return m, m.confirmField.start()
-		case "x", "t":
-			if m.keyLoading || len(m.keys) == 0 {
-				return m, nil
-			}
-			m.keyTarget = m.keys[m.keyList.cursor]
-			if msg.String() == "x" {
-				if m.keyTarget.Status != "Inactive" {
-					m.setDetailError(plainError("Deactivate this key and verify its replacement before deleting it."))
-					return m, nil
-				}
-				m.keyAction = keyDelete
-				m.mode = usersKeyDelete
-				return m, m.confirmField.start()
-			}
-			// t toggles: an active key is deactivated, an inactive one activated.
-			switch m.keyTarget.Status {
-			case "Active":
-				m.keyAction = keyDeactivate
-			case "Inactive":
-				m.keyAction = keyActivate
-			default:
-				return m, nil
-			}
-			m.mode = usersKeyReview
-			return m, m.confirmField.start()
-		}
-		return m, nil
-	}
-	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
-	switch result {
-	case confirmCancelled:
-		m.mode = usersKeys
-		return m, nil
-	case confirmOpen:
-		return m, typed
-	}
-	ctx, id := m.mutation.start()
-	client, username, action, keyID := m.client, m.detailUser, m.keyAction, m.keyTarget.AccessKeyID
-	return m, func() tea.Msg {
-		if action == keyCreate {
-			key, err := client.RotateAccessKey(ctx, username)
-			return usersResultMsg{id: id, kind: resultNewKey, username: username, key: key, err: err}
-		}
-		var err error
-		if action == keyDelete {
-			keys, listErr := client.ListAccessKeys(ctx, username)
-			if listErr != nil {
-				err = listErr
-			} else {
-				inactive := false
-				for _, key := range keys {
-					if key.AccessKeyID == keyID && key.Status == "Inactive" {
-						inactive = true
-					}
-				}
-				if !inactive {
-					err = errors.New("This key is no longer inactive. Refresh and review before deleting.")
-				} else {
-					err = client.DeleteAccessKey(ctx, username, keyID)
-				}
-			}
-		} else {
-			err = client.SetAccessKeyActive(ctx, username, keyID, action == keyActivate)
-		}
-		return usersResultMsg{id: id, kind: resultKeyChange, username: username, message: fmt.Sprintf("Key %s: %s complete.", keyID, action), err: err}
-	}
-}
 func (m usersModel) updateShowCreds(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.creds.editingPath {
 		// Esc stops editing; a path the user changed asks first.
@@ -1334,6 +1273,9 @@ func (m usersModel) view() string {
 		base.errView = nil
 		return m.errView.render(base.view(), width, height)
 	}
+	if m.popup != nil {
+		return m.popup.view(m)
+	}
 	switch m.mode {
 	case usersShowCreds:
 		return m.viewCredentials()
@@ -1371,10 +1313,6 @@ func (m usersModel) view() string {
 		return f.render(base.viewDetail(), width, height)
 	case usersKeys:
 		return m.viewKeys()
-	case usersKeyReview, usersKeyDelete:
-		base := m
-		base.mode = usersKeys
-		return m.confirmSpec().render(m.confirmField, base.viewKeys(), width, height, popupMedium, m.dialogOffset, m.detailExtra())
 	}
 	return m.viewList()
 }
@@ -1464,13 +1402,6 @@ func (m usersModel) viewList() string {
 func (m usersModel) accessRows() int {
 	width, height := m.size()
 	return max(1, m.detailChrome("Bucket access", width).bodyRows(height)-len(m.accessHead(innerWidth(width)))-2)
-}
-
-// keyRows is how many keys show: the panel's body less the column header
-// and its rule.
-func (m usersModel) keyRows() int {
-	width, height := m.size()
-	return max(1, m.detailChrome("Access keys", width).bodyRows(height)-2)
 }
 
 // detailChrome is a user's bucket access or keys panel without its body:
@@ -1726,79 +1657,8 @@ func (m usersModel) confirmSpec() confirmSpec {
 			return confirmSpec{tier: confirm.Review, title: "Grant access", action: "Grant access", lines: lines}
 		}
 		return confirmSpec{tier: confirm.TypeYes, title: "Change access", action: "Change access", lines: lines}
-	case usersKeyReview, usersKeyDelete:
-		lines := strings.Split(m.keyDialogBody(), "\n")
-		switch m.keyAction {
-		case keyCreate:
-			return confirmSpec{tier: confirm.Review, title: "Create access key", action: "Create key", lines: lines}
-		case keyActivate:
-			return confirmSpec{tier: confirm.Review, title: "Activate access key", action: "Activate key", lines: lines}
-		case keyDeactivate:
-			return confirmSpec{tier: confirm.TypeYes, title: "Deactivate access key", action: "Deactivate key", lines: lines}
-		case keyDelete:
-			return confirmSpec{tier: confirm.TypeName, title: "Delete access key", action: "Delete key", want: lastFour(m.keyTarget.AccessKeyID), lines: lines}
-		}
 	}
 	return confirmSpec{tier: confirm.TypeYes, title: "Confirm", action: "Apply"}
-}
-
-func (m usersModel) keyDialogBody() string {
-	var s string
-	if m.keyAction == keyCreate {
-		s = "Create new key. Existing keys remain active.\n\n1. Save or copy the new secret.\n2. Update dependent applications.\n3. Select the old key and explicitly deactivate it.\n4. Verify applications before deleting the old key."
-	} else {
-		s = fmt.Sprintf("Selected key: %s\nCurrent status: %s\nAction: %s", clean(m.keyTarget.AccessKeyID), clean(m.keyTarget.Status), m.keyAction)
-		if m.currentSessionKeyID != "" && m.keyTarget.AccessKeyID == m.currentSessionKeyID {
-			s += "\n" + warningStyle.Render("This key is used by the current session. Access may stop.")
-		}
-		if m.keyAction == keyDeactivate {
-			s += "\nConfirm dependent applications use a replacement.\nYou can reactivate this key if needed."
-		}
-		if m.keyAction == keyDelete {
-			s += "\nVerify the replacement works before deleting this key.\nDeletion cannot be reversed. To confirm, type the key ID's last 4 characters."
-		}
-	}
-	return s
-}
-
-func (m usersModel) viewKeys() string {
-	width, height := m.size()
-	inner := innerWidth(width)
-	p := m.detailChrome("Access keys", width)
-	p.hints = screenHints(screenIDUserKeys, m.record, "", "", "c", "t", "x", "r", "esc")
-	if m.keyLoading {
-		p.lines = []string{"Loading keys..."}
-		return p.render(width, height)
-	}
-	if len(m.keys) == 0 {
-		p.lines = []string{"", "  No keys found. Press c to create one."}
-		return p.render(width, height)
-	}
-	p.right = plural(len(m.keys), "key")
-	idWidth := max(12, min(24, inner-2-2-10-2-10))
-	p.lines = tableHeader("  "+pad("KEY ID", idWidth)+"  "+pad("STATUS", 10)+"  CREATED", inner)
-	start, end := m.keyList.window(len(m.keys), m.keyRows())
-	for row := start; row < end; row++ {
-		key := m.keys[row]
-		id, status := clean(key.AccessKeyID), clean(key.Status)
-		if status == "" {
-			status = "Unknown"
-		}
-		state := dotUnknown
-		switch status {
-		case "Active":
-			state = dotGood
-		case "Inactive":
-			state = dotInactive
-		}
-		created := key.CreateDate.Format("2006-01-02")
-		if row == m.keyList.cursor {
-			p.lines = append(p.lines, cursorRow(pad(id, idWidth)+"  "+pad(ansi.Strip(stateDot(state))+" "+status, 10)+"  "+created, inner))
-			continue
-		}
-		p.lines = append(p.lines, "  "+pad(id, idWidth)+"  "+stateDot(state)+" "+pad(status, 8)+"  "+dimStyle.Render(created))
-	}
-	return p.render(width, height)
 }
 
 // viewCredentials draws the new key's credentials as a popup over the

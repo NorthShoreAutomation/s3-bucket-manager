@@ -490,15 +490,7 @@ func (a App) keySummary() accessSummary {
 // screenNone when a dialog or text field is active.
 func (a App) currentScreenID() screenID {
 	if a.usersScreen() {
-		switch a.users.mode {
-		case usersList:
-			return screenIDUsers
-		case usersDetail:
-			return screenIDUserAccess
-		case usersKeys:
-			return screenIDUserKeys
-		}
-		return screenNone
+		return a.users.screenID()
 	}
 	return a.buckets.screenID()
 }

@@ -132,7 +132,7 @@ var layoutScenes = []layoutScene{
 	}},
 	{"confirm-name-key", func(a *App) {
 		setupUserKeys(a)
-		a.users.keyList.cursor = 1
+		a.users.keys.cursor = 1
 		step(a, key("x"))
 	}},
 	{"confirm-name-bucket", func(a *App) { setupBucketsList(a); step(a, key("x")) }},
@@ -156,10 +156,10 @@ var layoutScenes = []layoutScene{
 	}},
 	{"confirm-review-create-key", func(a *App) {
 		setupUserKeys(a)
-		a.users.keys = a.users.keys[:1]
+		a.users.keys.items = a.users.keys.items[:1]
 		step(a, key("c"))
 	}},
-	{"confirm-review-activate-key", func(a *App) { setupUserKeys(a); a.users.keyList.cursor = 1; step(a, key("t")) }},
+	{"confirm-review-activate-key", func(a *App) { setupUserKeys(a); a.users.keys.cursor = 1; step(a, key("t")) }},
 	{"confirm-yes-deactivate-key", func(a *App) { setupUserKeys(a); step(a, key("t")) }},
 	{"file-panel", func(a *App) { step(a, key("enter")) }},
 	{"upload-chooser", func(a *App) { step(a, key("u")) }},
@@ -304,8 +304,8 @@ func setupUserKeys(a *App) {
 	a.screen = screenUsers
 	setUsersMode(&a.users, usersKeys)
 	a.users.detailUser = "demo-uploader"
-	a.users.keyListKnown = true
-	a.users.keys = []model.AccessKey{{AccessKeyID: "EXAMPLEKEYID0001", Status: "Active", CreateDate: time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)}, {AccessKeyID: "EXAMPLEKEYID0002", Status: "Inactive", CreateDate: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}}
+	a.users.keys.known = true
+	a.users.keys.items = []model.AccessKey{{AccessKeyID: "EXAMPLEKEYID0001", Status: "Active", CreateDate: time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)}, {AccessKeyID: "EXAMPLEKEYID0002", Status: "Inactive", CreateDate: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}}
 }
 
 // populateRecord fills the access record for the open folder: listing and
@@ -510,7 +510,7 @@ func TestModeListsNameEveryMode(t *testing.T) {
 		listed   int
 		distinct int
 	}{
-		{"usersMode", len(allUsersModes()), len(slices.Compact(slices.Sorted(slices.Values(allUsersModes()))))},
+		{"usersMode", len(allUsersModes()) - len(usersDialogs), len(slices.Compact(slices.Sorted(slices.Values(allUsersModes())))) - len(usersDialogs)},
 		{"bucketsMode", len(allBucketModes()), len(slices.Compact(slices.Sorted(slices.Values(allBucketModes()))))},
 	} {
 		declared := constsOfType(t, c.typeName)

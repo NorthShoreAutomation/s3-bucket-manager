@@ -300,18 +300,18 @@ func TestUsersKeymap(t *testing.T) {
 	if usersModeOf(m) != usersKeys || m.detailUser != "alice" {
 		t.Fatal("K did not open access keys")
 	}
-	m.keyLoading = false
-	m.keyListKnown = true
-	m.keys = []model.AccessKey{{AccessKeyID: "key-1", Status: "Active"}}
+	m.keys.loading = false
+	m.keys.known = true
+	m.keys.items = []model.AccessKey{{AccessKeyID: "key-1", Status: "Active"}}
 	m, _ = m.update(key("t"))
-	if usersModeOf(m) != usersKeyReview || m.keyAction != "deactivate" {
-		t.Fatalf("t on an active key: mode=%v action=%q", usersModeOf(m), m.keyAction)
+	if usersModeOf(m) != usersKeyReview || m.keys.action != "deactivate" {
+		t.Fatalf("t on an active key: mode=%v action=%q", usersModeOf(m), m.keys.action)
 	}
 	setUsersMode(&m, usersKeys)
-	m.keys[0].Status = "Inactive"
+	m.keys.items[0].Status = "Inactive"
 	m, _ = m.update(key("t"))
-	if m.keyAction != "activate" {
-		t.Fatalf("t on an inactive key: action=%q", m.keyAction)
+	if m.keys.action != "activate" {
+		t.Fatalf("t on an inactive key: action=%q", m.keys.action)
 	}
 	m = newUsersModel(nil)
 	m.loading = false

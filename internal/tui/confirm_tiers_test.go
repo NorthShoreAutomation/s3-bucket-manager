@@ -217,8 +217,8 @@ func TestUserConfirmationTiers(t *testing.T) {
 		k := newUsersModel(&awsClient.Client{})
 		setUsersMode(&k, usersKeys)
 		k.detailUser = "alice"
-		k.keyListKnown = true
-		k.keys = []model.AccessKey{{AccessKeyID: "AKIAEXAMPLE0001", Status: status}}
+		k.keys.known = true
+		k.keys.items = []model.AccessKey{{AccessKeyID: "AKIAEXAMPLE0001", Status: status}}
 		k, _ = k.update(key("t"))
 		return k
 	}

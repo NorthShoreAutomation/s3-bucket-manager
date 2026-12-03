@@ -22,9 +22,9 @@ func usersInFlight(mode usersMode) usersModel {
 	m.items = []userItem{{name: "alice"}}
 	m.detailAccess = []model.BucketAccess{{Bucket: "old-bucket", Permission: model.PermRead}}
 	setUsersMode(&m, mode)
-	m.listLoad, m.accessLoad, m.mutation.id, m.keyLoad = current, current, current, current
+	m.listLoad, m.accessLoad, m.mutation.id, m.keys.load = current, current, current, current
 	setPickerRequest(&m, current)
-	m.loading, m.detailLoading, m.keyLoading, m.mutation.running = true, true, true, true
+	m.loading, m.detailLoading, m.keys.loading, m.mutation.running = true, true, true, true
 	return m
 }
 
@@ -35,7 +35,7 @@ const current, stale = 5, 4
 // of it.
 func usersState(m usersModel) string {
 	return fmt.Sprintf("mode=%d loading=%v/%v/%v/%v mutating=%v items=%v access=%v buckets=%v keys=%v picker=%v msg=%q detail=%q creds=%v",
-		usersModeOf(m), m.loading, m.detailLoading, m.keyLoading, pickerLoading(m), m.mutation.running, m.items, m.detailAccess, pickerBuckets(m), m.keys,
+		usersModeOf(m), m.loading, m.detailLoading, m.keys.loading, pickerLoading(m), m.mutation.running, m.items, m.detailAccess, pickerBuckets(m), m.keys.items,
 		m.errs.get(errUserPicker), m.message, m.detailMessage, m.creds.username)
 }
 
@@ -64,7 +64,7 @@ func TestUsersResultsFromOldRequestsOrOtherUsersAreDropped(t *testing.T) {
 		{resultNewKey, usersKeyReview, usersResultMsg{key: &model.AccessKey{AccessKeyID: "EXAMPLEKEYID0001", SecretAccessKey: "sample"}}, false,
 			func(m usersModel) bool { return usersModeOf(m) == usersShowCreds }},
 		{resultKeys, usersKeys, usersResultMsg{keys: []model.AccessKey{{AccessKeyID: "EXAMPLEKEYID0001"}}}, true,
-			func(m usersModel) bool { return !m.keyLoading && len(m.keys) == 1 }},
+			func(m usersModel) bool { return !m.keys.loading && len(m.keys.items) == 1 }},
 		{resultKeyChange, usersKeyReview, usersResultMsg{message: "deactivated"}, true,
 			func(m usersModel) bool { return !m.mutation.running && m.detailMessage == "deactivated" }},
 		{resultRefresh, usersRefreshPolicies, usersResultMsg{message: "refreshed"}, false,

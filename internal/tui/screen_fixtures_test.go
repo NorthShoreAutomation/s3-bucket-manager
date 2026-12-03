@@ -34,10 +34,10 @@ func screenFixture(width, height int) App {
 	a.buckets.open.accessCursor = 1
 	a.users.detailUser = "sample-user"
 	a.users.detailKnown = true
-	a.users.keyListKnown = true
-	a.users.keys = []model.AccessKey{{AccessKeyID: "EXAMPLE_KEY_ID", Status: "Inactive", CreateDate: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}}
-	a.users.keyTarget = a.users.keys[0]
-	a.users.keyAction = "deactivate"
+	a.users.keys.known = true
+	a.users.keys.items = []model.AccessKey{{AccessKeyID: "EXAMPLE_KEY_ID", Status: "Inactive", CreateDate: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}}
+	a.users.keys.target = a.users.keys.items[0]
+	a.users.keys.action = "deactivate"
 	a.users.creds = newCredentials("sample-user", "EXAMPLE_KEY_ID", "sample-secret-not-a-credential")
 	a.users.creds.savePath = "/example/credentials/sample-user-EXAMPLE_KEY_ID-credentials.json"
 	a.users.creds.pathInput.SetValue(a.users.creds.savePath)
@@ -105,7 +105,7 @@ func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
 				a := screenFixture(size[0], size[1])
 				setFixtureUsersMode(&a, c.mode)
 				if c.mode == usersKeyDelete {
-					a.users.keyAction = "delete"
+					a.users.keys.action = "delete"
 					a.users.confirmField.input.SetValue("E_ID")
 				}
 				view := a.View()
