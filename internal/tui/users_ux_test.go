@@ -489,3 +489,19 @@ func TestCredentialsWarningKeepsItsStyleWhenWrapped(t *testing.T) {
 		}
 	}
 }
+
+// The refresh result names the users it skipped for customised policies,
+// cleaned and at most five. Review: 4785343277.
+func TestRefreshNamesUsersWithCustomisedPolicies(t *testing.T) {
+	two := refreshNotes(awsClient.RefreshResult{Customised: []string{"alice", "demo-uploader"}})
+	if want := ` Skipped 2 users with customised policies ("alice", "demo-uploader"); edit in IAM.`; two != want {
+		t.Fatalf("notes = %q, want %q", two, want)
+	}
+	if odd := refreshNotes(awsClient.RefreshResult{Customised: []string{"demo-\x1b[2Juploader"}}); strings.ContainsRune(odd, 0x1b) {
+		t.Fatalf("notes carry a raw escape: %q", odd)
+	}
+	many := refreshNotes(awsClient.RefreshResult{Customised: []string{"u1", "u2", "u3", "u4", "u5", "u6", "u7"}})
+	if !strings.Contains(many, `"u5" and 2 more); edit in IAM.`) {
+		t.Fatalf("notes = %q", many)
+	}
+}

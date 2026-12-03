@@ -862,13 +862,13 @@ func (m usersModel) updateRefreshPolicies(msg tea.KeyMsg) (usersModel, tea.Cmd) 
 	}
 }
 
-// refreshNotes are the sentences a refresh adds to its result line: users
-// left alone for their customised policies, or "". Users whose policy left
+// refreshNotes are the sentences a refresh adds to its result line: the
+// users left alone for their customised policies, named, or "". Users whose policy left
 // out self-read are named in the note box (selfReadNote).
 func refreshNotes(res awsClient.RefreshResult) string {
 	var notes string
 	if n := len(res.Customised); n > 0 {
-		notes += fmt.Sprintf(" Skipped %s with customised policies (edit in IAM).", plural(n, "user"))
+		notes += fmt.Sprintf(" Skipped %s with customised policies (%s); edit in IAM.", plural(n, "user"), quoteNames(res.Customised))
 	}
 	return notes
 }
