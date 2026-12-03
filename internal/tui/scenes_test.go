@@ -231,7 +231,7 @@ var layoutScenes = []layoutScene{
 	{"files-record", func(a *App) { populateRecord(a) }},
 	{"commands-denied", func(a *App) { populateRecord(a); step(a, key("?")) }},
 	{"profile-dialog", func(a *App) {
-		a.profiles = &profileDialog{names: []string{"default", "dev-profile", "review-ro", "expired", "sso-dev", "vault"}, current: "dev-profile", cursor: 2,
+		openProfileDialog(a, &profileDialog{names: []string{"default", "dev-profile", "review-ro", "expired", "sso-dev", "vault"}, current: "dev-profile", cursor: 2,
 			ident: map[string]profileOutcome{
 				"default":     {resolving: true},
 				"dev-profile": {identity: "demo-uploader", info: awsClient.ProfileInfo{Kind: awsClient.ProfileIAMUser, Region: "us-east-1"}, lists: -1},
@@ -239,7 +239,7 @@ var layoutScenes = []layoutScene{
 				"expired":     {err: awstest.Denied("STS", "GetCallerIdentity", "sts:GetCallerIdentity"), info: awsClient.ProfileInfo{Kind: awsClient.ProfileIAMUser, Region: "us-west-2"}},
 				"sso-dev":     {err: &annotatedError{prefix: "", err: errors.New("the SSO session has expired or is invalid")}, info: awsClient.ProfileInfo{Kind: awsClient.ProfileSSO, Region: "us-west-2"}},
 				"vault":       {deferred: true, info: awsClient.ProfileInfo{Kind: awsClient.ProfileProcess, Region: "us-east-1", CredentialProcess: true}},
-			}}
+			}})
 	}},
 	{"popup-partial-delete", func(a *App) {
 		a.buckets.bulkDelete.task = task{running: true, id: 9}

@@ -123,19 +123,19 @@ func hostilize(a *App) {
 	editKeyChange(u, func(c *keyChange) { c.target.AccessKeyID = hostile("key") })
 	u.message = hostile("users message")
 	u.detailMessage = hostile("users detail")
-	if a.profiles != nil {
-		for i, n := range a.profiles.names {
+	if profilesOf(*a) != nil {
+		for i, n := range profilesOf(*a).names {
 			h := hostile(n)
-			a.profiles.names[i] = h
-			if o, ok := a.profiles.ident[n]; ok {
+			profilesOf(*a).names[i] = h
+			if o, ok := profilesOf(*a).ident[n]; ok {
 				o.identity = hostile(o.identity)
-				a.profiles.ident[h] = o
+				profilesOf(*a).ident[h] = o
 			}
-			if a.profiles.current == n {
-				a.profiles.current = h
+			if profilesOf(*a).current == n {
+				profilesOf(*a).current = h
 			}
 		}
-		a.profiles.switching = hostile("switching")
+		profilesOf(*a).switching = hostile("switching")
 	}
 }
 
@@ -200,15 +200,16 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 			assertNoHostileRunes(t, a.render())
 
 			a = base()
-			a.buckets.openErrorDetails(hostileError())
+			showErrorDetails(&a, hostileError())
 			assertNoHostileRunes(t, a.render())
 
 			a = base()
-			a.popup = &failurePopup{title: "Deletion stopped partway", err: hostileError(), lines: []string{"Not done: " + errorLine(hostileError())}}
+			openFailure(&a, &failurePopup{title: "Deletion stopped partway", err: hostileError(), lines: []string{"Not done: " + errorLine(hostileError())}})
 			assertNoHostileRunes(t, a.render())
-			a.popup = popupFor(&aws.PartialUserDeletionError{Username: hostileText, Step: "x", Err: hostileError()}, true)
+			a = base()
+			openFailure(&a, popupFor(&aws.PartialUserDeletionError{Username: hostileText, Step: "x", Err: hostileError()}, true))
 			assertNoHostileRunes(t, a.render())
-			a.popup.details = newErrorDetails(hostileError())
+			showErrorDetails(&a, hostileError())
 			assertNoHostileRunes(t, a.render())
 
 			for _, phase := range []urlUploadPhase{urlUploadPhaseInput, urlUploadPhaseResolve, urlUploadPhaseReview, urlUploadPhaseProgress} {

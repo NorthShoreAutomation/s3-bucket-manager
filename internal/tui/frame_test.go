@@ -109,11 +109,11 @@ func TestCallerIdentityName(t *testing.T) {
 func TestQuestionMarkOpensCommandsAndEnterRunsTheAction(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("m"))
-	if a.commands != nil {
+	if commandsOf(a) != nil {
 		t.Fatal("m must do nothing")
 	}
 	step(&a, key("?"))
-	if a.commands == nil || a.commands.screen != screenIDFiles {
+	if commandsOf(a) == nil || commandsOf(a).screen != screenIDFiles {
 		t.Fatal("? did not open the Files commands")
 	}
 	plain := ansi.Strip(a.View())
@@ -122,17 +122,17 @@ func TestQuestionMarkOpensCommandsAndEnterRunsTheAction(t *testing.T) {
 			t.Fatalf("commands panel lacks %q:\n%s", want, plain)
 		}
 	}
-	for a.commands.items[a.commands.cursor].key != "u" {
+	for commandsOf(a).items[commandsOf(a).cursor].key != "u" {
 		step(&a, key("down"))
 	}
 	step(&a, key("enter"))
-	if a.commands != nil || !uploadChooserOpen(a.buckets) {
+	if commandsOf(a) != nil || !uploadChooserOpen(a.buckets) {
 		t.Fatal("Enter did not run the highlighted upload action")
 	}
 	step(&a, key("esc"))
 	step(&a, key("?"))
 	step(&a, key("esc"))
-	if a.commands != nil {
+	if commandsOf(a) != nil {
 		t.Fatal("Esc did not close the commands panel")
 	}
 }
@@ -174,7 +174,7 @@ func TestFilesKeymap(t *testing.T) {
 	if reviewPopup(a.buckets) != nil || pickerOpen(a.buckets) || uploadChooserOpen(a.buckets) {
 		t.Fatal("old download and upload keys must not transfer")
 	}
-	if a.profiles == nil {
+	if profilesOf(a) == nil {
 		t.Fatal("p is Switch profile now")
 	}
 	step(&a, key("esc"))

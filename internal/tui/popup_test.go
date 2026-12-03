@@ -70,7 +70,7 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a := layoutApp(100, 30)
 			tc.setup(&a)
-			if a.popup == nil {
+			if failureOf(a) == nil {
 				t.Fatalf("no popup:\n%s", ansi.Strip(a.View()))
 			}
 			view := a.View()
@@ -92,7 +92,7 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 			for _, k := range []tea.KeyMsg{key("q"), key("x"), key("?"), key("p"), key("esc"), key("down"), key("U"), key("e"), key("E")} {
 				step(&a, k)
 			}
-			if a.popup == nil || a.screen != screen || a.buckets.mode != mode || usersModeOf(a.users) != users || a.commands != nil || a.profiles != nil || a.quitPrompt {
+			if failureOf(a) == nil || a.screen != screen || a.buckets.mode != mode || usersModeOf(a.users) != users || commandsOf(a) != nil || profilesOf(a) != nil || quitPromptOpen(a) {
 				t.Fatal("a key other than Enter or ! acted while the popup was open")
 			}
 			if strings.Contains(ansi.Strip(a.View()), "WHAT HAPPENED") {
@@ -103,11 +103,11 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 				t.Fatal("! did not show details")
 			}
 			step(&a, key("esc"))
-			if a.popup == nil || a.popup.details != nil {
+			if failureOf(a) == nil || detailsOpen(a) {
 				t.Fatal("Esc from details should return to the popup")
 			}
 			step(&a, key("enter"))
-			if a.popup != nil {
+			if failureOf(a) != nil {
 				t.Fatal("Enter did not dismiss the popup")
 			}
 			if strings.Contains(ansi.Strip(a.View()), tc.title) {
@@ -120,7 +120,7 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, bucketErrorMsg{kind: errDelete, err: awstest.Denied("S3", "DeleteObject", "s3:DeleteObject")})
-	if a.popup != nil {
+	if failureOf(a) != nil {
 		t.Fatal("a plain denial opened a popup")
 	}
 	if noticeCount(a.View()) != 1 {
@@ -131,7 +131,7 @@ func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
 	a = layoutApp(100, 30)
 	a.buckets.bulkDelete.task = task{running: true, id: 9}
 	step(&a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive", task: 9})
-	if a.popup != nil {
+	if failureOf(a) != nil {
 		t.Fatal("a delete that removed nothing opened a popup")
 	}
 
@@ -140,7 +140,7 @@ func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
 	a.started = false
 	a.buckets.loading = true
 	step(&a, bucketErrorMsg{kind: errBrowse, bucket: "demo-media-archive", prefix: a.buckets.files.prefix, request: a.buckets.files.load.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
-	if a.popup != nil {
+	if failureOf(a) != nil {
 		t.Fatal("credentials failing at startup opened the expiry popup")
 	}
 }
@@ -163,26 +163,26 @@ func TestPopupOverQuitPromptTakesTheKeys(t *testing.T) {
 	a.buckets.bulkDelete.task = task{running: true, id: 9}
 	step(&a, folderDeleteProgressMsg{deleted: 1200})
 	step(&a, key("q"))
-	if !a.quitPrompt {
+	if !quitPromptOpen(a) {
 		t.Fatal("q during a delete did not ask to quit")
 	}
 	step(&a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive", task: 9})
-	if a.popup == nil {
+	if failureOf(a) == nil {
 		t.Fatal("no popup for the stopped delete")
 	}
 	if !strings.Contains(ansi.Strip(a.View()), "Deletion stopped partway") {
 		t.Fatalf("popup not drawn:\n%s", ansi.Strip(a.View()))
 	}
 	step(&a, key("!"))
-	if a.popup == nil || a.popup.details == nil {
-		t.Fatalf("! did not open the drawn popup's details (popup %v, quit prompt %v)", a.popup != nil, a.quitPrompt)
+	if failureOf(a) == nil || !detailsOpen(a) {
+		t.Fatalf("! did not open the drawn popup's details (popup %v, quit prompt %v)", failureOf(a) != nil, quitPromptOpen(a))
 	}
 	step(&a, key("esc"))
 	step(&a, key("enter"))
-	if a.popup != nil {
+	if failureOf(a) != nil {
 		t.Fatal("Enter did not close the popup")
 	}
-	if !a.quitPrompt {
+	if !quitPromptOpen(a) {
 		t.Fatal("the quit prompt was lost behind the popup")
 	}
 	if !strings.Contains(ansi.Strip(a.View()), "Cancel task and quit?") {
@@ -197,7 +197,7 @@ func TestQuitPromptShowsBothKeysWhenNarrow(t *testing.T) {
 		a := layoutApp(width, 24)
 		a.buckets.bulkDelete.task = task{running: true, id: 9}
 		step(&a, key("q"))
-		if !a.quitPrompt {
+		if !quitPromptOpen(a) {
 			t.Fatal("q during a delete did not ask to quit")
 		}
 		var border string
@@ -235,7 +235,7 @@ func TestBucketDeletionPopupNamesTheDeletedBucket(t *testing.T) {
 	}
 	step(&a, deleteProgressMsg{deleted: 5})
 	step(&a, bucketErrorMsg{kind: errDeleteBucket, err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket"), task: 9})
-	if a.popup == nil {
+	if failureOf(a) == nil {
 		t.Fatalf("no popup:\n%s", ansi.Strip(a.View()))
 	}
 	flat := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(a.View()), "│", " ")), " ")
@@ -269,7 +269,7 @@ func TestSecondDeleteWhileOneRunsIsRefused(t *testing.T) {
 	a.buckets.bulkDelete.bucket = bucketItem{name: "beta"}
 	step(&a, deleteProgressMsg{deleted: 5})
 	step(&a, bucketErrorMsg{kind: errDeleteBucket, bucket: "alpha", err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket"), task: 9})
-	if a.popup == nil {
+	if failureOf(a) == nil {
 		t.Fatalf("no popup:\n%s", ansi.Strip(a.View()))
 	}
 	flat := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(a.View()), "│", " ")), " ")

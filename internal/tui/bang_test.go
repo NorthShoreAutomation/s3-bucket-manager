@@ -52,10 +52,10 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 			a.users.setDetailError(iamDenied)
 		}, "", "DeleteUser"},
 		{"popup", func(a *App) {
-			a.popup = &failurePopup{title: "Deletion stopped partway", err: denied, lines: []string{"x"}}
+			openFailure(a, &failurePopup{title: "Deletion stopped partway", err: denied, lines: []string{"x"}})
 		}, "", "DeleteObject"},
 		{"profile dialog", func(a *App) {
-			a.profiles = &profileDialog{names: []string{"dev-profile"}, current: "dev-profile", err: denied, ident: map[string]profileOutcome{}}
+			openProfileDialog(a, &profileDialog{names: []string{"dev-profile"}, current: "dev-profile", err: denied, ident: map[string]profileOutcome{}})
 		}, "", "DeleteObject"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

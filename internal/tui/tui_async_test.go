@@ -331,7 +331,7 @@ func TestAppConfirmsBulkDeleteCancellationAndWaitsBeforeQuitting(t *testing.T) {
 	}}
 
 	next, cmd := app.Update(key("q"))
-	if cancelled || cmd != nil || !next.(App).quitPrompt {
+	if cancelled || cmd != nil || !quitPromptOpen(next.(App)) {
 		t.Fatal("quit must offer Stay or Cancel and quit")
 	}
 	next, cmd = next.(App).Update(key("y"))

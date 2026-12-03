@@ -69,7 +69,7 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 		return awsClient.ProfileInfo{}, errors.New("not in the shared config")
 	}
 	a.feed(a.step(key("p")))
-	if a.app.profiles == nil {
+	if profilesOf(a.app) == nil {
 		t.Fatal("p did not open the dialog")
 	}
 	// Every profile is checked at once, except the current one (its client is
@@ -104,7 +104,7 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 	// Focusing the credential_process profile does not run its command: it
 	// may prompt on the terminal Bubble Tea owns. Review: #98 comment
 	// 4785342773.
-	for a.app.profiles.names[a.app.profiles.cursor] != "proc" {
+	for profilesOf(a.app).names[profilesOf(a.app).cursor] != "proc" {
 		a.feed(a.step(key("up")))
 	}
 	for _, c := range fake.calls {
@@ -136,7 +136,7 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 		}
 	}
 	// Enter on it is the only thing that runs it: the switch itself.
-	for a.app.profiles.names[a.app.profiles.cursor] != "proc" {
+	for profilesOf(a.app).names[profilesOf(a.app).cursor] != "proc" {
 		a.feed(a.step(key("up")))
 	}
 	cmd := a.step(key("enter"))
@@ -210,7 +210,7 @@ func TestProfileSwitchSwapsTheClientAndResetsTheSession(t *testing.T) {
 	})
 
 	a.feed(a.step(key("p")))
-	for a.app.profiles.names[a.app.profiles.cursor] != "other" {
+	for profilesOf(a.app).names[profilesOf(a.app).cursor] != "other" {
 		a.step(key("up"))
 	}
 	a.feed(a.step(key("enter")))
@@ -223,7 +223,7 @@ func TestProfileSwitchSwapsTheClientAndResetsTheSession(t *testing.T) {
 	if _, ok := a.app.access.policyLevel("managed-bucket"); ok {
 		t.Fatal("old policy carried into the new session")
 	}
-	if a.app.screen != screenBuckets || a.app.buckets.mode != bucketsList || a.app.profiles != nil {
+	if a.app.screen != screenBuckets || a.app.buckets.mode != bucketsList || profilesOf(a.app) != nil {
 		t.Fatalf("not back on the bucket list: screen %v mode %v", a.app.screen, a.app.buckets.mode)
 	}
 	if got := bucketNames(a.app.buckets.items); strings.Join(got, ",") != "listed" {
@@ -249,12 +249,12 @@ func TestProfileSwitchFailureStaysOnTheCurrentProfile(t *testing.T) {
 	a, _, _ := profileApp(t)
 	client, access := a.app.client, a.app.access
 	a.feed(a.step(key("p")))
-	for a.app.profiles.names[a.app.profiles.cursor] != "broken" {
+	for profilesOf(a.app).names[profilesOf(a.app).cursor] != "broken" {
 		a.step(key("up"))
 	}
-	a.app.profiles.ident["broken"] = profileOutcome{} // not yet resolved as failing
+	profilesOf(a.app).ident["broken"] = profileOutcome{} // not yet resolved as failing
 	a.feed(a.step(key("enter")))
-	if a.app.client != client || a.app.access != access || a.app.profiles == nil {
+	if a.app.client != client || a.app.access != access || profilesOf(a.app) == nil {
 		t.Fatal("a failed switch changed the session")
 	}
 	view := a.view()
@@ -266,12 +266,12 @@ func TestProfileSwitchFailureStaysOnTheCurrentProfile(t *testing.T) {
 	}
 	assertNoRawIdentifiers(t, strings.ReplaceAll(a.body(), "111122223333", ""))
 	a.step(key("!"))
-	if a.app.profiles.details == nil || !strings.Contains(a.view(), "GetCallerIdentity") {
+	if profilesOf(a.app).details == nil || !strings.Contains(a.view(), "GetCallerIdentity") {
 		t.Fatalf("! did not show details:\n%s", a.view())
 	}
 	a.step(key("esc"))
 	a.step(key("esc"))
-	if a.app.profiles != nil || a.app.client != client {
+	if profilesOf(a.app) != nil || a.app.client != client {
 		t.Fatal("Esc did not close the dialog")
 	}
 }
@@ -280,7 +280,7 @@ func TestProfileListErrorsStillShowTheCurrentProfile(t *testing.T) {
 	a, _, _ := profileApp(t)
 	a.app.listProfiles = func() ([]string, error) { return nil, errors.New("permission denied reading config") }
 	a.feed(a.step(key("p")))
-	if names := a.app.profiles.names; len(names) != 1 || names[0] != "work" {
+	if names := profilesOf(a.app).names; len(names) != 1 || names[0] != "work" {
 		t.Fatalf("names = %v", names)
 	}
 	if !strings.Contains(a.view(), "Some profiles could not be read") {
@@ -303,7 +303,7 @@ func TestUnlistedDefaultResolvesWithAnEmptyProfile(t *testing.T) {
 	a.app.listProfiles = func() ([]string, error) { return []string{"other", "work"}, nil }
 
 	a.feed(a.step(key("p")))
-	for a.app.profiles.names[a.app.profiles.cursor] != "other" {
+	for profilesOf(a.app).names[profilesOf(a.app).cursor] != "other" {
 		a.feed(a.step(key("down")))
 	}
 	a.feed(a.step(key("enter")))
@@ -312,8 +312,8 @@ func TestUnlistedDefaultResolvesWithAnEmptyProfile(t *testing.T) {
 	}
 
 	a.feed(a.step(key("p")))
-	if a.app.profiles.names[0] != "default" {
-		t.Fatalf("the environment's default row is gone: %v", a.app.profiles.names)
+	if profilesOf(a.app).names[0] != "default" {
+		t.Fatalf("the environment's default row is gone: %v", profilesOf(a.app).names)
 	}
 	// r checks it again, as startup built it.
 	a.feed(a.step(key("r")))
@@ -325,7 +325,7 @@ func TestUnlistedDefaultResolvesWithAnEmptyProfile(t *testing.T) {
 			t.Fatalf("signed in with an explicit default profile: %v", fake.calls)
 		}
 	}
-	for a.app.profiles.names[a.app.profiles.cursor] != "default" {
+	for profilesOf(a.app).names[profilesOf(a.app).cursor] != "default" {
 		a.feed(a.step(key("up")))
 	}
 	cmd := a.step(key("enter"))

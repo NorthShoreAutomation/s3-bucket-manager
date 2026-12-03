@@ -66,11 +66,11 @@ func TestCommandsShowThreeStatesAndEnterOnDeniedDoesNotRun(t *testing.T) {
 	if hasRow(plain, "Download", "not") {
 		t.Fatalf("allowed Download carries a note:\n%s", plain)
 	}
-	for a.commands.items[a.commands.cursor].label != "Delete focused or selected" {
+	for commandsOf(a).items[commandsOf(a).cursor].label != "Delete focused or selected" {
 		step(&a, key("down"))
 	}
 	step(&a, key("enter"))
-	if a.commands != nil || a.buckets.mode != bucketDetail {
+	if commandsOf(a) != nil || a.buckets.mode != bucketDetail {
 		t.Fatalf("denied action ran: mode %v", a.buckets.mode)
 	}
 	if !strings.Contains(a.buckets.detailMessage, "Delete focused or selected is not permitted") || !strings.Contains(ansi.Strip(a.View()), "not permitted") {
@@ -186,16 +186,16 @@ func TestAccessEnterHintFollowsTheRowsAction(t *testing.T) {
 			// The ? panel lists the same edit for this row, permitted the
 			// same way.
 			step(&a, key("?"))
-			if a.commands == nil {
+			if commandsOf(a) == nil {
 				t.Fatal("? did not open the commands")
 			}
 			edits := 0
-			for i, act := range a.commands.items {
+			for i, act := range commandsOf(a).items {
 				if act.press != "e" {
 					continue
 				}
 				edits++
-				if allowed := a.commands.statusAt(i).state != stateDenied; allowed != c.wantEnter {
+				if allowed := commandsOf(a).statusAt(i).state != stateDenied; allowed != c.wantEnter {
 					t.Errorf("? lists %q allowed = %v, want %v", act.label, allowed, c.wantEnter)
 				}
 			}
@@ -223,14 +223,14 @@ func TestAccessUserRowEditRunsWhenPublicChangesAreDenied(t *testing.T) {
 		}
 		if viaPanel {
 			step(&a, key("?"))
-			if a.commands == nil {
+			if commandsOf(a) == nil {
 				t.Fatal("? did not open the commands")
 			}
 			found := false
-			for i, act := range a.commands.items {
+			for i, act := range commandsOf(a).items {
 				if act.press == "e" {
-					found = act.label == "Edit user access" && a.commands.statusAt(i).state == stateAllowed
-					a.commands.cursor = i
+					found = act.label == "Edit user access" && commandsOf(a).statusAt(i).state == stateAllowed
+					commandsOf(a).cursor = i
 				}
 			}
 			if !found {
@@ -238,8 +238,8 @@ func TestAccessUserRowEditRunsWhenPublicChangesAreDenied(t *testing.T) {
 			}
 		}
 		step(&a, key("enter"))
-		if a.commands != nil || a.buckets.mode != bucketDetailPickPerm || a.buckets.assign.user != "demo-uploader" {
-			t.Fatalf("via panel %v: mode %d, user %q, panel open %v", viaPanel, a.buckets.mode, a.buckets.assign.user, a.commands != nil)
+		if commandsOf(a) != nil || a.buckets.mode != bucketDetailPickPerm || a.buckets.assign.user != "demo-uploader" {
+			t.Fatalf("via panel %v: mode %d, user %q, panel open %v", viaPanel, a.buckets.mode, a.buckets.assign.user, commandsOf(a) != nil)
 		}
 	}
 }

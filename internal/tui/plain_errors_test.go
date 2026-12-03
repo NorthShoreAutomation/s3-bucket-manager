@@ -103,7 +103,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 				goToTab(&a.buckets, tab)
 				a.buckets.errs.clear(bucketErrorKinds...)
 				step(&a, key("?"))
-				if a.commands == nil {
+				if commandsOf(a) == nil {
 					t.Fatal("? did not open Commands")
 				}
 				view := a.View()
@@ -117,13 +117,16 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d/profile-dialog", size[0], size[1]), func(t *testing.T) {
 			a := withErrors(screenFixture(size[0], size[1]))
 			signIn := awstest.Denied("STS", "GetCallerIdentity", "sts:GetCallerIdentity")
-			a.profiles = &profileDialog{names: []string{"default", "broken", "other"}, current: "default", cursor: 1,
-				ident: map[string]profileOutcome{"broken": {err: signIn}, "other": {err: errors.New("operation error STS: GetCallerIdentity, RequestID: abc, arn:aws:iam::123456789012:user/x")}},
-				err:   signIn, loadErr: errors.New("open /home/x/.aws/config: arn:aws:iam::123456789012:root")}
+			dialog := func() *profileDialog {
+				return &profileDialog{names: []string{"default", "broken", "other"}, current: "default", cursor: 1,
+					ident: map[string]profileOutcome{"broken": {err: signIn}, "other": {err: errors.New("operation error STS: GetCallerIdentity, RequestID: abc, arn:aws:iam::123456789012:user/x")}},
+					err:   signIn, loadErr: errors.New("open /home/x/.aws/config: arn:aws:iam::123456789012:root")}
+			}
 			for _, details := range []bool{false, true} {
-				a.profiles.details = nil
+				a := a
+				openProfileDialog(&a, dialog())
 				if details {
-					a.profiles.details = newErrorDetails(signIn)
+					showErrorDetails(&a, signIn)
 				}
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
@@ -331,10 +334,10 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 	app.users.mutation.id = 7
 	step(app, usersResultMsg{id: 7, kind: "delete", username: "sample-user", err: err})
 	// A partial deletion opens the partial-failure popup.
-	if app.popup == nil {
+	if failureOf(*app) == nil {
 		t.Fatalf("no popup:\n%s", ansi.Strip(app.View()))
 	}
-	plain := strings.Join(app.popup.lines, " ")
+	plain := strings.Join(failureOf(*app).lines, " ")
 	for _, want := range []string{"sample-user", "stopped at deleting access key", "Delete access key not permitted", "Done: removed policy", "still exists"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q:\n%s", want, plain)
@@ -351,7 +354,7 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 	}
 	step(app, key("esc"))
 	step(app, key("enter"))
-	if app.popup != nil || usersModeOf(app.users) != usersConfirmDelete {
+	if failureOf(*app) != nil || usersModeOf(app.users) != usersConfirmDelete {
 		t.Fatal("Esc then Enter did not close details and the popup")
 	}
 }
