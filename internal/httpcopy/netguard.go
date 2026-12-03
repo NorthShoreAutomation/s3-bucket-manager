@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"sync"
 	"syscall"
 	"time"
 )
@@ -126,26 +125,35 @@ func (p netPolicy) checkHost(ctx context.Context, u *url.URL) error {
 
 // guardTransport applies a netPolicy to every request and connection.
 type guardTransport struct {
-	base    *http.Transport
-	policy  netPolicy
-	proxies sync.Map // host:port of proxies in use; the dialer lets these through
+	base   *http.Transport
+	policy netPolicy
 }
 
+// proxyDialKey marks a request that goes through a proxy. Its value is
+// the proxy's host:port, the one address the dialer lets through for that
+// request's connection. http.Transport keeps the request's context values
+// for the dial and pools proxied and direct connections apart, so a
+// direct request to the same host:port (a redirect to a loopback proxy,
+// or to a NO_PROXY host) is still checked.
+type proxyDialKey struct{}
+
 func (t *guardTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if proxyURL, err := t.base.Proxy(req); err != nil {
+	proxyURL, err := t.base.Proxy(req)
+	if err != nil {
 		return nil, err
-	} else if proxyURL != nil {
+	}
+	if proxyURL != nil {
 		if err := t.policy.checkHost(req.Context(), req.URL); err != nil {
 			return nil, err
 		}
-		t.proxies.Store(canonicalHostPort(proxyURL), true)
+		req = req.WithContext(context.WithValue(req.Context(), proxyDialKey{}, canonicalHostPort(proxyURL)))
 	}
 	return t.base.RoundTrip(req)
 }
 
 func (t *guardTransport) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
-	if _, isProxy := t.proxies.Load(addr); !isProxy {
+	if proxyAddr, _ := ctx.Value(proxyDialKey{}).(string); proxyAddr == "" || proxyAddr != addr {
 		d.Control = t.policy.control
 	}
 	return d.DialContext(ctx, network, addr)

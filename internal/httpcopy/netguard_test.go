@@ -158,3 +158,42 @@ func TestProxiedRequestChecksDestination(t *testing.T) {
 		t.Fatalf("public destination via proxy: err = %v, proxy reached = %v", err, proxyHit)
 	}
 }
+
+// A proxy's address is exempt from the address check only for the
+// connections made to reach the proxy. A direct request to the same
+// host:port, here a redirect that the proxy policy does not proxy, is
+// checked like any other destination.
+func TestRedirectToProxyAddressIsRefused(t *testing.T) {
+	var proxy *httptest.Server
+	internalHit := false
+	proxy = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.IsAbs() && r.URL.Path == "/ok" {
+			_, _ = w.Write([]byte("data"))
+			return
+		}
+		if r.URL.IsAbs() {
+			// A proxied request: send the client to the proxy's own
+			// address, which it reaches without the proxy.
+			http.Redirect(w, r, proxy.URL+"/internal-secret", http.StatusFound)
+			return
+		}
+		internalHit = true
+		_, _ = w.Write([]byte("INTERNAL"))
+	}))
+	defer proxy.Close()
+	proxyURL, _ := url.Parse(proxy.URL)
+	client := guardedClient(netPolicy{proxy: func(r *http.Request) (*url.URL, error) {
+		if r.URL.Hostname() == "127.0.0.1" {
+			return nil, nil // as ProxyFromEnvironment does for loopback
+		}
+		return proxyURL, nil
+	}})
+	_, err := Resolve(context.Background(), Options{URL: "http://93.184.216.34/file", Key: "k", HTTPClient: client})
+	if !errors.Is(err, ErrPrivateNetwork) || internalHit {
+		t.Fatalf("err = %v, internal service reached = %v", err, internalHit)
+	}
+	// The proxy itself still works for a public destination afterwards.
+	if _, err := Resolve(context.Background(), Options{URL: "http://93.184.216.34/ok", Key: "k", HTTPClient: client}); err != nil {
+		t.Fatalf("public destination via proxy: %v", err)
+	}
+}
