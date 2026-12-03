@@ -70,17 +70,19 @@ type App struct {
 
 // NewApp creates the root app model.
 func NewApp(client *awsClient.Client) App {
-	b := newBucketsModel(client)
-	a := App{
-		client:  client,
-		screen:  screenBuckets,
-		buckets: b,
-		users:   newUsersModel(client),
-		access:  b.access,
-	}
-	a.users.record = a.access
+	a := App{screen: screenBuckets}
+	a.newSession(client)
 	a.start = tea.Batch(a.buckets.init(), loadOwnAccess(client), loadRecentBuckets(client))
 	return a
+}
+
+// newSession gives the app fresh screens for client, sharing one new
+// access record and checker.
+func (a *App) newSession(client *awsClient.Client) {
+	a.client = client
+	a.access = newSessionAccess()
+	a.buckets = newBuckets(client, a.access, newChecker())
+	a.users = newUsers(client, a.access)
 }
 
 func (a App) Init() tea.Cmd {
@@ -656,15 +658,8 @@ func NewAppForBucket(ctx context.Context, client *awsClient.Client, bucket strin
 	if err != nil || bucketRegion == "" {
 		bucketRegion = client.Region
 	}
-	b := newBucketsModel(client)
-	a := App{
-		client:  client,
-		screen:  screenBucketDetail,
-		buckets: b,
-		users:   newUsersModel(client),
-		access:  b.access,
-	}
-	a.users.record = a.access
+	a := App{screen: screenBucketDetail}
+	a.newSession(client)
 	a.start = tea.Batch(a.buckets.openDirect(bucket, bucketRegion), loadOwnAccess(client))
 	return a
 }

@@ -382,15 +382,9 @@ func (a App) switchTo(client *awsClient.Client) (App, tea.Cmd) {
 			delete(a.profileCache, name)
 		}
 	}
-	b := newBucketsModel(client)
-	b.setStatus("Switched to profile " + profileName(client) + ".")
-	u := newUsersModel(client)
-	u.record = b.access
-	start := tea.Batch(b.init(), loadOwnAccess(client), loadRecentBuckets(client))
-	a.client = client
-	a.buckets = b
-	a.users = u
-	a.access = b.access
+	a.newSession(client)
+	a.buckets.setStatus("Switched to profile " + profileName(client) + ".")
+	start := tea.Batch(a.buckets.init(), loadOwnAccess(client), loadRecentBuckets(client))
 	if a.width > 0 || a.height > 0 {
 		a.resize()
 	}

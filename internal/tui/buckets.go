@@ -124,7 +124,9 @@ type bucketsModel struct {
 	regionRequested map[string]bool
 }
 
-func newBucketsModel(client *awsClient.Client) bucketsModel {
+// newBuckets builds the bucket screens for client, recording what they
+// learn in access and running their eager checks on checks.
+func newBuckets(client *awsClient.Client, access *sessionAccess, checks *checker) bucketsModel {
 	ti := textinput.New()
 	ti.Placeholder = "my-bucket-name"
 	ti.CharLimit = 63
@@ -145,8 +147,8 @@ func newBucketsModel(client *awsClient.Client) bucketsModel {
 		loading:         true,
 		spinner:         sp,
 		filterInput:     textinput.New(),
-		access:          newSessionAccess(),
-		checks:          newChecker(),
+		access:          access,
+		checks:          checks,
 		knownRegions:    map[string]string{},
 		regionRequested: map[string]bool{},
 		openInput:       oi,

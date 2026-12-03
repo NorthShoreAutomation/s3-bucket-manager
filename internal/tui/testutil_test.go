@@ -174,3 +174,12 @@ func closer(t *testing.T, ch chan struct{}) func() {
 	t.Cleanup(release)
 	return release
 }
+
+// newBucketsModel is the bucket screens for client with their own access
+// record and checker.
+func newBucketsModel(client *awsClient.Client) bucketsModel {
+	return newBuckets(client, newSessionAccess(), newChecker())
+}
+
+// newUsersModel is the users screens for client, with no access record.
+func newUsersModel(client *awsClient.Client) usersModel { return newUsers(client, nil) }

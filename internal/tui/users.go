@@ -140,8 +140,10 @@ type usersModel struct {
 	errs errorSet
 }
 
-func newUsersModel(client *awsClient.Client) usersModel {
-	m := usersModel{client: client, confirmField: newConfirmField(), list: userList{loading: true}}
+// newUsers builds the users screens for client, reading the session's
+// access from record.
+func newUsers(client *awsClient.Client, record *sessionAccess) usersModel {
+	m := usersModel{client: client, record: record, confirmField: newConfirmField(), list: userList{loading: true}}
 	if client != nil {
 		m.keys.sessionKeyID = client.CurrentAccessKeyID
 	}
