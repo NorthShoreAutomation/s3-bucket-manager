@@ -496,7 +496,7 @@ func (a App) currentScreenID() screenID {
 		return screenNone
 	}
 	b := a.buckets
-	if b.inspectText != "" || b.filePanel != nil {
+	if b.inspecting() || b.filePanel != nil {
 		return screenNone
 	}
 	switch b.mode {

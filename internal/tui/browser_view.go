@@ -73,12 +73,12 @@ func (m bucketsModel) view() string {
 	width, height := m.size()
 	if m.errView != nil {
 		base := m
-		base.errView, base.inspectText = nil, ""
+		base.errView = nil
 		return m.errView.render(base.view(), width, height)
 	}
-	if m.inspectText != "" {
+	if m.inspectPath != "" {
 		base := m
-		base.inspectText = ""
+		base.inspectPath = ""
 		return m.inspectFrame().render(base.view(), width, height)
 	}
 	switch m.mode {
@@ -485,24 +485,11 @@ func (m bucketsModel) filePickerFrame() popupFrame {
 
 // inspectFrame is the i popup: the full s3:// path, with c to copy it.
 func (m bucketsModel) inspectFrame() popupFrame {
-	title := m.inspectTitle
-	if title == "" {
-		title = "File details"
-	}
-	body := m.inspectText
-	size := popupSmall
-	if m.inspectPath != "" {
-		size = popupMedium
-		body = "Full object path\n" + wrapPath(clean(m.inspectPath), popupInner(popupMedium, m.width))
-	}
+	body := "Full object path\n" + wrapPath(clean(m.inspectPath), popupInner(popupMedium, m.width))
 	if m.inspectNote != "" {
 		body += "\n\n" + successStyle.Render(m.inspectNote)
 	}
-	hints := []keyHint{{"Esc", "close"}}
-	if m.inspectPath != "" {
-		hints = []keyHint{{"c", "copy"}, {"Esc", "close"}}
-	}
-	return popupFrame{title: title, size: size, body: body, hints: hints, keepLast: true, offset: m.dialogOffset, cursor: -1}
+	return popupFrame{title: "Full path", size: popupMedium, body: body, hints: []keyHint{{"c", "copy"}, {"Esc", "close"}}, keepLast: true, offset: m.dialogOffset, cursor: -1}
 }
 
 // transferProgressFrame is the small popup over the files while a

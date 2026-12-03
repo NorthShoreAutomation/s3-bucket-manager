@@ -252,7 +252,7 @@ func TestErrorDetailsShowTheCallAndCloseToThePlainLine(t *testing.T) {
 		}
 	}
 	step(app, key("esc"))
-	if app.buckets.inspectText != "" || app.buckets.mode != bucketDetail {
+	if app.buckets.errView != nil || app.buckets.mode != bucketDetail {
 		t.Fatal("Esc did not close the details")
 	}
 	if plain := ansi.Strip(app.View()); strings.Contains(plain, "RequestID") || !strings.Contains(plain, "List files not permitted") {

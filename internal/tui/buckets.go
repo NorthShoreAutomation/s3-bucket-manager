@@ -82,11 +82,9 @@ type bucketsModel struct {
 	errs                 errorSet // see errorScope
 	failedTransferReview *transferReview
 	partialBucketCreated bool
-	inspectText          string
-	errView              *errorDetailsView // the open error details (inspectText is set too)
-	inspectTitle         string
-	// inspectPath is the raw path the i popup shows, for c to copy;
-	// inspectNote says whether it was copied.
+	errView              *errorDetailsView // the open error details
+	// inspectPath is the raw path the i popup shows, for c to copy, and
+	// is set only while it is open; inspectNote says whether it was copied.
 	inspectPath, inspectNote string
 	// The latest read of each kind; older results are dropped.
 	listLoad, browseLoad, prefixLoad, usersLoad, metadataLoad latest
@@ -301,21 +299,19 @@ func (m bucketsModel) update(msg tea.Msg) (bucketsModel, tea.Cmd) {
 func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 	if key, ok := msg.(tea.KeyMsg); ok && m.errView != nil {
 		if m.errView.update(key) {
-			m.errView, m.inspectText, m.inspectTitle = nil, "", ""
+			m.errView = nil
 		}
 		return m, nil
 	}
-	if key, ok := msg.(tea.KeyMsg); ok && m.inspectText != "" {
+	if key, ok := msg.(tea.KeyMsg); ok && m.inspectPath != "" {
 		switch key.String() {
 		case "esc", "enter", "q":
-			m.inspectText, m.inspectTitle, m.inspectPath, m.inspectNote = "", "", "", ""
+			m.inspectPath, m.inspectNote = "", ""
 			m.dialogOffset = 0
 		case "c":
-			if m.inspectPath != "" {
-				m.inspectNote = "Path copied."
-				if err := m.copy(m.inspectPath); err != nil {
-					m.inspectNote = "Couldn't copy; select the path above."
-				}
+			m.inspectNote = "Path copied."
+			if err := m.copy(m.inspectPath); err != nil {
+				m.inspectNote = "Couldn't copy; select the path above."
 			}
 		case "up", "k", "pgup":
 			m.dialogOffset = max(0, m.dialogOffset-1)
@@ -1622,9 +1618,7 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	switch msg.String() {
 	case "i":
 		if m.browse.cursor >= 0 && m.browse.cursor < len(m.browseItems) {
-			m.inspectTitle = "Full path"
 			m.inspectPath = "s3://" + m.currentBucketName() + "/" + m.browseItems[m.browse.cursor].Key
-			m.inspectText = "Full object path\n" + clean(m.inspectPath)
 			m.inspectNote = ""
 			m.dialogOffset = 0
 		}
@@ -2036,7 +2030,7 @@ func (m bucketsModel) updateDeleteFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd)
 // denial when the next key (other than the details key) is pressed on the
 // list or Files, Access or Details.
 func (m *bucketsModel) clearActionDenial(key string) {
-	if (m.mode != bucketsList && m.mode != bucketDetail) || m.inspectText != "" || m.overlayOpen() || isDetailsKey(key, m.detailsKey()) {
+	if (m.mode != bucketsList && m.mode != bucketDetail) || m.inspecting() || m.overlayOpen() || isDetailsKey(key, m.detailsKey()) {
 		return
 	}
 	for _, kind := range mutationErrorKinds {
@@ -2047,6 +2041,9 @@ func (m *bucketsModel) clearActionDenial(key string) {
 }
 
 // overlayOpen reports whether a panel or dialog sits over the screen.
+// inspecting reports whether the error details or the path popup is open.
+func (m bucketsModel) inspecting() bool { return m.errView != nil || m.inspectPath != "" }
+
 func (m bucketsModel) overlayOpen() bool {
 	return m.filePanel != nil || m.uploadChooser || m.transferReview != nil || m.share != nil || m.urlUpload != nil || m.showFilePicker
 }

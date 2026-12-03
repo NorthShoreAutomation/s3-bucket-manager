@@ -101,7 +101,7 @@ func TestPathPopupShowsAndCopiesThePath(t *testing.T) {
 		t.Fatalf("copied %q:\n%s", copied, ansi.Strip(a.View()))
 	}
 	step(&a, key("esc"))
-	if a.buckets.inspectText != "" || strings.Contains(ansi.Strip(a.View()), "Full path") {
+	if a.buckets.inspectPath != "" || strings.Contains(ansi.Strip(a.View()), "Full path") {
 		t.Fatal("Esc closes the path popup")
 	}
 }
