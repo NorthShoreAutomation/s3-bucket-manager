@@ -324,7 +324,14 @@ func Run(profile, region, bucket string, noProbe bool) error {
 		app = NewApp(client)
 	}
 	app = app.withNoProbe(noProbe)
-	p := tea.NewProgram(app, tea.WithAltScreen())
+	// Signing in above may prompt: the terminal is still the user's. From
+	// here on it is the TUI's. The change is not undone on exit: requests
+	// still running then must not reach the terminal either.
+	input, _, err := detachTerminal()
+	if err != nil {
+		return err
+	}
+	p := tea.NewProgram(app, tea.WithAltScreen(), input)
 	prog = p
 	_, err = p.Run()
 	return err

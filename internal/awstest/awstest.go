@@ -1,6 +1,7 @@
-// Package awstest builds errors shaped like the ones the AWS SDK returns, for
-// tests in any package. It imports only the SDK's transport and smithy
-// packages, never internal/aws, so internal/aws's own tests can use it.
+// Package awstest builds errors shaped like the ones the AWS SDK returns,
+// and a fake credential_process helper, for tests in any package. It
+// imports only the SDK's transport and smithy packages and the standard
+// library, never internal/aws, so internal/aws's own tests can use it.
 package awstest
 
 import (
