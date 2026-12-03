@@ -332,18 +332,25 @@ func filenameFromContentDisposition(header string) string {
 	return base
 }
 
-// lastPathSegment returns the final non-empty path segment of rawURL, or the
-// raw URL string itself when no path segment exists.
+// lastPathSegment returns the final non-empty path segment of rawURL, or
+// "" when there is none or it is "." or "..". It never falls back to the
+// URL itself: its query can hold a signature, and the result becomes the
+// object key, which is stored and printed.
 func lastPathSegment(rawURL string) string {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
-		return rawURL
+		return ""
 	}
-	segments := strings.Split(strings.TrimRight(parsed.Path, "/"), "/")
+	segments := strings.Split(parsed.Path, "/")
 	for i := len(segments) - 1; i >= 0; i-- {
-		if segments[i] != "" {
+		switch segments[i] {
+		case "":
+			continue
+		case ".", "..":
+			return ""
+		default:
 			return segments[i]
 		}
 	}
-	return rawURL
+	return ""
 }

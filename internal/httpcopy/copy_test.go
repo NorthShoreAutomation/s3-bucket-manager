@@ -430,3 +430,51 @@ func TestRun_refusesUnsafeDerivedName(t *testing.T) {
 		})
 	}
 }
+
+// TestRun_pathlessURLNeedsAFilename asserts that a source URL with no path
+// segment never becomes the object key. Its query can be a signature, and
+// the key is printed and stored.
+func TestRun_pathlessURLNeedsAFilename(t *testing.T) {
+	for _, src := range []string{
+		"https://example.com/?X-Amz-Signature=SECRET",
+		"https://example.com?X-Amz-Signature=SECRET",
+		"https://example.com//?X-Amz-Signature=SECRET",
+		"https://example.com/a/..?X-Amz-Signature=SECRET",
+		"https://example.com/.?X-Amz-Signature=SECRET",
+	} {
+		for _, key := range []string{"", "in/"} {
+			t.Run(src+" key="+key, func(t *testing.T) {
+				up := &fakeUploader{}
+				rt := roundTripFunc(func(*http.Request) (*http.Response, error) {
+					return makeResponse(http.StatusOK, "x", nil), nil
+				})
+				_, err := Run(context.Background(), up, Options{URL: src, Bucket: "b", Key: key, HTTPClient: &http.Client{Transport: rt}})
+				if err == nil || !strings.Contains(err.Error(), "source has no filename") {
+					t.Fatalf("err = %v, want the no-filename error", err)
+				}
+				if strings.Contains(err.Error(), "SECRET") {
+					t.Fatalf("error shows the URL query: %v", err)
+				}
+				if up.called {
+					t.Fatalf("uploader called with key %q", up.key)
+				}
+			})
+		}
+	}
+}
+
+func TestLastPathSegment(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://example.com/dir/file.bin?sig=1": "file.bin",
+		"https://example.com/dir/":               "dir",
+		"https://example.com/?sig=SECRET":        "",
+		"https://example.com":                    "",
+		"https://example.com/a/..":               "",
+		"https://example.com/.":                  "",
+		"://bad url?sig=SECRET":                  "",
+	} {
+		if got := lastPathSegment(in); got != want {
+			t.Errorf("lastPathSegment(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
