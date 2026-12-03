@@ -84,7 +84,7 @@ func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
 	}
 	cases := []modeCase{
 		{usersList, "Enter open"}, {usersCreate, "New username:"}, {usersCreateBuckets, "Enter select"},
-		{usersCreatePerm, "1/2/3 choose"}, {usersCreateReview, "Create user"}, {usersConfirmDelete, "Delete user"},
+		{usersCreatePerm, "1/2/3 choose"}, {usersCreateReview, "Enter create user"}, {usersConfirmDelete, "Delete user"},
 		{usersShowCreds, "Enter done"}, {usersDetail, "e edit"}, {usersDetailPickBucket, "Enter select"},
 		{usersDetailPickPerm, "1/2/3 choose"}, {usersDetailConfirmRemove, "Enter remove access"}, {usersDetailReview, "Enter change access"},
 		{usersKeys, "c create key"}, {usersKeyReview, "Enter deactivate key"}, {usersKeyDelete, "Enter delete key"}, {usersRefreshPolicies, "Enter refresh"},
@@ -168,7 +168,7 @@ func TestCredentialDialogStatesKeepTheirActionsVisible(t *testing.T) {
 					action = "Enter save"
 				case "unsaved-exit":
 					a.users.creds.confirmExit = true
-					action = "a I captured it"
+					action = "a close, I saved it"
 				case "copy-failed":
 					a.users.creds.saveErr = plainError("Copy failed. No clipboard is available.")
 					a.users.creds.message = "The secret remains available. Press c to retry."

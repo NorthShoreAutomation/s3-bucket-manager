@@ -1132,7 +1132,8 @@ func (m bucketsModel) accessPanel(width int) panel {
 	return p
 }
 
-// viewAccess renders the Access tab.
+// viewAccessDialog draws a dialog opened from the Access tab (assign a
+// user, pick a permission, confirm a change) over the tab.
 func (m bucketsModel) viewAccessDialog() string {
 	width, height := m.size()
 	base := m

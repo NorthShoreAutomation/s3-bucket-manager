@@ -1521,7 +1521,7 @@ func (m usersModel) newUserFrame() popupFrame {
 		f.lines = append(f.lines, "Review the new user:", "")
 		f.lines = append(f.lines, kvBlock([]kv{{"Username", clean(m.nameInput.Value())}, {"Bucket", clean(m.pendingBucket)}, {"Access", permissionLabel(m.pendingPermission)}}, inner)...)
 		f.lines = append(f.lines, "", dimStyle.Render("Creates the IAM user, its s3m policy and one access key."))
-		f.hints = []keyHint{{"Enter", "Create user"}, {"Esc", "back"}}
+		f.hints = []keyHint{{"Enter", "create user"}, {"Esc", "back"}}
 		if m.partialCreate {
 			f.lines = append(f.lines, "", "Creation stopped after creating the user.", "Review the existing user in IAM.", "Do not repeat Create.")
 			f.hints = []keyHint{{"Esc", "back"}}
@@ -1783,7 +1783,7 @@ func (m usersModel) credentialsFrame() popupFrame {
 	switch {
 	case m.creds.confirmExit:
 		lines = append(lines, "", warningStyle.Render(secretGoneWarning+" Leave without saving?"), "Confirm you captured the secret before leaving.")
-		f.hints = []keyHint{{"a", "I captured it, close"}, {"Esc", "stay"}}
+		f.hints = []keyHint{{"a", "close, I saved it"}, {"Esc", "stay"}}
 	case m.creds.editingPath:
 		m.creds.pathInput.Width = max(8, inner-4)
 		lines = append(lines, "", "Save to a new file (existing files stay unchanged):", m.creds.pathInput.View())

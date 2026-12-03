@@ -2041,10 +2041,10 @@ func (m *bucketsModel) clearActionDenial(key string) {
 	}
 }
 
-// overlayOpen reports whether a panel or dialog sits over the screen.
 // inspecting reports whether the error details or the path popup is open.
 func (m bucketsModel) inspecting() bool { return m.errView != nil || m.inspectPath != "" }
 
+// overlayOpen reports whether a panel or dialog sits over the screen.
 func (m bucketsModel) overlayOpen() bool {
 	return m.filePanel != nil || m.uploadChooser || m.transferReview != nil || m.share != nil || m.urlUpload != nil || m.showFilePicker
 }
