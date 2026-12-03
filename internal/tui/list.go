@@ -8,8 +8,8 @@ import (
 )
 
 type browsePosition struct {
-	key, filter    string
-	cursor, offset int
+	key, filter string
+	list        listState
 }
 
 func (m bucketsModel) ownsInput() bool {
@@ -47,7 +47,8 @@ func (m *bucketsModel) applyFilter() {
 				m.items = append(m.items, item)
 			}
 		}
-		m.cursor, m.offset = viewportBounds(m.cursor, 0, len(m.items), m.visibleRows())
+		m.list.offset = 0
+		m.list.clamp(len(m.items), m.visibleRows())
 	case "files":
 		m.browseItems = nil
 		for _, item := range m.fullBrowse {
@@ -55,7 +56,8 @@ func (m *bucketsModel) applyFilter() {
 				m.browseItems = append(m.browseItems, item)
 			}
 		}
-		m.browseCursor, m.browseOffset = viewportBounds(m.browseCursor, 0, len(m.browseItems), m.browseVisibleRows())
+		m.browse.offset = 0
+		m.browse.clamp(len(m.browseItems), m.browseVisibleRows())
 		m.browseSelected = nil
 	}
 }

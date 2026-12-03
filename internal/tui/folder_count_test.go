@@ -76,7 +76,7 @@ func TestStaleFolderCountCannotOpenDeleteInAnotherBucket(t *testing.T) {
 		t.Fatal("Escape must return to list while loading remains true")
 	}
 	step(&app, key("down"))
-	if app.buckets.cursor != 0 {
+	if app.buckets.list.cursor != 0 {
 		t.Fatal("direct navigation should be blocked while loading")
 	}
 	t.Log("2. Escape returns to list with loading=true; Down is blocked")

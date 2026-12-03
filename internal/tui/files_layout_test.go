@@ -141,7 +141,7 @@ func TestTheLastRowIsReachableAtSmallHeights(t *testing.T) {
 			items[i] = awsClient.BrowseItem{Name: fmt.Sprintf("file-%02d.txt", i), Key: fmt.Sprintf("clients/acme/file-%02d.txt", i), Size: 1}
 		}
 		setBrowse(&a.buckets, items...)
-		a.buckets.browseCursor = 0
+		a.buckets.browse.cursor = 0
 		for i := 0; i < 29; i++ { // down wraps at the end
 			step(&a, key("j"))
 		}
@@ -168,7 +168,7 @@ func TestMarkedRowsKeepTheColumnsAligned(t *testing.T) {
 	for _, width := range []int{60, 100, 160} {
 		for cursor := 0; cursor < 4; cursor++ {
 			a := sceneApp(t, "files-marked", width, 30)
-			a.buckets.browseCursor = cursor
+			a.buckets.browse.cursor = cursor
 			view := a.View()
 			for _, line := range strings.Split(view, "\n") {
 				if ansi.StringWidth(line) > width {
@@ -219,7 +219,7 @@ func TestMarkedRowsHaveTheirOwnTint(t *testing.T) {
 		t.Fatal("marked and cursor rows share a background")
 	}
 	a := sceneApp(t, "files-marked", 100, 30)
-	a.buckets.browseCursor = 1 // the zip: marked and under the cursor
+	a.buckets.browse.cursor = 1 // the zip: marked and under the cursor
 	view := a.View()
 	var cursorRow, markedRow string
 	for _, line := range strings.Split(view, "\n") {
@@ -257,7 +257,7 @@ func TestMarkedRowsInAscii(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.Ascii)
 	defer lipgloss.SetColorProfile(old)
 	a := sceneApp(t, "files-marked", 100, 30)
-	a.buckets.browseCursor = 2
+	a.buckets.browse.cursor = 2
 	view := a.View()
 	if strings.Count(view, "✓") != 3 || strings.Contains(ansi.Strip(view), "●") {
 		t.Fatalf("Ascii marks:\n%s", view)

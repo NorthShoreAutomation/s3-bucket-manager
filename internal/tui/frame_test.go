@@ -220,7 +220,7 @@ func TestOpenBucketByName(t *testing.T) {
 		t.Fatal("Enter did not start resolving the bucket")
 	}
 	step(&a, bucketOpenResolvedMsg{name: "typed-bucket", region: "eu-west-1", request: a.buckets.openRequest})
-	if a.buckets.mode != bucketDetail || a.buckets.currentBucketName() != "typed-bucket" || a.buckets.items[a.buckets.cursor].region != "eu-west-1" {
+	if a.buckets.mode != bucketDetail || a.buckets.currentBucketName() != "typed-bucket" || a.buckets.items[a.buckets.list.cursor].region != "eu-west-1" {
 		t.Fatalf("bucket not opened: mode=%v name=%q", a.buckets.mode, a.buckets.currentBucketName())
 	}
 	// The panel's path line says where; the top bar does not repeat it.
@@ -282,10 +282,10 @@ func TestUsersKeymap(t *testing.T) {
 	m.loading = false
 	m.items = []userItem{{name: "alice"}, {name: "bob"}}
 	m, _ = m.update(key("k"))
-	if m.mode != usersList || m.cursor != 1 {
+	if m.mode != usersList || m.list.cursor != 1 {
 		t.Fatal("k must move up (wrapping), not open access keys")
 	}
-	m.cursor = 0
+	m.list.cursor = 0
 	m, _ = m.update(key("K"))
 	if m.mode != usersKeys || m.detailUser != "alice" {
 		t.Fatal("K did not open access keys")

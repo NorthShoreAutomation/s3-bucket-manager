@@ -96,7 +96,7 @@ func TestFolderFocusIsCheckedAfterAPauseOnce(t *testing.T) {
 	listings := s.listings
 
 	// Move off the folder and back: only the last pause counts.
-	a.app.buckets.browseCursor = 1
+	a.app.buckets.browse.cursor = 1
 	stale := a.step(key("k")) // onto sub/
 	a.step(key("j"))
 	latest := a.step(key("k"))

@@ -695,7 +695,7 @@ func NewAppForBucket(ctx context.Context, client *awsClient.Client, bucket strin
 	}
 	b := newBucketsModel(client)
 	b.items = []bucketItem{{name: bucket, region: bucketRegion}}
-	b.cursor = 0
+	b.list.cursor = 0
 	b.mode = bucketDetail
 	b.loading = true
 	b.bucketUsersLoading = true

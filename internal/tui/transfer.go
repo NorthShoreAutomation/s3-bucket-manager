@@ -71,7 +71,7 @@ func (m bucketsModel) prepareLocalUpload(source string) (bucketsModel, tea.Cmd) 
 
 func (m bucketsModel) checkUploadDestination() tea.Cmd {
 	review := *m.transferReview
-	bucket := m.items[m.cursor]
+	bucket := m.items[m.list.cursor]
 	return func() tea.Msg {
 		condition, err := m.client.ObjectWriteCondition(context.Background(), bucket.name, review.key, bucket.region)
 		return transferCheckedMsg{id: review.id, condition: condition, err: err}
@@ -192,7 +192,7 @@ func (m bucketsModel) updateTransferReview(msg tea.KeyMsg) (bucketsModel, tea.Cm
 
 func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	r := *m.transferReview
-	bucket := m.items[m.cursor]
+	bucket := m.items[m.list.cursor]
 	snap := &atomic.Pointer[progress.Snapshot]{}
 	snap.Store(&progress.Snapshot{Total: -1})
 	ctx, cancel := context.WithCancel(context.Background())

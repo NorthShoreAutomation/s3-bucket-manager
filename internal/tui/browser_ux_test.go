@@ -131,7 +131,7 @@ func TestFileBrowserShowsLocationListingAndPinnedHints(t *testing.T) {
 		for _, status := range []string{"", "Upload complete."} {
 			a := screenFixture(size[0], size[1])
 			a.buckets.mode = bucketDetail
-			a.buckets.browseCursor = 49
+			a.buckets.browse.cursor = 49
 			a.buckets.detailMessage = status
 			view := a.View()
 			assertFixtureBounds(t, view, size[0], size[1])
@@ -174,7 +174,7 @@ func TestEmptyPageDownAndCreateFailureKeepUsefulState(t *testing.T) {
 	m := newBucketsModel(nil)
 	m.loading = false
 	m, _ = m.updateList(key("pgdown"))
-	if m.cursor < 0 {
+	if m.list.cursor < 0 {
 		t.Fatal("empty cursor went negative")
 	}
 	m.mode = bucketsCreate
@@ -281,7 +281,7 @@ func TestInspectShowsFullObjectPathAndReturnsToSelection(t *testing.T) {
 		t.Fatal("full object path is unavailable")
 	}
 	m, _ = m.update(key("esc"))
-	if m.mode != bucketDetail || m.browseCursor != 0 || strings.Contains(m.view(), "Full object path") {
+	if m.mode != bucketDetail || m.browse.cursor != 0 || strings.Contains(m.view(), "Full object path") {
 		t.Fatal("inspection did not return to focused file")
 	}
 }

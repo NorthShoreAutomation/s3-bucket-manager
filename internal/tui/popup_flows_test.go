@@ -245,8 +245,8 @@ func TestAssignUserIsAListThenPermissionInOnePopup(t *testing.T) {
 	}
 	// Esc steps back to the list, cursor kept.
 	step(&a, key("esc"))
-	if a.buckets.mode != bucketDetailPickUser || a.buckets.userPickerCursor != 1 {
-		t.Fatalf("Esc on step 2 goes back to the list: mode %d cursor %d", a.buckets.mode, a.buckets.userPickerCursor)
+	if a.buckets.mode != bucketDetailPickUser || a.buckets.userPicker.cursor != 1 {
+		t.Fatalf("Esc on step 2 goes back to the list: mode %d cursor %d", a.buckets.mode, a.buckets.userPicker.cursor)
 	}
 	step(&a, key("enter"))
 	step(&a, key("1"))
@@ -274,7 +274,7 @@ func TestAddBucketAccessIsAListThenPermissionInOnePopup(t *testing.T) {
 	}
 	assertPopupOver(t, a.View(), "Add bucket access · 2/2", "Bucket access · demo-uploader")
 	step(&a, key("esc"))
-	if a.users.mode != usersDetailPickBucket || a.users.pickerCursor != 1 {
+	if a.users.mode != usersDetailPickBucket || a.users.picker.cursor != 1 {
 		t.Fatal("Esc on step 2 goes back to the list with the cursor kept")
 	}
 	step(&a, key("enter"))
@@ -327,8 +327,8 @@ func TestNewUserBackKeepsEarlierAnswers(t *testing.T) {
 		t.Fatalf("the chosen permission is not marked:\n%s", ansi.Strip(a.View()))
 	}
 	step(&a, key("esc")) // to the bucket
-	if a.users.mode != usersCreateBuckets || a.users.pendingBucket != "app-logs" || a.users.pickerCursor != 1 {
-		t.Fatalf("back to step 2 keeps the bucket: cursor %d", a.users.pickerCursor)
+	if a.users.mode != usersCreateBuckets || a.users.pendingBucket != "app-logs" || a.users.picker.cursor != 1 {
+		t.Fatalf("back to step 2 keeps the bucket: cursor %d", a.users.picker.cursor)
 	}
 	step(&a, key("esc")) // to the name
 	if a.users.mode != usersCreate || a.users.nameInput.Value() != "editor-jo" {
@@ -337,8 +337,8 @@ func TestNewUserBackKeepsEarlierAnswers(t *testing.T) {
 	// Forward again: the bucket list reloads with the same bucket chosen.
 	step(&a, key("enter"))
 	step(&a, usersResultMsg{id: a.users.pickerRequest, kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive"}, {name: "app-logs"}, {name: "app-review-drop"}}})
-	if a.users.pickerCursor != 1 {
-		t.Fatalf("the reloaded list lost the chosen bucket: cursor %d", a.users.pickerCursor)
+	if a.users.picker.cursor != 1 {
+		t.Fatalf("the reloaded list lost the chosen bucket: cursor %d", a.users.picker.cursor)
 	}
 	step(&a, key("enter"))
 	step(&a, key("3"))

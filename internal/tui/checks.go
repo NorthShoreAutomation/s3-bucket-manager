@@ -291,10 +291,10 @@ func (m bucketsModel) scheduleFocusCheck() tea.Cmd {
 		return nil
 	}
 	id := m.focusRequests.Add(1)
-	if !m.checksEnabled() || m.browseCursor < 0 || m.browseCursor >= len(m.browseItems) {
+	if !m.checksEnabled() || m.browse.cursor < 0 || m.browse.cursor >= len(m.browseItems) {
 		return nil
 	}
-	item := m.browseItems[m.browseCursor]
+	item := m.browseItems[m.browse.cursor]
 	bucket := m.currentBucketName()
 	if !item.IsFolder || m.access.isClaimed(bucket, item.Key, capListFiles) {
 		return nil
@@ -310,10 +310,10 @@ func (m bucketsModel) focusCheck(msg folderFocusMsg) tea.Cmd {
 	if m.focusRequests == nil || msg.id != m.focusRequests.Load() || m.mode != bucketDetail || m.detailTab != 0 {
 		return nil
 	}
-	if m.browseCursor < 0 || m.browseCursor >= len(m.browseItems) || m.currentBucketName() != msg.bucket {
+	if m.browse.cursor < 0 || m.browse.cursor >= len(m.browseItems) || m.currentBucketName() != msg.bucket {
 		return nil
 	}
-	if item := m.browseItems[m.browseCursor]; !item.IsFolder || item.Key != msg.prefix {
+	if item := m.browseItems[m.browse.cursor]; !item.IsFolder || item.Key != msg.prefix {
 		return nil
 	}
 	return m.checkFolder(m.currentItem(), msg.prefix, false, "")

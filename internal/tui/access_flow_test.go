@@ -219,7 +219,7 @@ func (a *accessApp) typeText(text string) { typeText(&a.app, text) }
 func (a *accessApp) openBucket(name string) {
 	a.app.buckets.loading = false
 	setBuckets(&a.app.buckets, []bucketItem{{name: name, region: "us-west-2"}}...)
-	a.app.buckets.cursor = 0
+	a.app.buckets.list.cursor = 0
 	a.feed(a.step(key("enter")))
 }
 
@@ -376,7 +376,7 @@ func TestOwnPolicyFeedsHeaderAndDetails(t *testing.T) {
 	if level, ok := a.app.access.PolicyLevel("managed-bucket"); !ok || level != model.PermReadWrite {
 		t.Fatalf("policy level = %v %v", level, ok)
 	}
-	a.app.buckets.cursor = 0
+	a.app.buckets.list.cursor = 0
 	a.feed(a.step(key("enter")))
 	if a.app.buckets.currentBucketName() != "managed-bucket" || a.app.buckets.mode != bucketDetail {
 		t.Fatalf("did not open managed-bucket: %q mode %d", a.app.buckets.currentBucketName(), a.app.buckets.mode)

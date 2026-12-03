@@ -99,7 +99,7 @@ func TestUserListScrollsToLastEntry(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		m.items = append(m.items, userItem{name: fmt.Sprintf("user-%02d", i)})
 	}
-	m.cursor = 49
+	m.list.cursor = 49
 	view := m.view()
 	if !strings.Contains(view, "▸ user-49") || strings.Contains(view, "user-00") {
 		t.Fatal("viewport must show the focused final entry")

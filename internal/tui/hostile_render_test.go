@@ -196,7 +196,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 			assertNoHostileRunes(t, a.render())
 
 			a = base()
-			a.buckets.browseCursor = 0
+			a.buckets.browse.cursor = 0
 			step(&a, key("i"))
 			assertNoHostileRunes(t, a.render())
 

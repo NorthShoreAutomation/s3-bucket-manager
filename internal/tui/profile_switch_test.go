@@ -174,7 +174,7 @@ func TestProfileSwitchSwapsTheClientAndResetsTheSession(t *testing.T) {
 	if _, ok := old.PolicyLevel("managed-bucket"); !ok {
 		t.Fatal("old session has no policy")
 	}
-	a.app.buckets.cursor = 0
+	a.app.buckets.list.cursor = 0
 	a.feed(a.step(key("enter"))) // open a bucket in the old session
 	// A result from the old client that is still on its way.
 	staleOwn := stampCmd(a.app.session, func() tea.Msg {

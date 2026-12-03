@@ -54,35 +54,35 @@ func manyFiles(a *App, n int) {
 		files = append(files, awsClient.BrowseItem{Name: name, Key: "clients/acme/" + name, Size: 1})
 	}
 	setBrowse(&a.buckets, files...)
-	a.buckets.browseCursor, a.buckets.browseOffset = 0, 0
+	a.buckets.browse.cursor, a.buckets.browse.offset = 0, 0
 }
 
 func TestFilesViewportFollowsTheWrap(t *testing.T) {
 	a := layoutApp(100, 20)
 	manyFiles(&a, 40)
 	step(&a, key("up"))
-	if a.buckets.browseCursor != 39 {
-		t.Fatalf("up on the first row went to %d", a.buckets.browseCursor)
+	if a.buckets.browse.cursor != 39 {
+		t.Fatalf("up on the first row went to %d", a.buckets.browse.cursor)
 	}
 	if !strings.Contains(ansi.Strip(a.View()), "file-39.txt") {
 		t.Fatalf("last row not visible after the wrap:\n%s", ansi.Strip(a.View()))
 	}
 	step(&a, key("j"))
-	if a.buckets.browseCursor != 0 || a.buckets.browseOffset != 0 || !strings.Contains(ansi.Strip(a.View()), "file-00.txt") {
-		t.Fatalf("down on the last row: cursor %d offset %d", a.buckets.browseCursor, a.buckets.browseOffset)
+	if a.buckets.browse.cursor != 0 || a.buckets.browse.offset != 0 || !strings.Contains(ansi.Strip(a.View()), "file-00.txt") {
+		t.Fatalf("down on the last row: cursor %d offset %d", a.buckets.browse.cursor, a.buckets.browse.offset)
 	}
 	step(&a, key("end"))
-	if a.buckets.browseCursor != 39 {
-		t.Fatalf("End went to %d", a.buckets.browseCursor)
+	if a.buckets.browse.cursor != 39 {
+		t.Fatalf("End went to %d", a.buckets.browse.cursor)
 	}
 	step(&a, key("pgdown"))
-	if a.buckets.browseCursor != 39 {
-		t.Fatalf("PgDn at the end wrapped to %d", a.buckets.browseCursor)
+	if a.buckets.browse.cursor != 39 {
+		t.Fatalf("PgDn at the end wrapped to %d", a.buckets.browse.cursor)
 	}
 	step(&a, key("home"))
 	step(&a, key("pgup"))
-	if a.buckets.browseCursor != 0 {
-		t.Fatalf("PgUp at the top wrapped to %d", a.buckets.browseCursor)
+	if a.buckets.browse.cursor != 0 {
+		t.Fatalf("PgUp at the top wrapped to %d", a.buckets.browse.cursor)
 	}
 }
 
@@ -102,12 +102,12 @@ func TestWrapStaysWithinFilteredResults(t *testing.T) {
 	step(&a, key("backspace"))
 	step(&a, key("enter"))
 	step(&a, key("k"))
-	if a.buckets.browseCursor != 9 || a.buckets.browseItems[9].Name != "file-39.txt" {
-		t.Fatalf("up wrapped to %d", a.buckets.browseCursor)
+	if a.buckets.browse.cursor != 9 || a.buckets.browseItems[9].Name != "file-39.txt" {
+		t.Fatalf("up wrapped to %d", a.buckets.browse.cursor)
 	}
 	step(&a, key("down"))
-	if a.buckets.browseCursor != 0 {
-		t.Fatalf("down wrapped to %d", a.buckets.browseCursor)
+	if a.buckets.browse.cursor != 0 {
+		t.Fatalf("down wrapped to %d", a.buckets.browse.cursor)
 	}
 }
 
@@ -132,7 +132,7 @@ func TestVimKeysTypeIntoTextFields(t *testing.T) {
 
 func TestVimKeysMoveOpenAndGoBack(t *testing.T) {
 	a := layoutApp(100, 30)
-	a.buckets.browseCursor = 0 // archive/
+	a.buckets.browse.cursor = 0 // archive/
 	step(&a, key("l"))
 	if a.buckets.browsePrefix != "clients/acme/archive/" {
 		t.Fatalf("l did not open the folder: %q", a.buckets.browsePrefix)
@@ -148,10 +148,10 @@ func TestVimKeysMoveOpenAndGoBack(t *testing.T) {
 	b.screen = screenBuckets
 	b.buckets.mode = bucketsList
 	setBuckets(&b.buckets, append(b.buckets.items, bucketItem{name: "second", region: "us-west-2"})...)
-	b.buckets.cursor = 0
+	b.buckets.list.cursor = 0
 	step(&b, key("k"))
-	if b.buckets.cursor != 1 {
-		t.Fatalf("k on the first bucket went to %d", b.buckets.cursor)
+	if b.buckets.list.cursor != 1 {
+		t.Fatalf("k on the first bucket went to %d", b.buckets.list.cursor)
 	}
 	step(&b, key("l"))
 	if b.buckets.mode != bucketDetail || b.buckets.currentBucketName() != "second" {
@@ -163,12 +163,12 @@ func TestVimKeysMoveOpenAndGoBack(t *testing.T) {
 	u.loading = false
 	u.items = []userItem{{name: "alice"}, {name: "bob"}}
 	u, _ = u.update(key("k"))
-	if u.cursor != 1 {
-		t.Fatalf("k wrapped to %d", u.cursor)
+	if u.list.cursor != 1 {
+		t.Fatalf("k wrapped to %d", u.list.cursor)
 	}
 	u, _ = u.update(key("j"))
-	if u.cursor != 0 {
-		t.Fatalf("j wrapped to %d", u.cursor)
+	if u.list.cursor != 0 {
+		t.Fatalf("j wrapped to %d", u.list.cursor)
 	}
 	u, _ = u.update(key("l"))
 	if u.mode != usersDetail || u.detailUser != "alice" {
@@ -177,8 +177,8 @@ func TestVimKeysMoveOpenAndGoBack(t *testing.T) {
 	u.detailLoading = false
 	u.detailAccess = []model.BucketAccess{{Bucket: "a", Permission: model.PermRead}, {Bucket: "b", Permission: model.PermRead}}
 	u, _ = u.update(key("k"))
-	if u.detailCursor != 1 {
-		t.Fatalf("k in user access went to %d", u.detailCursor)
+	if u.accessList.cursor != 1 {
+		t.Fatalf("k in user access went to %d", u.accessList.cursor)
 	}
 	u, _ = u.update(key("K"))
 	if u.mode != usersKeys {
@@ -187,8 +187,8 @@ func TestVimKeysMoveOpenAndGoBack(t *testing.T) {
 	u.keyLoading = false
 	u.keys = []model.AccessKey{{AccessKeyID: "one"}, {AccessKeyID: "two"}}
 	u, _ = u.update(key("k"))
-	if u.keyCursor != 1 {
-		t.Fatalf("k in keys went to %d", u.keyCursor)
+	if u.keyList.cursor != 1 {
+		t.Fatalf("k in keys went to %d", u.keyList.cursor)
 	}
 	u, _ = u.update(key("h"))
 	if u.mode != usersDetail {
@@ -206,20 +206,20 @@ func TestPickersWrap(t *testing.T) {
 	a.buckets.loading = false
 	a.buckets.availableUsers = []userItem{{name: "a"}, {name: "b"}, {name: "c"}}
 	step(&a, key("up"))
-	if a.buckets.userPickerCursor != 2 {
-		t.Fatalf("user picker up went to %d", a.buckets.userPickerCursor)
+	if a.buckets.userPicker.cursor != 2 {
+		t.Fatalf("user picker up went to %d", a.buckets.userPicker.cursor)
 	}
 	u := newUsersModel(nil)
 	u.mode = usersDetailPickBucket
 	u.availableBuckets = []bucketItem{{name: "a"}, {name: "b"}}
 	u, _ = u.update(key("k"))
-	if u.pickerCursor != 1 {
-		t.Fatalf("bucket picker up went to %d", u.pickerCursor)
+	if u.picker.cursor != 1 {
+		t.Fatalf("bucket picker up went to %d", u.picker.cursor)
 	}
 	u.mode = usersCreateBuckets
 	u, _ = u.update(key("down"))
-	if u.pickerCursor != 0 {
-		t.Fatalf("create bucket picker down went to %d", u.pickerCursor)
+	if u.picker.cursor != 0 {
+		t.Fatalf("create bucket picker down went to %d", u.picker.cursor)
 	}
 	step(&a, key("esc"))
 	step(&a, key("u"))
@@ -266,5 +266,51 @@ func TestNavigationGroupIsPerScreen(t *testing.T) {
 	list := keys(screenIDBuckets)
 	if strings.Contains(list, "Back") || strings.Contains(list, "Tab") {
 		t.Fatalf("bucket list navigation shows Back or Tab:\n%s", list)
+	}
+}
+
+// firstListedUser is the first user row a users screen shows.
+func firstListedUser(t *testing.T, view string) string {
+	t.Helper()
+	for _, line := range strings.Split(ansi.Strip(view), "\n") {
+		if i := strings.Index(line, "user-"); i >= 0 {
+			return line[i : i+len("user-00")]
+		}
+	}
+	t.Fatalf("no user rows:\n%s", ansi.Strip(view))
+	return ""
+}
+
+// The users screens scroll like the bucket lists: the view moves only when
+// the cursor leaves it, so moving back up does not scroll at once.
+func TestUsersListKeepsItsScrollUntilTheCursorLeavesTheView(t *testing.T) {
+	m := newUsersModel(nil)
+	m.loading = false
+	m.width, m.height = 80, 16
+	for i := 0; i < 50; i++ {
+		m.items = append(m.items, userItem{name: fmt.Sprintf("user-%02d", i)})
+		m.detailAccess = append(m.detailAccess, model.BucketAccess{Bucket: fmt.Sprintf("user-%02d", i), Permission: model.PermRead})
+	}
+	m, _ = m.update(key("end"))
+	first := firstListedUser(t, m.view())
+	if first == "user-00" {
+		t.Fatal("End did not scroll to the last user")
+	}
+	m, _ = m.update(key("k"))
+	if got := firstListedUser(t, m.view()); got != first {
+		t.Fatalf("moving up inside the view scrolled from %s to %s", first, got)
+	}
+	m, _ = m.update(key("home"))
+	if got := firstListedUser(t, m.view()); got != "user-00" {
+		t.Fatalf("Home shows %s first", got)
+	}
+
+	// The access list scrolls the same way.
+	m.mode, m.detailUser, m.detailKnown = usersDetail, "alice", true
+	m, _ = m.update(key("end"))
+	first = firstListedUser(t, m.view())
+	m, _ = m.update(key("k"))
+	if got := firstListedUser(t, m.view()); got != first {
+		t.Fatalf("access list: moving up inside the view scrolled from %s to %s", first, got)
 	}
 }

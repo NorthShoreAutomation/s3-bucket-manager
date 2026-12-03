@@ -102,7 +102,7 @@ func TestUnreadablePolicyKeepsPrefixesAsUnknown(t *testing.T) {
 	if len(m.prefixes) != 2 || m.prefixes[0].prefix != "docs/" || m.prefixes[1].prefix != "images/" {
 		t.Fatalf("prefix list dropped: %#v", m.prefixes)
 	}
-	if m.items[m.cursor].policyKnown {
+	if m.items[m.list.cursor].policyKnown {
 		t.Fatal("unreadable policy reported as known")
 	}
 	if m.anyError() != nil {

@@ -142,10 +142,10 @@ func (a *App) learn(msg tea.Msg) {
 
 // currentItem is the bucket under the cursor, or a zero item.
 func (m bucketsModel) currentItem() bucketItem {
-	if m.cursor < 0 || m.cursor >= len(m.items) {
+	if m.list.cursor < 0 || m.list.cursor >= len(m.items) {
 		return bucketItem{}
 	}
-	return m.items[m.cursor]
+	return m.items[m.list.cursor]
 }
 
 // openScope is the bucket and folder whose access the header summarises:
@@ -190,10 +190,10 @@ func (m *bucketsModel) refreshFallbackList() tea.Cmd {
 	if m.filterScope == "buckets" {
 		m.applyFilter()
 	}
-	m.cursor = 0
+	m.list.cursor = 0
 	for i, item := range m.items {
 		if item.name == focused {
-			m.cursor = i
+			m.list.cursor = i
 		}
 	}
 	return tea.Batch(m.resolveRegions(), m.checkBucketList())

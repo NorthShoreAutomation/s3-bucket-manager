@@ -251,7 +251,7 @@ func (m bucketsModel) listPanel(width int) panel {
 		p.lines = append([]string{dimStyle.Render(truncate(clean(m.listNote), inner))}, p.lines...)
 	}
 	rows := m.visibleRows()
-	cursor, offset := viewportBounds(m.cursor, m.offset, len(m.items), rows)
+	cursor, offset := viewportBounds(m.list.cursor, m.list.offset, len(m.items), rows)
 	for i := offset; i < min(len(m.items), offset+rows); i++ {
 		b := m.items[i]
 		styled, plain := m.bucketAccessCell(b)
@@ -304,10 +304,10 @@ func (m bucketsModel) fullBucketsOrItems() []bucketItem {
 // bucketInfoPanel describes the focused bucket in a wide terminal.
 func (m bucketsModel) bucketInfoPanel() panel {
 	p := panel{tabs: []string{"Info"}}
-	if m.loading || m.cursor < 0 || m.cursor >= len(m.items) {
+	if m.loading || m.list.cursor < 0 || m.list.cursor >= len(m.items) {
 		return p
 	}
-	b := m.items[m.cursor]
+	b := m.items[m.list.cursor]
 	pairs := []kv{{"Region", clean(b.region)}}
 	if b.created != "" {
 		pairs = append(pairs, kv{"Created", b.created})
@@ -423,7 +423,7 @@ func (m bucketsModel) clientRegion() string {
 
 func (m bucketsModel) viewDetail() string {
 	width, height := m.size()
-	if m.cursor < 0 || m.cursor >= len(m.items) {
+	if m.list.cursor < 0 || m.list.cursor >= len(m.items) {
 		return renderPanel("Bucket", "No bucket selected. Esc: Back", "", width, height)
 	}
 	// Tasks open as popups over the screen they started from.
@@ -525,7 +525,7 @@ func (m bucketsModel) transferProgressFrame() popupFrame {
 
 func (m bucketsModel) viewDetailDialog() string {
 	width, height := m.size()
-	b := m.items[m.cursor]
+	b := m.items[m.list.cursor]
 	base := m
 	base.mode = bucketDetail
 	// The dialog reports its own errors; the backdrop does not repeat them.
@@ -819,7 +819,7 @@ func (c fileColumns) row(item awsClient.BrowseItem, inner int, cursor, marked bo
 }
 
 func (m bucketsModel) filesPanel(width int) panel {
-	b := m.items[m.cursor]
+	b := m.items[m.list.cursor]
 	inner := innerWidth(width)
 	p := panel{tabs: detailTabs, active: 0, hints: permittedHints(m.filesHints(), screenIDFiles, m.access, b.name, m.browsePrefix), keepLast: true, status: m.filesStatus(), notice: m.statusNotice(width)}
 	head := m.locationHead(b.name, m.browsePrefix, inner)
@@ -855,7 +855,7 @@ func (m bucketsModel) filesPanel(width int) panel {
 		return p
 	}
 	rows := m.browseVisibleRows()
-	cursor, offset := viewportBounds(m.browseCursor, m.browseOffset, len(m.browseItems), rows)
+	cursor, offset := viewportBounds(m.browse.cursor, m.browse.offset, len(m.browseItems), rows)
 	for i := offset; i < min(len(m.browseItems), offset+rows); i++ {
 		item := m.browseItems[i]
 		p.lines = append(p.lines, cols.row(item, inner, i == cursor, m.browseSelected[item.Key]))
@@ -911,10 +911,10 @@ func (m bucketsModel) fileInfoPanel(width int) panel {
 		return p
 	}
 	inner := innerWidth(width)
-	if m.browseCursor < 0 || m.browseCursor >= len(m.browseItems) {
+	if m.browse.cursor < 0 || m.browse.cursor >= len(m.browseItems) {
 		return m.folderInfoPanel(p, inner)
 	}
-	item := m.browseItems[m.browseCursor]
+	item := m.browseItems[m.browse.cursor]
 	facts := append(m.fileFacts(item), m.regionFact()...)
 	p.lines = append([]string{strongStyle.Render(middleTruncate(itemLabel(item), inner)), ""}, kvLines(facts, inner)...)
 	scope := m.browsePrefix
@@ -953,7 +953,7 @@ func (m bucketsModel) viewFilePanel(backdrop string) string {
 // viewUploadChooser draws the u dialog.
 func (m bucketsModel) viewUploadChooser(backdrop string) string {
 	width, height := m.size()
-	b := m.items[m.cursor]
+	b := m.items[m.list.cursor]
 	dw := dialogWidth(width, 56)
 	choices := []string{"From this computer", "From a URL"}
 	lines := []string{dimStyle.Render(middleTruncate(clean("To s3://"+b.name+"/"+m.browsePrefix), innerWidth(dw))), ""}
@@ -1011,7 +1011,7 @@ func deniedIAM(err error) bool {
 }
 
 func (m bucketsModel) accessHints() []keyHint {
-	b := m.items[m.cursor]
+	b := m.items[m.list.cursor]
 	var hints []keyHint
 	if b.policyKnown {
 		hints = append(hints, keyHint{"Enter", "edit"})
@@ -1028,7 +1028,7 @@ func (m bucketsModel) accessHints() []keyHint {
 
 // accessLines builds the Access body and the line the cursor is on.
 func (m bucketsModel) accessLines(inner int) ([]string, int) {
-	b := m.items[m.cursor]
+	b := m.items[m.list.cursor]
 	labelWidth := len("Bucket")
 	for _, p := range m.prefixes {
 		labelWidth = max(labelWidth, ansi.StringWidth(p.label()))
@@ -1249,7 +1249,7 @@ func (m bucketsModel) assignFrame() popupFrame {
 		lines = append(lines, "No matching users. Clear the filter or refresh Managed users.")
 	}
 	rows := m.pickUserRows()
-	cursor, offset := viewportBounds(m.userPickerCursor, m.userPickerOffset, len(m.availableUsers), rows)
+	cursor, offset := viewportBounds(m.userPicker.cursor, m.userPicker.offset, len(m.availableUsers), rows)
 	for i := offset; i < min(len(m.availableUsers), offset+rows); i++ {
 		if i == cursor {
 			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+m.availableUsers[i].label(), inner)))
@@ -1299,7 +1299,7 @@ func callerUserName(arn string) string {
 }
 
 func (m bucketsModel) detailsLines(inner int) []string {
-	b := m.items[m.cursor]
+	b := m.items[m.list.cursor]
 	bucket := []kv{{"Region", clean(b.region)}}
 	if m.client != nil && m.client.Account != "" {
 		bucket = append(bucket, kv{"Account", clean(m.client.Account)})

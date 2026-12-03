@@ -113,7 +113,7 @@ type usersModel struct {
 	record                                                                 *sessionAccess
 	client                                                                 *awsClient.Client
 	items                                                                  []userItem
-	cursor, offset                                                         int
+	list                                                                   listState
 	loading                                                                bool
 	width, height                                                          int
 	mode                                                                   usersMode
@@ -124,13 +124,13 @@ type usersModel struct {
 	creds                                                                  credentialsModel
 	detailUser                                                             string
 	detailAccess                                                           []model.BucketAccess
-	detailCursor, detailOffset                                             int
+	accessList                                                             listState
 	detailLoading                                                          bool
 	detailKnown                                                            bool
 	detailMessage                                                          string
 	detailError                                                            bool
 	availableBuckets                                                       []bucketItem
-	pickerCursor, pickerOffset                                             int
+	picker                                                                 listState
 	pendingBucket                                                          string
 	pendingPermission                                                      model.PermissionLevel
 	pendingAccess                                                          []model.BucketAccess
@@ -144,7 +144,7 @@ type usersModel struct {
 	partialCreate                                                          bool
 	deleteUser                                                             string
 	keys                                                                   []model.AccessKey
-	keyCursor, keyOffset                                                   int
+	keyList                                                                listState
 	keyLoading                                                             bool
 	keyListKnown                                                           bool
 	keyTarget                                                              model.AccessKey
@@ -175,8 +175,7 @@ func newUsersModel(client *awsClient.Client) usersModel {
 func (m *usersModel) resetDetailState() {
 	m.detailUser = ""
 	m.detailAccess = nil
-	m.detailCursor = 0
-	m.detailOffset = 0
+	m.accessList = listState{}
 	m.detailLoading = false
 	m.detailKnown = false
 	m.detailMessage = ""
@@ -289,8 +288,7 @@ func (m usersModel) loadKeys() (usersModel, tea.Cmd) {
 func (m usersModel) loadBucketPicker() (usersModel, tea.Cmd) {
 	m.pickerRequest = nextUsersRequest.Add(1)
 	m.loading = true
-	m.pickerCursor = 0
-	m.pickerOffset = 0
+	m.picker = listState{}
 	m.pickerFilter = userFilter{}
 	id, username, client := m.pickerRequest, m.detailUser, m.client
 	return m, func() tea.Msg {
@@ -487,7 +485,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			if m.mode == usersCreateBuckets && m.pendingBucket != "" {
 				for i, idx := range m.bucketIndices() {
 					if m.availableBuckets[idx].name == m.pendingBucket {
-						m.pickerCursor = i
+						m.picker.cursor = i
 					}
 				}
 			}
@@ -557,7 +555,7 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 			m.detailMessage = ""
 			m.detailErr = nil
 			m.detailError = false
-			m.keyCursor = max(0, min(m.keyCursor, len(m.keys)-1))
+			m.keyList.cursor = max(0, min(m.keyList.cursor, len(m.keys)-1))
 		}
 	case "key-change":
 		if r.id != m.mutationRequest || r.username != m.detailUser {
@@ -607,15 +605,15 @@ func (m usersModel) applyResult(r usersResultMsg) (usersModel, tea.Cmd) {
 func (m *usersModel) replaceUsers(items []userItem) {
 	focused := ""
 	indices := m.userIndices()
-	if m.cursor >= 0 && m.cursor < len(indices) {
-		focused = m.items[indices[m.cursor]].name
+	if m.list.cursor >= 0 && m.list.cursor < len(indices) {
+		focused = m.items[indices[m.list.cursor]].name
 	}
 	m.items = append([]userItem(nil), items...)
 	indices = m.userIndices()
-	m.cursor = max(0, min(m.cursor, len(indices)-1))
+	m.list.cursor = max(0, min(m.list.cursor, len(indices)-1))
 	for i, index := range indices {
 		if m.items[index].name == focused {
-			m.cursor = i
+			m.list.cursor = i
 			break
 		}
 	}
@@ -662,31 +660,21 @@ func (m usersModel) accessIndices() []int {
 	return out
 }
 func (m *usersModel) clampDetail() {
-	m.detailCursor = max(0, min(m.detailCursor, len(m.accessIndices())-1))
+	m.accessList.cursor = max(0, min(m.accessList.cursor, len(m.accessIndices())-1))
 }
 
-// userMove moves a users-screen cursor with listMove: arrows and j/k wrap,
-// PgUp/PgDn clamp, Home/End jump.
-func userMove(cursor *int, key string, count, rows int) {
-	if next, ok := listMove(key, *cursor, count, rows, true); ok {
-		*cursor = next
-	}
-	*cursor = max(0, min(*cursor, count-1))
-}
 func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.filter.key(msg) {
-		m.cursor = 0
-		m.offset = 0
+		m.list = listState{}
 		return m, nil
 	}
 	indices := m.userIndices()
-	userMove(&m.cursor, msg.String(), len(indices), m.rows())
+	m.list.move(msg.String(), len(indices), m.rows())
 	switch msg.String() {
 	case "esc":
 		if m.filter.query != "" {
 			m.filter.query = ""
-			m.cursor = 0
-			m.offset = 0
+			m.list = listState{}
 		}
 	case "c":
 		m.resetDetailState()
@@ -703,7 +691,7 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		return m.loadUsers()
 	case "x":
 		if len(indices) > 0 {
-			m.deleteUser = m.items[indices[m.cursor]].name
+			m.deleteUser = m.items[indices[m.list.cursor]].name
 			m.mode = usersConfirmDelete
 			return m, m.confirmField.start()
 		}
@@ -718,9 +706,8 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			// a opens the add-bucket picker once the user's current access
 			// has loaded, so the new grant never replaces unread access.
 			m.assignAfterLoad = msg.String() == "a"
-			m.detailUser = m.items[indices[m.cursor]].name
-			m.detailCursor = 0
-			m.detailOffset = 0
+			m.detailUser = m.items[indices[m.list.cursor]].name
+			m.accessList = listState{}
 			m.detailFilter = userFilter{}
 			m.mode = usersDetail
 			m.detailAccess = nil
@@ -729,7 +716,7 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		}
 	case "K":
 		if len(indices) > 0 {
-			m.detailUser = m.items[indices[m.cursor]].name
+			m.detailUser = m.items[indices[m.list.cursor]].name
 			m.mode = usersKeys
 			return m.loadKeys()
 		}
@@ -766,16 +753,15 @@ func (m usersModel) updateCreateName(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 }
 func (m usersModel) updateCreateBuckets(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.pickerFilter.key(msg) {
-		m.pickerCursor = 0
-		m.pickerOffset = 0
+		m.picker = listState{}
 		return m, nil
 	}
 	indices := m.bucketIndices()
-	userMove(&m.pickerCursor, msg.String(), len(indices), m.pickerRows())
+	m.picker.move(msg.String(), len(indices), m.pickerRows())
 	switch msg.String() {
 	case "enter":
 		if !m.loading && len(indices) > 0 {
-			m.pendingBucket = m.availableBuckets[indices[m.pickerCursor]].name
+			m.pendingBucket = m.availableBuckets[indices[m.picker.cursor]].name
 			m.mode = usersCreatePerm
 		}
 	case "esc":
@@ -869,12 +855,11 @@ func (m usersModel) updateConfirmDelete(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 }
 func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.detailFilter.key(msg) {
-		m.detailCursor = 0
-		m.detailOffset = 0
+		m.accessList = listState{}
 		return m, nil
 	}
 	indices := m.accessIndices()
-	userMove(&m.detailCursor, msg.String(), len(indices), m.rows())
+	m.accessList.move(msg.String(), len(indices), m.rows())
 	if m.customisedPolicy() {
 		switch msg.String() {
 		case "enter", "e", "a", "x":
@@ -884,7 +869,7 @@ func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	switch msg.String() {
 	case "enter", "e":
 		if !m.detailLoading && len(indices) > 0 {
-			a := m.detailAccess[indices[m.detailCursor]]
+			a := m.detailAccess[indices[m.accessList.cursor]]
 			m.pendingBucket = a.Bucket
 			m.pendingOld = a.Permission
 			m.pendingPermission = a.Permission
@@ -899,7 +884,7 @@ func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		}
 	case "x":
 		if !m.detailLoading && len(indices) > 0 {
-			a := m.detailAccess[indices[m.detailCursor]]
+			a := m.detailAccess[indices[m.accessList.cursor]]
 			m.pendingBucket = a.Bucket
 			m.pendingOld = a.Permission
 			m.pendingAction = "remove"
@@ -929,16 +914,15 @@ func copyAccessWithout(access []model.BucketAccess, bucket string) []model.Bucke
 }
 func (m usersModel) updateDetailPickBucket(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.pickerFilter.key(msg) {
-		m.pickerCursor = 0
-		m.pickerOffset = 0
+		m.picker = listState{}
 		return m, nil
 	}
 	indices := m.bucketIndices()
-	userMove(&m.pickerCursor, msg.String(), len(indices), m.pickerRows())
+	m.picker.move(msg.String(), len(indices), m.pickerRows())
 	switch msg.String() {
 	case "enter":
 		if !m.loading && len(indices) > 0 {
-			m.pendingBucket = m.availableBuckets[indices[m.pickerCursor]].name
+			m.pendingBucket = m.availableBuckets[indices[m.picker.cursor]].name
 			m.pendingOld = ""
 			m.pendingAction = "add"
 			m.mode = usersDetailPickPerm
@@ -990,7 +974,7 @@ func (m usersModel) updateDetailConfirmRemove(msg tea.KeyMsg) (usersModel, tea.C
 
 func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.mode == usersKeys {
-		userMove(&m.keyCursor, msg.String(), len(m.keys), m.rows())
+		m.keyList.move(msg.String(), len(m.keys), m.rows())
 		switch msg.String() {
 		case "esc", "left", "h":
 			m.mode = usersDetail
@@ -1020,7 +1004,7 @@ func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 			if m.keyLoading || len(m.keys) == 0 {
 				return m, nil
 			}
-			m.keyTarget = m.keys[m.keyCursor]
+			m.keyTarget = m.keys[m.keyList.cursor]
 			if msg.String() == "x" {
 				if m.keyTarget.Status != "Inactive" {
 					m.detailMessage = "Deactivate this key and verify its replacement before deleting it."
@@ -1194,20 +1178,6 @@ func permissionLabel(p model.PermissionLevel) string {
 }
 func permissionChoices() string {
 	return "[1] Read: list and download files\n[2] Read and upload: also create or replace files\n[3] Read, upload, and delete: also remove files\n"
-}
-func userBounds(cursor, offset, count, rows int) (int, int) {
-	if count == 0 {
-		return 0, 0
-	}
-	cursor = max(0, min(cursor, count-1))
-	offset = max(0, min(offset, max(0, count-rows)))
-	if cursor < offset {
-		offset = cursor
-	}
-	if cursor >= offset+rows {
-		offset = cursor - rows + 1
-	}
-	return offset, min(count, offset+rows)
 }
 func (m usersModel) notice(text string, isError bool) string {
 	text = clean(text)
@@ -1392,7 +1362,7 @@ func (m usersModel) viewList() string {
 	}
 	nameWidth = max(10, min(nameWidth, inner-2-2-7-2-10))
 	p.lines = append(p.lines, tableHeader("  "+pad("USERNAME", nameWidth)+"  "+pad("KEYS", 7)+"  CREATED", inner)...)
-	start, end := userBounds(m.cursor, m.offset, len(indices), m.rows())
+	start, end := m.list.window(len(indices), m.rows())
 	for row := start; row < end; row++ {
 		u := m.items[indices[row]]
 		count := "Unknown"
@@ -1400,7 +1370,7 @@ func (m usersModel) viewList() string {
 			count = fmt.Sprint(u.keyCount)
 		}
 		cells := pad(middleTruncate(u.label(), nameWidth), nameWidth) + "  " + pad(count, 7) + "  "
-		if row == m.cursor {
+		if row == m.list.cursor {
 			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+cells+u.created, inner)))
 			continue
 		}
@@ -1450,11 +1420,11 @@ func (m usersModel) viewDetail() string {
 	}
 	nameWidth = max(10, min(nameWidth, inner-2-2-26))
 	p.lines = append(p.lines, tableHeader("  "+pad("BUCKET", nameWidth)+"  PERMISSION", inner)...)
-	start, end := userBounds(m.detailCursor, m.detailOffset, len(indices), m.rows())
+	start, end := m.accessList.window(len(indices), m.rows())
 	for row := start; row < end; row++ {
 		a := m.detailAccess[indices[row]]
 		cells := pad(middleTruncate(clean(a.Bucket), nameWidth), nameWidth) + "  " + permissionLabel(a.Permission)
-		if row == m.detailCursor {
+		if row == m.accessList.cursor {
 			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+cells, inner)))
 			continue
 		}
@@ -1580,11 +1550,11 @@ func (m usersModel) bucketPickerLines(create bool) []string {
 		return append(lines, "No matching buckets. Clear the filter or create a bucket.")
 	}
 	nameWidth := max(10, inner-2-2-14)
-	start, end := userBounds(m.pickerCursor, m.pickerOffset, len(indices), m.pickerRows())
+	start, end := m.picker.window(len(indices), m.pickerRows())
 	for row := start; row < end; row++ {
 		b := m.availableBuckets[indices[row]]
 		line := pad(middleTruncate(b.label(), nameWidth), nameWidth) + "  " + clean(b.region)
-		if row == m.pickerCursor {
+		if row == m.picker.cursor {
 			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+line, inner)))
 			continue
 		}
@@ -1717,7 +1687,7 @@ func (m usersModel) viewKeys() string {
 	p.right = plural(len(m.keys), "key")
 	idWidth := max(12, min(24, inner-2-2-10-2-10))
 	p.lines = tableHeader("  "+pad("KEY ID", idWidth)+"  "+pad("STATUS", 10)+"  CREATED", inner)
-	start, end := userBounds(m.keyCursor, m.keyOffset, len(m.keys), m.rows())
+	start, end := m.keyList.window(len(m.keys), m.rows())
 	for row := start; row < end; row++ {
 		key := m.keys[row]
 		id, status := clean(key.AccessKeyID), clean(key.Status)
@@ -1732,7 +1702,7 @@ func (m usersModel) viewKeys() string {
 			state = dotInactive
 		}
 		created := key.CreateDate.Format("2006-01-02")
-		if row == m.keyCursor {
+		if row == m.keyList.cursor {
 			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+pad(id, idWidth)+"  "+pad(ansi.Strip(stateDot(state))+" "+status, 10)+"  "+created, inner)))
 			continue
 		}

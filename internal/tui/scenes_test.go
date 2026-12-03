@@ -44,7 +44,7 @@ func layoutApp(width, height int) App {
 		{Name: "ACME quarterly reconciliation export with all regional subsidiaries FINAL (3).xlsx", Key: "clients/acme/ACME quarterly reconciliation export with all regional subsidiaries FINAL (3).xlsx", Size: 4812, LastModified: modified.Add(-48 * time.Hour)},
 		{Name: "notes.txt", Key: "clients/acme/notes.txt", Size: 912, LastModified: modified.Add(-72 * time.Hour)},
 	}...)
-	b.browseCursor = 1
+	b.browse.cursor = 1
 	b.prefixes = []prefixItem{{prefix: "clients/"}, {prefix: "public/"}}
 	b.policyNote = policyUnreadableNote(awstest.Denied("S3", "GetBucketPolicy", "s3:GetBucketPolicy"))
 	b.bucketUsersLoading = false
@@ -66,9 +66,9 @@ var layoutScenes = []layoutScene{
 	{"files-root-folders", func(a *App) {
 		a.buckets.browsePrefix = ""
 		setBrowse(&a.buckets, []awsClient.BrowseItem{{Name: "clients/", Key: "clients/", IsFolder: true}, {Name: "public/", Key: "public/", IsFolder: true}}...)
-		a.buckets.browseCursor = 0
+		a.buckets.browse.cursor = 0
 	}},
-	{"empty-folder", func(a *App) { setBrowse(&a.buckets); a.buckets.browseCursor = 0 }},
+	{"empty-folder", func(a *App) { setBrowse(&a.buckets); a.buckets.browse.cursor = 0 }},
 	{"files-list-denied", func(a *App) {
 		setBrowse(&a.buckets)
 		a.buckets.setError("browse", awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"))
@@ -100,7 +100,7 @@ var layoutScenes = []layoutScene{
 		a.access.Record("demo-media-archive", "", capListFiles, stateAllowed, sourceProbe, "")
 	}},
 	{"checking-folder", func(a *App) {
-		a.buckets.browseCursor = 0
+		a.buckets.browse.cursor = 0
 		a.access.setChecking("demo-media-archive", "clients/acme/archive/", true, capDownload, capShare, capUpload, capNewFolder, capDelete)
 	}},
 	{"confirm-name-folder", func(a *App) {
@@ -135,7 +135,7 @@ var layoutScenes = []layoutScene{
 	}},
 	{"confirm-name-key", func(a *App) {
 		setupUserKeys(a)
-		a.users.keyCursor = 1
+		a.users.keyList.cursor = 1
 		step(a, key("x"))
 	}},
 	{"confirm-name-bucket", func(a *App) { setupBucketsList(a); step(a, key("x")) }},
@@ -161,7 +161,7 @@ var layoutScenes = []layoutScene{
 		a.users.keys = a.users.keys[:1]
 		step(a, key("c"))
 	}},
-	{"confirm-review-activate-key", func(a *App) { setupUserKeys(a); a.users.keyCursor = 1; step(a, key("t")) }},
+	{"confirm-review-activate-key", func(a *App) { setupUserKeys(a); a.users.keyList.cursor = 1; step(a, key("t")) }},
 	{"confirm-yes-deactivate-key", func(a *App) { setupUserKeys(a); step(a, key("t")) }},
 	{"file-panel", func(a *App) { step(a, key("enter")) }},
 	{"upload-chooser", func(a *App) { step(a, key("u")) }},
