@@ -39,10 +39,19 @@ var blockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("240.0.0.0/4"),       // reserved, and broadcast
 	netip.MustParsePrefix("fd00:ec2::254/128"), // EC2 IMDS over IPv6 (also in fc00::/7)
 	netip.MustParsePrefix("fec0::/10"),         // deprecated site-local
-	// RFC 8215 local-use NAT64. The operator picks the prefix length
-	// (/48 to /96), so where the IPv4 address sits is unknown and it
-	// cannot be unwrapped reliably; the whole range is refused.
-	netip.MustParsePrefix("64:ff9b:1::/48"),
+	// IPv6 forms that carry an IPv4 address. Where that address sits, or
+	// how a relay or translator on the path treats it, is not something
+	// s3m can rely on, so each range is refused whole rather than
+	// unwrapped. IPv4-mapped ::ffff:0:0/96 is not listed: it is IPv4
+	// itself and blockedAddr checks it as IPv4.
+	netip.MustParsePrefix("::/96"),           // IPv4-compatible (deprecated); also :: and ::1
+	netip.MustParsePrefix("::ffff:0:0:0/96"), // SIIT IPv4-translated
+	netip.MustParsePrefix("2002::/16"),       // 6to4
+	netip.MustParsePrefix("2001::/32"),       // Teredo
+	// NAT64 outside the well-known 64:ff9b::/96, which blockedAddr
+	// unwraps first. This takes in RFC 8215 local-use 64:ff9b:1::/48,
+	// whose prefix length the operator picks.
+	netip.MustParsePrefix("64:ff9b::/32"),
 }
 
 // nat64 is the well-known NAT64 prefix; the low 32 bits are an IPv4 address.
@@ -52,7 +61,8 @@ var nat64 = netip.MustParsePrefix("64:ff9b::/96")
 // private (RFC 1918, ULA fc00::/7), link-local (169.254/16, fe80::/10),
 // CGNAT, unspecified, multicast and other special-use ranges, including
 // IPv4-mapped and well-known NAT64 forms of those, deprecated site-local
-// (fec0::/10) and all of local-use NAT64 (64:ff9b:1::/48).
+// (fec0::/10), and every other IPv6 range that embeds an IPv4 address
+// (IPv4-compatible, SIIT, 6to4, Teredo, the rest of 64:ff9b::/32).
 func blockedAddr(a netip.Addr) bool {
 	a = a.Unmap()
 	if a.Is6() && nat64.Contains(a) {

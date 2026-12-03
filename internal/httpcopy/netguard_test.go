@@ -50,12 +50,22 @@ func TestBlockedAddresses(t *testing.T) {
 		// whole /48 is refused.
 		"64:ff9b:1::a9fe:a9fe", "64:ff9b:1:a9fe:a9:fe00::", "64:ff9b:1::808:808",
 		// Deprecated site-local.
-		"fec0::1", "feff:ffff::1"} {
+		"fec0::1", "feff:ffff::1",
+		// IPv6 forms that embed an IPv4 address are refused as whole ranges,
+		// even when the embedded address is public: IPv4-compatible ::/96,
+		// SIIT IPv4-translated ::ffff:0:0:0/96, 6to4 2002::/16, Teredo
+		// 2001::/32, and 64:ff9b::/32 outside the well-known /96.
+		"::a9fe:a9fe", "::808:808", "::ffff:0:a9fe:a9fe", "::ffff:0:808:808",
+		"2002:a9fe:a9fe::1", "2002:808:808::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "2001::1",
+		"64:ff9b:2::808:808", "64:ff9b:ffff::1", "64:ff9b:0:1::808:808"} {
 		if !blockedAddr(netip.MustParseAddr(a)) {
 			t.Errorf("%s should be blocked", a)
 		}
 	}
-	for _, a := range []string{"93.184.216.34", "8.8.8.8", "100.128.0.1", "2606:4700::1111", "64:ff9b::808:808", "64:ff9b:2::808:808"} {
+	for _, a := range []string{"93.184.216.34", "8.8.8.8", "100.128.0.1", "2606:4700::1111", "64:ff9b::808:808",
+		// IPv4-mapped is IPv4 itself and is checked as such; Google's
+		// 2001:4860::/32 is outside Teredo.
+		"::ffff:8.8.8.8", "2001:4860:4860::8888"} {
 		if blockedAddr(netip.MustParseAddr(a)) {
 			t.Errorf("%s should be allowed", a)
 		}
@@ -220,6 +230,18 @@ func TestDialRefusesLiteralBeforeDialling(t *testing.T) {
 		var opErr *net.OpError
 		if errors.As(err, &opErr) {
 			t.Fatalf("%s: refused by the dialer (%v), want before dialling", addr, err)
+		}
+	}
+}
+
+func TestAllowPrivateNetworkOverridesEmbeddedIPv4Ranges(t *testing.T) {
+	for _, a := range []string{"::808:808", "::ffff:0:808:808", "2002:808:808::1", "2001::1", "64:ff9b:1::808:808"} {
+		ap := netip.AddrPortFrom(netip.MustParseAddr(a), 443)
+		if err := (netPolicy{}).check(ap); !errors.Is(err, ErrPrivateNetwork) {
+			t.Errorf("%s: err = %v, want ErrPrivateNetwork", a, err)
+		}
+		if err := (netPolicy{allowPrivate: true}).check(ap); err != nil {
+			t.Errorf("%s with --allow-private-network: %v", a, err)
 		}
 	}
 }
