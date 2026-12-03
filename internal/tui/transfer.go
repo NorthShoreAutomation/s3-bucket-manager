@@ -203,7 +203,7 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	if r.upload {
 		m.transferLabel = "Uploading " + r.name
 	}
-	return m, tea.Batch(transferTick(), withTask(id, func() tea.Msg {
+	return m, tea.Batch(transferTick(id), withTask(id, func() tea.Msg {
 		if r.upload {
 			f, err := os.Open(r.source)
 			if err != nil {
@@ -352,12 +352,14 @@ func (f *progressFeed) load() *transferProgress  { return f.ptr.Load() }
 var progressTickInterval = 250 * time.Millisecond
 
 // transferTickMsg fires every progressTickInterval while a transfer or URL
-// upload is in flight, to read its progress and redraw.
-type transferTickMsg struct{}
+// upload is in flight, to read its progress and redraw. id names the upload
+// or transfer whose chain it belongs to, so a tick left from an earlier one
+// stops.
+type transferTickMsg struct{ id uint64 }
 
-func transferTick() tea.Cmd {
+func transferTick(id uint64) tea.Cmd {
 	return tea.Tick(progressTickInterval, func(time.Time) tea.Msg {
-		return transferTickMsg{}
+		return transferTickMsg{id: id}
 	})
 }
 

@@ -75,3 +75,20 @@ func TestStaleChangeResultIsIgnored(t *testing.T) {
 		}
 	}
 }
+
+// A tick left over from an earlier upload in the same dialog does not
+// start a second tick chain beside the current upload's.
+func TestLeftoverURLUploadTickStartsNoSecondChain(t *testing.T) {
+	m := newURLUpload(nil, "example-bucket", "us-west-2", "")
+	m.resolved.Key = "clients/acme/a.bin"
+	m, _ = m.startUpload()
+	old := m.tick
+	m = m.failed(errors.New("network"))
+	m, _ = m.startUpload()
+	if _, cmd := m.Update(transferTickMsg{id: old}); cmd != nil {
+		t.Fatal("leftover tick re-armed")
+	}
+	if _, cmd := m.Update(transferTickMsg{id: m.tick}); cmd == nil {
+		t.Fatal("current tick did not re-arm")
+	}
+}

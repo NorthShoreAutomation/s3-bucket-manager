@@ -772,13 +772,13 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		}
 
 	case transferTickMsg:
-		if m.transferSnap == nil {
+		if m.transferSnap == nil || !m.transfer.current(msg.id) {
 			return m, nil
 		}
 		if snap := m.transferSnap.load(); snap != nil {
 			m.transferMeter.observe(snap.done, time.Now())
 		}
-		return m, transferTick()
+		return m, transferTick(msg.id)
 
 	case tea.KeyMsg:
 		switch m.mode {

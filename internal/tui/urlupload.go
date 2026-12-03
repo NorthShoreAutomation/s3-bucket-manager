@@ -93,6 +93,7 @@ type urlUploadModel struct {
 	cancel  context.CancelFunc
 	snap    *progressFeed // written by the upload goroutine
 	meter   rateMeter
+	tick    uint64 // the current upload's tick chain
 
 	// lastSnap is the reading View shows, taken on the last tick.
 	lastSnap *transferProgress
@@ -368,7 +369,8 @@ func (m urlUploadModel) startUpload() (urlUploadModel, tea.Cmd) {
 		}
 		return urlUploadDoneMsg{ID: id, Key: key, Bytes: bytes}
 	}
-	return m, tea.Batch(m.spinner.Tick, run, transferTick())
+	m.tick = newRequestID()
+	return m, tea.Batch(m.spinner.Tick, run, transferTick(m.tick))
 }
 
 func (m urlUploadModel) updateProgress(msg tea.Msg) (urlUploadModel, tea.Cmd) {
@@ -394,12 +396,12 @@ func (m urlUploadModel) updateProgress(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 		return m, cmd
 
 	case transferTickMsg:
-		if m.snap == nil {
+		if m.snap == nil || msg.id != m.tick {
 			return m, nil
 		}
 		snap := m.snap.load()
 		if snap == nil {
-			return m, transferTick()
+			return m, transferTick(m.tick)
 		}
 		m.meter.observe(snap.done, time.Now())
 		m.lastSnap = snap
@@ -408,7 +410,7 @@ func (m urlUploadModel) updateProgress(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 		if snap.total > 0 {
 			barCmd = m.bar.SetPercent(min(1.0, float64(snap.done)/float64(snap.total)))
 		}
-		return m, tea.Batch(barCmd, transferTick())
+		return m, tea.Batch(barCmd, transferTick(m.tick))
 	}
 
 	return m, nil
