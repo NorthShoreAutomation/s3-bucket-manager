@@ -93,15 +93,7 @@ func (fp filePickerModel) update(msg tea.KeyMsg) (filePickerModel, tea.Cmd, stri
 		case "enter":
 			p := strings.TrimSpace(fp.pathInput.Value())
 			if p != "" {
-				if p == "~" || strings.HasPrefix(p, "~/") {
-					home, err := os.UserHomeDir()
-					if err == nil {
-						p = filepath.Join(home, strings.TrimPrefix(p, "~/"))
-						if fp.pathInput.Value() == "~" {
-							p = home
-						}
-					}
-				}
+				p = expandHome(p)
 				if !filepath.IsAbs(p) {
 					p = filepath.Join(fp.path, p)
 				}

@@ -149,6 +149,9 @@ func (r *transferReview) updateKey(msg tea.KeyMsg) (bucketPopup, tea.Cmd, tea.Ms
 				r.err = fmt.Errorf("enter a destination")
 				return r, nil, nil
 			}
+			if !r.upload {
+				r.path.SetValue(expandHome(r.path.Value()))
+			}
 			r.editing = false
 			r.path.Blur()
 			r.err = nil
