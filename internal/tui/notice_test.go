@@ -124,7 +124,7 @@ func TestInlineNoticesReplaceTheMissingContent(t *testing.T) {
 			a.buckets.mode = bucketsList
 			a.buckets.items, a.buckets.fullBuckets = nil, nil
 			a.buckets.listDenied = true
-		}, []string{"This key can't list buckets.", "Needs s3:ListAllMyBuckets", "Press o to open a bucket by name."}},
+		}, []string{"This key can't list buckets.", "Needs s3:ListAllMyBuckets", "Press o to open a bucket by name"}},
 	} {
 		for _, width := range []int{60, 100, 160} {
 			a := layoutApp(width, 40)
@@ -187,9 +187,9 @@ func TestDialogsShowDenialsAsNotices(t *testing.T) {
 func TestActionDenialClearsOnTheNextKey(t *testing.T) {
 	a := layoutApp(100, 30)
 	a.buckets.setError("delete", deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
-	step(&a, key("e"))
+	step(&a, key("!"))
 	if !strings.Contains(a.buckets.inspectText, "s3:DeleteObject") {
-		t.Fatal("e did not open the details of the denial")
+		t.Fatal("! did not open the details of the denial")
 	}
 	step(&a, tea.KeyMsg{Type: tea.KeyEsc})
 	if noticeCount(a.View()) != 1 {

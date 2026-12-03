@@ -383,11 +383,11 @@ func (m shareModel) View(width, height int) string {
 		body = shareDeniedWarning + "\n\n" + body
 	}
 	if m.errText != "" && isDenial(m.err) {
-		body = noticeBox(noticeTitle, append(denialLines(m.err, ""), "e: Details"), innerWidth(width)) + "\n\n" + body
+		body = noticeBoxHint(noticeTitle, denialLines(m.err, ""), innerWidth(width), m.detailsKey()) + "\n\n" + body
 	} else if m.errText != "" {
 		line := "Error: " + m.errText
 		if m.err != nil {
-			line += "  e: Details"
+			line += detailsHint(m.detailsKey())
 		}
 		body = line + "\n\n" + body
 	}
@@ -443,3 +443,14 @@ func formatShareTime(value time.Time) string {
 // shareDeniedWarning is shown when the credentials are known not to be
 // permitted to download the file.
 const shareDeniedWarning = "These credentials can't download here, so a link they sign won't work."
+
+// typing reports whether the share dialog's text field has focus.
+func (m *shareModel) typing() bool { return m.stage == shareCustom }
+
+// detailsKey opens the share error's details: "!", or ctrl+o while typing.
+func (m *shareModel) detailsKey() string {
+	if m.typing() {
+		return "ctrl+o"
+	}
+	return "!"
+}

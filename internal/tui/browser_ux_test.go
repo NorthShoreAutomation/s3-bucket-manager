@@ -145,7 +145,7 @@ func TestFileBrowserShowsLocationListingAndPinnedHints(t *testing.T) {
 					location = i
 				case strings.Contains(line, "NAME") && strings.Contains(line, "SIZE"):
 					header = i
-				case strings.Contains(line, "▸ sample-49"):
+				case strings.Contains(line, "▸   sample-49"):
 					focused = i
 				}
 			}

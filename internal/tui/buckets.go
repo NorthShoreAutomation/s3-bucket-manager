@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/confirm"
 	"github.com/dcorbell/s3m/internal/model"
 	"github.com/dcorbell/s3m/internal/progress"
 )
@@ -48,18 +49,16 @@ type bucketsMode int
 const (
 	bucketsList                   bucketsMode = iota
 	bucketsCreate                             // typing a new bucket name
-	bucketsTypeDelete                         // type 'delete' to start deletion
-	bucketsConfirmDelete                      // are you sure? [y/N]
-	bucketsConfirmDeleteNonEmpty              // type bucket name to confirm emptying
+	bucketsConfirmDeleteNonEmpty              // type the bucket name to delete it and its contents
 	bucketDetail                              // viewing a single bucket's details
 	bucketDetailAddPrefix                     // typing a new prefix name
 	bucketDetailAddFolder                     // typing a new folder name while browsing inside a prefix
-	bucketDetailConfirm                       // type 'yes' to confirm access change
-	bucketDetailDeleteFolder                  // type 'delete' to confirm folder deletion
-	bucketDetailDeleteSelection               // type 'delete' to confirm selected item deletion
+	bucketDetailConfirm                       // confirm pendingConfirm (file delete, access or public change)
+	bucketDetailDeleteFolder                  // type the folder name to delete it
+	bucketDetailDeleteSelection               // type "delete N items" to delete the selection
 	bucketDetailPickUser                      // selecting a user to add
 	bucketDetailPickPerm                      // choosing permission level for new user
-	bucketDetailConfirmRemoveUser             // confirm removing user access
+	bucketDetailConfirmRemoveUser             // type yes to remove a user's access
 	bucketsOpenByName                         // typing a bucket name to open
 )
 
@@ -80,6 +79,7 @@ type bucketsModel struct {
 	partialBucketCreated bool
 	mutationCancel       context.CancelFunc
 	inspectText          string
+	errView              *errorDetailsView // the open error details (inspectText is set too)
 	inspectTitle         string
 	browseRequests       *atomic.Uint64
 	prefixRequests       *atomic.Uint64
@@ -87,6 +87,8 @@ type bucketsModel struct {
 	userRequests         *atomic.Uint64
 	metadataRequests     *atomic.Uint64
 	access               *sessionAccess // shared with App; written only in Update
+	checks               *checker       // eager checks of this session
+	focusRequests        *atomic.Uint64 // the latest folder-focus pause
 	parentPositions      map[string]browsePosition
 	pendingBrowseKey     string
 	pendingDelete        []awsClient.BrowseItem
@@ -110,22 +112,21 @@ type bucketsModel struct {
 	height               int
 	mode                 bucketsMode
 	nameInput            textinput.Model
-	deleteInput          textinput.Model // type 'delete' to start deletion
-	confirmInput         textinput.Model // type bucket name to confirm destructive delete
+	confirmField         confirmField // the typed text of the open confirmation
 	message              string
 	spinner              spinner.Model
 	deleteProgress       string // shown during bucket emptying
 	deleteRemoved        int64  // objects removed so far by the running bulk delete
 
 	// Detail view fields
-	detailCursor  int             // cursor position in detail view (0 = bucket row, 1+ = users, then prefixes)
-	prefixes      []prefixItem    // prefixes for currently selected bucket
-	policyNote    string          // why the bucket policy state is unknown; empty when known or not loaded
-	prefixInput   textinput.Model // for adding new prefixes
-	confirmInput2 textinput.Model // for typing 'yes' to confirm access change
-	confirmAction string          // description of what will happen
-	confirmFunc   func(context.Context) tea.Msg
-	detailMessage string // status message in detail view
+	detailCursor   int             // cursor position in detail view (0 = bucket row, 1+ = users, then prefixes)
+	prefixes       []prefixItem    // prefixes for currently selected bucket
+	policyNote     string          // why the bucket policy state is unknown; empty when known or not loaded
+	prefixInput    textinput.Model // for adding new prefixes
+	pendingConfirm confirmSpec     // the bucketDetailConfirm confirmation
+	confirmAction  string          // description of what will happen
+	confirmFunc    func(context.Context) tea.Msg
+	detailMessage  string // status message in detail view
 
 	// Bucket user access
 	bucketUsers        []bucketUserItem // users with access to current bucket
@@ -184,6 +185,7 @@ type bucketsModel struct {
 	// Bucket list without s3:ListAllMyBuckets: built from the own s3m policy
 	// and the remembered buckets.
 	listDenied      bool
+	listDeniedErr   error // the ListBuckets denial, kept for ! details
 	listNote        string
 	ownBuckets      []model.BucketAccess
 	recent          []recentBucket
@@ -195,18 +197,9 @@ func newBucketsModel(client *awsClient.Client) bucketsModel {
 	ti := textinput.New()
 	ti.Placeholder = "my-bucket-name"
 	ti.CharLimit = 63
-	di := textinput.New()
-	di.Placeholder = "type 'delete' to confirm"
-	di.CharLimit = 10
-	ci := textinput.New()
-	ci.Placeholder = "type bucket name to confirm"
-	ci.CharLimit = 63
 	pi := textinput.New()
 	pi.Placeholder = "prefix-name/"
 	pi.CharLimit = 200
-	ci2 := textinput.New()
-	ci2.Placeholder = "type yes to confirm"
-	ci2.CharLimit = 10
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 	sp.Style = lipgloss.NewStyle().Foreground(colorPrimary)
@@ -220,10 +213,8 @@ func newBucketsModel(client *awsClient.Client) bucketsModel {
 	return bucketsModel{
 		client:           client,
 		nameInput:        ti,
-		deleteInput:      di,
-		confirmInput:     ci,
+		confirmField:     newConfirmField(),
 		prefixInput:      pi,
-		confirmInput2:    ci2,
 		loading:          true,
 		spinner:          sp,
 		transferBar:      transferBar,
@@ -234,6 +225,8 @@ func newBucketsModel(client *awsClient.Client) bucketsModel {
 		userRequests:     &atomic.Uint64{},
 		metadataRequests: &atomic.Uint64{},
 		access:           newSessionAccess(),
+		checks:           newChecker(),
+		focusRequests:    &atomic.Uint64{},
 		knownRegions:     map[string]string{},
 		regionRequested:  map[string]bool{},
 		openInput:        oi,
@@ -314,6 +307,12 @@ func (m bucketsModel) update(msg tea.Msg) (bucketsModel, tea.Cmd) {
 }
 
 func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
+	if key, ok := msg.(tea.KeyMsg); ok && m.errView != nil {
+		if m.errView.update(key) {
+			m.errView, m.inspectText, m.inspectTitle = nil, "", ""
+		}
+		return m, nil
+	}
 	if key, ok := msg.(tea.KeyMsg); ok && m.inspectText != "" {
 		switch key.String() {
 		case "esc":
@@ -337,7 +336,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		return m.updateOpenByName(key)
 	}
 	if key, ok := msg.(tea.KeyMsg); ok && !m.filterActive && !m.userPickerFilter.active && !m.mutationPending {
-		if err := m.visibleError(); err != nil && key.String() == m.detailsKey() {
+		if err := m.visibleError(); err != nil && isDetailsKey(key.String(), m.detailsKey()) {
 			m.openErrorDetails(err)
 			return m, nil
 		}
@@ -413,6 +412,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		if msg.kind == "buckets" && deniedListBuckets(msg.err) {
 			// Not an error to show: the list is built from other sources.
 			m.listDenied = true
+			m.listDeniedErr = msg.err
 			m.loading = false
 			m.message = ""
 			m.clearError("buckets")
@@ -504,6 +504,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		}
 		focused := m.currentBucketName()
 		m.listDenied = false
+		m.listDeniedErr = nil
 		m.listNote = ""
 		m.fullBuckets = append([]bucketItem{}, msg.buckets...)
 		m.items = msg.buckets
@@ -523,8 +524,8 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		if m.cursor >= len(m.items) {
 			m.cursor = max(0, len(m.items)-1)
 		}
-		// Kick off background stats fetch (CloudWatch) - list renders immediately
-		return m, m.loadBucketStatsCmd()
+		// Kick off background stats fetch (CloudWatch) and list checks - list renders immediately
+		return m, tea.Batch(m.loadBucketStatsCmd(), m.checkBucketList())
 
 	case bucketDeleteCompleteMsg:
 		m.loading = true
@@ -587,13 +588,6 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		}
 		m.mode = bucketsList
 		return m, m.init()
-
-	case bucketNotEmptyMsg:
-		m.loading = false
-		m.mode = bucketsConfirmDeleteNonEmpty
-		m.confirmInput.SetValue("")
-		m.confirmInput.Focus()
-		return m, textinput.Blink
 
 	case deleteProgressMsg:
 		m.deleteRemoved = msg.deleted
@@ -674,9 +668,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.folderDeletePublic = msg.isPublic
 		m.folderDeleteKnown = msg.publicKnown
 		m.mode = bucketDetailDeleteFolder
-		m.deleteInput.SetValue("")
-		m.deleteInput.Focus()
-		return m, textinput.Blink
+		return m, m.confirmField.start()
 
 	case bucketUsersLoadedMsg:
 		if msg.bucket != m.currentBucketName() || !currentRequest(m.userRequests, msg.request) {
@@ -708,7 +700,13 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 
 	case bucketRegionMsg:
 		m.setRegion(msg.name, msg.region)
+		if bucket, _ := m.openScope(); bucket == "" {
+			return m, m.checkBucketList()
+		}
 		return m, nil
+
+	case folderFocusMsg:
+		return m, m.focusCheck(msg)
 
 	case bucketOpenResolvedMsg:
 		return m.openResolved(msg)
@@ -852,10 +850,6 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			return m.updateList(msg)
 		case bucketsCreate:
 			return m.updateCreate(msg)
-		case bucketsTypeDelete:
-			return m.updateTypeDelete(msg)
-		case bucketsConfirmDelete:
-			return m.updateConfirmDelete(msg)
 		case bucketsConfirmDeleteNonEmpty:
 			return m.updateConfirmDeleteNonEmpty(msg)
 		case bucketDetail:
@@ -904,10 +898,8 @@ func (m bucketsModel) updateList(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		if len(m.items) > 0 {
 			m.clearError("delete-bucket")
 			m.mode = bucketsConfirmDeleteNonEmpty
-			m.confirmInput.SetValue("")
-			m.confirmInput.Focus()
 			m.deleteBucket = m.items[m.cursor]
-			return m, textinput.Blink
+			return m, m.confirmField.start()
 		}
 	case "r":
 		m.loading = true
@@ -996,64 +988,13 @@ func (m bucketsModel) updateCreate(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	}
 }
 
-func (m bucketsModel) updateTypeDelete(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
-		typed := strings.TrimSpace(m.deleteInput.Value())
-		if typed != "delete" {
-			m.message = "You must type 'delete' to confirm. Cancelled."
-			m.mode = bucketsList
-			return m, nil
-		}
-		m.mode = bucketsConfirmDelete
-		return m, nil
-	case "esc":
-		m.mode = bucketsList
-		return m, nil
-	default:
-		var cmd tea.Cmd
-		m.deleteInput, cmd = m.deleteInput.Update(msg)
-		return m, cmd
-	}
-}
-
-func (m bucketsModel) updateConfirmDelete(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	switch msg.String() {
-	case "y", "Y":
-		bucket := m.items[m.cursor]
-		m.loading = true
-		m.mode = bucketsList
-		return m, func() tea.Msg {
-			ctx := context.Background()
-			empty, err := m.client.IsBucketEmpty(ctx, bucket.name, bucket.region)
-			if err != nil {
-				return bucketErrorMsg{err: err, kind: "delete-bucket"}
-			}
-			if !empty {
-				return bucketNotEmptyMsg{name: bucket.name, region: bucket.region}
-			}
-			err = m.client.DeleteBucket(ctx, bucket.name, bucket.region)
-			if err != nil {
-				return bucketErrorMsg{err: err, kind: "delete-bucket"}
-			}
-			return operationDoneMsg{message: fmt.Sprintf("Deleted bucket %q", bucket.name), caps: []capability{capDeleteBucket}}
-		}
-	default:
-		m.mode = bucketsList
-	}
-	return m, nil
-}
-
 func (m bucketsModel) updateConfirmDeleteNonEmpty(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
+	result, cmd := m.confirmSpec().handle(&m.confirmField, msg)
+	switch result {
+	case confirmAccepted:
 		bucket := m.deleteBucket
 		if bucket.name == "" {
 			bucket = m.items[m.cursor]
-		}
-		if strings.TrimSpace(m.confirmInput.Value()) != bucket.name {
-			m.setError("delete-bucket", errors.New("type the exact bucket name to confirm"))
-			return m, nil
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		m.loading = true
@@ -1077,14 +1018,10 @@ func (m bucketsModel) updateConfirmDeleteNonEmpty(msg tea.KeyMsg) (bucketsModel,
 			}
 			return bucketDeleteCompleteMsg{message: fmt.Sprintf("Deleted bucket %s and its contents", bucket.name)}
 		}
-	case "esc":
+	case confirmCancelled:
 		m.mode = bucketsList
-		return m, nil
-	default:
-		var cmd tea.Cmd
-		m.confirmInput, cmd = m.confirmInput.Update(msg)
-		return m, cmd
 	}
+	return m, cmd
 }
 
 // --- Detail view updates ---
@@ -1172,6 +1109,7 @@ func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	case "x":
 		if m.cursorSection() == "users" && m.userIndex() >= 0 && m.userIndex() < len(m.bucketUsers) {
 			m.mode = bucketDetailConfirmRemoveUser
+			return m, m.confirmField.start()
 		}
 	}
 	_, m.accessOffset = viewportBounds(m.detailCursor, m.accessOffset, maxRow+1, m.browseVisibleRows())
@@ -1255,9 +1193,13 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 		}
 	}
 	m.confirmAction = fmt.Sprintf("Apply access for %s on s3://%s? Current: %s. Requested: %s.", username, bucket.name, old, perm)
+	// A new grant needs a review; changing one a user relies on needs yes.
+	m.pendingConfirm = confirmSpec{tier: confirm.Review, title: "Grant access", action: "Grant access", lines: []string{clean(m.confirmAction)}}
+	if old != "None" {
+		m.pendingConfirm = confirmSpec{tier: confirm.TypeYes, title: "Change access", action: "Change access", lines: []string{clean(m.confirmAction)}}
+	}
 	m.mode = bucketDetailConfirm
-	m.confirmInput2.SetValue("")
-	m.confirmInput2.Focus()
+	blink := m.confirmField.start()
 	m.confirmFunc = func(ctx context.Context) tea.Msg {
 		access, err := m.client.GetUserBucketAccess(ctx, username)
 		if err != nil {
@@ -1282,12 +1224,15 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 		}
 		return bucketAccessUpdatedMsg{bucket: bucket.name, users: users, message: fmt.Sprintf("Applied %s access for %s", perm, username)}
 	}
-	return m, textinput.Blink
+	return m, blink
 }
 
 func (m bucketsModel) updateBucketDetailConfirmRemoveUser(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	switch msg.String() {
-	case "y", "Y":
+	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
+	switch result {
+	case confirmOpen:
+		return m, typed
+	case confirmAccepted:
 		idx := m.userIndex()
 		if idx >= 0 && idx < len(m.bucketUsers) {
 			u := m.bucketUsers[idx]
@@ -1353,9 +1298,9 @@ func (m bucketsModel) toggleSelected() (bucketsModel, tea.Cmd) {
 		prefix = m.prefixes[idx].prefix
 		current = m.prefixes[idx].isPublic
 	}
-	action := "Add managed public read grant"
+	action, title := "Add managed public read grant", "Make public"
 	if current {
-		action = "Remove managed public read grant"
+		action, title = "Remove managed public read grant", "Make private"
 	}
 	m.confirmAction = fmt.Sprintf("%s for s3://%s/%s? This changes the bucket policy and public settings. Other grants may still apply.", action, bucket.name, prefix)
 	m.confirmFunc = func(ctx context.Context) tea.Msg {
@@ -1374,10 +1319,9 @@ func (m bucketsModel) toggleSelected() (bucketsModel, tea.Cmd) {
 		}
 		return operationDoneMsg{message: "Applied public access change. Refresh Access to inspect current settings.", bucket: bucket.name, caps: []capability{capChangePublic}}
 	}
+	m.pendingConfirm = confirmSpec{tier: confirm.TypeYes, title: title, action: title, lines: []string{clean(m.confirmAction)}}
 	m.mode = bucketDetailConfirm
-	m.confirmInput2.SetValue("")
-	m.confirmInput2.Focus()
-	return m, textinput.Blink
+	return m, m.confirmField.start()
 }
 
 func (m bucketsModel) updateDetailAddPrefix(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
@@ -1474,11 +1418,10 @@ func (m bucketsModel) updateBrowseAddFolder(msg tea.KeyMsg) (bucketsModel, tea.C
 }
 
 func (m bucketsModel) updateDetailConfirm(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
-		typed := strings.TrimSpace(m.confirmInput2.Value())
-		if typed != "yes" {
-			m.detailMessage = "Cancelled. Type exactly \"yes\" to confirm."
+	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
+	switch result {
+	case confirmAccepted:
+		if m.confirmFunc == nil {
 			m.mode = bucketDetail
 			return m, nil
 		}
@@ -1489,14 +1432,10 @@ func (m bucketsModel) updateDetailConfirm(msg tea.KeyMsg) (bucketsModel, tea.Cmd
 		m.mutationCancel = cancel
 		action := m.confirmFunc
 		return m, func() tea.Msg { defer cancel(); return action(ctx) }
-	case "esc":
+	case confirmCancelled:
 		m.mode = bucketDetail
-		return m, nil
-	default:
-		var cmd tea.Cmd
-		m.confirmInput2, cmd = m.confirmInput2.Update(msg)
-		return m, cmd
 	}
+	return m, typed
 }
 
 // publicGrantCheckWarning is appended to a successful delete when the
@@ -1708,6 +1647,7 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		rows := m.browseVisibleRows()
 		cursor, _ := listMove(msg.String(), m.browseCursor, len(m.browseItems), rows, true)
 		m.browseCursor, m.browseOffset = viewportBounds(cursor, m.browseOffset, len(m.browseItems), rows)
+		return m, m.scheduleFocusCheck()
 	case "enter", "right", "l":
 		if m.browseCursor >= 0 && m.browseCursor < len(m.browseItems) && m.browseItems[m.browseCursor].IsFolder {
 			if m.parentPositions == nil {
@@ -1735,6 +1675,11 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		if m.transferSnap != nil && m.transferCancel != nil {
 			m.transferCancel()
 			m.cancelling = true
+			return m, nil
+		}
+		if msg.String() == "esc" && len(m.browseSelected) > 0 {
+			// Esc clears the selection before it leaves the folder.
+			m.browseSelected = nil
 			return m, nil
 		}
 		if m.browsePrefix == "" {
@@ -1794,9 +1739,7 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 					}
 				}
 				m.mode = bucketDetailDeleteSelection
-				m.deleteInput.SetValue("")
-				m.deleteInput.Focus()
-				return m, textinput.Blink
+				return m, m.confirmField.start()
 			}
 			item := m.browseItems[m.browseCursor]
 			bucket := m.items[m.cursor]
@@ -1824,7 +1767,9 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			}
 			// File delete
 			prefix := m.browsePrefix
-			m.confirmAction = fmt.Sprintf("Delete file %q?", item.Name)
+			m.confirmAction = "Delete " + clean("s3://"+bucket.name+"/"+item.Key) + "?"
+			m.pendingConfirm = confirmSpec{tier: confirm.TypeName, title: "Delete file", action: "Delete", want: item.Name,
+				lines: []string{m.confirmAction, "This cannot be undone."}}
 			m.confirmFunc = func(ctx context.Context) tea.Msg {
 				err := m.client.DeleteObject(ctx, bucket.name, item.Key, bucket.region)
 				if err != nil {
@@ -1833,9 +1778,7 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 				return operationDoneMsg{message: fmt.Sprintf("Deleted %s", item.Name), bucket: bucket.name, prefix: prefix, caps: []capability{capDelete}}
 			}
 			m.mode = bucketDetailConfirm
-			m.confirmInput2.SetValue("")
-			m.confirmInput2.Focus()
-			return m, textinput.Blink
+			return m, m.confirmField.start()
 		}
 	case "d":
 		if m.browseCursor >= 0 && m.browseCursor < len(m.browseItems) && !m.browseItems[m.browseCursor].IsFolder {
@@ -1965,13 +1908,9 @@ func pluralSuffix(n int) string {
 }
 
 func (m bucketsModel) updateDeleteSelection(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
-		if strings.TrimSpace(m.deleteInput.Value()) != "delete" {
-			m.detailMessage = "You must type 'delete' to confirm. Cancelled."
-			m.mode = bucketDetail
-			return m, nil
-		}
+	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
+	switch result {
+	case confirmAccepted:
 
 		if m.cursor < 0 || m.cursor >= len(m.items) {
 			m.mode = bucketDetail
@@ -2056,26 +1995,16 @@ func (m bucketsModel) updateDeleteSelection(msg tea.KeyMsg) (bucketsModel, tea.C
 			}
 			return operationDoneMsg{message: message, bucket: bucket.name, caps: []capability{capDelete}}
 		}
-	case "esc":
+	case confirmCancelled:
 		m.mode = bucketDetail
-		return m, nil
-	default:
-		var cmd tea.Cmd
-		m.deleteInput, cmd = m.deleteInput.Update(msg)
-		return m, cmd
 	}
+	return m, typed
 }
 
 func (m bucketsModel) updateDeleteFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
-		typed := strings.TrimSpace(m.deleteInput.Value())
-		if typed != "delete" {
-			m.detailMessage = "You must type 'delete' to confirm. Cancelled."
-			m.deleteProgress = ""
-			m.mode = bucketDetail
-			return m, nil
-		}
+	result, typed := m.confirmSpec().handle(&m.confirmField, msg)
+	switch result {
+	case confirmAccepted:
 		bucket := m.folderDeleteBucket
 		if bucket.name == "" || bucket.name != m.currentBucketName() {
 			m.mode = bucketDetail
@@ -2113,24 +2042,20 @@ func (m bucketsModel) updateDeleteFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd)
 			}
 			return operationDoneMsg{message: message, bucket: bucket.name, caps: []capability{capDelete}}
 		}
-	case "esc":
+	case confirmCancelled:
 		m.deleteProgress = ""
 		m.folderDeletePublic = false
 		m.folderDeleteKnown = false
 		m.mode = bucketDetail
-		return m, nil
-	default:
-		var cmd tea.Cmd
-		m.deleteInput, cmd = m.deleteInput.Update(msg)
-		return m, cmd
 	}
+	return m, typed
 }
 
 // clearActionDenial clears the notice of an action that just failed with a
 // denial when the next key (other than the details key) is pressed on the
 // list or Files, Access or Details.
 func (m *bucketsModel) clearActionDenial(key string) {
-	if (m.mode != bucketsList && m.mode != bucketDetail) || m.inspectText != "" || m.overlayOpen() || key == m.detailsKey() {
+	if (m.mode != bucketsList && m.mode != bucketDetail) || m.inspectText != "" || m.overlayOpen() || isDetailsKey(key, m.detailsKey()) {
 		return
 	}
 	for _, kind := range mutationErrorKinds {

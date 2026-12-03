@@ -154,6 +154,14 @@ func (p panel) bottomBorder(width int) string {
 	return borderStyle.Render("╰─") + middle + borderStyle.Render(strings.Repeat("─", fill)+"─╯")
 }
 
+// tableHeader is a table's header line, bold, and a thin dim rule under it
+// from the header's indent to the inner width less the same indent.
+func tableHeader(cells string, inner int) []string {
+	indent := len(cells) - len(strings.TrimLeft(cells, " "))
+	rule := strings.Repeat(" ", indent) + dimStyle.Render(strings.Repeat("─", max(1, inner-2*indent)))
+	return []string{tableHeaderTextStyle.Render(cells), rule}
+}
+
 func hintWidth(h keyHint) int { return ansi.StringWidth(h.key) + ansi.StringWidth(h.label) + 3 }
 
 // fitHints keeps hints in priority order while they fit in avail columns.
@@ -192,6 +200,10 @@ func fitHints(hints []keyHint, avail int, keepLast bool) []keyHint {
 func renderHints(hints []keyHint) string {
 	parts := make([]string, len(hints))
 	for i, h := range hints {
+		if h.key == "" {
+			parts[i] = " " + helpStyle.Render(h.label) + " "
+			continue
+		}
 		parts[i] = " " + accentStyle.Render(h.key) + " " + helpStyle.Render(h.label) + " "
 	}
 	return strings.Join(parts, borderStyle.Render("─"))
@@ -284,13 +296,14 @@ func topBar(left, right string, width int) string {
 	if right != "" {
 		gap := width - ansi.StringWidth(left) - ansi.StringWidth(right)
 		if gap >= 2 {
-			return left + strings.Repeat(" ", gap) + dimStyle.Render(right)
+			return left + strings.Repeat(" ", gap) + right
 		}
-		// The right side is the identity: shorten it rather than drop it.
+		// Only the identity is left and it does not fit: shorten it rather
+		// than drop it (narrower than any supported terminal).
 		if room := width - ansi.StringWidth(left) - 2; room >= 4 {
-			right = middleTruncate(right, room)
+			right = middleTruncate(ansi.Strip(right), room)
 			gap = width - ansi.StringWidth(left) - ansi.StringWidth(right)
-			return left + strings.Repeat(" ", gap) + dimStyle.Render(right)
+			return left + strings.Repeat(" ", gap) + strongStyle.Render(right)
 		}
 	}
 	return truncate(left, width)
@@ -383,26 +396,37 @@ func kvBlock(pairs []kv) []string {
 	return lines
 }
 
-// dotState is a known or unknown state shown with a coloured dot.
+// dotState is what a coloured dot means. Each dot has one meaning, and a
+// text label always accompanies it, so colour is never the only signal.
 type dotState int
 
 const (
-	dotUnknown dotState = iota
-	dotGood             // allowed, or blocked and safe
-	dotBad              // denied, or public
+	dotUnknown  dotState = iota // nothing known: no dot, the text says why
+	dotGood                     // green ●: allowed
+	dotBad                      // red ●: not permitted
+	dotPending                  // a check is on its way: no dot, "checking…"
+	dotPublic                   // amber ◉: public
+	dotInactive                 // grey ○: an inactive key
 )
 
-// stateDot is the indicator for a state. Text labels always accompany it,
-// so colour is never the only signal.
+// stateDot is the indicator for a state, one column wide.
 func stateDot(s dotState) string {
 	switch s {
 	case dotGood:
 		return dotGoodStyle.Render("●")
 	case dotBad:
 		return dotBadStyle.Render("●")
-	default:
+	case dotPublic:
+		return dotPublicStyle.Render("◉")
+	case dotInactive:
 		return dimStyle.Render("○")
 	}
+	return " "
+}
+
+// dotLegend is the line that ends the Commands panel.
+func dotLegend() string {
+	return stateDot(dotGood) + " allowed  " + stateDot(dotBad) + " not permitted  " + stateDot(dotPublic) + " public  " + stateDot(dotInactive) + " inactive"
 }
 
 // accessRow is one line of a "Your access" section: a capability, its
@@ -411,6 +435,7 @@ type accessRow struct {
 	label string
 	state dotState
 	note  string
+	short string // yes, no, ? or checking…, for a narrow panel
 }
 
 // accessRowLines renders a "Your access" section, or nil when there is no data.
@@ -422,18 +447,18 @@ func accessRowLines(rows []accessRow, width int) []string {
 	for _, r := range rows {
 		labelWidth = max(labelWidth, ansi.StringWidth(r.label))
 	}
+	// A panel too narrow for any note shows a short word by every dot.
+	room := width - 2 - 2 - labelWidth - 3
+	narrow := false
+	for _, r := range rows {
+		narrow = narrow || ansi.StringWidth(r.note) > room
+	}
 	lines := []string{section("Your access")}
 	for _, r := range rows {
 		line := "  " + stateDot(r.state) + " " + pad(r.label, labelWidth)
 		note := r.note
-		if room := width - ansi.StringWidth(line) - 3; ansi.StringWidth(note) > room {
-			// Narrow panel: the state alone, without where it came from.
-			if open := strings.Index(note, " ("); open > 0 {
-				note = note[:open]
-			}
-			if ansi.StringWidth(note) > room {
-				note = "" // the dot alone
-			}
+		if narrow {
+			note = truncate(r.short, max(1, room))
 		}
 		if note != "" {
 			line += "   " + dimStyle.Render(note)

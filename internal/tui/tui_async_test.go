@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
@@ -244,7 +245,7 @@ func TestBrowseViewMarksSelectedRows(t *testing.T) {
 	}
 
 	view := m.viewDetail()
-	if !strings.Contains(view, "● file.txt") {
+	if !strings.Contains(ansi.Strip(view), "▸ ✓ file.txt") {
 		t.Fatalf("expected selected-row marker in browse view, got %q", view)
 	}
 }
@@ -259,7 +260,7 @@ func TestBrowseBulkDeleteRunsFilesAndFoldersAfterOneConfirmation(t *testing.T) {
 		{Name: "file.txt", Key: "file.txt"},
 	}
 	m.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
-	m.deleteInput.SetValue("delete")
+	m.confirmField.input.SetValue("delete 2 items")
 
 	updated, cmd := m.updateDeleteSelection(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {

@@ -16,7 +16,6 @@ var (
 	colorMuted      = lipgloss.AdaptiveColor{Light: "#4c5870", Dark: "#a0aac4"} // labels, help bar - readable but not loud
 	colorDim        = lipgloss.AdaptiveColor{Light: "#59647a", Dark: "#a0aac4"} // breadcrumb, zero counts - still visible
 	colorBorder     = lipgloss.AdaptiveColor{Light: "#78849b", Dark: "#4a5478"} // separators, borders
-	colorHeaderBg   = lipgloss.AdaptiveColor{Light: "#e5eaf3", Dark: "#232738"} // header row shelf
 	colorSelectBg   = lipgloss.AdaptiveColor{Light: "#2359a8", Dark: "#7aa2f7"} // selected row bg
 	colorSelectFg   = lipgloss.AdaptiveColor{Light: "#ffffff", Dark: "#1a1b26"} // selected row text
 	colorSuccess    = lipgloss.AdaptiveColor{Light: "#08754f", Dark: "#73daca"} // green for success messages
@@ -49,12 +48,6 @@ var (
 			Foreground(colorWarningTxt).
 			Bold(true)
 
-	// Table
-	tableHeaderStyle = lipgloss.NewStyle().
-				Bold(true).
-				Foreground(colorPageTitle).
-				Background(colorHeaderBg)
-
 	rowStyle = lipgloss.NewStyle().
 			Foreground(colorText)
 
@@ -65,6 +58,22 @@ var (
 
 	dimStyle = lipgloss.NewStyle().
 			Foreground(colorDim)
+
+	// topBarBrandStyle is "s3m" in the top bar.
+	topBarBrandStyle = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true)
+
+	// tableHeaderTextStyle is a table's column header: bold, no background,
+	// over a dim rule (tableHeader).
+	tableHeaderTextStyle = lipgloss.NewStyle().Bold(true)
+
+	// markedRowStyle tints a row marked with Space, distinct from the cursor
+	// row; without colour the ✓ and the bold name carry it.
+	markedRowStyle = lipgloss.NewStyle().Background(lipgloss.AdaptiveColor{Light: "#dde7f7", Dark: "#2a3350"})
+	// markedNameStyle is a marked row's name.
+	markedNameStyle = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true)
+
+	// locationLastStyle is the current folder in the Files location line.
+	locationLastStyle = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true)
 )
 
 // --- Helpers ---
@@ -162,4 +171,19 @@ var (
 	// State dots: green for allowed or safe, red for denied or public.
 	dotGoodStyle = lipgloss.NewStyle().Foreground(colorSuccess)
 	dotBadStyle  = lipgloss.NewStyle().Foreground(colorDanger)
+	// dotPublicStyle marks public: amber, never the denial red.
+	dotPublicStyle = lipgloss.NewStyle().Foreground(colorWarningTxt)
 )
+
+// summaryStyle colours the top bar's access summary by tone.
+func summaryStyle(t summaryTone) lipgloss.Style {
+	switch t {
+	case toneGood:
+		return lipgloss.NewStyle().Foreground(colorSuccess)
+	case toneReadOnly:
+		return lipgloss.NewStyle().Foreground(colorPrimary)
+	case toneWarn:
+		return lipgloss.NewStyle().Foreground(colorWarningTxt)
+	}
+	return dimStyle
+}

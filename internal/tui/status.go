@@ -2,6 +2,8 @@ package tui
 
 import (
 	"sync/atomic"
+
+	"github.com/dcorbell/s3m/internal/confirm"
 )
 
 type bucketErrorMsg struct {
@@ -92,7 +94,7 @@ func (m bucketsModel) errorScope() []string {
 		kinds = []string{"create"}
 	case bucketsOpenByName:
 		kinds = []string{"open"}
-	case bucketsTypeDelete, bucketsConfirmDelete, bucketsConfirmDeleteNonEmpty:
+	case bucketsConfirmDeleteNonEmpty:
 		kinds = []string{"delete-bucket"}
 	case bucketDetailPickUser:
 		kinds = []string{"picker"}
@@ -149,40 +151,54 @@ func (m bucketsModel) visibleError() error {
 		}
 		return nil
 	}
-	return m.errorFor(m.errorScope()...)
+	if err := m.errorFor(m.errorScope()...); err != nil {
+		return err
+	}
+	if m.mode == bucketsList && m.listEmptyDenied() {
+		return m.listDeniedErr
+	}
+	return nil
 }
 
 // detailsKey is the key that opens error details on the current screen:
-// "e" where it is free, "E" where e already edits, and ctrl+o while a text
-// field takes typed letters.
+// "!" everywhere, or ctrl+o while a text field has focus and takes "!" as
+// a character. ctrl+o always works.
 func (m bucketsModel) detailsKey() string {
-	switch {
-	case m.transferReview != nil:
-		if m.transferReview.editing {
-			return "ctrl+o"
-		}
-		return "e"
-	case m.share != nil:
-		return "e"
-	case m.urlUpload != nil:
+	if m.textFocused() {
 		return "ctrl+o"
 	}
-	switch m.mode {
-	case bucketsList, bucketsConfirmDelete, bucketDetailPickUser, bucketDetailPickPerm, bucketDetailConfirmRemoveUser:
-		return "e"
-	case bucketDetail:
-		if m.detailTab == 1 {
-			return "E"
-		}
-		return "e"
-	}
-	return "ctrl+o"
+	return "!"
 }
+
+// textFocused reports whether a text field has focus and takes typed keys.
+func (m bucketsModel) textFocused() bool {
+	switch {
+	case m.filterActive, m.userPickerFilter.active, m.urlUpload != nil:
+		return true
+	case m.transferReview != nil:
+		r := m.transferReview
+		return r.editing || r.checked && r.err == nil && r.exists
+	case m.share != nil:
+		return m.share.typing()
+	}
+	switch m.mode {
+	case bucketsCreate, bucketsOpenByName, bucketDetailAddPrefix, bucketDetailAddFolder:
+		return true
+	case bucketsConfirmDeleteNonEmpty, bucketDetailConfirm, bucketDetailDeleteFolder, bucketDetailDeleteSelection, bucketDetailConfirmRemoveUser:
+		return m.confirmSpec().tier != confirm.Review
+	}
+	return false
+}
+
+// isDetailsKey reports whether key opens error details where detailsKey is
+// the screen's details key; ctrl+o is an alias everywhere.
+func isDetailsKey(key, detailsKey string) bool { return key == detailsKey || key == "ctrl+o" }
 
 // openErrorDetails shows the raw error behind the visible error line.
 func (m *bucketsModel) openErrorDetails(err error) {
 	m.inspectTitle = "Error details"
 	m.inspectText = errorDetails(err)
+	m.errView = newErrorDetails(err)
 	m.dialogOffset = 0
 }
 

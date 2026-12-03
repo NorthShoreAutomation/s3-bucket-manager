@@ -32,7 +32,7 @@ func TestHintsHideKnownDeniedActionsAndKeepUnknownOnes(t *testing.T) {
 	}
 	for _, want := range []string{"d download", "u upload", "n folder"} {
 		if !strings.Contains(hints, want) {
-			t.Fatalf("missing %q (allowed or not checked yet): %q", want, hints)
+			t.Fatalf("missing %q (allowed or unknown): %q", want, hints)
 		}
 	}
 	if !strings.HasSuffix(strings.TrimRight(hints, "─╯ "), "? commands") {
@@ -61,7 +61,7 @@ func TestCommandsShowThreeStatesAndEnterOnDeniedDoesNotRun(t *testing.T) {
 	a.access.Record("demo-media-archive", "clients/acme/", capDownload, stateAllowed, sourceProbe, "")
 	step(&a, key("?"))
 	plain := ansi.Strip(a.View())
-	for _, want := range []string{"Download", "Upload (this computer or URL)   not checked yet", "Share link                      not checked yet", "● x", "Delete focused or selected      not permitted (s3:Del"} {
+	for _, want := range []string{"Download", "Upload (this computer or URL)   unknown", "Share link                      unknown", "● x", "Delete focused or selected      not permitted (s3:Del"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("Commands missing %q:\n%s", want, plain)
 		}
@@ -179,7 +179,7 @@ func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
 	if m.mode != usersRefreshPolicies {
 		t.Fatal("R did not open the review")
 	}
-	if view := strings.Join(strings.Fields(ansi.Strip(m.view())), " "); !strings.Contains(view, "Re-apply current access for 2 managed users") || !strings.Contains(view, "(adds self-read). Type REFRESH to confirm") {
+	if view := strings.Join(strings.Fields(ansi.Strip(m.view())), " "); !strings.Contains(view, "Re-apply current access for 2 managed users") || !strings.Contains(view, "(adds self-read).") || !strings.Contains(view, "Type REFRESH to confirm") {
 		t.Fatalf("review:\n%s", view)
 	}
 	for _, r := range "refresh" {
@@ -190,7 +190,7 @@ func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
 	if cmd != nil || m.mutating || len(fake.put) != 0 {
 		t.Fatal("refresh ran without typing REFRESH")
 	}
-	m.refreshInput.SetValue("REFRESH")
+	m.confirmField.input.SetValue("REFRESH")
 	m, cmd = m.update(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("REFRESH did not start the refresh")

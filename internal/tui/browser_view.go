@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/confirm"
 )
 
 // Terminals at least this wide show the Info panel beside the main panel.
@@ -28,14 +30,6 @@ func (m bucketsModel) size() (int, int) {
 		height = 23
 	}
 	return width, height
-}
-
-// openBucket is the bucket whose screens are showing, if any.
-func (m bucketsModel) openBucket() (bucketItem, bool) {
-	if m.mode < bucketDetail || m.mode == bucketsOpenByName || m.cursor < 0 || m.cursor >= len(m.items) {
-		return bucketItem{}, false
-	}
-	return m.items[m.cursor], true
 }
 
 func (m bucketsModel) statusText() string {
@@ -76,6 +70,11 @@ func plural(n int, word string) string {
 
 func (m bucketsModel) view() string {
 	width, height := m.size()
+	if m.errView != nil {
+		base := m
+		base.errView, base.inspectText = nil, ""
+		return m.errView.render(base.view(), width, height)
+	}
 	if m.inspectText != "" {
 		title := m.inspectTitle
 		if title == "" {
@@ -86,7 +85,7 @@ func (m bucketsModel) view() string {
 	switch m.mode {
 	case bucketsList:
 		return m.viewList()
-	case bucketsCreate, bucketsTypeDelete, bucketsConfirmDelete, bucketsConfirmDeleteNonEmpty, bucketsOpenByName:
+	case bucketsCreate, bucketsConfirmDeleteNonEmpty, bucketsOpenByName:
 		return m.viewListDialog()
 	case bucketDetailPickUser:
 		return m.viewPickUser()
@@ -175,7 +174,7 @@ func (m bucketsModel) listHints() []keyHint {
 // visibleRows returns how many bucket rows fit in the list panel.
 func (m bucketsModel) visibleRows() int {
 	_, height := m.size()
-	rows := height - 3 // borders and column header
+	rows := height - 4 // borders, column header and its rule
 	if m.listDenied {
 		rows-- // source note
 	}
@@ -206,8 +205,22 @@ func (m bucketsModel) listPanel(width int) panel {
 		case m.filterScope != "":
 			p.lines = []string{"", "  No matching buckets. Esc clears the filter."}
 		case m.listEmptyDenied():
-			p.lines = append([]string{""}, noticeLines(noticeTitle, []string{"This key can't list buckets.", "Needs s3:ListAllMyBuckets"}, inner)...)
-			p.lines = append(p.lines, "", "  Press "+accentStyle.Render("o")+" to open a bucket by name.")
+			key := ""
+			if m.listDeniedErr != nil {
+				key = "!"
+			}
+			notice := strings.Split(noticeBoxHint(noticeTitle, []string{"This key can't list buckets.", "Needs s3:ListAllMyBuckets"}, inner, key), "\n")
+			_, height := m.size()
+			body := height - 3 // top bar and the panel borders
+			switch {
+			case body >= len(notice)+8: // room to breathe
+				p.lines = append(append([]string{""}, notice...), "", "")
+				p.lines = append(p.lines, ctaLines(inner, false)...)
+			case body >= len(notice)+6:
+				p.lines = append(append(notice, ""), ctaLines(inner, false)...)
+			default:
+				p.lines = append(append(notice, ""), ctaLines(inner, true)...)
+			}
 		case m.errorFor("buckets") != nil:
 			p.lines = []string{"", "  Could not load buckets. Press r to retry."}
 		default:
@@ -217,7 +230,7 @@ func (m bucketsModel) listPanel(width int) panel {
 	}
 	showAccess := false
 	for _, b := range m.items {
-		if b.access != "" {
+		if _, plain := m.bucketAccessCell(b); plain != "" {
 			showAccess = true
 		}
 	}
@@ -235,17 +248,18 @@ func (m bucketsModel) listPanel(width int) panel {
 	if showAccess {
 		header += "  ACCESS"
 	}
-	p.lines = []string{dimStyle.Render(header)}
+	p.lines = tableHeader(header, inner)
 	if m.listDenied {
-		p.lines = []string{dimStyle.Render(truncate(clean(m.listNote), inner)), dimStyle.Render(header)}
+		p.lines = append([]string{dimStyle.Render(truncate(clean(m.listNote), inner))}, p.lines...)
 	}
 	rows := m.visibleRows()
 	cursor, offset := viewportBounds(m.cursor, m.offset, len(m.items), rows)
 	for i := offset; i < min(len(m.items), offset+rows); i++ {
 		b := m.items[i]
+		styled, plain := m.bucketAccessCell(b)
 		cells := pad(middleTruncate(b.label(), nameWidth), nameWidth) + "  " + pad(clean(b.region), regionWidth)
 		if showAccess {
-			cells += "  " + clean(b.access)
+			cells += "  " + plain
 		}
 		if i == cursor {
 			p.lines = append(p.lines, rowSelectedStyle.Render(pad("▸ "+cells, inner)))
@@ -253,11 +267,33 @@ func (m bucketsModel) listPanel(width int) panel {
 		}
 		cells = pad(middleTruncate(b.label(), nameWidth), nameWidth) + "  " + dimStyle.Render(pad(clean(b.region), regionWidth))
 		if showAccess {
-			cells += "  " + clean(b.access)
+			cells += "  " + styled
 		}
 		p.lines = append(p.lines, "  "+cells)
 	}
 	return p
+}
+
+// bucketAccessCell is the bucket list's ACCESS cell, styled and plain: the
+// s3m policy level, else the list check's answer, "checking…" while it runs,
+// or empty when nothing is known.
+func (m bucketsModel) bucketAccessCell(b bucketItem) (styled, plain string) {
+	level := clean(b.access)
+	if l, ok := m.access.PolicyLevel(b.name); ok && level == "" {
+		level = levelLabel(l)
+	}
+	v := m.access.View(b.name, "", capListFiles)
+	switch {
+	case v.checking && level == "":
+		return "  " + dimStyle.Render("checking…"), "  checking…"
+	case v.entry.state == stateDenied:
+		return stateDot(dotBad) + " not permitted", "● not permitted"
+	case level != "":
+		return stateDot(dotGood) + " " + level, "● " + level
+	case v.entry.state == stateAllowed:
+		return stateDot(dotGood) + " can list", "● can list"
+	}
+	return "", ""
 }
 
 func (m bucketsModel) fullBucketsOrItems() []bucketItem {
@@ -288,9 +324,27 @@ func (m bucketsModel) bucketInfoPanel() panel {
 	return p
 }
 
+// listShowsInfo reports whether the bucket list has the Info panel: in a
+// wide terminal, once there is a bucket to describe.
+func (m bucketsModel) listShowsInfo() bool {
+	width, _ := m.size()
+	return width >= wideWidth && len(m.items) > 0
+}
+
+// filesShowInfo reports whether Files has the Info panel: in a wide
+// terminal, unless the folder listing was denied. An empty folder still
+// describes the folder.
+func (m bucketsModel) filesShowInfo() bool {
+	width, _ := m.size()
+	if width < wideWidth {
+		return false
+	}
+	return len(m.browseItems) > 0 || m.loading || !isDenial(m.errorFor("browse")) || m.filterScope != ""
+}
+
 func (m bucketsModel) viewList() string {
 	width, height := m.size()
-	if width >= wideWidth {
+	if m.listShowsInfo() {
 		info := infoWidth(width)
 		return joinColumns(m.listPanel(width-info).render(width-info, height), m.bucketInfoPanel().render(info, height))
 	}
@@ -319,14 +373,13 @@ func (m bucketsModel) viewListDialog() string {
 			body += "\nThe bucket exists. Inspect Access before retrying setup."
 			footer = "Esc: Return and inspect created bucket"
 		}
-	case bucketsTypeDelete, bucketsConfirmDelete, bucketsConfirmDeleteNonEmpty:
-		title = "Delete bucket"
-		body = "Type the bucket name: " + m.confirmInput.View() + "\nTarget: s3://" + clean(m.currentBucketName()) + "\nDeletes the bucket and all object versions. This cannot be undone."
+	case bucketsConfirmDeleteNonEmpty:
+		extra := ""
 		if status := m.statusText(); status != "" {
-			body += "\n" + status
+			extra += "\n" + status
 		}
-		body += m.dialogNotice(dialogWidth(width, 64))
-		footer = "Enter: Delete bucket and contents  Esc: Cancel"
+		extra += m.dialogNotice(dialogWidth(width, 64))
+		return m.confirmSpec().render(m.confirmField, backdrop, width, height, 64, m.dialogOffset, extra)
 	case bucketsOpenByName:
 		title = "Open bucket"
 		body = m.openInput.View()
@@ -335,7 +388,7 @@ func (m bucketsModel) viewListDialog() string {
 		case m.openResolving:
 			p.status = m.spinner.View() + " Finding the bucket's region…"
 		case isDenial(m.errorFor("open")):
-			body += "\n" + noticeBox(noticeTitle, append(denialLines(m.errorFor("open"), ""), m.detailsKey()+": Details"), innerWidth(dialogWidth(width, 64)))
+			body += "\n" + noticeBoxHint(noticeTitle, denialLines(m.errorFor("open"), ""), innerWidth(dialogWidth(width, 64)), m.detailsKey())
 		case m.errorFor("open") != nil:
 			for _, line := range strings.Split(wrapWords(errorLine(m.errorFor("open")), innerWidth(dialogWidth(width, 64))), "\n") {
 				body += "\n" + errorStyle.Render(line)
@@ -405,7 +458,7 @@ func (m bucketsModel) viewDetail() string {
 	case 2:
 		out = m.detailsPanel(width).render(width, height)
 	default:
-		if width >= wideWidth {
+		if m.filesShowInfo() {
 			info := infoWidth(width)
 			out = joinColumns(m.filesPanel(width-info).render(width-info, height), m.fileInfoPanel(info).render(info, height))
 		} else {
@@ -429,30 +482,74 @@ func (m bucketsModel) viewDetailDialog() string {
 	// The dialog reports its own errors; the backdrop does not repeat them.
 	base.clearError(withoutKind(withoutKind(withoutKind(m.errorScope(), "browse"), "prefixes"), "users")...)
 	backdrop := base.viewDetail()
-	title, body := "Confirm", ""
-	footer := "Enter: Apply  Esc: Cancel"
-	switch m.mode {
-	case bucketDetailAddPrefix, bucketDetailAddFolder:
-		title = "New folder"
-		body = "Folder name: " + m.prefixInput.View() + "\nDestination: " + clean("s3://"+b.name+"/"+m.browsePrefix)
-		footer = "Enter: Create folder  Esc: Cancel"
-	case bucketDetailConfirm:
-		body = "Type yes to apply: " + m.confirmInput2.View() + "\n" + clean(m.confirmAction)
-	case bucketDetailDeleteFolder:
-		title = "Delete folder"
-		body = "Type delete: " + m.deleteInput.View() + fmt.Sprintf("\nDelete %d current objects under %s?", m.folderDeleteCnt, clean("s3://"+b.name+"/"+m.folderDeleteKey)) + "\nPrevious versions may remain. Deletion cannot be undone here."
-		if !m.folderDeleteKnown {
-			body += "\nPublic grant status unknown (bucket policy not readable)."
+	if m.mode == bucketDetailAddPrefix || m.mode == bucketDetailAddFolder {
+		body := "Folder name: " + m.prefixInput.View() + "\nDestination: " + clean("s3://"+b.name+"/"+m.browsePrefix)
+		if status := m.statusText(); status != "" {
+			body += "\n" + status
 		}
-	case bucketDetailDeleteSelection:
-		title = "Delete selection"
-		body = "Type delete: " + m.deleteInput.View() + "\n" + clean(m.confirmAction) + "\nDestination: " + clean("s3://"+b.name+"/"+m.browsePrefix) + "\nDeletes current objects recursively. Previous versions may remain."
+		body += m.dialogNotice(dialogWidth(width, 64))
+		return renderDialog(backdrop, panel{tabs: []string{"New folder"}, footer: "Enter: Create folder  Esc: Cancel  PgUp/PgDn: Scroll"}, body, width, height, 64, m.dialogOffset)
 	}
+	extra := ""
 	if status := m.statusText(); status != "" {
-		body += "\n" + status
+		extra += "\n" + status
 	}
-	body += m.dialogNotice(dialogWidth(width, 64))
-	return renderDialog(backdrop, panel{tabs: []string{title}, footer: footer + "  PgUp/PgDn: Scroll"}, body, width, height, 64, m.dialogOffset)
+	extra += m.dialogNotice(dialogWidth(width, 64))
+	return m.confirmSpec().render(m.confirmField, backdrop, width, height, 64, m.dialogOffset, extra)
+}
+
+// confirmSpec is the confirmation the current mode asks for.
+func (m bucketsModel) confirmSpec() confirmSpec {
+	bucket := m.currentBucketName()
+	switch m.mode {
+	case bucketsConfirmDeleteNonEmpty:
+		name := m.deleteBucket.name
+		if name == "" {
+			name = bucket
+		}
+		return confirmSpec{tier: confirm.TypeName, title: "Delete bucket", action: "Delete bucket", want: name, lines: []string{
+			"Delete this bucket and everything in it?",
+			"  " + clean("s3://"+name),
+			"Deletes the bucket and all object versions. This cannot be undone."}}
+	case bucketDetailDeleteFolder:
+		lines := []string{
+			"Delete " + formatCount(m.folderDeleteCnt) + " current " + pluralWord(m.folderDeleteCnt, "object") + " under:",
+			"  " + clean("s3://"+bucket+"/"+m.folderDeleteKey),
+			"Previous versions may remain. Deletion cannot be undone here."}
+		if !m.folderDeleteKnown {
+			lines = append(lines, "Public grant status unknown (bucket policy not readable).")
+		}
+		return confirmSpec{tier: confirm.TypeName, title: "Delete folder", action: "Delete folder", want: folderName(m.folderDeleteKey), lines: lines}
+	case bucketDetailDeleteSelection:
+		n := len(m.pendingDelete)
+		if n == 0 {
+			n = len(m.browseSelected)
+		}
+		return confirmSpec{tier: confirm.TypeName, title: "Delete selection", action: "Delete", want: fmt.Sprintf("delete %d items", n), lines: []string{
+			clean(m.confirmAction),
+			"In:",
+			"  " + clean("s3://"+bucket+"/"+m.browsePrefix),
+			"Deletes current objects recursively. Previous versions may remain. This cannot be undone."}}
+	case bucketDetailConfirmRemoveUser:
+		user := ""
+		if idx := m.userIndex(); idx >= 0 && idx < len(m.bucketUsers) {
+			user = m.bucketUsers[idx].label()
+		}
+		return confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: []string{
+			"Remove " + user + "'s access to " + clean("s3://"+bucket) + "?",
+			"They can be given access again later."}}
+	}
+	spec := m.pendingConfirm
+	if spec.title == "" {
+		spec = confirmSpec{tier: confirm.TypeYes, title: "Confirm", action: "Apply", lines: []string{clean(m.confirmAction)}}
+	}
+	return spec
+}
+
+// folderName is the last segment of a folder key, without its slash.
+func folderName(key string) string {
+	key = strings.TrimSuffix(key, "/")
+	return key[strings.LastIndex(key, "/")+1:]
 }
 
 // --- Files ---
@@ -484,7 +581,8 @@ func (m bucketsModel) filesHints() []keyHint {
 // browseVisibleRows returns how many file rows fit in the Files panel.
 func (m bucketsModel) browseVisibleRows() int {
 	_, height := m.size()
-	rows := height - 5 // borders, path, blank line, column header
+	// Borders, the location head, the column header and its rule.
+	rows := height - 2 - len(m.locationHead("", "", 1)) - 2
 	if notice := m.statusNotice(m.filesWidth()); len(notice) > 0 {
 		rows -= len(notice)
 	} else if m.filesStatus() != "" {
@@ -493,28 +591,74 @@ func (m bucketsModel) browseVisibleRows() int {
 	return max(1, rows)
 }
 
-// breadcrumb renders s3://bucket/a/b/ with earlier segments dim and the
-// current folder bold.
-func (m bucketsModel) breadcrumb(bucket string, width int) string {
-	plain := clean("s3://" + bucket + "/" + m.browsePrefix)
-	if ansi.StringWidth(plain) > width {
-		return dimStyle.Render(middleTruncate(plain, width))
+// gutterWidth is the Files row gutter: a cursor column ("▸ ") and a mark
+// column ("✓ "). Headers, the location line and names start after it.
+const gutterWidth = 4
+
+// locationHead is the top of a bucket panel: a padding row, the s3:// path
+// indented to the NAME column, and a blank row. Below height 16 the padding
+// row goes first, then (below 12) the blank row; never the path.
+func (m bucketsModel) locationHead(bucket, prefix string, inner int) []string {
+	_, height := m.size()
+	path := strings.Repeat(" ", gutterWidth) + m.locationLine(bucket, prefix, max(1, inner-gutterWidth))
+	switch {
+	case height < 12:
+		return []string{path}
+	case height < 16:
+		return []string{path, ""}
 	}
-	segments := append([]string{"s3://" + bucket}, strings.Split(strings.TrimSuffix(m.browsePrefix, "/"), "/")...)
-	for i := range segments {
-		segments[i] = clean(segments[i])
+	return []string{"", path, ""}
+}
+
+// locationLine is s3://bucket/a/b in at most width columns: "s3://" and the
+// separators dim, the bucket and parents normal, the last segment bold
+// accent, with no trailing slash. A long path is shortened in the middle,
+// keeping s3://bucket and as many trailing segments as fit. Segments are
+// sanitised.
+func (m bucketsModel) locationLine(bucket, prefix string, width int) string {
+	segments := []string{clean(bucket)}
+	if trimmed := strings.TrimSuffix(prefix, "/"); trimmed != "" {
+		for _, part := range strings.Split(trimmed, "/") {
+			segments = append(segments, clean(part))
+		}
 	}
-	if m.browsePrefix == "" {
-		segments = segments[:1]
+	plainWidth := func(segs []string) int { return ansi.StringWidth("s3://" + strings.Join(segs, "/")) }
+	shown := segments
+	if plainWidth(segments) > width && len(segments) > 1 {
+		shown = nil
+		for keep := len(segments) - 2; keep >= 1; keep-- {
+			try := append([]string{segments[0], "…"}, segments[len(segments)-keep:]...)
+			if plainWidth(try) <= width {
+				shown = try
+				break
+			}
+		}
+		if shown == nil {
+			last := segments[len(segments)-1]
+			room := width - plainWidth([]string{segments[0], "…", ""})
+			if room < 4 {
+				return dimStyle.Render(middleTruncate("s3://"+strings.Join(segments, "/"), width))
+			}
+			shown = []string{segments[0], "…", middleTruncate(last, room)}
+		}
+	}
+	if plainWidth(shown) > width {
+		return dimStyle.Render(middleTruncate("s3://"+strings.Join(shown, "/"), width))
 	}
 	var b strings.Builder
-	for i, segment := range segments {
-		if i == len(segments)-1 {
-			b.WriteString(strongStyle.Render(segment))
-		} else {
-			b.WriteString(dimStyle.Render(segment))
+	b.WriteString(dimStyle.Render("s3://"))
+	for i, segment := range shown {
+		if i > 0 {
+			b.WriteString(dimStyle.Render("/"))
 		}
-		b.WriteString(dimStyle.Render("/"))
+		switch {
+		case i == len(shown)-1:
+			b.WriteString(locationLastStyle.Render(segment))
+		case segment == "…":
+			b.WriteString(dimStyle.Render(segment))
+		default:
+			b.WriteString(segment)
+		}
 	}
 	return b.String()
 }
@@ -531,7 +675,7 @@ func newFileColumns(inner int, items []awsClient.BrowseItem) fileColumns {
 	if inner < 56 {
 		c.modified = 0
 	}
-	room := inner - 2 - 2 - c.size
+	room := inner - gutterWidth - 2 - c.size
 	if c.modified > 0 {
 		room -= 2 + c.modified
 	}
@@ -544,7 +688,7 @@ func newFileColumns(inner int, items []awsClient.BrowseItem) fileColumns {
 }
 
 func (c fileColumns) header() string {
-	line := "  " + pad("NAME", c.name) + "  " + padRight("SIZE", c.size)
+	line := strings.Repeat(" ", gutterWidth) + pad("NAME", c.name) + "  " + padRight("SIZE", c.size)
 	if c.modified > 0 {
 		line += "  " + pad("MODIFIED", c.modified)
 	}
@@ -565,37 +709,58 @@ func fileModifiedText(item awsClient.BrowseItem) string {
 	return item.LastModified.Local().Format("2006-01-02 15:04")
 }
 
-// row renders one file row. The cursor row is plain text on the highlight.
-func (c fileColumns) row(item awsClient.BrowseItem, inner int, cursor, selected bool) string {
+// row renders one file row behind the gutter: "▸ " on the cursor row, then
+// "✓ " when the row is marked with Space. The cursor row is plain text on
+// the highlight; a marked row is tinted across the inner width with its name
+// in bold accent. SIZE and MODIFIED start at the same column on every row.
+func (c fileColumns) row(item awsClient.BrowseItem, inner int, cursor, marked bool) string {
 	name := middleTruncate(itemLabel(item), c.name)
 	size := fileSizeText(item)
 	modified := fileModifiedText(item)
+	mark := "  "
+	if marked {
+		mark = "✓ "
+	}
 	if cursor {
-		gutter := "▸ "
-		if selected {
-			gutter = "● "
-		}
-		line := gutter + pad(name, c.name) + "  " + padRight(size, c.size)
+		line := "▸ " + mark + pad(name, c.name) + "  " + padRight(size, c.size)
 		if c.modified > 0 {
 			line += "  " + pad(modified, c.modified)
 		}
 		return rowSelectedStyle.Render(pad(line, inner))
 	}
-	gutter := "  "
-	if selected {
-		gutter = accentStyle.Render("●") + " "
+	// Each piece carries the row's background, so a reset inside the row
+	// does not end the tint.
+	style := func(s lipgloss.Style) lipgloss.Style { return s }
+	if marked {
+		style = func(s lipgloss.Style) lipgloss.Style { return s.Inherit(markedRowStyle) }
 	}
-	styledName := pad(name, c.name)
-	if item.IsFolder {
-		styledName = folderStyle.Render(name) + strings.Repeat(" ", max(0, c.name-ansi.StringWidth(name)))
+	plain := style(lipgloss.NewStyle())
+	nameStyle := lipgloss.NewStyle()
+	switch {
+	case marked:
+		nameStyle = markedNameStyle
+	case item.IsFolder:
+		nameStyle = folderStyle
 	}
-	styledSize := dimStyle.Render(size)
+	gutter := plain.Render("  ")
+	if marked {
+		gutter += style(accentStyle).Render("✓") + plain.Render(" ")
+	} else {
+		gutter += plain.Render("  ")
+	}
+	line := gutter + style(nameStyle).Render(name) + plain.Render(strings.Repeat(" ", max(0, c.name-ansi.StringWidth(name)))+"  "+strings.Repeat(" ", max(0, c.size-ansi.StringWidth(size))))
 	if number, unit, ok := strings.Cut(size, " "); ok {
-		styledSize = number + " " + dimStyle.Render(unit)
+		line += plain.Render(number+" ") + style(dimStyle).Render(unit)
+	} else {
+		line += style(dimStyle).Render(size)
 	}
-	line := gutter + styledName + "  " + strings.Repeat(" ", max(0, c.size-ansi.StringWidth(size))) + styledSize
+	used := gutterWidth + c.name + 2 + max(c.size, ansi.StringWidth(size))
 	if c.modified > 0 {
-		line += "  " + dimStyle.Render(modified)
+		line += plain.Render("  ") + style(dimStyle).Render(modified)
+		used += 2 + ansi.StringWidth(modified)
+	}
+	if marked && used < inner {
+		line += plain.Render(strings.Repeat(" ", inner-used))
 	}
 	return line
 }
@@ -604,23 +769,25 @@ func (m bucketsModel) filesPanel(width int) panel {
 	b := m.items[m.cursor]
 	inner := innerWidth(width)
 	p := panel{tabs: detailTabs, active: 0, hints: permittedHints(m.filesHints(), screenIDFiles, m.access, b.name, m.browsePrefix), keepLast: true, status: m.filesStatus(), notice: m.statusNotice(width)}
+	head := m.locationHead(b.name, m.browsePrefix, inner)
 	if m.loading {
-		p.lines = []string{m.breadcrumb(b.name, inner), "", m.spinner.View() + " Loading..."}
+		p.lines = append(head, m.spinner.View()+" Loading...")
 		return p
 	}
 	p.right = plural(len(m.browseItems), "item")
 	if n := len(m.browseSelected); n > 0 {
 		p.right = fmt.Sprintf("%d selected · %s", n, p.right)
+		if !m.filterActive {
+			p.hints = []keyHint{{"", fmt.Sprintf("%d selected", n)}, {"x", "delete selected"}, {"Esc", "clear"}}
+		}
 	}
 	cols := newFileColumns(inner, m.browseItems)
-	p.lines = []string{m.breadcrumb(b.name, inner), "", dimStyle.Render(cols.header())}
+	p.lines = append(head, tableHeader(cols.header(), inner)...)
 	if len(m.browseItems) == 0 {
 		// No table header over an empty or unlisted folder.
-		p.lines = p.lines[:2]
+		p.lines = head
 		if err := m.errorFor("browse"); isDenial(err) && m.filterScope == "" {
-			notice := denialLines(err, "")
-			notice[len(notice)-1] += "   " + m.detailsKey() + ": Details"
-			p.lines = append(p.lines, noticeLines(noticeTitle, notice, inner)...)
+			p.lines = append(p.lines, noticeLinesHint(noticeTitle, denialLines(err, ""), inner, m.detailsKey())...)
 			p.lines = append(p.lines, "", "  Press r to retry.")
 			return p
 		}
@@ -676,6 +843,14 @@ func (m bucketsModel) fileFacts(item awsClient.BrowseItem) []kv {
 	return []kv{{"In", folder}, {"Size", formatSize(item.Size)}, {"Modified", fileModifiedText(item)}}
 }
 
+// regionFact is the open bucket's region for the Info panel, when known.
+func (m bucketsModel) regionFact() []kv {
+	if region := clean(m.currentItem().region); region != "" {
+		return []kv{{"Region", region}}
+	}
+	return nil
+}
+
 // fileInfoPanel describes the focused file in a wide terminal.
 func (m bucketsModel) fileInfoPanel(width int) panel {
 	p := panel{tabs: []string{"Info"}}
@@ -687,8 +862,14 @@ func (m bucketsModel) fileInfoPanel(width int) panel {
 		return m.folderInfoPanel(p, inner)
 	}
 	item := m.browseItems[m.browseCursor]
-	p.lines = append([]string{strongStyle.Render(middleTruncate(itemLabel(item), inner)), ""}, kvLines(m.fileFacts(item), inner)...)
-	if rows := accessRowLines(m.accessRows(m.currentBucketName(), m.browsePrefix), inner); rows != nil {
+	facts := append(m.fileFacts(item), m.regionFact()...)
+	p.lines = append([]string{strongStyle.Render(middleTruncate(itemLabel(item), inner)), ""}, kvLines(facts, inner)...)
+	scope := m.browsePrefix
+	if item.IsFolder {
+		// A focused folder shows its own access, which a focus check fills in.
+		scope = item.Key
+	}
+	if rows := accessRowLines(m.accessRows(m.currentBucketName(), scope), inner); rows != nil {
 		p.lines = append(append(p.lines, ""), rows...)
 	}
 	return p
@@ -830,9 +1011,7 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	}
 	switch err := m.errorFor("prefixes"); {
 	case isDenial(err):
-		notice := denialLines(err, "Public status is shown as unknown.")
-		notice[len(notice)-1] += "   " + m.detailsKey() + ": Details"
-		lines = append(lines, indent(noticeLines(noticeTitle, notice, inner-2))...)
+		lines = append(lines, indent(noticeLinesHint(noticeTitle, denialLines(err, "Public status is shown as unknown."), inner-2, m.detailsKey()))...)
 	case !b.policyKnown && m.policyNote != "":
 		notice := []string{"The bucket policy isn't readable with this key."}
 		if action := policyAction(m.policyNote); action != "" {
@@ -842,6 +1021,7 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 		lines = append(lines, indent(noticeLines(noticeTitle, notice, inner-2))...)
 	}
 
+	// Only public rows carry a dot (amber ◉); private and unknown have none.
 	bucketState, bucketText := dotUnknown, ""
 	switch {
 	case !b.policyKnown && m.policyNote != "":
@@ -849,11 +1029,11 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	case !b.policyKnown:
 		bucketText = "Unknown"
 	case b.managedPublic:
-		bucketState, bucketText, public = dotBad, "Managed public read grant", true
+		bucketState, bucketText, public = dotPublic, "Public · managed public read grant", true
 	case b.accessKnown && b.isPublic:
-		bucketState, bucketText, public = dotBad, "Public settings not blocked · no managed public grant", true
+		bucketState, bucketText, public = dotPublic, "Public settings not blocked · no managed public grant", true
 	case b.accessKnown:
-		bucketState, bucketText = dotGood, "Public settings blocked · no managed public grant"
+		bucketText = "Private · public settings blocked · no managed public grant"
 	default:
 		bucketText = "No managed public grant · public settings unknown"
 	}
@@ -865,9 +1045,9 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 		index := 1 + len(m.bucketUsers) + i
 		state, text := dotUnknown, "Unknown"
 		if b.policyKnown {
-			state, text = dotGood, "No managed public grant"
+			text = "Private · no managed public grant"
 			if p.isPublic {
-				state, text, public = dotBad, "Managed public grant", true
+				state, text, public = dotPublic, "Public · managed public grant", true
 			}
 		}
 		if index == m.detailCursor {
@@ -923,8 +1103,9 @@ func (m bucketsModel) accessPanel(width int) panel {
 	inner := innerWidth(width)
 	p := panel{tabs: detailTabs, active: 1, hints: m.accessHints(), keepLast: true, status: m.statusText(), notice: m.statusNotice(width)}
 	lines, cursorLine := m.accessLines(inner)
+	head := m.locationHead(m.currentBucketName(), "", inner)
 	_, height := m.size()
-	rows := height - 2
+	rows := height - 2 - len(head)
 	if p.status != "" {
 		rows--
 	}
@@ -932,7 +1113,7 @@ func (m bucketsModel) accessPanel(width int) panel {
 	if cursorLine >= rows {
 		start = cursorLine - rows + 1
 	}
-	p.lines = lines[start:]
+	p.lines = append(head, lines[start:]...)
 	return p
 }
 
@@ -953,12 +1134,7 @@ func (m bucketsModel) viewAccessDialog() string {
 		body := "[1] read\n[2] read-write\n[3] read-write-delete"
 		return renderDialog(backdrop, panel{tabs: []string{fmt.Sprintf("Permission for %q", m.pendingUser)}, footer: "Press 1, 2, or 3  Esc: Cancel"}, body, width, height, 56, 0)
 	default:
-		body := ""
-		idx := m.userIndex()
-		if idx >= 0 && idx < len(m.bucketUsers) {
-			body = fmt.Sprintf("Remove %q access to this bucket? [y/N]", m.bucketUsers[idx].username)
-		}
-		return renderDialog(backdrop, panel{tabs: []string{"Remove user"}, footer: "y: Remove  Any other key: Cancel"}, body, width, height, 56, 0)
+		return m.confirmSpec().render(m.confirmField, backdrop, width, height, 56, 0, "")
 	}
 }
 
@@ -1073,7 +1249,6 @@ func (m bucketsModel) detailsLines(inner int) []string {
 	lines = append(lines, kvLines(key, inner)...)
 	if rows := accessRowLines(m.accessRows(b.name, m.browsePrefix), inner); rows != nil {
 		lines = append(append(lines, ""), rows...)
-		lines = append(lines, "  "+dimStyle.Render(truncate(notCheckedFootnote, inner-2)))
 	}
 	return lines
 }
@@ -1082,40 +1257,46 @@ func (m bucketsModel) detailsPanel(width int) panel {
 	inner := innerWidth(width)
 	p := panel{tabs: detailTabs, active: 2, hints: []keyHint{{"Tab", "files"}, {"r", "refresh"}, {"Esc", "back"}, {"?", "commands"}}, keepLast: true, status: m.statusText(), notice: m.statusNotice(width)}
 	lines := m.detailsLines(inner)
+	head := m.locationHead(m.currentBucketName(), "", inner)
 	_, height := m.size()
-	rows := max(1, height-2)
+	rows := max(1, height-2-len(head))
 	if p.status != "" {
 		rows--
 	}
 	offset := max(0, min(m.dialogOffset, max(0, len(lines)-rows)))
-	p.lines = lines[offset:]
+	p.lines = append(head, lines[offset:]...)
 	return p
 }
-
-// notCheckedFootnote explains the "not checked yet" state.
-const notCheckedFootnote = `"Not checked yet" means s3m learns it the first time you try.`
 
 // yourAccessCapabilities are the rows of the "Your access" sections.
 var yourAccessCapabilities = append(append([]capability{}, bucketCapabilities...), capManageUsers)
 
 // accessRows lists what these credentials may do in bucket under prefix,
 // from the session access record: a green dot when allowed, red when not
-// permitted, a dim ring when not checked yet, each with its source.
+// permitted, "checking…" while a check runs, and otherwise why it is unknown.
 func (m bucketsModel) accessRows(bucket, prefix string) []accessRow {
 	if m.access == nil || bucket == "" {
 		return nil
 	}
 	rows := make([]accessRow, 0, len(yourAccessCapabilities))
 	for _, c := range yourAccessCapabilities {
-		e := m.access.Lookup(bucket, prefix, c)
-		row := accessRow{label: c.Label(), note: e.state.String()}
-		switch e.state {
-		case stateAllowed:
-			row.state = dotGood
-		case stateDenied:
-			row.state = dotBad
+		v := m.access.View(bucket, prefix, c)
+		row := accessRow{label: c.Label(), note: v.entry.state.String(), short: "?"}
+		switch {
+		case v.checking:
+			row.state, row.note, row.short = dotPending, "checking…", "checking…"
+			rows = append(rows, row)
+			continue
+		case v.entry.state == stateAllowed:
+			row.state, row.short = dotGood, "yes"
+		case v.entry.state == stateDenied:
+			row.state, row.short = dotBad, "no"
+		case v.note != "":
+			row.note = v.note
+		case m.client != nil && !m.client.ProbesEnabled() && probeCapability(c):
+			row.note = "unknown (" + noteChecksOff + ")"
 		}
-		if source := e.describe(); source != "" {
+		if source := v.entry.describe(); source != "" {
 			row.note += " (" + clean(source) + ")"
 		}
 		rows = append(rows, row)
@@ -1134,6 +1315,7 @@ func (m bucketsModel) folderInfoPanel(p panel, inner int) panel {
 		parent = "/" + strings.TrimSuffix(trimmed, strings.TrimSuffix(name, "/"))
 	}
 	pairs := []kv{{"In", parent}, {"Type", "Folder"}, {"Contains", plural(len(m.browseItems), "item")}}
+	pairs = append(pairs, m.regionFact()...)
 	p.lines = append([]string{strongStyle.Render(middleTruncate(name, inner)), ""}, kvLines(pairs, inner)...)
 	if rows := accessRowLines(m.accessRows(m.currentBucketName(), m.browsePrefix), inner); rows != nil {
 		p.lines = append(append(p.lines, ""), rows...)
@@ -1149,9 +1331,7 @@ func (m bucketsModel) statusNotice(width int) []string {
 	if !isDenial(err) {
 		return nil
 	}
-	lines := denialLines(err, "")
-	lines[len(lines)-1] += "   " + m.detailsKey() + ": Details"
-	return noticeLines(noticeTitle, lines, innerWidth(width))
+	return noticeLinesHint(noticeTitle, denialLines(err, ""), innerWidth(width), m.detailsKey())
 }
 
 // dialogNotice is the same notice inside a dialog dw columns wide, or "".
@@ -1160,14 +1340,14 @@ func (m bucketsModel) dialogNotice(dw int) string {
 	if !isDenial(err) {
 		return ""
 	}
-	return "\n" + noticeBox(noticeTitle, append(denialLines(err, ""), m.detailsKey()+": Details"), innerWidth(dw))
+	return "\n" + noticeBoxHint(noticeTitle, denialLines(err, ""), innerWidth(dw), m.detailsKey())
 }
 
 // filesWidth is the Files panel width: the terminal, less the Info panel
 // when it shows.
 func (m bucketsModel) filesWidth() int {
 	width, _ := m.size()
-	if width >= wideWidth {
+	if m.filesShowInfo() {
 		return width - infoWidth(width)
 	}
 	return width
@@ -1179,4 +1359,12 @@ func indentLines(lines []string) []string {
 		lines[i] = "  " + lines[i]
 	}
 	return lines
+}
+
+// pluralWord is word or word+"s" for n.
+func pluralWord(n int64, word string) string {
+	if n == 1 {
+		return word
+	}
+	return word + "s"
 }

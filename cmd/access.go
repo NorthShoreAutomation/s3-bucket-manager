@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/confirm"
 	"github.com/dcorbell/s3m/internal/model"
 	"github.com/dcorbell/s3m/internal/safetext"
 )
@@ -133,10 +134,12 @@ var accessSetCmd = &cobra.Command{
 		}
 
 		if accessPublic && !accessYes {
-			fmt.Fprintf(out, "Make %s PUBLIC? Anyone on the internet will be able to read its contents. [y/N]: ", shown)
-			var confirm string
-			_, _ = fmt.Fscanln(cmd.InOrStdin(), &confirm)
-			if confirm != "y" && confirm != "Y" {
+			question := fmt.Sprintf("Make %s PUBLIC? Anyone on the internet will be able to read its contents.", shown)
+			ok, err := confirm.Prompt(cmd.InOrStdin(), out, question, confirm.TypeYes, "")
+			if err != nil {
+				return err
+			}
+			if !ok {
 				fmt.Fprintln(out, "Cancelled.")
 				return nil
 			}

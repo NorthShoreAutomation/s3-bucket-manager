@@ -130,6 +130,11 @@ func TestPermissionFailureKeepsConfirmedStateAndRetry(t *testing.T) {
 	if service.policies != 0 || m.detailAccess[0].Permission != model.PermRead {
 		t.Fatal("permission choice mutated service or confirmed state")
 	}
+	// Changing an existing grant needs "yes".
+	if _, cmd := m.update(userKey("enter")); cmd != nil {
+		t.Fatal("Enter changed access without yes")
+	}
+	m.confirmField.input.SetValue("yes")
 	m, cmd := m.update(userKey("enter"))
 	m, _ = m.update(cmd())
 	if service.policies != 1 || m.detailAccess[0].Permission != model.PermRead || !m.detailError || m.mutating {
@@ -213,7 +218,7 @@ func TestUserKeyReviewKeepsActionsVisibleAndScrolls(t *testing.T) {
 	m.width = 60
 	m.height = 12
 	view := m.view()
-	if !strings.Contains(view, "Confirm action") || len(strings.Split(view, "\n")) > 12 {
+	if !strings.Contains(view, "Enter: Create key") || len(strings.Split(view, "\n")) > 12 {
 		t.Fatal("compact key review must retain its action footer")
 	}
 	m, _ = m.update(tea.KeyMsg{Type: tea.KeyPgDown})
@@ -259,12 +264,17 @@ func TestKeyDeletionRequiresInactiveKeyAndTypedID(t *testing.T) {
 	if cmd != nil || m.mutating {
 		t.Fatal("empty typed confirmation must not delete")
 	}
-	m.keyConfirm.SetValue("wrong")
+	m.confirmField.input.SetValue("wrong")
 	m, cmd = m.update(userKey("enter"))
 	if cmd != nil {
 		t.Fatal("wrong key ID must not delete")
 	}
-	m.keyConfirm.SetValue("active")
+	m.confirmField.input.SetValue("TIVE")
+	if _, cmd = m.update(userKey("enter")); cmd != nil {
+		t.Fatal("the key ID's end is case-sensitive")
+	}
+	// Deletion can't be undone: type the key ID's last 4 characters.
+	m.confirmField.input.SetValue("tive")
 	_, cmd = m.update(userKey("enter"))
 	if cmd == nil {
 		t.Fatal("matching key ID must allow explicit deletion")
@@ -293,6 +303,7 @@ func TestUserMutationCancellationWaitsForResult(t *testing.T) {
 	m.detailUser = "alice"
 	m.detailAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}
 	m.pendingAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermReadWrite}}
+	m.confirmField.input.SetValue("yes") // changing a grant needs yes
 	m, cmd := m.update(userKey("enter"))
 	result := make(chan tea.Msg, 1)
 	go func() { result <- cmd() }()
@@ -330,7 +341,7 @@ func TestKeyDeletionRechecksInactiveStatusBeforeDelete(t *testing.T) {
 	m.detailUser = "alice"
 	m.keyAction = "delete"
 	m.keyTarget = model.AccessKey{AccessKeyID: "selected", Status: "Inactive"}
-	m.keyConfirm.SetValue("selected")
+	m.confirmField.input.SetValue("cted")
 	m, cmd := m.update(userKey("enter"))
 	m, _ = m.update(cmd())
 	if service.deleted != 0 || !m.detailError {

@@ -169,7 +169,16 @@ func TestUploadReviewExistingDestinationStillNeedsOverwriteConsent(t *testing.T)
 	if cmd != nil || m.transferSnap != nil {
 		t.Fatal("Enter replaced an existing object without consent")
 	}
-	m, cmd = m.updateTransferReview(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")})
+	// Overwriting needs "yes" (it used to be the o key).
+	for _, k := range []string{"o", "y"} {
+		m, _ = m.updateTransferReview(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)})
+	}
+	m, cmd = m.updateTransferReview(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd != nil || m.transferSnap != nil {
+		t.Fatal("o or y replaced an existing object")
+	}
+	m.transferReview.overwrite.input.SetValue("Yes")
+	m, cmd = m.updateTransferReview(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("explicit overwrite did not start")
 	}

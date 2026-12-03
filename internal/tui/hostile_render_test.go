@@ -169,7 +169,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				assertNoHostileRunes(t, a.render())
 			})
 		}
-		for _, mode := range []bucketsMode{bucketsList, bucketsCreate, bucketsTypeDelete, bucketsConfirmDelete, bucketsConfirmDeleteNonEmpty,
+		for _, mode := range []bucketsMode{bucketsList, bucketsCreate, bucketsConfirmDeleteNonEmpty,
 			bucketDetail, bucketDetailAddPrefix, bucketDetailAddFolder, bucketDetailConfirm, bucketDetailDeleteFolder,
 			bucketDetailDeleteSelection, bucketDetailPickUser, bucketDetailPickPerm, bucketDetailConfirmRemoveUser, bucketsOpenByName} {
 			for tab := 0; tab < 3; tab++ {
@@ -205,7 +205,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 			assertNoHostileRunes(t, a.render())
 
 			a = base()
-			a.buckets.inspectTitle, a.buckets.inspectText = "Error details", errorDetails(hostileError())
+			a.buckets.openErrorDetails(hostileError())
 			assertNoHostileRunes(t, a.render())
 
 			a = base()
@@ -213,7 +213,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 			assertNoHostileRunes(t, a.render())
 			a.popup = popupFor(&aws.PartialUserDeletionError{Username: hostileText, Step: "x", Err: hostileError()}, true)
 			assertNoHostileRunes(t, a.render())
-			a.popup.details = true
+			a.popup.details = newErrorDetails(hostileError())
 			assertNoHostileRunes(t, a.render())
 
 			for _, phase := range []urlUploadPhase{urlUploadPhaseInput, urlUploadPhaseResolve, urlUploadPhaseReview, urlUploadPhaseProgress} {

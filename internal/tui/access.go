@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
@@ -67,6 +68,16 @@ var (
 	probeCapabilities = []capability{capListFiles, capDownload, capShare, capUpload, capNewFolder, capDelete}
 )
 
+// probeCapability reports whether eager checks can settle c.
+func probeCapability(c capability) bool {
+	for _, p := range probeCapabilities {
+		if p == c {
+			return true
+		}
+	}
+	return false
+}
+
 // Label is the user-facing name.
 func (c capability) Label() string { return capabilityTable[c].label }
 
@@ -107,7 +118,7 @@ func (s accessState) String() string {
 	case stateDenied:
 		return "not permitted"
 	}
-	return "not checked yet"
+	return "unknown"
 }
 
 // accessSource says where a result came from. Lower values take precedence.
@@ -172,8 +183,6 @@ func (a accessEntry) beats(b accessEntry) bool {
 	return a.source < b.source
 }
 
-type folderKey struct{ bucket, prefix string }
-
 // sessionAccess records what the current credentials may do, learned from
 // the caller's own s3m policy, probes, deductions and observed results. One
 // instance is shared by pointer between App and its sub-models and is only
@@ -181,15 +190,23 @@ type folderKey struct{ bucket, prefix string }
 type sessionAccess struct {
 	entries      map[accessKey]accessEntry
 	policyLevels map[string]model.PermissionLevel
-	probed       map[folderKey]bool
-	now          func() time.Time
+	// claimed marks each {bucket, prefix, capability} an eager check has
+	// been sent for this session; r forgets a folder's claims.
+	claimed map[accessKey]bool
+	// checking marks checks on their way; the screens show "checking…".
+	checking map[accessKey]bool
+	// notes say why a capability that stays unknown could not be checked.
+	notes map[accessKey]string
+	now   func() time.Time
 }
 
 func newSessionAccess() *sessionAccess {
 	return &sessionAccess{
 		entries:      map[accessKey]accessEntry{},
 		policyLevels: map[string]model.PermissionLevel{},
-		probed:       map[folderKey]bool{},
+		claimed:      map[accessKey]bool{},
+		checking:     map[accessKey]bool{},
+		notes:        map[accessKey]string{},
 		now:          time.Now,
 	}
 }
@@ -351,71 +368,236 @@ func (s *sessionAccess) ObserveError(bucket, prefix string, err error) {
 	}
 }
 
-// needsProbe reports whether the folder has not been probed this session.
+// folderProbeCapabilities are the capabilities a folder's probes settle,
+// besides List files, which its listing settles.
+var folderProbeCapabilities = []capability{capDownload, capShare, capUpload, capNewFolder, capDelete}
+
+// needsProbe reports whether any of the folder's probes has not been sent
+// this session.
 func (s *sessionAccess) needsProbe(bucket, prefix string) bool {
-	return s != nil && !s.probed[folderKey{bucket, prefix}]
-}
-
-func (s *sessionAccess) markProbed(bucket, prefix string) {
-	if s != nil {
-		s.probed[folderKey{bucket, prefix}] = true
-	}
-}
-
-// forgetProbe lets the next listing of the folder probe again (r).
-func (s *sessionAccess) forgetProbe(bucket, prefix string) {
-	if s != nil {
-		delete(s.probed, folderKey{bucket, prefix})
-	}
-}
-
-// accessSummary is the header's one-word view of the current scope.
-type accessSummary struct {
-	label  string // "Read + Write", "limited", "full", or empty
-	bucket string // set with a policy level
-}
-
-func (a accessSummary) String() string {
-	if a.bucket != "" {
-		return a.label + " · " + a.bucket
-	}
-	return a.label
-}
-
-// Summary describes access in bucket (account-level when bucket is empty):
-// the s3m policy level when nothing contradicts it, "limited" when any denial
-// is known, "full" when every probed capability is allowed, otherwise empty.
-func (s *sessionAccess) Summary(bucket, prefix string) accessSummary {
 	if s == nil {
+		return false
+	}
+	for _, c := range folderProbeCapabilities {
+		if !s.claimed[accessKey{bucket: bucket, prefix: prefix, cap: c}] {
+			return true
+		}
+	}
+	return false
+}
+
+// markProbed claims every probe of the folder.
+func (s *sessionAccess) markProbed(bucket, prefix string) {
+	for _, c := range folderProbeCapabilities {
+		s.claim(bucket, prefix, c)
+	}
+}
+
+// claim reports whether c in bucket/prefix has not been checked this
+// session, and marks it checked. Each {bucket, prefix, capability} is checked
+// at most once per session unless r forgets the folder.
+func (s *sessionAccess) claim(bucket, prefix string, c capability) bool {
+	if s == nil {
+		return false
+	}
+	key := accessKey{bucket: bucket, prefix: prefix, cap: c}
+	if s.claimed[key] {
+		return false
+	}
+	s.claimed[key] = true
+	return true
+}
+
+// isClaimed reports whether c in bucket/prefix has been checked this session.
+func (s *sessionAccess) isClaimed(bucket, prefix string, c capability) bool {
+	return s != nil && s.claimed[accessKey{bucket: bucket, prefix: prefix, cap: c}]
+}
+
+// forgetProbe lets the folder be checked again (r).
+func (s *sessionAccess) forgetProbe(bucket, prefix string) {
+	if s == nil {
+		return
+	}
+	for key := range s.claimed {
+		if key.bucket == bucket && key.prefix == prefix {
+			delete(s.claimed, key)
+			delete(s.notes, key)
+		}
+	}
+}
+
+// setChecking marks checks of caps in bucket/prefix as on their way (on) or
+// answered.
+func (s *sessionAccess) setChecking(bucket, prefix string, on bool, caps ...capability) {
+	if s == nil {
+		return
+	}
+	for _, c := range caps {
+		key := accessKey{bucket: bucket, prefix: prefix, cap: c}
+		if on {
+			s.checking[key] = true
+		} else {
+			delete(s.checking, key)
+		}
+	}
+}
+
+// Checking reports whether a check of c in exactly bucket/prefix is on its way.
+func (s *sessionAccess) Checking(bucket, prefix string, c capability) bool {
+	return s != nil && s.checking[accessKey{bucket: bucket, prefix: prefix, cap: c}]
+}
+
+// anyChecking reports whether any check in bucket (any bucket when bucket
+// is empty) is on its way.
+func (s *sessionAccess) anyChecking(bucket string) bool {
+	if s == nil {
+		return false
+	}
+	for key := range s.checking {
+		if bucket == "" || key.bucket == bucket {
+			return true
+		}
+	}
+	return false
+}
+
+// setNote records why c in bucket/prefix could not be checked.
+func (s *sessionAccess) setNote(bucket, prefix string, c capability, note string) {
+	if s != nil {
+		s.notes[accessKey{bucket: bucket, prefix: prefix, cap: c}] = note
+	}
+}
+
+// Untestable notes: why a check was impossible, instead of a vague unknown.
+const (
+	noteNoFile       = "No file here to test — known after the first download"
+	noteNeedsWriting = "Can't test without writing — known after first use"
+	noteChecksOff    = "checks are off for this session"
+)
+
+// accessView is what the screens show for one capability.
+type accessView struct {
+	entry    accessEntry
+	checking bool   // a check of exactly this folder is on its way
+	note     string // why an unknown capability could not be checked
+}
+
+// View returns what to show for c in bucket/prefix: the recorded result, or
+// "checking…" while a check runs, or why it stays unknown.
+func (s *sessionAccess) View(bucket, prefix string, c capability) accessView {
+	v := accessView{entry: s.Lookup(bucket, prefix, c)}
+	if s == nil {
+		return v
+	}
+	key := accessKey{bucket: bucket, prefix: prefix, cap: c}
+	// A folder's own check outranks what it would inherit from the bucket.
+	v.checking = s.checking[key] && s.Exact(bucket, prefix, c).state == stateUnknown
+	if v.entry.state == stateUnknown {
+		v.note = s.notes[key]
+	}
+	return v
+}
+
+// summaryTone is how the top bar colours an access summary. Colour is
+// never the only signal: the words say the same.
+type summaryTone int
+
+const (
+	toneDim      summaryTone = iota // facts about the key, or checking
+	toneGood                        // everything granted works
+	toneReadOnly                    // read-only
+	toneWarn                        // something granted is denied, or nothing is known allowed
+)
+
+// accessSummary is the top bar's short view of the current scope: inside a
+// bucket, what these credentials may do in it ("Read + Write (no delete)");
+// outside, what the key is ("12 buckets · admin").
+type accessSummary struct {
+	label string
+	tone  summaryTone
+}
+
+func (a accessSummary) String() string { return a.label }
+
+// missingWords name a capability the summary says is missing.
+var missingWords = map[capability]string{capDownload: "no download", capUpload: "no upload", capDelete: "no delete"}
+
+// Summary describes what these credentials may do in bucket, at prefix:
+// the s3m policy level, else the level the checks found, with what is
+// missing in brackets, or "checking…" while checks run. Empty outside a
+// bucket and when nothing is known.
+func (s *sessionAccess) Summary(bucket, prefix string) accessSummary {
+	if s == nil || bucket == "" {
 		return accessSummary{}
 	}
-	if bucket == "" {
-		for _, c := range accountCapabilities {
-			if st, _, _ := s.State("", "", c); st == stateDenied {
-				return accessSummary{label: "limited"}
-			}
+	withMissing := func(label string, missing []string) string {
+		if len(missing) == 0 {
+			return label
 		}
-		return accessSummary{}
+		return label + " (" + strings.Join(missing, ", ") + ")"
 	}
 	if level, ok := s.policyLevels[bucket]; ok {
-		for c := range policyGrants(level) {
-			if s.deniedAnywhere(bucket, c) {
-				return accessSummary{label: "limited"}
+		grants := policyGrants(level)
+		var missing []string
+		for _, c := range []capability{capDownload, capUpload, capDelete} {
+			if grants[c] && s.deniedAnywhere(bucket, c) {
+				missing = append(missing, missingWords[c])
 			}
 		}
-		return accessSummary{label: levelLabel(level), bucket: bucket}
-	}
-	for _, c := range bucketCapabilities {
-		if s.deniedAnywhere(bucket, c) {
-			return accessSummary{label: "limited"}
+		if listDenied := s.deniedAnywhere(bucket, capListFiles); listDenied {
+			missing = append(missing, "no listing")
 		}
-	}
-	for _, c := range probeCapabilities {
-		if st, _, _ := s.State(bucket, prefix, c); st != stateAllowed {
-			return accessSummary{}
+		label := withMissing(levelLabel(level), missing)
+		switch {
+		case len(missing) > 0:
+			return accessSummary{label: label, tone: toneWarn}
+		case level == model.PermRead:
+			return accessSummary{label: label, tone: toneReadOnly}
 		}
+		return accessSummary{label: label, tone: toneGood}
 	}
-	return accessSummary{label: "full"}
+	if s.anyChecking(bucket) {
+		return accessSummary{label: "checking…", tone: toneDim}
+	}
+	state := func(c capability) accessState { st, _, _ := s.State(bucket, prefix, c); return st }
+	read, write := state(capDownload) == stateAllowed, state(capUpload) == stateAllowed
+	var label string
+	var missing []string
+	switch {
+	case read && write:
+		label = "Read + Write"
+		if state(capDelete) == stateDenied {
+			missing = append(missing, missingWords[capDelete])
+		}
+	case read:
+		label = "Read"
+		if state(capUpload) == stateDenied {
+			missing = append(missing, missingWords[capUpload])
+		}
+	case write:
+		label = "Write"
+		if state(capDownload) == stateDenied {
+			missing = append(missing, missingWords[capDownload])
+		}
+	case state(capListFiles) == stateAllowed:
+		label = "List only"
+	}
+	if label == "" {
+		for _, c := range []capability{capListFiles, capDownload, capUpload, capDelete} {
+			if state(c) == stateDenied {
+				return accessSummary{label: "not permitted", tone: toneWarn}
+			}
+		}
+		return accessSummary{}
+	}
+	label = withMissing(label, missing)
+	switch {
+	case read && write:
+		return accessSummary{label: label, tone: toneGood}
+	case read:
+		return accessSummary{label: label, tone: toneReadOnly}
+	}
+	return accessSummary{label: label, tone: toneWarn}
 }
 
 // deniedAnywhere reports whether c is denied in bucket at any folder.

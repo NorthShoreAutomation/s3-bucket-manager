@@ -135,6 +135,12 @@ func TestURLUploadRequiresResolvedReviewBeforeMutation(t *testing.T) {
 		t.Fatal("Enter silently replaced existing object")
 	}
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.phase != urlUploadPhaseReview {
+		t.Fatal("o replaced an existing object")
+	}
+	m.overwrite.input.SetValue("yes")
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if m.phase != urlUploadPhaseProgress {
 		t.Fatal("explicit overwrite did not start upload")
 	}

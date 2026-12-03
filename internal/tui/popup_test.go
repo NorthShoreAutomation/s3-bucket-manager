@@ -79,7 +79,7 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 			view := a.View()
 			plain := ansi.Strip(view)
 			flat := strings.Join(strings.Fields(strings.ReplaceAll(plain, "│", " ")), " ")
-			for _, want := range []string{"┤ " + tc.title + " ├", tc.want, "Done:", "Not done:", "Next:", "Enter ok · e details"} {
+			for _, want := range []string{"┤ " + tc.title + " ├", tc.want, "Done:", "Not done:", "Next:", "Enter ok · ! details"} {
 				if !strings.Contains(flat, want) {
 					t.Fatalf("missing %q:\n%s", want, plain)
 				}
@@ -92,18 +92,21 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 			assertNoRawIdentifiers(t, view)
 
 			screen, mode, users := a.screen, a.buckets.mode, a.users.mode
-			for _, k := range []tea.KeyMsg{key("q"), key("x"), key("?"), key("p"), {Type: tea.KeyEsc}, {Type: tea.KeyDown}, key("U")} {
+			for _, k := range []tea.KeyMsg{key("q"), key("x"), key("?"), key("p"), {Type: tea.KeyEsc}, {Type: tea.KeyDown}, key("U"), key("e"), key("E")} {
 				step(&a, k)
 			}
 			if a.popup == nil || a.screen != screen || a.buckets.mode != mode || a.users.mode != users || a.commands != nil || a.profiles != nil || a.quitPrompt {
-				t.Fatal("a key other than Enter or e acted while the popup was open")
+				t.Fatal("a key other than Enter or ! acted while the popup was open")
 			}
-			step(&a, key("e"))
-			if !strings.Contains(ansi.Strip(a.View()), "Error details") {
-				t.Fatal("e did not show details")
+			if strings.Contains(ansi.Strip(a.View()), "WHAT HAPPENED") {
+				t.Fatal("e opened details")
+			}
+			step(&a, key("!"))
+			if !strings.Contains(ansi.Strip(a.View()), "Error details") || !strings.Contains(ansi.Strip(a.View()), "WHAT HAPPENED") {
+				t.Fatal("! did not show details")
 			}
 			step(&a, tea.KeyMsg{Type: tea.KeyEsc})
-			if a.popup == nil || a.popup.details {
+			if a.popup == nil || a.popup.details != nil {
 				t.Fatal("Esc from details should return to the popup")
 			}
 			step(&a, tea.KeyMsg{Type: tea.KeyEnter})

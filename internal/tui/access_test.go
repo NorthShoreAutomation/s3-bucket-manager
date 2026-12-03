@@ -206,7 +206,7 @@ func TestDescribeShowsSourceAndTime(t *testing.T) {
 	if got := s.Lookup("b", "", capShare).describe(); got != "" {
 		t.Fatalf("unknown describe = %q", got)
 	}
-	for st, want := range map[accessState]string{stateUnknown: "not checked yet", stateAllowed: "allowed", stateDenied: "not permitted"} {
+	for st, want := range map[accessState]string{stateUnknown: "unknown", stateAllowed: "allowed", stateDenied: "not permitted"} {
 		if st.String() != want {
 			t.Fatalf("%d = %q", st, st.String())
 		}
@@ -215,41 +215,39 @@ func TestDescribeShowsSourceAndTime(t *testing.T) {
 
 func TestSummary(t *testing.T) {
 	s := fixedAccess()
-	if got := s.Summary("b", "").String(); got != "" {
-		t.Fatalf("nothing known = %q", got)
+	check := func(bucket, prefix, want string, tone summaryTone) {
+		t.Helper()
+		got := s.Summary(bucket, prefix)
+		if got.label != want || got.tone != tone {
+			t.Fatalf("Summary(%q, %q) = %q tone %d, want %q tone %d", bucket, prefix, got.label, got.tone, want, tone)
+		}
 	}
-	s.RecordPolicy([]model.BucketAccess{{Bucket: "managed", Permission: model.PermReadWrite}})
-	if got := s.Summary("managed", "docs/").String(); got != "Read + Write · managed" {
-		t.Fatalf("policy summary = %q", got)
-	}
+	check("b", "", "", toneDim)
+	s.RecordPolicy([]model.BucketAccess{{Bucket: "managed", Permission: model.PermReadWrite}, {Bucket: "ro", Permission: model.PermRead}})
+	check("managed", "docs/", "Read + Write", toneGood)
+	check("ro", "", "Read", toneReadOnly)
 	// A deduced public-access denial does not contradict the s3m policy.
 	s.Record("managed", "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
-	if got := s.Summary("managed", "").String(); got != "Read + Write · managed" {
-		t.Fatalf("policy summary with deduction = %q", got)
-	}
+	check("managed", "", "Read + Write", toneGood)
+	// A granted capability that fails is named.
 	s.ObserveError("managed", "", deniedWithIDs("S3", "PutObject", "s3:PutObject"))
-	if got := s.Summary("managed", "").String(); got != "limited" {
-		t.Fatalf("contradicted policy = %q", got)
-	}
+	check("managed", "", "Read + Write (no upload)", toneWarn)
 
+	// Without a policy, the checks decide.
 	for _, c := range probeCapabilities {
 		s.Record("open", "", c, stateAllowed, sourceProbe, "")
 	}
-	if got := s.Summary("open", "").String(); got != "full" {
-		t.Fatalf("all probes allowed = %q", got)
-	}
-	s.Record("open", "docs/", capDelete, stateDenied, sourceProbe, "")
-	if got := s.Summary("open", "").String(); got != "limited" {
-		t.Fatalf("any denial = %q", got)
-	}
-
-	if got := s.Summary("", "").String(); got != "" {
-		t.Fatalf("account summary = %q", got)
-	}
-	s.ObserveError("", "", deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets"))
-	if got := s.Summary("", "").String(); got != "limited" {
-		t.Fatalf("account summary with denial = %q", got)
-	}
+	check("open", "", "Read + Write", toneGood)
+	s.Record("open", "", capDelete, stateDenied, sourceProbe, "")
+	check("open", "", "Read + Write (no delete)", toneGood)
+	s.Record("read", "", capDownload, stateAllowed, sourceProbe, "")
+	s.Record("read", "", capUpload, stateDenied, sourceProbe, "")
+	check("read", "", "Read (no upload)", toneReadOnly)
+	s.Record("none", "", capListFiles, stateDenied, sourceProbe, "")
+	check("none", "", "not permitted", toneWarn)
+	s.setChecking("pending", "", true, capListFiles)
+	check("pending", "", "checking…", toneDim)
+	check("", "", "", toneDim)
 }
 
 func TestProbeBookkeeping(t *testing.T) {

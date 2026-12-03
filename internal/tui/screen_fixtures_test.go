@@ -34,9 +34,7 @@ func screenFixture(width, height int) App {
 	a.buckets.pendingUser = "sample-user"
 	a.buckets.prefixInput.SetValue("new-folder")
 	a.buckets.nameInput.SetValue("new-example-bucket")
-	a.buckets.deleteInput.SetValue("delete")
-	a.buckets.confirmInput.SetValue("example-bucket")
-	a.buckets.confirmInput2.SetValue("yes")
+	a.buckets.confirmField.input.SetValue("example-bucket")
 	a.buckets.detailCursor = 1
 	a.users.detailUser = "sample-user"
 	a.users.detailKnown = true
@@ -89,8 +87,8 @@ func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
 		{usersList, "Enter open"}, {usersCreate, "New username:"}, {usersCreateBuckets, "enter: select"},
 		{usersCreatePerm, "1/2/3: choose"}, {usersCreateReview, "Create user"}, {usersConfirmDelete, "Delete user"},
 		{usersShowCreds, "enter: Done"}, {usersDetail, "e edit"}, {usersDetailPickBucket, "enter: select"},
-		{usersDetailPickPerm, "1/2/3: choose"}, {usersDetailConfirmRemove, "enter: Apply"}, {usersDetailReview, "enter: Apply"},
-		{usersKeys, "c create key"}, {usersKeyReview, "Confirm action"}, {usersKeyDelete, "Confirm action"}, {usersRefreshPolicies, "Enter refresh"},
+		{usersDetailPickPerm, "1/2/3: choose"}, {usersDetailConfirmRemove, "Enter: Remove access"}, {usersDetailReview, "Enter: Change access"},
+		{usersKeys, "c create key"}, {usersKeyReview, "Enter: Deactivate key"}, {usersKeyDelete, "Enter: Delete key"}, {usersRefreshPolicies, "Enter: Refresh"},
 	}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 15}} {
 		for _, c := range cases {
@@ -100,7 +98,7 @@ func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
 				a.users.mode = c.mode
 				if c.mode == usersKeyDelete {
 					a.users.keyAction = "delete"
-					a.users.keyConfirm.SetValue("EXAMPLE_KEY_ID")
+					a.users.confirmField.input.SetValue("E_ID")
 				}
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
@@ -122,12 +120,12 @@ func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
 		action string
 	}{
 		{bucketsList, 0, "Enter open"}, {bucketsCreate, 0, "Enter: Continue"},
-		{bucketsTypeDelete, 0, "Enter: Delete"}, {bucketsConfirmDelete, 0, "Enter: Delete"}, {bucketsConfirmDeleteNonEmpty, 0, "Enter: Delete"},
+		{bucketsConfirmDeleteNonEmpty, 0, "Enter: Delete bucket"},
 		{bucketDetail, 0, "d download"}, {bucketDetail, 1, "Tab details"}, {bucketDetail, 2, "Tab files"},
 		{bucketDetailAddPrefix, 0, "Enter: Create folder"}, {bucketDetailAddFolder, 0, "Enter: Create folder"},
-		{bucketDetailConfirm, 0, "Enter: Apply"}, {bucketDetailDeleteFolder, 0, "Enter: Apply"},
-		{bucketDetailDeleteSelection, 0, "Enter: Apply"}, {bucketDetailPickUser, 0, "Select"},
-		{bucketDetailPickPerm, 0, "Press 1, 2, or 3"}, {bucketDetailConfirmRemoveUser, 1, "[y/N]"},
+		{bucketDetailConfirm, 0, "Enter: Apply"}, {bucketDetailDeleteFolder, 0, "Enter: Delete folder"},
+		{bucketDetailDeleteSelection, 0, "Enter: Delete"}, {bucketDetailPickUser, 0, "Select"},
+		{bucketDetailPickPerm, 0, "Press 1, 2, or 3"}, {bucketDetailConfirmRemoveUser, 1, "Enter: Remove access"},
 		{bucketsOpenByName, 0, "Enter open"},
 	}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 15}} {

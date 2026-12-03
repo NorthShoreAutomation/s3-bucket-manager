@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/buildinfo"
 	"github.com/dcorbell/s3m/internal/model"
 	"github.com/dcorbell/s3m/internal/safetext"
 )
@@ -46,9 +48,15 @@ type App struct {
 	// session has worked, so a later credentials failure means expiry.
 	popup   *failurePopup
 	started bool
-	// newClient and listProfiles default to the AWS implementations.
+	// profileCache holds what the profile dialog learned this session;
+	// profileChecks runs its checks.
+	profileCache  map[string]profileOutcome
+	profileChecks *checker
+	// newClient, listProfiles and profileInfo default to the AWS
+	// implementations.
 	newClient    clientFactory
 	listProfiles profileLister
+	profileInfo  profileInfoLoader
 }
 
 // NewApp creates the root app model.
@@ -170,6 +178,9 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if id := a.currentScreenID(); id != screenNone {
 					bucket, prefix := a.scope()
 					a.commands = newCommandsPanel(id, a.access, bucket, prefix)
+					if a.visibleError() != nil {
+						a.commands.addErrorDetails()
+					}
 				}
 				return a, nil
 			case "p":
@@ -193,6 +204,13 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg.(type) {
 	case profilesLoadedMsg, profileIdentityMsg, profileSwitchedMsg:
+		if id, ok := msg.(profileIdentityMsg); ok && a.profiles == nil {
+			// Cached for the next time the dialog opens.
+			if a.profileCache != nil {
+				a.profileCache[id.profile] = id.outcome
+			}
+			return a, nil
+		}
 		if a.profiles == nil {
 			return a, nil
 		}
@@ -206,11 +224,11 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil && msg.access.Managed {
 			cmd = a.buckets.setOwnBuckets(msg.access.Buckets)
 		}
-	case probeResultMsg:
+	case probeResultMsg, listCheckMsg:
 		// Recorded by learn.
-	case recentLoadedMsg, bucketRegionMsg, bucketOpenResolvedMsg:
+	case recentLoadedMsg, bucketRegionMsg, bucketOpenResolvedMsg, folderFocusMsg:
 		a.buckets, cmd = a.buckets.update(msg)
-	case bucketDeleteCompleteMsg, bucketsLoadedMsg, bucketStatsMsg, bucketNotEmptyMsg, deleteProgressMsg, prefixesLoadedMsg, browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg, downloadDoneMsg, uploadDoneMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg, directBucketMetadataLoadedMsg, bucketErrorMsg, operationDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, urlUploadProgressTickMsg, sharePreparedMsg, shareGeneratedMsg, shareClosedMsg, transferTickMsg, transferCheckedMsg:
+	case bucketDeleteCompleteMsg, bucketsLoadedMsg, bucketStatsMsg, deleteProgressMsg, prefixesLoadedMsg, browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg, downloadDoneMsg, uploadDoneMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg, directBucketMetadataLoadedMsg, bucketErrorMsg, operationDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, urlUploadProgressTickMsg, sharePreparedMsg, shareGeneratedMsg, shareClosedMsg, transferTickMsg, transferCheckedMsg:
 		a.buckets, cmd = a.buckets.update(msg)
 		if result, ok := msg.(bucketAccessUpdatedMsg); ok && result.bucket == a.buckets.currentBucketName() && a.users.detailUser != "" {
 			var refresh tea.Cmd
@@ -334,15 +352,10 @@ func (a App) render() string {
 	return fitTerminal(a.topBar(width)+"\n"+content, width, height)
 }
 
-// topBar is "s3m · <bucket> (<region>)" on the left (just "s3m" outside a
-// bucket) and "<identity> · Access: <level> · profile <name>" on the right.
+// topBar is "s3m" (with a dim "dev" tag on development builds) on the
+// left, and "<identity> · <access summary> · profile <name>" on the right.
+// The bucket is not repeated: the panel's s3:// line shows where you are.
 func (a App) topBar(width int) string {
-	bucket, region := "", ""
-	if !a.usersScreen() {
-		if b, ok := a.buckets.openBucket(); ok {
-			bucket, region = b.label(), clean(b.region)
-		}
-	}
 	identity, profile := "", "default"
 	if a.client != nil {
 		identity = callerIdentityName(a.client.CallerARN)
@@ -350,8 +363,7 @@ func (a App) topBar(width int) string {
 			profile = clean(a.client.Profile)
 		}
 	}
-	left, right := topBarText(bucket, region, identity, a.accessSummary().label, profile, width)
-	return topBar(left, right, width)
+	return topBarLine(isDevVersion(buildinfo.Version), identity, a.accessSummary(), profile, width)
 }
 
 // callerIdentityName is the name to show for the caller ARN: the IAM user
@@ -388,61 +400,62 @@ func callerIdentityName(arn string) string {
 	return ""
 }
 
-// topBarText builds the top bar's two halves for width columns. When they do
-// not fit, the bucket name is middle-truncated first (down to 8 columns),
-// then "profile …" is dropped, then the access level; the identity is never
-// dropped. The profile is shown only when it differs from the identity.
-func topBarText(bucket, region, identity, access, profile string, width int) (string, string) {
+// topBarParts picks the right-hand parts that fit beside a left side
+// leftWidth wide: the profile is dropped first, then the summary; the
+// identity is never dropped. The profile shows only when it differs from
+// the identity.
+func topBarParts(identity, summary, profile string, leftWidth, width int) (withSummary, withProfile bool) {
+	room := width - leftWidth - 2
+	fits := func(parts ...string) bool {
+		var kept []string
+		for _, p := range parts {
+			if p != "" {
+				kept = append(kept, p)
+			}
+		}
+		return ansi.StringWidth(strings.Join(kept, " · ")) <= room
+	}
+	showProfile := profile != "" && profile != identity
+	switch {
+	case showProfile && fits(identity, summary, "profile "+profile):
+		return summary != "", true
+	case fits(identity, summary):
+		return summary != "", false
+	}
+	return false, false
+}
+
+// topBarLine renders the top bar. The level of access is coloured by its
+// tone (green, blue for read-only, amber for a problem), but the words say
+// the same; the identity is bold, separators and the profile dim.
+func topBarLine(dev bool, identity string, summary accessSummary, profile string, width int) string {
+	left := topBarBrandStyle.Render("s3m")
+	if dev {
+		left += " " + dimStyle.Render("dev")
+	}
+	withSummary, withProfile := topBarParts(identity, summary.label, profile, ansi.StringWidth(left), width)
+	sep := dimStyle.Render(" · ")
 	var parts []string
 	if identity != "" {
-		parts = append(parts, identity)
+		parts = append(parts, strongStyle.Render(identity))
 	}
-	withAccess := parts
-	if access != "" {
-		withAccess = append(append([]string{}, parts...), "Access: "+access)
+	if withSummary {
+		parts = append(parts, summaryStyle(summary.tone).Render(summary.label))
 	}
-	full := withAccess
-	if profile != "" && profile != identity {
-		full = append(append([]string{}, withAccess...), "profile "+profile)
+	if withProfile {
+		parts = append(parts, dimStyle.Render("profile "+profile))
 	}
-	rights := []string{strings.Join(full, " · "), strings.Join(withAccess, " · "), strings.Join(parts, " · ")}
-	regionText := ""
-	if region != "" {
-		regionText = " (" + region + ")"
-	}
-	leftFor := func(room int) (string, bool) {
-		if bucket == "" {
-			return "s3m", room >= 3
-		}
-		nameRoom := room - ansi.StringWidth("s3m · ") - ansi.StringWidth(regionText)
-		if nameRoom >= ansi.StringWidth(bucket) {
-			return "s3m · " + bucket + regionText, true
-		}
-		if nameRoom < 8 {
-			return "s3m · " + middleTruncate(bucket, max(1, nameRoom)) + regionText, false
-		}
-		return "s3m · " + middleTruncate(bucket, nameRoom) + regionText, true
-	}
-	for _, right := range rights {
-		room := width
-		if right != "" {
-			room -= ansi.StringWidth(right) + 2
-		}
-		if left, ok := leftFor(room); ok {
-			return left, right
-		}
-	}
-	right := rights[len(rights)-1]
-	room := width
-	if right != "" {
-		room -= ansi.StringWidth(right) + 2
-	}
-	if bucket == "" || room < 12 {
-		return "s3m", right
-	}
-	left, _ := leftFor(room)
-	return left, right
+	return topBar(left, strings.Join(parts, sep), width)
 }
+
+// isDevVersion reports whether version is a development build: the
+// default "dev", a "-dev" pre-release, a git describe "-g<sha>", or a dirty
+// tree.
+func isDevVersion(version string) bool {
+	return version == "dev" || strings.Contains(version, "-dev") || strings.Contains(version, "dirty") || gitDescribe.MatchString(version)
+}
+
+var gitDescribe = regexp.MustCompile(`-g[0-9a-f]{7,}`)
 
 // scope is the bucket and folder whose capabilities the current screen
 // uses: the open bucket and folder, or the account.
@@ -475,7 +488,31 @@ func (a App) accessSummary() accessSummary {
 	if a.screen == screenBuckets || a.screen == screenBucketDetail {
 		bucket, prefix = a.buckets.openScope()
 	}
+	if bucket == "" {
+		return a.keySummary()
+	}
 	return a.access.Summary(bucket, prefix)
+}
+
+// keySummary describes the key outside a bucket: how many buckets it can
+// see (from the list, or the fallback list while listing is denied) and
+// whether it may manage IAM users ("admin"). Empty until the list loads.
+func (a App) keySummary() accessSummary {
+	b := a.buckets
+	if b.listDenied && len(b.fullBucketsOrItems()) == 0 {
+		return accessSummary{label: "can't list buckets", tone: toneWarn}
+	}
+	if b.loading && len(b.fullBucketsOrItems()) == 0 {
+		return accessSummary{}
+	}
+	parts := []string{plural(len(b.fullBucketsOrItems()), "bucket")}
+	switch st, _, _ := a.access.State("", "", capManageUsers); st {
+	case stateAllowed:
+		parts = append(parts, "admin")
+	case stateDenied:
+		parts = append(parts, "no admin")
+	}
+	return accessSummary{label: strings.Join(parts, " · "), tone: toneDim}
 }
 
 // currentScreenID is the screen whose Commands panel m opens, or
@@ -537,11 +574,6 @@ type bucketStatsMsg struct {
 	known     bool
 	updated   time.Time
 	err       error
-}
-
-type bucketNotEmptyMsg struct {
-	name   string
-	region string
 }
 
 type deleteProgressMsg struct {
@@ -715,4 +747,12 @@ func NewAppForBucket(ctx context.Context, client *awsClient.Client, bucket strin
 	}
 	a.users.record = a.access
 	return a
+}
+
+// visibleError is the error the current screen shows, if any.
+func (a App) visibleError() error {
+	if a.usersScreen() {
+		return a.users.visibleError()
+	}
+	return a.buckets.visibleError()
 }

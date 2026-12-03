@@ -88,7 +88,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		mode bucketsMode
 		tab  int
 	}{
-		{bucketsList, 0}, {bucketsCreate, 0}, {bucketsTypeDelete, 0}, {bucketsConfirmDelete, 0}, {bucketsConfirmDeleteNonEmpty, 0},
+		{bucketsList, 0}, {bucketsCreate, 0}, {bucketsConfirmDeleteNonEmpty, 0},
 		{bucketDetail, 0}, {bucketDetail, 1}, {bucketDetail, 2},
 		{bucketDetailAddPrefix, 0}, {bucketDetailAddFolder, 0}, {bucketDetailConfirm, 0}, {bucketDetailConfirm, 1},
 		{bucketDetailDeleteFolder, 0}, {bucketDetailDeleteSelection, 0}, {bucketDetailPickUser, 1},
@@ -159,7 +159,10 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 				ident: map[string]profileOutcome{"broken": {err: signIn}, "other": {err: errors.New("operation error STS: GetCallerIdentity, RequestID: abc, arn:aws:iam::123456789012:user/x")}},
 				err:   signIn, loadErr: errors.New("open /home/x/.aws/config: arn:aws:iam::123456789012:root")}
 			for _, details := range []bool{false, true} {
-				a.profiles.details = details
+				a.profiles.details = nil
+				if details {
+					a.profiles.details = newErrorDetails(signIn)
+				}
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
 				if !details {
@@ -255,7 +258,7 @@ func TestDeniedBrowseShowsErrorNotEmptyFolder(t *testing.T) {
 	if strings.Contains(plain, "This folder is empty") {
 		t.Fatalf("failed listing shown as empty:\n%s", plain)
 	}
-	for _, want := range []string{"List files not permitted", "s3:ListBucket", "Press r to retry", "e: Details"} {
+	for _, want := range []string{"List files not permitted", "s3:ListBucket", "Press r to retry", "╰─ ! details ─"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q:\n%s", want, plain)
 		}
@@ -273,7 +276,7 @@ func TestDeniedListBucketsSuggestsOpeningABucket(t *testing.T) {
 	}
 	step(msg)
 	plain := ansi.Strip(app.View())
-	for _, want := range []string{"Not permitted", "This key can't list buckets.", "Needs s3:ListAllMyBuckets", "Press o to open a bucket by name.", "o open by name"} {
+	for _, want := range []string{"Not permitted", "This key can't list buckets.", "Needs s3:ListAllMyBuckets", "Press  o  to open a bucket by name", "o open by name"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q:\n%s", want, plain)
 		}
@@ -288,12 +291,16 @@ func TestDeniedListBucketsSuggestsOpeningABucket(t *testing.T) {
 	assertNoRawIdentifiers(t, plain)
 }
 
-func TestErrorDetailsOpenWithEAndCloseWithEsc(t *testing.T) {
+func TestErrorDetailsOpenWithBangAndCloseWithEsc(t *testing.T) {
 	app, step := deniedApp(t)
 	step(app.buckets.loadBrowse()())
 	step(key("e"))
-	plain := ansi.Strip(app.View())
-	for _, want := range []string{"Error details", "RequestID", "Kind: denied", "Service: S3", "Op: ListObjectsV2", "Action: s3:ListBucket", "Code: AccessDenied"} {
+	if app.buckets.inspectText != "" {
+		t.Fatal("e opened details")
+	}
+	step(key("!"))
+	plain := strings.Join(strings.Fields(ansi.Strip(app.View())), " ")
+	for _, want := range []string{"Error details", "WHAT HAPPENED", "Service S3", "Operation ListObjectsV2", "Action s3:ListBucket", "Code AccessDenied (HTTP 403)", "Request ID REQ1234567890ABCD"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("details missing %q:\n%s", want, plain)
 		}
@@ -307,16 +314,20 @@ func TestErrorDetailsOpenWithEAndCloseWithEsc(t *testing.T) {
 	}
 }
 
-func TestAccessTabUsesShiftEForDetails(t *testing.T) {
+func TestAccessTabUsesBangForDetails(t *testing.T) {
 	app, step := deniedApp(t)
 	app.buckets.detailTab = 1
 	step(bucketErrorMsg{err: deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "bucket-a"})
-	if plain := ansi.Strip(app.View()); !strings.Contains(plain, "E: Details") {
-		t.Fatalf("Access status lacks E: Details:\n%s", plain)
+	if plain := ansi.Strip(app.View()); !strings.Contains(plain, "─ ! details ─") || strings.Contains(plain, "Details\n") && strings.Contains(plain, "E: Details") {
+		t.Fatalf("Access notice lacks ! details:\n%s", plain)
 	}
 	step(key("E"))
-	if !strings.Contains(app.buckets.inspectText, "RequestID") {
-		t.Fatal("E did not open details on Access")
+	if app.buckets.inspectText != "" {
+		t.Fatal("E still opens details")
+	}
+	step(key("!"))
+	if !strings.Contains(app.buckets.inspectText, "REQ1234567890ABCD") {
+		t.Fatal("! did not open details on Access")
 	}
 }
 
@@ -324,7 +335,7 @@ func TestAccessErrorStaysOnAccessTabAndClearsOnLoad(t *testing.T) {
 	app, step := deniedApp(t)
 	request := nextRequest(app.buckets.prefixRequests)
 	step(bucketErrorMsg{err: deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "bucket-a", request: request})
-	if plain := ansi.Strip(app.View()); strings.Contains(plain, "not permitted") {
+	if plain := ansi.Strip(app.View()); strings.Contains(plain[strings.Index(plain, "\n"):], "not permitted") {
 		t.Fatalf("Access error shown on Files:\n%s", plain)
 	}
 	step(tea.KeyMsg{Type: tea.KeyTab})
@@ -365,15 +376,15 @@ func TestUsersBucketPickerShowsDeniedListBuckets(t *testing.T) {
 	}
 	step(cmd())
 	plain := ansi.Strip(app.View())
-	for _, want := range []string{"List buckets not permitted", "These credentials can't list buckets.", "e: Details"} {
+	for _, want := range []string{"List buckets not permitted", "These credentials can't list buckets.", "! details"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q:\n%s", want, plain)
 		}
 	}
 	assertNoRawIdentifiers(t, plain)
-	step(key("e"))
+	step(key("!"))
 	if !strings.Contains(app.users.inspectText, "ListBuckets") {
-		t.Fatal("e did not open picker error details")
+		t.Fatal("! did not open picker error details")
 	}
 }
 
@@ -402,13 +413,13 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 		}
 	}
 	view := ansi.Strip(app.View())
-	if !strings.Contains(view, "Enter ok · e details") || strings.Contains(view, "Error:") {
+	if !strings.Contains(view, "Enter ok · ! details") || strings.Contains(view, "Error:") {
 		t.Fatalf("popup hints or a repeated error line:\n%s", view)
 	}
 	assertNoRawIdentifiers(t, view)
-	step(key("e"))
-	if !strings.Contains(ansi.Strip(app.View()), "RequestID") {
-		t.Fatal("e did not open user deletion details")
+	step(key("!"))
+	if !strings.Contains(ansi.Strip(app.View()), "REQ1234567890ABCD") {
+		t.Fatal("! did not open user deletion details")
 	}
 	step(tea.KeyMsg{Type: tea.KeyEsc})
 	step(tea.KeyMsg{Type: tea.KeyEnter})
@@ -417,19 +428,27 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 	}
 }
 
-func TestUsersAccessListUsesShiftEForDetails(t *testing.T) {
+func TestUsersAccessListUsesBangForDetails(t *testing.T) {
 	app, step := deniedApp(t)
 	app.screen = screenUsers
 	app.users.mode = usersDetail
 	app.users.detailUser = "sample-user"
 	app.users.detailRequest = 3
 	step(usersResultMsg{id: 3, kind: "access", username: "sample-user", err: deniedWithIDs("IAM", "GetUserPolicy", "iam:GetUserPolicy")})
-	if plain := ansi.Strip(app.View()); !strings.Contains(plain, "E: Details") || !strings.Contains(plain, "Read user access not permitted") {
+	if plain := ansi.Strip(app.View()); !strings.Contains(plain, "! details") || strings.Contains(plain, "Details") || !strings.Contains(plain, "Read user access not permitted") {
 		t.Fatalf("user access error line:\n%s", plain)
 	}
 	step(key("E"))
+	step(key("e")) // e edits; it never opens details
+	if app.users.inspectText != "" {
+		t.Fatal("E or e opened details")
+	}
+	if app.users.mode != usersDetail {
+		step(tea.KeyMsg{Type: tea.KeyEsc})
+	}
+	step(key("!"))
 	if !strings.Contains(app.users.inspectText, "GetUserPolicy") {
-		t.Fatal("E did not open details")
+		t.Fatal("! did not open details")
 	}
 }
 
