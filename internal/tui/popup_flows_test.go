@@ -686,3 +686,24 @@ func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
 		})
 	}
 }
+
+func TestErrorDetailsOpenOverAPopupAndReturnToIt(t *testing.T) {
+	a := layoutApp(100, 30)
+	step(&a, key("s"))
+	denied := deniedWithIDs("S3", "GetObject", "s3:GetObject")
+	a.buckets.share.err, a.buckets.share.errText = denied, errorLine(denied)
+	view := ansi.Strip(a.View())
+	if !strings.Contains(view, "Not permitted") || !strings.Contains(view, "! details") {
+		t.Fatalf("the denial is not a notice inside the popup:\n%s", view)
+	}
+	step(&a, key("!"))
+	view = ansi.Strip(a.View())
+	if !strings.Contains(view, "Error details") || !strings.Contains(view, "WHAT HAPPENED") {
+		t.Fatalf("! did not open details over the popup:\n%s", view)
+	}
+	step(&a, esc())
+	if a.buckets.share == nil || !a.buckets.share.active {
+		t.Fatal("Esc from the details closed the popup")
+	}
+	assertPopupOver(t, a.View(), "Share link", "Files")
+}
