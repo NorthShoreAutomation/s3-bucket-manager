@@ -287,6 +287,55 @@ func TestRun_progressCallbackFires(t *testing.T) {
 	}
 }
 
+// Progress names the part size the uploader reads before it sends, and
+// says when the source has ended, so a caller can tell a stalled source
+// (mid-part, source still open) from parts being sent (#114).
+func TestRun_progressReportsPartSizeAndSourceEnd(t *testing.T) {
+	payload := bytes.Repeat([]byte("p"), 64*1024)
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(bytes.NewReader(payload)),
+			Header:     make(http.Header),
+			// No Content-Length: the end of the source is known only from EOF.
+			ContentLength: -1,
+		}, nil
+	})
+	var events []Progress
+	up := &fakeUploader{}
+	_, err := Run(context.Background(), up, Options{
+		URL:        "https://cdn.example.com/big.bin",
+		Bucket:     "b",
+		Key:        "big.bin",
+		Progress:   func(p Progress) { events = append(events, p) },
+		HTTPClient: &http.Client{Transport: rt},
+	})
+	if err != nil {
+		t.Fatalf("Run() error: %v", err)
+	}
+	var reads, ended int
+	for _, e := range events {
+		if e.Phase != "uploading" {
+			continue
+		}
+		reads++
+		if e.PartSize != up.partSize {
+			t.Fatalf("event PartSize = %d; uploader part size %d", e.PartSize, up.partSize)
+		}
+		if e.SourceDone {
+			ended++
+			if e.BytesDone != int64(len(payload)) {
+				t.Fatalf("source end reported at %d of %d bytes", e.BytesDone, len(payload))
+			}
+		} else if ended > 0 {
+			t.Fatalf("a read was reported after the source ended: %+v", events)
+		}
+	}
+	if reads == 0 || ended != 1 {
+		t.Fatalf("want read events and one source end; got %+v", events)
+	}
+}
+
 // --------------------------------------------------------------------------
 // TestRun_respectsCallerPartSize
 // --------------------------------------------------------------------------

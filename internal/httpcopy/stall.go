@@ -37,3 +37,20 @@ func (ir *idleReader) Read(p []byte) (int, error) {
 	}
 	return n, err
 }
+
+// endReader calls onEnd once, when the source reports io.EOF: everything
+// read after that is already buffered, so a pause is parts being sent.
+type endReader struct {
+	r     io.Reader
+	onEnd func()
+	ended bool
+}
+
+func (er *endReader) Read(p []byte) (int, error) {
+	n, err := er.r.Read(p)
+	if errors.Is(err, io.EOF) && !er.ended {
+		er.ended = true
+		er.onEnd()
+	}
+	return n, err
+}
