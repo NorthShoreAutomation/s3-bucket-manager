@@ -55,6 +55,7 @@ func deniedMessage(f *aws.Failure) string {
 	return fit(
 		verb+" not permitted: these credentials lack "+f.Action+".",
 		verb+" not permitted: credentials lack "+f.Action+".",
+		verb+" not permitted: needs "+f.Action+".",
 		"Not permitted: these credentials lack "+f.Action+".",
 		"Not permitted: missing "+f.Action+".",
 	)

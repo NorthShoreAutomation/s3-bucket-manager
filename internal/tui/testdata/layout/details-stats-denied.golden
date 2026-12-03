@@ -10,7 +10,7 @@ s3m dev                                                          demo-uploader �
 │                                                                                                  │
 │ STORAGE                                                                                          │
 │   ╭─┤ Not permitted ├──────────────────────────────────────────────────────────────────────────╮ │
-│   │ Not permitted: these credentials lack cloudwatch:GetMetricStatistics.                      │ │
+│   │ Read bucket statistics not permitted: needs cloudwatch:GetMetricStatistics.                │ │
 │   │ Object count and size are unknown.                                                         │ │
 │   ╰─ ! details ────────────────────────────────────────────────────────────────────────────────╯ │
 │                                                                                                  │

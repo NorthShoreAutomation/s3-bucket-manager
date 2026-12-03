@@ -114,7 +114,7 @@ func TestInlineNoticesReplaceTheMissingContent(t *testing.T) {
 		{"access policy and users", func(a *App) { step(a, key("tab")) },
 			[]string{"bucket policy isn't readable", "Needs s3:GetBucketPolicy", "Managed users can't be listed", "lack iam:ListUsers"}},
 		{"details stats", func(a *App) { a.buckets.detailTab = 2 },
-			[]string{"lack cloudwatch:GetMetricStatistics", "Object count and size are unknown."}},
+			[]string{"Read bucket statistics not permitted: needs cloudwatch:GetMetricStatistics.", "Object count and size are unknown."}},
 		{"users list", func(a *App) {
 			a.screen = screenUsers
 			a.users.loading = false

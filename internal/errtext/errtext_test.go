@@ -251,7 +251,7 @@ func TestLineTypedErrors(t *testing.T) {
 		{"user deletion", &aws.PartialUserDeletionError{Username: "alice", Step: "listing policies", Completed: []string{`removed policy "p"`}, Err: denied("IAM", "ListUserPolicies")},
 			`Done: removed policy "p". Not done: stopped at listing policies. List user policies not permitted: credentials lack iam:ListUserPolicies. The user "alice" still exists. Next: fix the cause, then delete the user again.`},
 		{"bucket creation", &aws.PartialBucketCreationError{Bucket: "example-bucket", Err: denied("S3", "PutPublicAccessBlock")},
-			`Done: bucket "example-bucket" was created. Not done: public access setup failed. Not permitted: these credentials lack s3:PutBucketPublicAccessBlock. Next: inspect the bucket's public access settings before retrying.`},
+			`Done: bucket "example-bucket" was created. Not done: public access setup failed. Change public settings not permitted: needs s3:PutBucketPublicAccessBlock. Next: inspect the bucket's public access settings before retrying.`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -376,5 +376,18 @@ func TestLineDropsControlCharacters(t *testing.T) {
 		if !strings.Contains(got, "no such file") {
 			t.Fatalf("%s lost the readable text: %q", name, got)
 		}
+	}
+}
+
+// A denial names the operation even when its IAM action is long, so a
+// notice titled "Not permitted" does not open with "Not permitted" again.
+func TestDeniedMessageKeepsTheOperationWithALongAction(t *testing.T) {
+	err := awstest.Denied("CloudWatch", "GetMetricStatistics", "cloudwatch:GetMetricStatistics")
+	got := Message(err, "retry")
+	if !strings.HasPrefix(got, "Read bucket statistics not permitted") || !strings.Contains(got, "cloudwatch:GetMetricStatistics") {
+		t.Fatalf("Message = %q", got)
+	}
+	if n := len([]rune(got)); n > maxMessageCols {
+		t.Fatalf("Message is %d columns, over %d: %q", n, maxMessageCols, got)
 	}
 }
