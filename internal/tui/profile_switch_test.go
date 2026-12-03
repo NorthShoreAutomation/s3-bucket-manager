@@ -11,6 +11,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/awstest"
@@ -400,5 +401,58 @@ func TestNoProbeSurvivesAProfileSwitch(t *testing.T) {
 	a.feed(a.app.buckets.checkFolder(bucketItem{name: "listed", region: "eu-west-1"}, "x/", true, "x/report.pdf"))
 	if heads, puts, deletes := other.S3.(*accessS3).counts(); heads+puts+deletes != 0 {
 		t.Fatalf("probes sent after the switch: %d head, %d put, %d delete", heads, puts, deletes)
+	}
+}
+
+// A switch stops the old session's checks, sizes the new screens to the
+// terminal (so a review opened next fits its path field to it), keeps a
+// failure popup open over the dialogs it closes, and says which profile
+// is now in use.
+func TestSwitchToCarriesSizeAndPopupAndStopsOldChecks(t *testing.T) {
+	a := layoutApp(100, 30)
+	oldChecks := a.buckets.checks
+	openProfileDialog(&a, &profileDialog{names: []string{"dev-profile", "other"}, current: "dev-profile", ident: map[string]profileOutcome{}})
+	openFailure(&a, overlayFailure())
+
+	client := &awsClient.Client{Profile: "other", Region: "us-east-1", Account: "000000000000", CallerARN: "arn:aws:iam::000000000000:user/bob"}
+	a, _ = a.switchTo(client)
+
+	if oldChecks.ctx.Err() == nil {
+		t.Error("the old session's checks were not stopped")
+	}
+	if a.buckets.checks == oldChecks {
+		t.Error("the new session reuses the old checker")
+	}
+	if a.buckets.width != 100 || a.buckets.height != 29 || a.users.width != 100 || a.users.height != 29 {
+		t.Errorf("screens not sized to the terminal: buckets %dx%d, users %dx%d", a.buckets.width, a.buckets.height, a.users.width, a.users.height)
+	}
+	fitted := newBucketsModel(client)
+	fitted.resize(100, 29)
+	fitted, _ = fitted.prepareLocalUpload("/home/editor/renders/notes.txt")
+	switched, _ := a.buckets.prepareLocalUpload("/home/editor/renders/notes.txt")
+	if got, want := reviewPopup(switched).path.Width, reviewPopup(fitted).path.Width; got != want {
+		t.Errorf("review path field %d wide after the switch, want %d", got, want)
+	}
+	if failureOf(a) == nil || profilesOf(a) != nil {
+		t.Errorf("after the switch: popup open %v, profile dialog open %v", failureOf(a) != nil, profilesOf(a) != nil)
+	}
+	step(&a, key("enter")) // dismiss the popup
+	if view := ansi.Strip(a.View()); !strings.Contains(view, "Switched to profile other.") {
+		t.Errorf("no switch message:\n%s", view)
+	}
+}
+
+// resize, which the switch and every terminal resize use, refits an open
+// review's path field to the new width. The switch itself never has a
+// review open (its screens are new), so this is where the refit shows.
+func TestResizeRefitsTheReviewPathField(t *testing.T) {
+	a := layoutApp(100, 30)
+	transferScene(&a, false)
+	wide := reviewPopup(a.buckets).path.Width
+	step(&a, tea.WindowSizeMsg{Width: 60, Height: 30})
+	r := *reviewPopup(a.buckets)
+	r.fitPathField(60)
+	if got := reviewPopup(a.buckets).path.Width; got == wide || got != r.path.Width {
+		t.Fatalf("path field %d wide after resizing from 100 (%d) to 60, want %d", got, wide, r.path.Width)
 	}
 }
