@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
@@ -110,13 +109,13 @@ var bucketCreateCmd = &cobra.Command{
 		}
 
 		if jsonOut {
-			return json.NewEncoder(os.Stdout).Encode(map[string]string{
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{
 				"name":   name,
 				"region": bucketRegion,
 				"status": "created",
 			})
 		}
-		fmt.Printf("Created bucket %q in %s (private by default)\n", name, bucketRegion)
+		fmt.Fprintf(cmd.OutOrStdout(), "Created bucket %q in %s (private by default)\n", name, bucketRegion)
 		return nil
 	},
 }
@@ -180,12 +179,12 @@ var bucketDeleteCmd = &cobra.Command{
 		}
 
 		if jsonOut {
-			return json.NewEncoder(os.Stdout).Encode(map[string]string{
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{
 				"name":   name,
 				"status": "deleted",
 			})
 		}
-		fmt.Printf("Deleted bucket %q\n", name)
+		fmt.Fprintf(cmd.OutOrStdout(), "Deleted bucket %q\n", name)
 		return nil
 	},
 }

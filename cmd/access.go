@@ -45,7 +45,7 @@ var accessShowCmd = &cobra.Command{
 		}
 
 		if len(prefixes) == 0 {
-			fmt.Printf("Bucket %q has no prefixes (folders).\n", bucket)
+			fmt.Fprintf(cmd.OutOrStdout(), "Bucket %q has no prefixes (folders).\n", bucket)
 			return nil
 		}
 
