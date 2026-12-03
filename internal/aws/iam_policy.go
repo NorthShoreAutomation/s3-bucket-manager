@@ -431,17 +431,49 @@ func (c *Client) writeBucketAccess(ctx context.Context, username string, accesse
 		return AccessWrite{}, nil
 	}
 
-	policyJSON, omitted, err := encodeBucketPolicy(accesses, c.partition())
-	if err != nil {
-		return AccessWrite{}, fmt.Errorf("could not build policy: %w", err)
+	omitted, err := c.putBucketPolicy(ctx, username, accesses)
+	if errors.Is(err, errBuildPolicy) {
+		return AccessWrite{}, err
 	}
-	_, err = c.IAM.PutUserPolicy(ctx, &iam.PutUserPolicyInput{
-		UserName:       awssdk.String(username),
-		PolicyName:     awssdk.String(policyName),
-		PolicyDocument: awssdk.String(policyJSON),
-	})
 	if err != nil {
 		return AccessWrite{}, fmt.Errorf("could not set policy for user %q: %w", username, err)
 	}
 	return AccessWrite{SelfReadOmitted: omitted}, nil
+}
+
+var errBuildPolicy = errors.New("could not build policy")
+
+// putBucketPolicy writes the s3m policy for accesses. It leaves the
+// self-read statement out when the document would be over IAM's size limit.
+// IAM's limit counts all of the user's inline policies together, so a
+// document that fits on its own can still be refused with LimitExceeded;
+// then, if it carried the self-read statement, it is sent once more without
+// it. The error of that retry, if any, is returned. omitted reports whether
+// the written policy lacks the self-read statement.
+func (c *Client) putBucketPolicy(ctx context.Context, username string, accesses []model.BucketAccess) (omitted bool, err error) {
+	doc, omitted, err := encodeBucketPolicy(accesses, c.partition())
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errBuildPolicy, err)
+	}
+	err = c.putPolicyDocument(ctx, username, doc)
+	if err == nil || omitted || Explain(err).Code != "LimitExceeded" {
+		return omitted, err
+	}
+	bare, err := json.Marshal(buildBucketPolicy(accesses, c.partition(), false))
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errBuildPolicy, err)
+	}
+	if err := c.putPolicyDocument(ctx, username, string(bare)); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (c *Client) putPolicyDocument(ctx context.Context, username, doc string) error {
+	_, err := c.IAM.PutUserPolicy(ctx, &iam.PutUserPolicyInput{
+		UserName:       awssdk.String(username),
+		PolicyName:     awssdk.String(policyName),
+		PolicyDocument: awssdk.String(doc),
+	})
+	return err
 }

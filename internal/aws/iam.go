@@ -257,15 +257,10 @@ func (c *Client) createManagedUser(ctx context.Context, username string, accesse
 	}
 
 	// Attach bucket access policy
-	policyJSON, omitted, err := encodeBucketPolicy(accesses, c.partition())
-	if err != nil {
+	omitted, err := c.putBucketPolicy(ctx, username, accesses)
+	if errors.Is(err, errBuildPolicy) {
 		return nil, false, &PartialUserCreationError{Username: username, Step: "policy preparation", Err: err}
 	}
-	_, err = c.IAM.PutUserPolicy(ctx, &iam.PutUserPolicyInput{
-		UserName:       awssdk.String(username),
-		PolicyName:     awssdk.String(policyName),
-		PolicyDocument: awssdk.String(policyJSON),
-	})
 	if err != nil {
 		return nil, false, &PartialUserCreationError{Username: username, Step: "access policy", Err: err}
 	}
