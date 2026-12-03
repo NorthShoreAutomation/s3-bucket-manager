@@ -88,3 +88,20 @@ func TestCursorStaysAboveAPinnedNotice(t *testing.T) {
 		})
 	}
 }
+
+// With no body row left under the Access head, the panel still starts its
+// body at the cursor row rather than past it.
+func TestAccessKeepsTheCursorRowWhenNoBodyRowIsLeft(t *testing.T) {
+	for _, height := range []int{1, 2, 3, 4} {
+		a := layoutApp(60, 30)
+		accessReadableScene(&a)
+		for range 3 { // past the bucket and both folders to the first user
+			step(&a, key("j"))
+		}
+		a.buckets.height = height
+		p := a.buckets.accessPanel(60)
+		if line := cursorLineOf(strings.Join(p.lines, "\n")); line == "" {
+			t.Errorf("height %d: the cursor row is not in the body:\n%s", height, ansi.Strip(strings.Join(p.lines, "\n")))
+		}
+	}
+}

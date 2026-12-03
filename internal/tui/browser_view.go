@@ -1123,7 +1123,7 @@ func (m bucketsModel) accessPanel(width int) panel {
 	lines, cursorLine := m.accessLines(inner)
 	head := m.locationHead(m.currentBucketName(), "", inner)
 	_, height := m.size()
-	rows := p.bodyRows(height) - len(head)
+	rows := max(1, p.bodyRows(height)-len(head)) // at least the cursor row
 	start := 0
 	if cursorLine >= rows {
 		start = cursorLine - rows + 1
