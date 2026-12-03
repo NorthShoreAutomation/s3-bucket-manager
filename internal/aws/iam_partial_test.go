@@ -75,7 +75,7 @@ func TestManagedUsersSummarisesDeniedTags(t *testing.T) {
 	if strings.Count(text, "not authorized") > 1 || strings.Contains(text, "\n") {
 		t.Fatalf("error must not repeat per user: %q", text)
 	}
-	if !strings.Contains(text, "iam:ListUserTags") {
+	if Explain(err).Action != "iam:ListUserTags" {
 		t.Fatalf("summary should name the missing action: %q", text)
 	}
 	if f := Explain(err); f.Kind != KindDenied {
@@ -206,7 +206,7 @@ func TestBucketUsersKeepsCauseOfPolicyReadFailure(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "failed to fetch access for 2 users: ") {
 		t.Fatalf("expected a summary with the count, got %v", err)
 	}
-	if !strings.Contains(err.Error(), "iam:GetUserPolicy") {
+	if Explain(err).Action != "iam:GetUserPolicy" {
 		t.Fatalf("summary must keep the cause: %q", err)
 	}
 	if Explain(err).Kind != KindDenied {
@@ -355,8 +355,8 @@ func TestRotateAccessKeyListDenialNamesAction(t *testing.T) {
 	if err == nil || m.created != 0 {
 		t.Fatal("a list denial must still block key creation")
 	}
-	if msg := Message(err); !strings.Contains(msg, "iam:ListAccessKeys") {
-		t.Fatalf("Message must name iam:ListAccessKeys, got %q", msg)
+	if action := Explain(err).Action; action != "iam:ListAccessKeys" {
+		t.Fatalf("the denial must name iam:ListAccessKeys, got %q", action)
 	}
 }
 

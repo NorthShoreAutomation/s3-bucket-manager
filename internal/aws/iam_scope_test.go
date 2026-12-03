@@ -150,8 +150,8 @@ func TestCustomisedPolicyIsReadableButFlagged(t *testing.T) {
 	if want := []model.BucketAccess{{Bucket: "alpha", Permission: model.PermRead}}; !reflect.DeepEqual(access, want) {
 		t.Fatalf("read-only view must keep the s3m buckets: %v", access)
 	}
-	if !strings.Contains(err.Error(), "edit") || !strings.Contains(err.Error(), "IAM") {
-		t.Fatalf("message must say to edit it in IAM: %q", err)
+	if !strings.Contains(err.Error(), "changed outside s3m") || !strings.Contains(err.Error(), `"ReadLogs"`) {
+		t.Fatalf("message must say why the policy is customised: %q", err)
 	}
 }
 
@@ -273,7 +273,7 @@ func TestUnreadableTagsRefuse(t *testing.T) {
 		if !errors.Is(err, ErrNotManagedUser) {
 			t.Fatalf("%s: a denied tag read must refuse, got %v", name, err)
 		}
-		if Explain(err).Kind != KindDenied || !strings.Contains(Message(err), "iam:ListUserTags") {
+		if Explain(err).Kind != KindDenied || Explain(err).Action != "iam:ListUserTags" {
 			t.Fatalf("%s: refusal must keep the denial: %v", name, err)
 		}
 	}

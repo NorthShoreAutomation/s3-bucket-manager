@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/errtext"
 )
 
 // stoppedDeleteError is a bulk, folder or bucket delete that stopped after
@@ -39,34 +40,12 @@ func popupFor(err error, started bool) *failurePopup {
 	if err == nil {
 		return nil
 	}
-	var userCreate *awsClient.PartialUserCreationError
-	var userDelete *awsClient.PartialUserDeletionError
-	var bucketCreate *awsClient.PartialBucketCreationError
+	if o, ok := errtext.Partial(err, retryHint); ok {
+		return &failurePopup{title: o.Title, err: err, lines: []string{clean(o.Done), clean(o.NotDone), clean(o.Next)}}
+	}
 	var stopped *stoppedDeleteError
 	var loosened *awsClient.PublicSettingsLoosenedError
 	switch {
-	case errors.As(err, &userCreate):
-		return &failurePopup{title: "User creation stopped partway", err: err, lines: []string{
-			fmt.Sprintf("Done: user %q was created.", userCreate.Username),
-			fmt.Sprintf("Not done: %s failed. %s", userCreate.Step, sentence(errorLine(userCreate.Err))),
-			"Next: review the user in IAM before retrying. Creating it again will fail because it exists.",
-		}}
-	case errors.As(err, &userDelete):
-		done := "nothing"
-		if len(userDelete.Completed) > 0 {
-			done = strings.Join(userDelete.Completed, ", ")
-		}
-		return &failurePopup{title: "Deletion stopped partway", err: err, lines: []string{
-			"Done: " + done + ".",
-			fmt.Sprintf("Not done: stopped at %s. %s The user %q still exists.", userDelete.Step, sentence(errorLine(userDelete.Err)), userDelete.Username),
-			"Next: fix the cause, then delete the user again.",
-		}}
-	case errors.As(err, &bucketCreate):
-		return &failurePopup{title: "Bucket created partway", err: err, lines: []string{
-			fmt.Sprintf("Done: bucket %q was created.", bucketCreate.Bucket),
-			"Not done: public access setup failed. " + sentence(errorLine(bucketCreate.Err)),
-			"Next: inspect the bucket's Access tab before retrying.",
-		}}
 	case errors.As(err, &stopped) && stopped.bucket != "":
 		return &failurePopup{title: "Bucket deletion stopped partway", err: err, lines: []string{
 			fmt.Sprintf("Done: %s objects were removed. They can't be restored.", formatWithCommas(stopped.removed)),

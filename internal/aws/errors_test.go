@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws/retry"
@@ -182,9 +180,6 @@ func TestExplainNil(t *testing.T) {
 	if f := Explain(nil); f != nil {
 		t.Fatalf("Explain(nil) = %+v, want nil", f)
 	}
-	if m := Message(nil); m != "" {
-		t.Fatalf("Message(nil) = %q, want empty", m)
-	}
 }
 
 func TestExplainIsIdempotent(t *testing.T) {
@@ -229,108 +224,6 @@ func TestKindString(t *testing.T) {
 	}
 }
 
-var (
-	twelveDigits = regexp.MustCompile(`\d{12}`)
-	leakMarkers  = []string{"RequestID", "HostID", "arn:aws", "api error", "StatusCode"}
-)
-
-func TestMessageIsPlainAndShort(t *testing.T) {
-	cases := explainCases()
-	cases = append(cases, explainCase{name: "raw response text", err: errors.New(
-		"operation error S3: GetObject, https response error StatusCode: 500, RequestID: ABC, HostID: xyz/123=, api error InternalError: We encountered an internal error for arn:aws:s3:::acme-drop in 123456789012")})
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			msg := Message(tc.err)
-			if msg == "" {
-				t.Fatal("empty message")
-			}
-			if strings.ContainsAny(msg, "\r\n") {
-				t.Errorf("message spans lines: %q", msg)
-			}
-			for _, marker := range leakMarkers {
-				if strings.Contains(msg, marker) {
-					t.Errorf("message %q contains %q", msg, marker)
-				}
-			}
-			if twelveDigits.MatchString(msg) {
-				t.Errorf("message %q contains a 12-digit number", msg)
-			}
-			if len([]rune(msg)) > 76 {
-				t.Errorf("message is %d columns, want <= 76: %q", len([]rune(msg)), msg)
-			}
-			wrapped := fmt.Errorf("outer: %w", tc.err)
-			if Explain(tc.err).Kind != KindOther && Message(wrapped) != msg {
-				t.Errorf("wrapped message %q differs from %q", Message(wrapped), msg)
-			}
-		})
-	}
-}
-
-func TestMessageWording(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want string
-	}{
-		{"denied list", sdkErr("S3", "ListObjectsV2", 403, "AccessDenied", "Access Denied"),
-			"List files not permitted: these credentials lack s3:ListBucket."},
-		{"denied policy", sdkErr("S3", "GetBucketPolicy", 403, "AccessDenied", explicitDenyMsg),
-			"Read bucket policy not permitted: these credentials lack s3:GetBucketPolicy."},
-		{"denied head", sdkErr("S3", "HeadObject", 403, "Forbidden", "Forbidden"),
-			"Check file not permitted: these credentials lack s3:GetObject."},
-		{"denied kms", sdkErr("S3", "GetObject", 403, "AccessDenied", kmsMsg),
-			"Download not permitted: these credentials lack kms:Decrypt."},
-		{"denied users", sdkErr("IAM", "ListUsers", 403, "AccessDeniedException", "not authorized"),
-			"List users not permitted: these credentials lack iam:ListUsers."},
-		{"denied unknown op", sdkErr("Glacier", "Thaw", 403, "AccessDenied", "Access Denied"),
-			"Action not permitted with these credentials."},
-		{"block public access", sdkErr("S3", "PutBucketPolicy", 403, "AccessDenied", bpaMsg),
-			"Change bucket policy not permitted: Block Public Access prevents it."},
-		{"credentials", sdkErr("STS", "GetCallerIdentity", 403, "ExpiredToken", "expired"),
-			"AWS credentials are invalid or expired. Renew them and press r."},
-		{"region known", withRegionHeader(sdkErr("S3", "HeadObject", 301, "", ""), "eu-west-1"),
-			"This bucket is in eu-west-1."},
-		{"region unknown", sdkErr("S3", "ListObjectsV2", 301, "PermanentRedirect", "addressed using the specified endpoint"),
-			"This bucket is in another region."},
-		{"throttled", sdkErr("S3", "PutObject", 503, "SlowDown", "Please reduce your request rate."),
-			"AWS is throttling requests. Wait and press r."},
-		{"precondition", sdkErr("S3", "PutObject", 412, "PreconditionFailed", "pre-conditions did not hold"),
-			"The object changed during the upload check. Review and retry."},
-		{"other api", sdkErr("S3", "GetObject", 403, "InvalidObjectState", "The operation is not valid for the object's storage class"),
-			"Download failed: The operation is not valid for the object's storage class"},
-		{"other plain", errors.New("dial tcp: connection refused"), "dial tcp: connection refused"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := Message(tt.err); got != tt.want {
-				t.Errorf("Message() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestMessageTruncatesLongOtherErrors(t *testing.T) {
-	long := errors.New(strings.Repeat("something went wrong ", 20))
-	msg := Message(long)
-	if len([]rune(msg)) > 76 {
-		t.Fatalf("message is %d columns: %q", len([]rune(msg)), msg)
-	}
-	if !strings.HasSuffix(msg, "...") {
-		t.Fatalf("truncated message should end with an ellipsis: %q", msg)
-	}
-}
-
-func TestMessageKeepsDeniedWithinWidthForLongActions(t *testing.T) {
-	err := sdkErr("S3", "PutPublicAccessBlock", 403, "AccessDenied", "Access Denied")
-	msg := Message(err)
-	if len([]rune(msg)) > 76 {
-		t.Fatalf("message is %d columns: %q", len([]rune(msg)), msg)
-	}
-	if !strings.Contains(msg, "s3:PutBucketPublicAccessBlock") {
-		t.Fatalf("message should still name the action: %q", msg)
-	}
-}
-
 func TestFailureFromS3Error(t *testing.T) {
 	str := func(s string) *string { return &s }
 	f := FailureFromS3Error("DeleteObjects", s3types.Error{Code: str("AccessDenied"), Key: str("reports/q1.csv"), Message: str("Access Denied")})
@@ -339,9 +232,6 @@ func TestFailureFromS3Error(t *testing.T) {
 	}
 	if Explain(f) != f {
 		t.Fatal("Explain should return a Failure unchanged")
-	}
-	if got := Message(f); got != "Delete not permitted: these credentials lack s3:DeleteObject." {
-		t.Fatalf("Message() = %q", got)
 	}
 	var apiErr smithy.APIError
 	if !errors.As(f, &apiErr) || apiErr.ErrorCode() != "AccessDenied" {

@@ -338,7 +338,7 @@ func TestHTTPCopyRegionFlagSkipsLookup(t *testing.T) {
 func TestCLIMessageKeepsPartialCreationContext(t *testing.T) {
 	denied := apiFailure("PutPublicAccessBlock", "AccessDenied", "Access Denied")
 	got := cliMessage(fmt.Errorf("wrapped: %w", &awsClient.PartialBucketCreationError{Bucket: "b", Err: denied}))
-	if !strings.Contains(got, `Bucket "b" was created`) || !strings.Contains(got, "s3:PutBucketPublicAccessBlock") || strings.Contains(got, "operation error") {
+	if !strings.Contains(got, `bucket "b" was created`) || !strings.Contains(got, "s3:PutBucketPublicAccessBlock") || strings.Contains(got, "operation error") {
 		t.Fatalf("got %q", got)
 	}
 	if got := cliMessage(errors.New("plain local failure")); got != "plain local failure" {

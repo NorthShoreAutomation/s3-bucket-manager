@@ -906,9 +906,6 @@ func (e *ForeignPublicStatementsError) Error() string {
 		e.Bucket, strings.Join(e.Sids, ", "))
 }
 
-// Summary is the one-line text for status bars.
-func (e *ForeignPublicStatementsError) Summary() string { return e.Error() + "." }
-
 // Is reports whether target is ErrForeignPublicStatements.
 func (e *ForeignPublicStatementsError) Is(target error) bool {
 	return target == ErrForeignPublicStatements

@@ -43,12 +43,9 @@ func (e *CustomisedPolicyError) Error() string {
 		more = fmt.Sprintf("; and %d more", len(reasons)-3)
 		reasons = reasons[:3]
 	}
-	return fmt.Sprintf("%s was changed outside s3m (%s%s), so s3m will not modify it. Customised policy — edit in IAM.",
+	return fmt.Sprintf("%s was changed outside s3m (%s%s), so s3m will not modify it",
 		who, strings.Join(reasons, "; "), more)
 }
-
-// Summary is the one-line text for status bars.
-func (e *CustomisedPolicyError) Summary() string { return e.Error() }
 
 // Is reports whether target is ErrCustomisedPolicy.
 func (e *CustomisedPolicyError) Is(target error) bool { return target == ErrCustomisedPolicy }

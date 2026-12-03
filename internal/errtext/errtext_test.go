@@ -1,0 +1,297 @@
+package errtext
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+	"testing"
+
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
+	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
+
+	"github.com/dcorbell/s3m/internal/aws"
+)
+
+// sdkErr builds the error shape the AWS SDK returns for a failed call,
+// with a request ID. An empty code yields a body-less response.
+func sdkErr(service, op string, status int, code, message string) error {
+	var inner error
+	if code != "" || message != "" {
+		inner = &smithy.GenericAPIError{Code: code, Message: message}
+	} else {
+		inner = errors.New("http response body was empty")
+	}
+	return &smithy.OperationError{
+		ServiceID:     service,
+		OperationName: op,
+		Err: &awshttp.ResponseError{
+			RequestID: "4442587FB7D0A2F9",
+			ResponseError: &smithyhttp.ResponseError{
+				Response: &smithyhttp.Response{Response: &http.Response{StatusCode: status, Header: http.Header{}}},
+				Err:      inner,
+			},
+		},
+	}
+}
+
+func withRegionHeader(err error, region string) error {
+	var re *smithyhttp.ResponseError
+	if errors.As(err, &re) {
+		re.Response.Header.Set("X-Amz-Bucket-Region", region)
+	}
+	return err
+}
+
+const (
+	explicitDenyMsg = "User: arn:aws:iam::123456789012:user/uploader is not authorized to perform: s3:GetBucketPolicy on resource: \"arn:aws:s3:::example-bucket\" with an explicit deny in an identity-based policy"
+	kmsMsg          = "User: arn:aws:iam::123456789012:user/uploader is not authorized to perform: kms:Decrypt on resource: arn:aws:kms:us-east-1:123456789012:key/abcd because no identity-based policy allows the kms:Decrypt action"
+	bpaMsg          = "User: arn:aws:iam::123456789012:user/admin is not authorized to perform: s3:PutBucketPolicy on resource: \"arn:aws:s3:::example-bucket\" because public policies are blocked by the BlockPublicPolicy block public access setting."
+)
+
+func denied(service, op string) error {
+	return sdkErr(service, op, 403, "AccessDenied", "Access Denied")
+}
+
+var (
+	twelveDigits = regexp.MustCompile(`\d{12}`)
+	leakMarkers  = []string{"RequestID", "HostID", "arn:aws", "api error", "StatusCode", "operation error", "4442587FB7D0A2F9"}
+)
+
+func assertPlain(t *testing.T, text string) {
+	t.Helper()
+	if strings.ContainsAny(text, "\r\n") {
+		t.Errorf("text spans lines: %q", text)
+	}
+	for _, marker := range leakMarkers {
+		if strings.Contains(text, marker) {
+			t.Errorf("text %q contains %q", text, marker)
+		}
+	}
+	if twelveDigits.MatchString(text) {
+		t.Errorf("text %q contains a 12-digit number", text)
+	}
+}
+
+func messageCases() map[string]error {
+	return map[string]error{
+		"explicit deny":   sdkErr("S3", "GetBucketPolicy", 403, "AccessDenied", explicitDenyMsg),
+		"kms":             sdkErr("S3", "GetObject", 403, "AccessDenied", kmsMsg),
+		"bpa":             sdkErr("S3", "PutBucketPolicy", 403, "AccessDenied", bpaMsg),
+		"403 no code":     sdkErr("S3", "ListObjectsV2", 403, "", ""),
+		"expired":         sdkErr("STS", "GetCallerIdentity", 403, "ExpiredToken", "expired"),
+		"redirect":        withRegionHeader(sdkErr("S3", "HeadObject", 301, "", ""), "eu-west-1"),
+		"slow down":       sdkErr("S3", "PutObject", 503, "SlowDown", "Please reduce your request rate."),
+		"precondition":    sdkErr("S3", "PutObject", 412, "PreconditionFailed", "did not hold"),
+		"archived":        sdkErr("S3", "GetObject", 403, "InvalidObjectState", "The operation is not valid for the object's storage class"),
+		"not found":       sdkErr("S3", "HeadObject", 404, "NotFound", ""),
+		"plain":           errors.New("dial tcp: connection refused"),
+		"raw response":    errors.New("operation error S3: GetObject, https response error StatusCode: 500, RequestID: ABC, HostID: xyz/123=, api error InternalError: We encountered an internal error for arn:aws:s3:::example-bucket in 123456789012"),
+		"long other text": errors.New(strings.Repeat("something went wrong ", 20)),
+	}
+}
+
+func TestMessageIsPlainAndShort(t *testing.T) {
+	for name, err := range messageCases() {
+		t.Run(name, func(t *testing.T) {
+			msg := Message(err, "press r")
+			if msg == "" {
+				t.Fatal("empty message")
+			}
+			assertPlain(t, msg)
+			if len([]rune(msg)) > maxMessageCols {
+				t.Errorf("message is %d columns, want <= %d: %q", len([]rune(msg)), maxMessageCols, msg)
+			}
+			wrapped := fmt.Errorf("outer: %w", err)
+			if aws.Explain(err).Kind != aws.KindOther && Message(wrapped, "press r") != msg {
+				t.Errorf("wrapped message %q differs from %q", Message(wrapped, "press r"), msg)
+			}
+		})
+	}
+	if Message(nil, "press r") != "" {
+		t.Fatal("Message(nil) must be empty")
+	}
+}
+
+func TestMessageWording(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"denied list", denied("S3", "ListObjectsV2"), "List files not permitted: these credentials lack s3:ListBucket."},
+		{"denied policy", sdkErr("S3", "GetBucketPolicy", 403, "AccessDenied", explicitDenyMsg), "Read bucket policy not permitted: these credentials lack s3:GetBucketPolicy."},
+		{"denied head", sdkErr("S3", "HeadObject", 403, "Forbidden", "Forbidden"), "Check file not permitted: these credentials lack s3:GetObject."},
+		{"denied kms", sdkErr("S3", "GetObject", 403, "AccessDenied", kmsMsg), "Download not permitted: these credentials lack kms:Decrypt."},
+		{"denied users", sdkErr("IAM", "ListUsers", 403, "AccessDeniedException", "not authorized"), "List users not permitted: these credentials lack iam:ListUsers."},
+		{"denied unknown op", denied("Glacier", "Thaw"), "Action not permitted with these credentials."},
+		{"block public access", sdkErr("S3", "PutBucketPolicy", 403, "AccessDenied", bpaMsg), "Change bucket policy not permitted: Block Public Access prevents it."},
+		{"credentials", sdkErr("STS", "GetCallerIdentity", 403, "ExpiredToken", "expired"), "AWS credentials are invalid or expired. Renew them and press r."},
+		{"region known", withRegionHeader(sdkErr("S3", "HeadObject", 301, "", ""), "eu-west-1"), "This bucket is in eu-west-1."},
+		{"region malformed", withRegionHeader(sdkErr("S3", "HeadObject", 301, "", ""), "eu west 1;"), "This bucket is in another region."},
+		{"region unknown", sdkErr("S3", "ListObjectsV2", 301, "PermanentRedirect", "addressed using the specified endpoint"), "This bucket is in another region."},
+		{"throttled", sdkErr("S3", "PutObject", 503, "SlowDown", "Please reduce your request rate."), "AWS is throttling requests. Wait and press r."},
+		{"precondition", sdkErr("S3", "PutObject", 412, "PreconditionFailed", "pre-conditions did not hold"), "The object changed during the upload check. Review and retry."},
+		{"other api", sdkErr("S3", "GetObject", 403, "InvalidObjectState", "The operation is not valid for the object's storage class"), "Download failed: The operation is not valid for the object's storage class"},
+		{"other plain", errors.New("dial tcp: connection refused"), "dial tcp: connection refused"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Message(tt.err, "press r"); got != tt.want {
+				t.Errorf("Message() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRetryHintIsAParameter(t *testing.T) {
+	for _, err := range []error{
+		sdkErr("STS", "GetCallerIdentity", 403, "ExpiredToken", "expired"),
+		sdkErr("S3", "PutObject", 503, "SlowDown", "slow down"),
+	} {
+		got := Line(err, "retry")
+		if !strings.HasSuffix(got, " and retry.") || strings.Contains(got, "press r") {
+			t.Fatalf("CLI wording: %q", got)
+		}
+	}
+}
+
+func TestMessageTruncatesLongOtherErrors(t *testing.T) {
+	msg := Message(errors.New(strings.Repeat("something went wrong ", 20)), "press r")
+	if len([]rune(msg)) > maxMessageCols || !strings.HasSuffix(msg, "...") {
+		t.Fatalf("message: %q", msg)
+	}
+}
+
+func TestMessageKeepsDeniedWithinWidthForLongActions(t *testing.T) {
+	msg := Message(denied("S3", "PutPublicAccessBlock"), "press r")
+	if len([]rune(msg)) > maxMessageCols || !strings.Contains(msg, "s3:PutBucketPublicAccessBlock") {
+		t.Fatalf("message: %q", msg)
+	}
+}
+
+func TestMessageOfPerKeyFailure(t *testing.T) {
+	code, key, text := "AccessDenied", "reports/q1.csv", "Access Denied"
+	f := aws.FailureFromS3Error("DeleteObjects", s3types.Error{Code: &code, Key: &key, Message: &text})
+	if got := Message(f, "press r"); got != "Delete not permitted: these credentials lack s3:DeleteObject." {
+		t.Fatalf("Message() = %q", got)
+	}
+}
+
+func TestLineKeepsS3mContext(t *testing.T) {
+	putDenied := denied("IAM", "PutUserPolicy")
+	cases := []struct {
+		name string
+		err  error
+		want []string
+	}{
+		{"refresh progress", fmt.Errorf("refresh stopped at user %q after %d updated: %w", "bob", 2, putDenied),
+			[]string{`refresh stopped at user "bob" after 2 updated: Grant user access not permitted`, "iam:PutUserPolicy"}},
+		{"restated operation dropped", fmt.Errorf("could not set policy for user %q: %w", "bob", putDenied),
+			[]string{"Grant user access not permitted: these credentials lack iam:PutUserPolicy."}},
+		{"state after restated clause", fmt.Errorf("refresh stopped after 1 updated: %w", fmt.Errorf("could not set policy for user %q: %w", "bob", putDenied)),
+			[]string{"refresh stopped after 1 updated: Grant user access not permitted"}},
+		{"suffix kept", fmt.Errorf("could not upload %q: %w; multipart cleanup failed: disk full", "a.txt", denied("S3", "PutObject")),
+			[]string{"Upload not permitted", "multipart cleanup failed: disk full"}},
+		{"loosened", &aws.PublicSettingsLoosenedError{Prefix: "docs/", Err: fmt.Errorf("the requested grant for %q was not applied, and public access block settings could not be restored; they remain loosened: %w", "docs/",
+			errors.Join(denied("S3", "PutBucketPolicy"), denied("S3", "DeletePublicAccessBlock")))},
+			[]string{"remain loosened: Change bucket policy not permitted", "; Action not permitted"}},
+		{"context around a typed error", fmt.Errorf("Cancellation requested. Refresh before retrying: %w", &aws.PartialUserCreationError{Username: "alice", Step: "access key creation", Err: errors.New("key response was empty")}),
+			[]string{"Cancellation requested", `user "alice" was created`, "key response was empty"}},
+		{"non-AWS wrap kept whole", fmt.Errorf("could not save credentials: %w", errors.New("disk full")),
+			[]string{"could not save credentials: disk full"}},
+		{"join", errors.Join(denied("S3", "DeleteObjects"), errors.New("local cleanup failed")),
+			[]string{"Delete not permitted: these credentials lack s3:DeleteObject.; local cleanup failed"}},
+		{"policy unreadable", fmt.Errorf("could not read bucket policy for %q: %w: %w", "b", aws.ErrPolicyUnreadable, denied("S3", "GetBucketPolicy")),
+			[]string{"Bucket policy not readable with these credentials (s3:GetBucketPolicy)."}},
+		{"destination unverifiable", fmt.Errorf("cannot check destination: %w: %w", aws.ErrDestinationUnverifiable, denied("S3", "HeadObject")),
+			[]string{"Can't check the destination: Check file not permitted"}},
+		{"iam access denied", fmt.Errorf("%w: %w", aws.ErrIAMAccessDenied, denied("IAM", "ListUsers")),
+			[]string{"IAM access denied: current credentials cannot list users"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := Line(c.err, "press r")
+			for _, w := range c.want {
+				if !strings.Contains(got, w) {
+					t.Errorf("Line() = %q, want %q", got, w)
+				}
+			}
+			assertPlain(t, got)
+		})
+	}
+}
+
+func TestLineTypedErrors(t *testing.T) {
+	tagDenied := denied("IAM", "ListUserTags")
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"not managed", &aws.NotManagedUserError{Username: "bob"},
+			`User "bob" is not managed by s3m (no s3m:managed=true tag), so nothing was changed.`},
+		{"not confirmed", &aws.NotManagedUserError{Username: "bob", Err: tagDenied},
+			`Could not confirm that user "bob" is managed by s3m, so nothing was changed: Read user tags not permitted: these credentials lack iam:ListUserTags.`},
+		{"summary", &aws.SummaryError{What: "could not read tags", Count: 3, First: aws.Explain(tagDenied)},
+			"could not read tags for 3 users: Read user tags not permitted: these credentials lack iam:ListUserTags."},
+		{"summary of one", &aws.SummaryError{What: "could not read tags", Count: 1, First: aws.Explain(tagDenied)},
+			"could not read tags for 1 user: Read user tags not permitted: these credentials lack iam:ListUserTags."},
+		{"customised", &aws.CustomisedPolicyError{Username: "bob", Reasons: []string{`statement "x" was not written by s3m`}},
+			`the s3m-bucket-access policy of user "bob" was changed outside s3m (statement "x" was not written by s3m), so s3m will not modify it. Customised policy — edit in IAM.`},
+		{"foreign", &aws.ForeignPublicStatementsError{Bucket: "b", Sids: []string{`"Other"`}},
+			`bucket "b" has public statements s3m did not write ("Other"); making a folder public would also activate them, so nothing was changed. Review the bucket policy in the S3 console.`},
+		{"user creation", &aws.PartialUserCreationError{Username: "alice", Step: "access key creation", Err: denied("IAM", "CreateAccessKey")},
+			`Done: user "alice" was created. Not done: access key creation failed. Create access key not permitted: these credentials lack iam:CreateAccessKey. Next: review the user in IAM before retrying. Creating it again will fail because it exists.`},
+		{"user deletion", &aws.PartialUserDeletionError{Username: "alice", Step: "listing policies", Completed: []string{`removed policy "p"`}, Err: denied("IAM", "ListUserPolicies")},
+			`Done: removed policy "p". Not done: stopped at listing policies. List user policies not permitted: credentials lack iam:ListUserPolicies. The user "alice" still exists. Next: fix the cause, then delete the user again.`},
+		{"bucket creation", &aws.PartialBucketCreationError{Bucket: "example-bucket", Err: denied("S3", "PutPublicAccessBlock")},
+			`Done: bucket "example-bucket" was created. Not done: public access setup failed. Not permitted: these credentials lack s3:PutBucketPublicAccessBlock. Next: inspect the bucket's public access settings before retrying.`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := Line(c.err, "press r"); got != c.want {
+				t.Errorf("Line() =\n%q\nwant\n%q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestPartialFindsWrappedOutcome(t *testing.T) {
+	err := fmt.Errorf("outer: %w", &aws.PartialUserDeletionError{Username: "alice", Step: "deleting the user", Err: errors.New("boom")})
+	o, ok := Partial(err, "press r")
+	if !ok || o.Title != "Deletion stopped partway" || o.Done != "Done: nothing." || !strings.Contains(o.NotDone, `"alice" still exists`) {
+		t.Fatalf("outcome %+v %v", o, ok)
+	}
+	if _, ok := Partial(errors.New("plain"), "press r"); ok {
+		t.Fatal("a plain error is not partial")
+	}
+}
+
+func TestLineNeverShowsIdentifiers(t *testing.T) {
+	for name, err := range messageCases() {
+		for _, wrapped := range []error{err,
+			fmt.Errorf("stopped after 3 for arn:aws:iam::123456789012:user/alice: %w", err),
+			&aws.PartialUserDeletionError{Username: "alice", Step: "s", Err: err},
+			&aws.NotManagedUserError{Username: "alice", Err: err},
+			errors.Join(err, errors.New("RequestID: ABC, then 123456789012")),
+		} {
+			t.Run(name, func(t *testing.T) { assertPlain(t, Line(wrapped, "press r")) })
+		}
+	}
+	if Line(nil, "press r") != "" {
+		t.Fatal("Line(nil) must be empty")
+	}
+}
+
+func TestIsAWS(t *testing.T) {
+	if !IsAWS(fmt.Errorf("x: %w", denied("S3", "ListBuckets"))) || !IsAWS(aws.Explain(denied("S3", "ListBuckets"))) {
+		t.Fatal("wrapped SDK failures are AWS errors")
+	}
+	if IsAWS(errors.New("local")) {
+		t.Fatal("a local error is not an AWS error")
+	}
+}

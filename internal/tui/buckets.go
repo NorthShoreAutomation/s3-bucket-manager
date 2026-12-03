@@ -1494,15 +1494,6 @@ func (m *bucketsModel) resetPrefixState() {
 	m.policyNote = ""
 }
 
-// policyUnreadableNote explains a denied bucket policy read without the raw error.
-func policyUnreadableNote(err error) string {
-	action := "s3:GetBucketPolicy"
-	if f := awsClient.Explain(err); f != nil && f.Action != "" {
-		action = f.Action
-	}
-	return "Bucket policy not readable with these credentials (" + action + ")"
-}
-
 // loadPrefixes fetches prefix list and access status for the currently selected bucket.
 func (m bucketsModel) loadPrefixes() tea.Cmd {
 	bucket := m.items[m.cursor]

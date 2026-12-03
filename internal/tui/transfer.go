@@ -108,7 +108,7 @@ func (m bucketsModel) updateTransferChecked(msg transferCheckedMsg) (bucketsMode
 	r.err = msg.err
 	if r.unverifiable {
 		r.condition, r.exists, r.err = nil, false, nil
-		r.denial = awsClient.Message(msg.err)
+		r.denial = awsMessage(msg.err)
 	}
 	r.checked = r.err == nil
 	if r.checked && r.exists {

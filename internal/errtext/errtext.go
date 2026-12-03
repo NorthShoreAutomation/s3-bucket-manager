@@ -1,0 +1,275 @@
+// Package errtext turns errors into the one plain line s3m shows for them,
+// in the CLI and in the TUI. It owns all of s3m's error wording; the aws
+// package only classifies failures (aws.Explain).
+//
+// Every line is free of request IDs, host IDs, ARNs and account IDs. It is
+// not escaped for a terminal: callers still pass it through safetext.
+package errtext
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/aws/smithy-go"
+
+	"github.com/dcorbell/s3m/internal/aws"
+)
+
+// Line returns one plain line for err. retry is how the reader retries, such
+// as "press r" in the TUI or "retry" in the CLI; it completes sentences like
+// "Wait and <retry>.".
+//
+// s3m's typed errors get their own wording. Context that s3m wrapped around
+// an AWS failure, such as which step stopped, is kept around the plain
+// message of that failure.
+func Line(err error, retry string) string {
+	if err == nil {
+		return ""
+	}
+	return strings.TrimSpace(oneLine(line(err, retry)))
+}
+
+func line(err error, retry string) string {
+	if parts := joined(err); parts != nil {
+		var lines []string
+		for _, e := range parts {
+			if l := strings.TrimSpace(oneLine(line(e, retry))); l != "" {
+				lines = append(lines, l)
+			}
+		}
+		return strings.Join(lines, "; ")
+	}
+	switch {
+	case errors.Is(err, aws.ErrIAMAccessDenied):
+		return aws.ErrIAMAccessDenied.Error()
+	case errors.Is(err, aws.ErrPolicyUnreadable):
+		return PolicyUnreadable(err) + "."
+	case errors.Is(err, aws.ErrDestinationUnverifiable):
+		return "Can't check the destination: " + Message(err, retry)
+	}
+	if text, ok := typed(err, retry); ok {
+		return text
+	}
+	if isLeaf(err) {
+		return Message(err, retry)
+	}
+	if text, ok := peel(err, retry); ok {
+		return text
+	}
+	if IsAWS(err) {
+		return Message(err, retry)
+	}
+	return scrub(err.Error())
+}
+
+// typed words s3m's own error types. It looks at err itself, not its chain,
+// so context wrapped around a typed error is kept by peel.
+func typed(err error, retry string) (string, bool) {
+	if o, ok := outcomeOf(err, retry); ok {
+		return o.Done + " " + o.NotDone + " " + o.Next, true
+	}
+	switch e := err.(type) {
+	case *aws.NotManagedUserError:
+		if e.Err == nil {
+			return scrub(fmt.Sprintf("User %q is not managed by s3m (no %s tag), so nothing was changed.", e.Username, aws.ManagedTag)), true
+		}
+		return scrub(fmt.Sprintf("Could not confirm that user %q is managed by s3m, so nothing was changed: ", e.Username)) + Message(e.Err, retry), true
+	case *aws.SummaryError:
+		noun := "users"
+		if e.Count == 1 {
+			noun = "user"
+		}
+		return scrub(fmt.Sprintf("%s for %d %s: ", e.What, e.Count, noun)) + Message(e.First, retry), true
+	case *aws.CustomisedPolicyError:
+		return scrub(e.Error() + ". Customised policy — edit in IAM."), true
+	case *aws.ForeignPublicStatementsError:
+		return scrub(e.Error() + "."), true
+	}
+	return "", false
+}
+
+// PolicyUnreadable explains a denied bucket policy read without the raw
+// error. It has no full stop, so callers can add to it.
+func PolicyUnreadable(err error) string {
+	action := "s3:GetBucketPolicy"
+	if f := aws.Explain(err); f != nil && f.Action != "" {
+		action = f.Action
+	}
+	return "Bucket policy not readable with these credentials (" + scrub(action) + ")"
+}
+
+// Outcome is what a failure that stopped partway did and did not do, and
+// what to do next. Each field is a full sentence with its label ("Done: ").
+type Outcome struct {
+	Title, Done, NotDone, Next string
+}
+
+// Partial returns the outcome of a partial failure anywhere in err's chain.
+func Partial(err error, retry string) (Outcome, bool) {
+	var userCreate *aws.PartialUserCreationError
+	var userDelete *aws.PartialUserDeletionError
+	var bucketCreate *aws.PartialBucketCreationError
+	switch {
+	case errors.As(err, &userCreate):
+		return outcomeOf(userCreate, retry)
+	case errors.As(err, &userDelete):
+		return outcomeOf(userDelete, retry)
+	case errors.As(err, &bucketCreate):
+		return outcomeOf(bucketCreate, retry)
+	}
+	return Outcome{}, false
+}
+
+func outcomeOf(err error, retry string) (Outcome, bool) {
+	switch e := err.(type) {
+	case *aws.PartialUserCreationError:
+		return Outcome{
+			Title:   "User creation stopped partway",
+			Done:    scrub(fmt.Sprintf("Done: user %q was created.", e.Username)),
+			NotDone: scrub(fmt.Sprintf("Not done: %s failed. ", e.Step)) + sentence(Line(e.Err, retry)),
+			Next:    "Next: review the user in IAM before retrying. Creating it again will fail because it exists.",
+		}, true
+	case *aws.PartialUserDeletionError:
+		done := "nothing"
+		if len(e.Completed) > 0 {
+			done = strings.Join(e.Completed, ", ")
+		}
+		return Outcome{
+			Title:   "Deletion stopped partway",
+			Done:    scrub("Done: " + done + "."),
+			NotDone: scrub(fmt.Sprintf("Not done: stopped at %s. ", e.Step)) + sentence(Line(e.Err, retry)) + scrub(fmt.Sprintf(" The user %q still exists.", e.Username)),
+			Next:    "Next: fix the cause, then delete the user again.",
+		}, true
+	case *aws.PartialBucketCreationError:
+		return Outcome{
+			Title:   "Bucket created partway",
+			Done:    scrub(fmt.Sprintf("Done: bucket %q was created.", e.Bucket)),
+			NotDone: "Not done: public access setup failed. " + sentence(Line(e.Err, retry)),
+			Next:    "Next: inspect the bucket's public access settings before retrying.",
+		}, true
+	}
+	return Outcome{}, false
+}
+
+// Sentence ends line with a full stop so another sentence can follow.
+func sentence(line string) string {
+	if line == "" || strings.HasSuffix(line, ".") || strings.HasSuffix(line, "...") {
+		return line
+	}
+	return line + "."
+}
+
+// Sentence is sentence for callers outside the package.
+func Sentence(line string) string { return sentence(line) }
+
+// joined returns the parts of an errors.Join, or nil.
+func joined(err error) []error {
+	multi, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return nil
+	}
+	parts := multi.Unwrap()
+	texts := make([]string, len(parts))
+	for i, e := range parts {
+		texts[i] = e.Error()
+	}
+	if err.Error() != strings.Join(texts, "\n") {
+		return nil // fmt.Errorf with several %w: peel handles it
+	}
+	return parts
+}
+
+// isLeaf reports whether err itself is an AWS SDK failure.
+func isLeaf(err error) bool {
+	switch err.(type) {
+	case *aws.Failure, *smithy.OperationError:
+		return true
+	}
+	_, ok := err.(smithy.APIError)
+	return ok
+}
+
+// IsAWS reports whether err's chain holds an AWS SDK failure.
+func IsAWS(err error) bool {
+	var op *smithy.OperationError
+	var api smithy.APIError
+	var failure *aws.Failure
+	return errors.As(err, &op) || errors.As(err, &api) || errors.As(err, &failure)
+}
+
+// peel keeps the text a wrapper adds around the errors it wraps and words
+// each wrapped error with line. It fails when the wrapped text cannot be
+// found in the wrapper's text.
+func peel(err error, retry string) (string, bool) {
+	var inner []error
+	switch w := err.(type) {
+	case interface{ Unwrap() error }:
+		if e := w.Unwrap(); e != nil {
+			inner = []error{e}
+		}
+	case interface{ Unwrap() []error }:
+		inner = w.Unwrap()
+	}
+	if len(inner) == 0 {
+		return "", false
+	}
+	text := err.Error()
+	var b strings.Builder
+	for i, e := range inner {
+		raw := e.Error()
+		at := strings.Index(text, raw)
+		if at < 0 || raw == "" {
+			return "", false
+		}
+		literal := text[:at]
+		if i == 0 && IsAWS(e) {
+			literal = dropRestated(literal)
+		}
+		b.WriteString(scrub(literal))
+		b.WriteString(line(e, retry))
+		text = text[at+len(raw):]
+		if strings.HasSuffix(b.String(), ".") {
+			text = strings.TrimPrefix(text, ".")
+		}
+	}
+	b.WriteString(scrub(text))
+	return b.String(), true
+}
+
+// restated is a "could not <do something>: " clause. It only restates the
+// failed operation, which the plain AWS message already names.
+var restated = regexp.MustCompile(`(?i)(^|: )could not (?:[^:"]|"(?:[^"\\]|\\.)*")*: `)
+
+func dropRestated(prefix string) string {
+	for {
+		next := restated.ReplaceAllString(prefix, "$1")
+		if next == prefix {
+			return prefix
+		}
+		prefix = next
+	}
+}
+
+var (
+	noisePattern   = regexp.MustCompile(`operation error [^:,]+: [^,]+, |https? response error StatusCode: \d+, |(RequestID|HostID): [^,]*,? ?|api error [^:]*: `)
+	arnPattern     = regexp.MustCompile(`"?arn:aws[a-zA-Z-]*:\S*`)
+	accountPattern = regexp.MustCompile(`\b\d{12}\b`)
+	spacePattern   = regexp.MustCompile(`\s+`)
+)
+
+// scrub removes SDK noise, request and host IDs, ARNs and account IDs, and
+// collapses whitespace to single spaces. It does not trim, so pieces of a
+// line can be scrubbed separately.
+func scrub(s string) string {
+	s = noisePattern.ReplaceAllString(s, "")
+	s = arnPattern.ReplaceAllString(s, "<resource>")
+	s = accountPattern.ReplaceAllString(s, "<account>")
+	return oneLine(s)
+}
+
+// Scrub is scrub with the result trimmed.
+func Scrub(s string) string { return strings.TrimSpace(scrub(s)) }
+
+func oneLine(s string) string { return spacePattern.ReplaceAllString(s, " ") }
