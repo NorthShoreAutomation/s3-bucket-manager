@@ -37,10 +37,9 @@ go build -o bin/s3m .
 
 ## Prerequisites
 
-- Go 1.26.1+
-- The module selects the patched Go 1.26.8 build toolchain automatically. Keep automatic toolchain selection enabled.
-- AWS credentials configured (`~/.aws/credentials` or environment variables)
-- IAM permissions: S3 (full), IAM (CreateUser, DeleteUser, TagUser, etc.), STS (GetCallerIdentity)
+- Go 1.26.1+. The module selects the patched Go 1.26.11 build toolchain automatically. Keep automatic toolchain selection enabled.
+- AWS credentials configured (`~/.aws/credentials`, SSO, or environment variables)
+- No minimum IAM permissions: s3m works with whatever your credentials allow (see [Restricted credentials](#restricted-credentials)). Managing users needs IAM (CreateUser, DeleteUser, TagUser and so on). The bucket list needs `s3:ListAllMyBuckets`; without it, open a bucket by name.
 
 ## Usage
 
@@ -58,17 +57,17 @@ s3m --bucket my-bucket   # Open directly inside bucket (skips bucket list;
 
 **Keyboard shortcuts:**
 
-- `b` opens Buckets. `u` opens Managed users. `r` refreshes the current view.
-- `/` activates a filter. Each character immediately narrows names, without pressing Enter.
-- Filtering ignores case and matches any part of a name. It searches all loaded buckets or files and folders in the current folder, across listing pages.
-- `Enter` keeps filtered results and returns focus to the list. `Esc` clears the filter and restores all entries.
-- `Enter` or Right opens a bucket or folder. Left or `Esc` returns to the parent.
-- `Tab` switches between Files, Access, and Details. Access changes require a review and explicit confirmation.
-- In Files: Space selects, `a` selects displayed results or clears selection, `n` creates a folder, and `d` reviews deletion.
-- `p` uploads from disk, `U` uploads from a URL, and `g` downloads to a chosen path. Existing destinations require explicit overwrite consent.
-- `s` opens Share for the focused file. `i` shows its full path. `m` or `?` shows available actions.
-- In Managed users: `c` creates a user, Enter reviews access, and `K` manages access keys. `r` never creates a key.
-- `q` quits. During an operation, choose Stay or Cancel and quit. Cancellation waits for a result.
+Press `?` on any screen for its full command list. Each panel's bottom border shows the main keys.
+
+- **Everywhere:** `↑`/`↓` (or `k`/`j`) move, `Enter` opens, `Esc` goes back, `/` filters, `r` refreshes, `p` switches AWS profile, `!` explains the last error, `q` quits.
+- **Buckets:** `o` opens a bucket by name, `c` creates one, `x` deletes one. `U` opens Managed users.
+- **Files:** `d` downloads, `u` uploads (from this computer or a URL), `s` creates a share link, `n` makes a folder, `x` deletes. `Space` selects, `a` selects all shown or clears the selection, `i` shows the full path.
+- **Tab** switches between Files, Access and Details. On Access, `e` edits public or user access, `a` adds a user and `x` removes one.
+- **Managed users:** `c` creates a user, `e` reviews their permission, `a` assigns a bucket, `K` manages access keys, `x` deletes the user, `R` refreshes s3m policies. In Access keys, `c` creates a key, `t` turns it on or off, and `x` deletes an inactive key.
+
+Filtering ignores case, matches any part of a name, and narrows the list as you type. `Enter` keeps the filter; `Esc` clears it.
+
+**Confirmations:** anything that can't be undone asks you to type its name. Changes that break access, such as removing access or changing public access, ask for `yes`. Safe actions need only `Enter`.
 
 **Temporary download links:**
 
@@ -141,13 +140,23 @@ the source omits `Content-Length`. Memory cost is roughly `partSize × concurren
 - Creates IAM users tagged `s3m:managed=true`
 - Attaches inline policies granting S3 access to specified buckets
 - Generates access keys and displays credentials (one-time view)
-- Only shows/manages users it created
+- Only shows and changes users it created. It refuses to change a user without the tag.
+- Shows a policy edited outside s3m as "Customised" and never rewrites it
 
 ### Access Control
 - Toggle entire prefixes (folders) between public and private
 - Public access uses bucket policies with `s3:GetObject` grants to `*`
 - Each prefix gets its own policy statement (e.g., `s3m-public-installers`)
+- Folder prefixes must end with `/`; wildcards and policy variables are refused
+- Refuses to make a folder public while the bucket policy has other public statements
 - Removing all public prefixes re-enables full public access blocking
+
+### Restricted credentials
+s3m works with keys that can do only part of the job, such as a key that can upload to one bucket.
+- When AWS denies a call, s3m keeps going with what it can read. It shows "not permitted" where something is missing, and `!` explains what to ask an administrator for.
+- When you open a bucket or folder, s3m checks what your key can do and shows the result in the Info panel. Download access is checked with a read-only request. Upload and delete are checked without writing anything. If a check is impossible, s3m says why.
+- s3m never shows request IDs, ARNs or account IDs.
+- `--no-probe` turns these checks off. They are also off when a custom S3 endpoint is set.
 
 ## License
 
