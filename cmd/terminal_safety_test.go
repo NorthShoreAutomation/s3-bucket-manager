@@ -33,7 +33,7 @@ func assertTerminalSafe(t *testing.T, label, out string) {
 
 func TestListingsEscapeHostileNames(t *testing.T) {
 	var out, warn bytes.Buffer
-	if err := writePrefixAccess(&out, &warn, []model.PrefixAccess{{Prefix: hostile + "/", Known: true}}, nil, false); err != nil {
+	if err := writePrefixAccess(&out, []model.PrefixAccess{{Prefix: hostile + "/", Known: true}}, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeBucketList(&out, []bucketListEntry{{Bucket: model.Bucket{Name: hostile, Region: "us-east-1"}}}, false); err != nil {

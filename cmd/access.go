@@ -46,12 +46,16 @@ var accessShowCmd = &cobra.Command{
 		}
 
 		if len(prefixes) == 0 {
+			if jsonOut {
+				_, err := fmt.Fprintln(cmd.OutOrStdout(), "[]")
+				return err
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Bucket %q has no prefixes (folders).\n", bucket)
 			return nil
 		}
 
 		accesses, err := client.GetPrefixAccessStatus(ctx, bucket, bucketRegion, prefixes)
-		return writePrefixAccess(cmd.OutOrStdout(), cmd.ErrOrStderr(), accesses, err, jsonOut)
+		return writePrefixAccess(cmd.OutOrStdout(), accesses, err, jsonOut)
 	},
 }
 
@@ -69,7 +73,7 @@ type prefixAccessJSON struct {
 // JSON). The command still fails after printing whenever any prefix is
 // unknown, so automation that checks the exit status or looks for PUBLIC is
 // not told everything is private.
-func writePrefixAccess(out, _ io.Writer, accesses []model.PrefixAccess, err error, asJSON bool) error {
+func writePrefixAccess(out io.Writer, accesses []model.PrefixAccess, err error, asJSON bool) error {
 	if err != nil && !errors.Is(err, awsClient.ErrPolicyUnreadable) {
 		return err
 	}
