@@ -216,3 +216,23 @@ func TestURLUploadReviewRedactsTheSourceURL(t *testing.T) {
 		t.Fatalf("review lacks the redacted source:\n%s", view)
 	}
 }
+
+// RedactURL returns raw text, so the review must escape the source itself:
+// an invisible character in the host shows as a visible escape.
+func TestURLUploadReviewEscapesTheRedactedSource(t *testing.T) {
+	m := newURLUpload(nil, "example-bucket", "us-east-1", "folder/")
+	m.urlInput.SetValue("https://example.com/file")
+	m, _ = m.Update(key("enter"))
+	hostile := "https://down\u200bloads.example.com/files/report.txt"
+	m, _ = m.Update(urlUploadResolvedMsg{ID: m.id, resolved: httpcopy.Resolved{URL: hostile, Key: "folder/report.txt", BytesTotal: 4}})
+	if m.phase != urlUploadPhaseReview {
+		t.Fatal("missing review")
+	}
+	view := m.View()
+	if strings.ContainsRune(view, '\u200b') {
+		t.Fatalf("review passes an invisible character through: %q", view)
+	}
+	if !strings.Contains(ansi.Strip(view), `\u200b`) {
+		t.Fatalf("review does not show the escape visibly: %q", ansi.Strip(view))
+	}
+}

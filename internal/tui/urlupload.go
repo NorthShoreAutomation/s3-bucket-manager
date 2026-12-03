@@ -445,7 +445,7 @@ func (m urlUploadModel) frame(width, _ int) popupFrame {
 		// The source is redacted: for WeTransfer it is the signed download
 		// URL the resolver fetched, and any URL may carry userinfo or a
 		// signed query.
-		rows := []kv{{"From", httpresolve.RedactURL(m.resolved.URL)}, {"To", clean("s3://" + m.bucket + "/" + m.resolved.Key)}}
+		rows := []kv{{"From", clean(httpresolve.RedactURL(m.resolved.URL))}, {"To", clean("s3://" + m.bucket + "/" + m.resolved.Key)}}
 		if m.resolved.BytesTotal >= 0 {
 			rows = append(rows, kv{"Size", progress.FormatBytes(m.resolved.BytesTotal)})
 		}
