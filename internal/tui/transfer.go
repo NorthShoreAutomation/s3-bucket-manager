@@ -192,7 +192,7 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	r := *m.transferReview
 	bucket := m.items[m.list.cursor]
 	snap := newProgressFeed(transferProgress{total: -1})
-	ctx, _ := m.transfer.start()
+	ctx, id := m.transfer.start()
 	m.transferReview = nil
 	m.failedTransferReview = &r
 	m.transferSnap = snap
@@ -203,7 +203,7 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	if r.upload {
 		m.transferLabel = "Uploading " + r.name
 	}
-	return m, tea.Batch(transferTick(), func() tea.Msg {
+	return m, tea.Batch(transferTick(), withTask(id, func() tea.Msg {
 		if r.upload {
 			f, err := os.Open(r.source)
 			if err != nil {
@@ -234,7 +234,7 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 			return bucketErrorMsg{err: err, kind: errTransfer, bucket: bucket.name}
 		}
 		return downloadDoneMsg{filename: r.name, path: r.path.Value()}
-	})
+	}))
 }
 
 // viewTransferReview is the review popup on its own.

@@ -40,16 +40,16 @@ var partialCases = []struct {
 		step(a, bucketErrorMsg{kind: errCreate, err: &awsClient.PartialBucketCreationError{Bucket: "new-bucket", Err: awstest.Denied("S3", "PutPublicAccessBlock", "s3:PutBucketPublicAccessBlock")}})
 	}},
 	{"folder delete", "Deletion stopped partway", "1,200 objects were removed", func(a *App) {
-		a.buckets.bulkDelete.running = true
+		a.buckets.bulkDelete = task{running: true, id: 9}
 		step(a, folderDeleteProgressMsg{deleted: 1200})
-		step(a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
+		step(a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive", task: 9})
 	}},
 	{"emptied bucket", "Bucket deletion stopped partway", "40 objects were removed", func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
-		a.buckets.bulkDelete.running = true
+		a.buckets.bulkDelete = task{running: true, id: 9}
 		step(a, deleteProgressMsg{deleted: 40})
-		step(a, bucketErrorMsg{kind: errDeleteBucket, err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket")})
+		step(a, bucketErrorMsg{kind: errDeleteBucket, err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket"), task: 9})
 	}},
 	{"public rollback", "Public settings left changed", `grant for "public/" was not applied`, func(a *App) {
 		a.buckets.items[0].policyKnown, a.buckets.policyNote = true, ""
@@ -128,8 +128,8 @@ func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
 
 	// A folder delete stopped before removing anything is not partial.
 	a = layoutApp(100, 30)
-	a.buckets.bulkDelete.running = true
-	step(&a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
+	a.buckets.bulkDelete = task{running: true, id: 9}
+	step(&a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive", task: 9})
 	if a.popup != nil {
 		t.Fatal("a delete that removed nothing opened a popup")
 	}
@@ -159,13 +159,13 @@ func TestSuccessfulLoadMarksTheSessionStarted(t *testing.T) {
 // hidden prompt.
 func TestPopupOverQuitPromptTakesTheKeys(t *testing.T) {
 	a := layoutApp(100, 30)
-	a.buckets.bulkDelete.running = true
+	a.buckets.bulkDelete = task{running: true, id: 9}
 	step(&a, folderDeleteProgressMsg{deleted: 1200})
 	step(&a, key("q"))
 	if !a.quitPrompt {
 		t.Fatal("q during a delete did not ask to quit")
 	}
-	step(&a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
+	step(&a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive", task: 9})
 	if a.popup == nil {
 		t.Fatal("no popup for the stopped delete")
 	}

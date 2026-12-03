@@ -242,9 +242,9 @@ var layoutScenes = []layoutScene{
 			}}
 	}},
 	{"popup-partial-delete", func(a *App) {
-		a.buckets.bulkDelete.running = true
+		a.buckets.bulkDelete = task{running: true, id: 9}
 		step(a, folderDeleteProgressMsg{deleted: 1200})
-		step(a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
+		step(a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive", task: 9})
 	}},
 	{"popup-credentials-expired", func(a *App) {
 		a.started = true

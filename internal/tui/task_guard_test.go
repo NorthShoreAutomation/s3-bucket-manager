@@ -4,7 +4,49 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
+
+// readFailure is a failed prefix listing for the open bucket, current for m.
+func readFailure(m *bucketsModel) bucketErrorMsg {
+	return bucketErrorMsg{err: errors.New("network"), kind: errPrefixes, bucket: "example-bucket", request: m.prefixLoad.next()}
+}
+
+func taskTestModel() bucketsModel {
+	return bucketsModel{client: &awsClient.Client{}, items: []bucketItem{{name: "example-bucket"}}, mode: bucketDetail, detailTab: 1}
+}
+
+// A failed read never ends or cancels the change, transfer or bulk delete
+// running beside it.
+func TestReadFailureLeavesRunningTasksAlone(t *testing.T) {
+	t.Run("change", func(t *testing.T) {
+		m := taskTestModel()
+		ctx, _ := m.mutation.start()
+		m, _ = m.update(readFailure(&m))
+		if ctx.Err() != nil || !m.mutation.running {
+			t.Fatalf("read failure ended the change: running=%v ctx=%v", m.mutation.running, ctx.Err())
+		}
+	})
+	t.Run("bulk delete", func(t *testing.T) {
+		m := taskTestModel()
+		ctx, _ := m.bulkDelete.start()
+		m.deleteProgress = "Deleting selected items..."
+		m, _ = m.update(readFailure(&m))
+		if ctx.Err() != nil || !m.bulkDelete.running || m.deleteProgress == "" {
+			t.Fatalf("read failure ended the bulk delete: running=%v ctx=%v", m.bulkDelete.running, ctx.Err())
+		}
+	})
+	t.Run("transfer", func(t *testing.T) {
+		m := taskTestModel()
+		ctx, _ := m.transfer.start()
+		m.transferSnap = newProgressFeed(transferProgress{total: -1})
+		m, _ = m.update(readFailure(&m))
+		if ctx.Err() != nil || !m.transfer.running || m.transferSnap == nil {
+			t.Fatalf("read failure ended the transfer: running=%v ctx=%v", m.transfer.running, ctx.Err())
+		}
+	})
+}
 
 // Starting a task cancels the one it replaces.
 func TestTaskStartCancelsTheTaskItReplaces(t *testing.T) {
@@ -13,5 +55,23 @@ func TestTaskStartCancelsTheTaskItReplaces(t *testing.T) {
 	second, _ := tk.start()
 	if !errors.Is(first.Err(), context.Canceled) || second.Err() != nil {
 		t.Fatalf("first=%v second=%v", first.Err(), second.Err())
+	}
+}
+
+// A result from an older change does not end the one running now.
+func TestStaleChangeResultIsIgnored(t *testing.T) {
+	m := taskTestModel()
+	_, old := m.mutation.start()
+	ctx, _ := m.mutation.start()
+	for _, msg := range []any{
+		operationDoneMsg{message: "old", task: old},
+		bucketErrorMsg{err: errors.New("old"), kind: errAccess, bucket: "example-bucket", task: old},
+		bucketAccessUpdatedMsg{bucket: "example-bucket", message: "old", task: old},
+		browseFolderCreatedMsg{prefix: "old/", message: "old", task: old},
+	} {
+		m, _ = m.update(msg)
+		if !m.mutation.running || ctx.Err() != nil || m.detailMessage == "old" {
+			t.Fatalf("%T from an older change ended the current one", msg)
+		}
 	}
 }

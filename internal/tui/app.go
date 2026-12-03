@@ -561,6 +561,7 @@ type operationDoneMsg struct {
 	message        string
 	caps           []capability
 	bucket, prefix string
+	task           uint64
 }
 
 type browseLoadedMsg struct {
@@ -573,6 +574,7 @@ type browseLoadedMsg struct {
 type browseFolderCreatedMsg struct {
 	prefix  string
 	message string
+	task    uint64
 }
 
 type folderCountedMsg struct {
@@ -597,10 +599,12 @@ type selectionDeleteProgressMsg struct {
 type downloadDoneMsg struct {
 	filename string
 	path     string
+	task     uint64
 }
 
 type uploadDoneMsg struct {
 	filename string
+	task     uint64
 }
 
 type bucketUsersLoadedMsg struct {
@@ -619,6 +623,7 @@ type bucketAccessUpdatedMsg struct {
 	bucket  string
 	message string
 	users   []model.UserPermission
+	task    uint64
 }
 
 // directBucketMetadataLoadedMsg carries the bucket's metadata and the

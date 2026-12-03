@@ -244,8 +244,8 @@ func TestFolderFailurePreservesInputAndMatchingError(t *testing.T) {
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.mode = bucketDetail
 	m.prefixInput.SetValue("draft")
-	m.mutation.running = true
-	m, _ = m.update(bucketErrorMsg{kind: errFolder, err: errors.New("permission denied")})
+	_, id := m.mutation.start()
+	m, _ = m.update(bucketErrorMsg{kind: errFolder, err: errors.New("permission denied"), task: id})
 	if m.mode != bucketDetailAddFolder || m.prefixInput.Value() != "draft" || m.mutation.running {
 		t.Fatal("folder failure lost retry input")
 	}

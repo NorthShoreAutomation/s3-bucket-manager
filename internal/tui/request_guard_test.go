@@ -105,7 +105,7 @@ func TestBucketMutationCancellationWaitsForResult(t *testing.T) {
 			m := filesModel("a.txt")
 			m.width, m.height = 100, 30
 			cancels := 0
-			m.mutation.running = true
+			m.mutation = task{running: true, id: 3}
 			m.mutation.cancel = func() { cancels++ }
 
 			for _, other := range []string{"x", "enter", "q", "d"} {
@@ -122,7 +122,7 @@ func TestBucketMutationCancellationWaitsForResult(t *testing.T) {
 				t.Fatalf("no waiting notice:\n%s", view)
 			}
 			// The result, cancelled, ends the wait.
-			m, _ = m.failRun(context.Canceled)
+			m, _ = m.update(bucketErrorMsg{err: context.Canceled, task: 3})
 			if m.cancelling() || m.mutation.running || m.mutation.cancel != nil {
 				t.Fatalf("still waiting after the result: cancelling %v, pending %v", m.cancelling(), m.mutation.running)
 			}

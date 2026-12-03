@@ -57,6 +57,14 @@ func (t *task) requestCancel() {
 	t.cancelling = true
 }
 
+// stop cancels the task's context without marking it cancelling, for
+// work whose status already says what stopping leaves behind.
+func (t *task) stop() {
+	if t.running && t.cancel != nil {
+		t.cancel()
+	}
+}
+
 // finish ends the task and releases its context.
 func (t *task) finish() {
 	if t.cancel != nil {

@@ -81,8 +81,10 @@ func TestAppDoesNotRecordTransferCancelAsGlobalError(t *testing.T) {
 		mode:         bucketDetail,
 		transferSnap: snap,
 	}
+	_, id := m.transfer.start()
 
-	updated, _ := m.failRun(context.Canceled)
+	next, _ := App{screen: screenBucketDetail, buckets: m}.Update(bucketErrorMsg{err: context.Canceled, kind: errTransfer, task: id})
+	updated := next.(App).buckets
 
 	if updated.errs.last() != nil {
 		t.Fatalf("expected transfer cancellation not to be recorded as an error, got %v", updated.errs.last())
@@ -269,6 +271,7 @@ func TestBulkDeleteProgressUpdatesAndClears(t *testing.T) {
 		mode:           bucketDetail,
 		browseItems:    []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
 		deleteProgress: "Deleting selected items...",
+		bulkDelete:     task{running: true, id: 5},
 	}
 
 	updated, _ := m.update(selectionDeleteProgressMsg{deleted: 1200})
@@ -276,7 +279,7 @@ func TestBulkDeleteProgressUpdatesAndClears(t *testing.T) {
 		t.Fatalf("expected live bulk-delete progress, got %q", updated.deleteProgress)
 	}
 
-	updated, _ = updated.update(operationDoneMsg{message: "Deleted 1,200 objects"})
+	updated, _ = updated.update(operationDoneMsg{message: "Deleted 1,200 objects", task: 5})
 	if updated.deleteProgress != "" {
 		t.Fatalf("expected completed operation to clear deletion progress, got %q", updated.deleteProgress)
 	}
@@ -298,7 +301,9 @@ func TestBulkDeleteCanBeCancelledAndRefreshesAfterFailure(t *testing.T) {
 		t.Fatalf("expected escape to request cancellation without changing state early, cancelled=%v", cancelled)
 	}
 
-	updated, cmd = updated.failRun(errors.New("delete failed"))
+	updated.bulkDelete.id = 7
+	next, cmd := App{screen: screenBucketDetail, buckets: updated}.Update(bucketErrorMsg{err: errors.New("delete failed"), kind: errDelete, task: 7})
+	updated = next.(App).buckets
 	if cmd == nil || !updated.loading || updated.bulkDelete.running || len(updated.browseSelected) != 0 {
 		t.Fatalf("expected failed bulk delete to clear selection and refresh, got %#v", updated)
 	}
@@ -309,10 +314,11 @@ func TestAppDoesNotRecordBulkDeleteCancellationAsGlobalError(t *testing.T) {
 		client:      &awsClient.Client{},
 		items:       []bucketItem{{name: "bucket-a"}},
 		browseItems: []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
-		bulkDelete:  task{running: true},
+		bulkDelete:  task{running: true, id: 7},
 	}
 
-	if updated, _ := m.failRun(context.Canceled); updated.errs.last() != nil {
+	next, _ := App{screen: screenBucketDetail, buckets: m}.Update(bucketErrorMsg{err: context.Canceled, kind: errDelete, task: 7})
+	if updated := next.(App).buckets; updated.errs.last() != nil {
 		t.Fatalf("expected bulk-delete cancellation not to become an error, got %v", updated.errs.last())
 	}
 }

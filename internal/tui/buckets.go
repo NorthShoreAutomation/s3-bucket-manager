@@ -430,7 +430,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			var partial *awsClient.PartialBucketCreationError
 			m.partialBucketCreated = errors.As(msg.err, &partial)
 		}
-		if msg.kind == errDeleteBucket {
+		if msg.kind == errDeleteBucket && m.bulkDelete.current(msg.task) {
 			m.loading = false
 			m.bulkDelete.finish()
 			m.message = "Bucket deletion stopped. Completed deletions remain. " + m.deleteProgress
@@ -442,7 +442,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		if msg.kind == errCreate {
 			m.mode = bucketsCreate
 		}
-		updated, cmd := m.failRun(msg.err)
+		updated, cmd := m.failRun(msg.err, msg.task)
 		return updated, tea.Batch(cmd, forget)
 
 	case bucketsLoadedMsg:
@@ -475,6 +475,9 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		return m, tea.Batch(m.loadBucketStatsCmd(), m.checkBucketList())
 
 	case bucketDeleteCompleteMsg:
+		if !m.bulkDelete.current(msg.task) {
+			return m, nil
+		}
 		m.loading = true
 		m.bulkDelete.finish()
 		m.errs.clear(errDeleteBucket)
@@ -507,6 +510,9 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		return m, nil
 
 	case operationDoneMsg:
+		if !m.mutation.current(msg.task) && !m.bulkDelete.current(msg.task) {
+			return m, nil
+		}
 		m.mutation.finish()
 		m.errs.clear(mutationErrorKinds...)
 		m.message = msg.message
@@ -590,6 +596,9 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		return m, cmd
 
 	case browseFolderCreatedMsg:
+		if !m.mutation.current(msg.task) {
+			return m, nil
+		}
 		m.mutation.finish()
 		m.errs.clear(errFolder)
 		m.clearFilter()
@@ -679,6 +688,9 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		return m, nil
 
 	case bucketAccessUpdatedMsg:
+		if !m.mutation.current(msg.task) {
+			return m, nil
+		}
 		m.mutation.finish()
 		if msg.bucket != m.currentBucketName() {
 			return m, nil
@@ -700,6 +712,9 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		return m, nil
 
 	case downloadDoneMsg:
+		if !m.transfer.current(msg.task) {
+			return m, nil
+		}
 		m.failedTransferReview = nil
 		m.errs.clear(errTransfer, errOther)
 		m.transfer.finish()
@@ -711,6 +726,9 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		return m, nil
 
 	case uploadDoneMsg:
+		if !m.transfer.current(msg.task) {
+			return m, nil
+		}
 		m.failedTransferReview = nil
 		m.errs.clear(errTransfer, errOther)
 		m.transfer.finish()
@@ -796,7 +814,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 // busy reports whether a change, transfer, bulk delete or URL upload is on
 // its way.
 func (m bucketsModel) busy() bool {
-	return m.mutation.running || m.transferSnap != nil || m.bulkDelete.running || m.urlUpload != nil && m.urlUpload.Active()
+	return m.mutation.running || m.transfer.running || m.bulkDelete.running || m.urlUpload != nil && m.urlUpload.Active()
 }
 
 // cancel asks everything on its way to stop.
@@ -818,11 +836,15 @@ func (m bucketsModel) cancelling() bool {
 }
 
 // failRun ends the running change, transfer or bulk delete after err.
-func (m bucketsModel) failRun(err error) (bucketsModel, tea.Cmd) {
-	m.mutation.finish()
+// failRun handles a failure: it ends the task with id when one is
+// running, and stops the loading spinners either way.
+func (m bucketsModel) failRun(err error, id uint64) (bucketsModel, tea.Cmd) {
+	if m.mutation.current(id) {
+		m.mutation.finish()
+	}
 	m.loading = false
 	m.bucketUsersLoading = false
-	wasTransfer := m.transferSnap != nil
+	wasTransfer := m.transfer.current(id)
 	if wasTransfer {
 		if !errors.Is(err, context.Canceled) && m.failedTransferReview != nil {
 			m.transferReview = m.failedTransferReview
@@ -833,10 +855,11 @@ func (m bucketsModel) failRun(err error) (bucketsModel, tea.Cmd) {
 		m.transferLabel = ""
 	}
 	if wasTransfer && errors.Is(err, context.Canceled) {
+		m.errs.clear(errTransfer)
 		m.detailMessage = "Cancelled"
 		return m, nil
 	}
-	if m.bulkDelete.running {
+	if m.bulkDelete.current(id) {
 		completed := m.deleteProgress
 		m.bulkDelete.finish()
 		m.browseSelected = nil
@@ -951,14 +974,14 @@ func (m bucketsModel) updateCreate(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			m.errs.set(errCreate, err)
 			return m, nil
 		}
-		ctx, _ := m.mutation.start()
-		return m, func() tea.Msg {
+		ctx, id := m.mutation.start()
+		return m, withTask(id, func() tea.Msg {
 			err := m.client.CreateBucket(ctx, name, m.client.Region)
 			if err != nil {
 				return bucketErrorMsg{err: err, kind: errCreate}
 			}
 			return operationDoneMsg{message: fmt.Sprintf("Created bucket %q", name), caps: []capability{capCreateBucket}}
-		}
+		})
 	case "esc":
 		m.mode = bucketsList
 		if m.partialBucketCreated {
@@ -983,12 +1006,12 @@ func (m bucketsModel) updateConfirmDeleteNonEmpty(msg tea.KeyMsg) (bucketsModel,
 		if bucket.name == "" {
 			bucket = m.items[m.list.cursor]
 		}
-		ctx, _ := m.bulkDelete.start()
+		ctx, id := m.bulkDelete.start()
 		m.loading = true
 		m.deleteRemoved = 0
 		m.mode = bucketsList
 		m.deleteProgress = "Deleting bucket contents... 0 objects removed"
-		return m, func() tea.Msg {
+		return m, withTask(id, func() tea.Msg {
 			err := m.client.EmptyBucket(ctx, bucket.name, bucket.region, func(deleted int64) {
 				if prog != nil {
 					prog.Send(deleteProgressMsg{deleted: deleted})
@@ -1001,7 +1024,7 @@ func (m bucketsModel) updateConfirmDeleteNonEmpty(msg tea.KeyMsg) (bucketsModel,
 				return bucketErrorMsg{err: err, kind: errDeleteBucket}
 			}
 			return bucketDeleteCompleteMsg{message: fmt.Sprintf("Deleted bucket %s and its contents", bucket.name)}
-		}
+		})
 	case confirmCancelled:
 		m.mode = bucketsList
 	}
@@ -1263,8 +1286,8 @@ func (m bucketsModel) updateBucketDetailConfirmRemoveUser(msg tea.KeyMsg) (bucke
 			username := u.username
 			m.loading = true
 			m.mode = bucketDetail
-			ctx, _ := m.mutation.start()
-			return m, func() tea.Msg {
+			ctx, id := m.mutation.start()
+			return m, withTask(id, func() tea.Msg {
 				// Get user's full access, remove entry for this bucket
 				access, err := m.client.GetUserBucketAccess(ctx, username)
 				if err != nil {
@@ -1292,7 +1315,7 @@ func (m bucketsModel) updateBucketDetailConfirmRemoveUser(msg tea.KeyMsg) (bucke
 					message: fmt.Sprintf("Removed %s access to %s", username, bucket.name),
 					users:   users,
 				}
-			}
+			})
 		}
 		m.mode = bucketDetail
 	default:
@@ -1378,8 +1401,8 @@ func (m bucketsModel) updateBrowseAddFolder(msg tea.KeyMsg) (bucketsModel, tea.C
 		bucket := m.items[m.list.cursor]
 		m.loading = true
 		m.mode = bucketDetail
-		ctx, _ := m.mutation.start()
-		return m, func() tea.Msg {
+		ctx, id := m.mutation.start()
+		return m, withTask(id, func() tea.Msg {
 			err := m.client.CreatePrefix(ctx, bucket.name, newKey, bucket.region)
 			if err != nil {
 				return bucketErrorMsg{err: err, kind: errFolder, bucket: bucket.name}
@@ -1388,7 +1411,7 @@ func (m bucketsModel) updateBrowseAddFolder(msg tea.KeyMsg) (bucketsModel, tea.C
 				prefix:  newKey,
 				message: fmt.Sprintf("Created folder %s", newKey),
 			}
-		}
+		})
 	case "esc":
 		m.mode = bucketDetail
 		return m, nil
@@ -1409,9 +1432,9 @@ func (m bucketsModel) updateDetailConfirm(msg tea.KeyMsg) (bucketsModel, tea.Cmd
 		}
 		m.loading = true
 		m.mode = bucketDetail
-		ctx, _ := m.mutation.start()
+		ctx, id := m.mutation.start()
 		action := m.confirmFunc
-		return m, func() tea.Msg { return action(ctx) }
+		return m, withTask(id, func() tea.Msg { return action(ctx) })
 	case confirmCancelled:
 		m.mode = bucketDetail
 	}
@@ -1591,8 +1614,8 @@ func (m bucketsModel) updateBrowse(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	}
 	if m.bulkDelete.running {
 		// Esc stops the delete; the status keeps its progress.
-		if msg.String() == "esc" && m.bulkDelete.cancel != nil {
-			m.bulkDelete.cancel()
+		if msg.String() == "esc" {
+			m.bulkDelete.stop()
 		}
 		return m, nil
 	}
@@ -1896,12 +1919,12 @@ func (m bucketsModel) updateDeleteSelection(msg tea.KeyMsg) (bucketsModel, tea.C
 			m.detailMessage = "Delete cancelled: selection is no longer available"
 			return m, nil
 		}
-		ctx, _ := m.bulkDelete.start()
+		ctx, id := m.bulkDelete.start()
 		m.loading = true
 		m.mode = bucketDetail
 		m.deleteProgress = "Deleting selected items..."
 		m.deleteRemoved = 0
-		return m, func() tea.Msg {
+		return m, withTask(id, func() tea.Msg {
 			var deleted int64
 			fileKeys := make([]string, 0, len(selected))
 			folderKeys := make([]string, 0, len(selected))
@@ -1956,7 +1979,7 @@ func (m bucketsModel) updateDeleteSelection(msg tea.KeyMsg) (bucketsModel, tea.C
 				}
 			}
 			return operationDoneMsg{message: message, bucket: bucket.name, caps: []capability{capDelete}}
-		}
+		})
 	case confirmCancelled:
 		m.mode = bucketDetail
 	}
@@ -1977,9 +2000,9 @@ func (m bucketsModel) updateDeleteFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd)
 		m.deleteProgress = "Deleting folder... 0 objects removed"
 		m.mode = bucketDetail
 		folderKey := m.folderDeleteKey
-		ctx, _ := m.bulkDelete.start()
+		ctx, id := m.bulkDelete.start()
 		m.deleteRemoved = 0
-		return m, func() tea.Msg {
+		return m, withTask(id, func() tea.Msg {
 			err := m.client.DeletePrefix(ctx, bucket.name, folderKey, bucket.region, func(deleted int64) {
 				if prog != nil {
 					prog.Send(folderDeleteProgressMsg{deleted: deleted})
@@ -2000,7 +2023,7 @@ func (m bucketsModel) updateDeleteFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd)
 				}
 			}
 			return operationDoneMsg{message: message, bucket: bucket.name, caps: []capability{capDelete}}
-		}
+		})
 	case confirmCancelled:
 		m.deleteProgress = ""
 		m.folderDeletePublic = false

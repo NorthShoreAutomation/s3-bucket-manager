@@ -1,6 +1,8 @@
 package tui
 
 import (
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/dcorbell/s3m/internal/confirm"
 )
 
@@ -8,10 +10,14 @@ type bucketErrorMsg struct {
 	err            error
 	kind           errKind
 	bucket, prefix string
-	request        uint64
+	request        uint64 // the read that failed
+	task           uint64 // the change, transfer or delete that failed
 }
 
-type bucketDeleteCompleteMsg struct{ message string }
+type bucketDeleteCompleteMsg struct {
+	message string
+	task    uint64
+}
 
 // Error kinds, grouped by the view that shows them. errOther is shown
 // everywhere.
@@ -146,6 +152,9 @@ func (m *bucketsModel) openErrorDetails(err error) {
 }
 
 func (m bucketsModel) matchesError(msg bucketErrorMsg) bool {
+	if msg.task != 0 && !m.ownsTask(msg.task) {
+		return false
+	}
 	if msg.bucket != "" && msg.bucket != m.currentBucketName() {
 		return false
 	}
@@ -160,4 +169,42 @@ func (m bucketsModel) matchesError(msg bucketErrorMsg) bool {
 		return m.listLoad.current(msg.request)
 	}
 	return true
+}
+
+// ownsTask reports whether id is the bucket screen's running change,
+// transfer or bulk delete.
+func (m bucketsModel) ownsTask(id uint64) bool {
+	return m.mutation.current(id) || m.transfer.current(id) || m.bulkDelete.current(id)
+}
+
+// withTask stamps the result of run with task id, so the result can only
+// end that task.
+func withTask(id uint64, run func() tea.Msg) tea.Cmd {
+	return func() tea.Msg {
+		switch msg := run().(type) {
+		case bucketErrorMsg:
+			msg.task = id
+			return msg
+		case operationDoneMsg:
+			msg.task = id
+			return msg
+		case browseFolderCreatedMsg:
+			msg.task = id
+			return msg
+		case bucketAccessUpdatedMsg:
+			msg.task = id
+			return msg
+		case uploadDoneMsg:
+			msg.task = id
+			return msg
+		case downloadDoneMsg:
+			msg.task = id
+			return msg
+		case bucketDeleteCompleteMsg:
+			msg.task = id
+			return msg
+		default:
+			return msg
+		}
+	}
 }
