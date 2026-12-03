@@ -959,7 +959,7 @@ func (m usersModel) updateDetailPickBucket(msg tea.KeyMsg) (usersModel, tea.Cmd)
 		return m, nil
 	}
 	indices := m.bucketIndices()
-	userMove(&m.pickerCursor, msg.String(), len(indices), m.rows())
+	userMove(&m.pickerCursor, msg.String(), len(indices), m.pickerRows())
 	switch msg.String() {
 	case "enter":
 		if !m.loading && len(indices) > 0 {
@@ -1355,6 +1355,9 @@ func (m usersModel) view() string {
 	case usersDetailPickPerm:
 		base := m
 		base.mode = usersDetail
+		if m.pendingAction == "add" {
+			return m.addAccessFrame().render(base.viewDetail(), width, height)
+		}
 		title, body, footer := m.detailDialog()
 		return renderDialog(base.viewDetail(), panel{tabs: []string{title}, footer: footer}, body, width, height, 64, m.dialogOffset)
 	case usersDetailReview, usersDetailConfirmRemove:
@@ -1529,7 +1532,102 @@ func (m usersModel) viewBucketPicker(create bool) string {
 	}
 	return renderPanel(title, s, "enter: select  /: filter  r: refresh  esc: back", width, height)
 }
-func (m usersModel) viewPickBucket() string { return m.viewBucketPicker(false) }
+
+// viewPickBucket draws Add bucket access over the user's access.
+func (m usersModel) viewPickBucket() string {
+	width, height := m.size()
+	base := m
+	base.mode = usersDetail
+	return m.addAccessFrame().render(base.viewDetail(), width, height)
+}
+
+// pickerHead is the lines above the bucket list in a bucket picker popup:
+// who it is for, any error, and the filter.
+func (m usersModel) pickerHead(create bool, inner int) []string {
+	who := "For " + clean(m.detailUser)
+	if create {
+		who = "Choose a bucket for " + clean(strings.TrimSpace(m.nameInput.Value()))
+	}
+	head := []string{dimStyle.Render(middleTruncate(who, inner))}
+	if create && m.messageError {
+		if isDenial(m.messageErr) {
+			head = append(head, noticeLinesHint(noticeTitle, denialLines(m.messageErr, ""), inner, m.detailsKey())...)
+		} else if line := strings.TrimSuffix(m.errorNotice(m.message, true, m.messageErr), "\n"); line != "" {
+			head = append(head, truncate(line, inner))
+		}
+	}
+	if m.pickerErr != nil {
+		if isDenial(m.pickerErr) {
+			head = append(head, noticeLinesHint(noticeTitle, denialLines(m.pickerErr, ""), inner, m.detailsKey())...)
+		} else {
+			head = append(head, truncate(strings.TrimSuffix(m.errorNotice("Error: "+errorLine(m.pickerErr), true, m.pickerErr), "\n"), inner))
+		}
+	}
+	return append(head, strings.TrimSuffix(m.pickerFilter.view(len(m.bucketIndices()), len(m.availableBuckets)), "\n"))
+}
+
+// pickerRows is how many buckets show in a bucket picker popup.
+func (m usersModel) pickerRows() int {
+	width, height := m.size()
+	create := m.mode == usersCreateBuckets
+	return max(1, bodyRows(popupMedium, width, height, false)-len(m.pickerHead(create, popupInner(popupMedium, width)))-1)
+}
+
+// bucketPickerLines is a bucket picker's body: the head, then the buckets
+// around the cursor and where the list is.
+func (m usersModel) bucketPickerLines(create bool) []string {
+	width, _ := m.size()
+	inner := popupInner(popupMedium, width)
+	lines := m.pickerHead(create, inner)
+	if m.loading || m.detailLoading {
+		return append(lines, "Loading buckets...")
+	}
+	indices := m.bucketIndices()
+	switch {
+	case len(indices) == 0 && m.pickerErr != nil && len(m.availableBuckets) == 0:
+		return append(lines, viewBucketsUnavailable(m.pickerErr))
+	case len(indices) == 0:
+		return append(lines, "No matching buckets. Clear the filter or create a bucket.")
+	}
+	nameWidth := max(10, inner-2-2-14)
+	start, end := userBounds(m.pickerCursor, m.pickerOffset, len(indices), m.pickerRows())
+	for row := start; row < end; row++ {
+		b := m.availableBuckets[indices[row]]
+		line := pad(middleTruncate(b.label(), nameWidth), nameWidth) + "  " + clean(b.region)
+		if row == m.pickerCursor {
+			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+line, inner)))
+			continue
+		}
+		lines = append(lines, "  "+line)
+	}
+	return append(lines, dimStyle.Render(fmt.Sprintf("Showing %d-%d of %d", start+1, end, len(indices))))
+}
+
+// pickerHints are a bucket picker's keys.
+func (m usersModel) pickerHints() []keyHint {
+	if hints := filterHints(m.pickerFilter); hints != nil {
+		return hints
+	}
+	if m.loading || m.detailLoading {
+		return []keyHint{{"r", "retry"}, {"Esc", "back"}}
+	}
+	return []keyHint{{"Enter", "select"}, {"/", "filter"}, {"r", "refresh"}, {"Esc", "back"}}
+}
+
+// addAccessFrame is Add bucket access: step 1 picks a bucket from a
+// filtered list, step 2 chooses the permission, in the same popup.
+func (m usersModel) addAccessFrame() popupFrame {
+	f := popupFrame{title: "Add bucket access", step: 1, steps: 2, size: popupMedium, keepLast: true, cursor: -1}
+	if m.mode == usersDetailPickPerm {
+		f.step = 2
+		f.lines = append([]string{"User: " + clean(m.detailUser), "Bucket: " + clean(m.pendingBucket), ""}, strings.Split(strings.TrimSuffix(permissionChoices(), "\n"), "\n")...)
+		f.hints = []keyHint{{"1/2/3", "choose"}, {"Esc", "back"}}
+		return f
+	}
+	f.lines = m.bucketPickerLines(false)
+	f.hints = m.pickerHints()
+	return f
+}
 
 // detailDialog is the permission choice over the access list.
 func (m usersModel) detailDialog() (title, body, footer string) {

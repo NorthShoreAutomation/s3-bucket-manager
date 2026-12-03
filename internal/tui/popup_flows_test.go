@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/dcorbell/s3m/internal/httpcopy"
+	"github.com/dcorbell/s3m/internal/model"
 	"github.com/dcorbell/s3m/internal/progress"
 )
 
@@ -335,5 +336,96 @@ func TestFilePickerIsALargePopupOverTheDestination(t *testing.T) {
 	_, _, w := boxBounds(t, plain)
 	if w != 80 {
 		t.Fatalf("picker is %d wide, want 80", w)
+	}
+}
+
+// assignScene opens Assign user on the Access tab with three users listed.
+func assignScene(a *App) {
+	a.buckets.clearError("users")
+	step(a, tea.KeyMsg{Type: tea.KeyTab})
+	step(a, key("a"))
+	step(a, userPickerLoadedMsg{bucket: "demo-media-archive", items: []userItem{{name: "demo-uploader"}, {name: "reviewer"}, {name: "render-farm"}}})
+}
+
+// addAccessScene opens Add bucket access for a user with buckets listed.
+func addAccessScene(a *App) {
+	a.screen = screenUsers
+	a.users.loading = false
+	a.users.items = []userItem{{name: "demo-uploader", keyCount: 1, keyCountKnown: true, created: "2026-06-30"}}
+	a.users.mode = usersDetail
+	a.users.detailUser = "demo-uploader"
+	a.users.detailKnown = true
+	a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}}
+	step(a, key("a"))
+	step(a, usersResultMsg{id: a.users.pickerRequest, kind: "buckets", username: "demo-uploader", buckets: []bucketItem{{name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
+}
+
+func TestAssignUserIsAListThenPermissionInOnePopup(t *testing.T) {
+	a := layoutApp(100, 30)
+	assignScene(&a)
+	assertPopupOver(t, a.View(), "Assign user · 1/2", "Access")
+	// Filter, typing j and k as letters.
+	step(&a, key("/"))
+	for _, r := range "rjk" {
+		step(&a, key(string(r)))
+	}
+	if a.buckets.userPickerFilter.query != "rjk" {
+		t.Fatalf("filter took %q", a.buckets.userPickerFilter.query)
+	}
+	step(&a, esc())
+	step(&a, key("j"))
+	step(&a, enter())
+	if a.buckets.mode != bucketDetailPickPerm || a.buckets.pendingUser != "reviewer" {
+		t.Fatalf("Enter did not choose reviewer: mode %d user %q", a.buckets.mode, a.buckets.pendingUser)
+	}
+	view := a.View()
+	assertPopupOver(t, view, "Assign user · 2/2", "Access")
+	if text := strings.Join(popupLines(t, view, "Assign user"), " "); !strings.Contains(text, "User: reviewer") || !strings.Contains(text, "[1] Read") {
+		t.Fatalf("step 2:\n%s", ansi.Strip(view))
+	}
+	// Esc steps back to the list, cursor kept.
+	step(&a, esc())
+	if a.buckets.mode != bucketDetailPickUser || a.buckets.userPickerCursor != 1 {
+		t.Fatalf("Esc on step 2 goes back to the list: mode %d cursor %d", a.buckets.mode, a.buckets.userPickerCursor)
+	}
+	step(&a, enter())
+	step(&a, key("1"))
+	if a.buckets.mode != bucketDetailConfirm {
+		t.Fatal("choosing a permission goes on to the review")
+	}
+	step(&a, esc())
+	// Esc on step 1 closes.
+	a = layoutApp(100, 30)
+	assignScene(&a)
+	step(&a, esc())
+	if a.buckets.mode != bucketDetail {
+		t.Fatal("Esc on step 1 closes the popup")
+	}
+}
+
+func TestAddBucketAccessIsAListThenPermissionInOnePopup(t *testing.T) {
+	a := layoutApp(100, 30)
+	addAccessScene(&a)
+	assertPopupOver(t, a.View(), "Add bucket access · 1/2", "Bucket access · demo-uploader")
+	step(&a, key("j"))
+	step(&a, enter())
+	if a.users.mode != usersDetailPickPerm || a.users.pendingBucket != "app-review-drop" {
+		t.Fatalf("Enter: mode %d bucket %q", a.users.mode, a.users.pendingBucket)
+	}
+	assertPopupOver(t, a.View(), "Add bucket access · 2/2", "Bucket access · demo-uploader")
+	step(&a, esc())
+	if a.users.mode != usersDetailPickBucket || a.users.pickerCursor != 1 {
+		t.Fatal("Esc on step 2 goes back to the list with the cursor kept")
+	}
+	step(&a, enter())
+	step(&a, key("2"))
+	if a.users.mode != usersDetailReview || a.users.pendingPermission != model.PermReadWrite {
+		t.Fatal("choosing a permission goes on to the review")
+	}
+	step(&a, esc())
+	step(&a, key("a"))
+	step(&a, esc())
+	if a.users.mode != usersDetail {
+		t.Fatal("Esc on step 1 closes the popup")
 	}
 }

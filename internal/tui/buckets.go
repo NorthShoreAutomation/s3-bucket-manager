@@ -104,22 +104,25 @@ type bucketsModel struct {
 	deleteBucket             bucketItem
 	userPickerSource         []userItem
 	userPickerFilter         userFilter
-	userPickerOffset         int
-	dialogOffset             int
-	client                   *awsClient.Client
-	items                    []bucketItem
-	cursor                   int
-	offset                   int // first visible row for scrolling
-	loading                  bool
-	width                    int
-	height                   int
-	mode                     bucketsMode
-	nameInput                textinput.Model
-	confirmField             confirmField // the typed text of the open confirmation
-	message                  string
-	spinner                  spinner.Model
-	deleteProgress           string // shown during bucket emptying
-	deleteRemoved            int64  // objects removed so far by the running bulk delete
+	// permFromPicker is set when the permission choice is step 2 of
+	// assigning a user picked from the list: Esc goes back to the list.
+	permFromPicker   bool
+	userPickerOffset int
+	dialogOffset     int
+	client           *awsClient.Client
+	items            []bucketItem
+	cursor           int
+	offset           int // first visible row for scrolling
+	loading          bool
+	width            int
+	height           int
+	mode             bucketsMode
+	nameInput        textinput.Model
+	confirmField     confirmField // the typed text of the open confirmation
+	message          string
+	spinner          spinner.Model
+	deleteProgress   string // shown during bucket emptying
+	deleteRemoved    int64  // objects removed so far by the running bulk delete
 
 	// Detail view fields
 	detailCursor   int             // cursor position in detail view (0 = bucket row, 1+ = users, then prefixes)
@@ -1093,6 +1096,7 @@ func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			idx := m.userIndex()
 			if idx >= 0 && idx < len(m.bucketUsers) {
 				m.pendingUser = m.bucketUsers[idx].username
+				m.permFromPicker = false
 				m.mode = bucketDetailPickPerm
 			}
 		} else {
@@ -1166,8 +1170,9 @@ func (m bucketsModel) updateBucketDetailPickUser(msg tea.KeyMsg) (bucketsModel, 
 		m.userPickerOffset = 0
 		return m, nil
 	}
-	if cursor, ok := listMove(msg.String(), m.userPickerCursor, len(m.availableUsers), m.browseVisibleRows(), true); ok {
+	if cursor, ok := listMove(msg.String(), m.userPickerCursor, len(m.availableUsers), m.pickUserRows(), true); ok {
 		m.userPickerCursor = cursor
+		m.userPickerCursor, m.userPickerOffset = viewportBounds(m.userPickerCursor, m.userPickerOffset, len(m.availableUsers), m.pickUserRows())
 		return m, nil
 	}
 	switch msg.String() {
@@ -1175,19 +1180,25 @@ func (m bucketsModel) updateBucketDetailPickUser(msg tea.KeyMsg) (bucketsModel, 
 		if len(m.availableUsers) > 0 && m.userPickerCursor < len(m.availableUsers) {
 			m.pendingUser = m.availableUsers[m.userPickerCursor].name
 			m.mode = bucketDetailPickPerm
+			m.permFromPicker = true
 		}
 	case "esc":
 		m.mode = bucketDetail
 		m.availableUsers = nil
 		m.userPickerCursor = 0
 	}
-	m.userPickerCursor, m.userPickerOffset = viewportBounds(m.userPickerCursor, m.userPickerOffset, len(m.availableUsers), m.browseVisibleRows())
+	m.userPickerCursor, m.userPickerOffset = viewportBounds(m.userPickerCursor, m.userPickerOffset, len(m.availableUsers), m.pickUserRows())
 	return m, nil
 }
 
 func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	if msg.String() == "esc" {
+		// Step 2 of assigning goes back to the list; an edit closes.
 		m.mode = bucketDetail
+		if m.permFromPicker {
+			m.mode = bucketDetailPickUser
+		}
+		m.permFromPicker = false
 		m.pendingUser = ""
 		return m, nil
 	}
@@ -1211,6 +1222,7 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 		m.pendingConfirm = confirmSpec{tier: confirm.TypeYes, title: "Change access", action: "Change access", lines: []string{clean(m.confirmAction)}}
 	}
 	m.mode = bucketDetailConfirm
+	m.permFromPicker = false
 	blink := m.confirmField.start()
 	m.confirmFunc = func(ctx context.Context) tea.Msg {
 		access, err := m.client.GetUserBucketAccess(ctx, username)

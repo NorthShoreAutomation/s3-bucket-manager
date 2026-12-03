@@ -1167,39 +1167,82 @@ func (m bucketsModel) viewAccessDialog() string {
 	base.mode = bucketDetail
 	base.detailTab = 1
 	backdrop := base.viewDetail()
-	switch m.mode {
-	case bucketDetailPickPerm:
+	switch {
+	case m.mode == bucketDetailPickPerm && m.permFromPicker:
+		return m.assignFrame().render(backdrop, width, height)
+	case m.mode == bucketDetailPickPerm:
 		body := "[1] read\n[2] read-write\n[3] read-write-delete"
-		return renderDialog(backdrop, panel{tabs: []string{fmt.Sprintf("Permission for %q", m.pendingUser)}, footer: "Press 1, 2, or 3  Esc: Cancel"}, body, width, height, 56, 0)
+		return renderDialog(backdrop, panel{tabs: []string{fmt.Sprintf("Permission for %q", clean(m.pendingUser))}, footer: "Press 1, 2, or 3  Esc: Cancel"}, body, width, height, 56, 0)
 	default:
 		return m.confirmSpec().render(m.confirmField, backdrop, width, height, 56, 0, "")
 	}
 }
 
+// viewPickUser draws Assign user over the Access tab.
 func (m bucketsModel) viewPickUser() string {
 	width, height := m.size()
-	body := m.userPickerFilter.view(len(m.availableUsers), len(m.userPickerSource))
+	base := m
+	base.mode = bucketDetail
+	base.detailTab = 1
+	return m.assignFrame().render(base.viewDetail(), width, height)
+}
+
+// pickUserHead is the lines above the user list in the Assign user popup.
+func (m bucketsModel) pickUserHead(inner int) []string {
+	head := []string{dimStyle.Render(middleTruncate(clean("To s3://"+m.currentBucketName()), inner)), strings.TrimSuffix(m.userPickerFilter.view(len(m.availableUsers), len(m.userPickerSource)), "\n")}
+	if err := m.errorFor("picker", "other"); err != nil {
+		if isDenial(err) {
+			head = append(head, noticeLinesHint(noticeTitle, denialLines(err, ""), inner, m.detailsKey())...)
+		} else {
+			head = append(head, truncate(errorStatus(err, m.detailsKey(), inner), inner))
+		}
+	}
+	return head
+}
+
+// pickUserRows is how many users show in the Assign user popup.
+func (m bucketsModel) pickUserRows() int {
+	width, height := m.size()
+	return max(1, bodyRows(popupMedium, width, height, false)-len(m.pickUserHead(popupInner(popupMedium, width))))
+}
+
+// assignFrame is Assign user: step 1 picks a user from a filtered list,
+// step 2 chooses the permission, in the same popup.
+func (m bucketsModel) assignFrame() popupFrame {
+	width, _ := m.size()
+	inner := popupInner(popupMedium, width)
+	f := popupFrame{title: "Assign user", step: 1, steps: 2, size: popupMedium, keepLast: true, cursor: -1}
+	if m.mode == bucketDetailPickPerm {
+		f.step = 2
+		f.lines = append([]string{"User: " + clean(m.pendingUser), "Bucket: " + clean("s3://"+m.currentBucketName()), ""}, strings.Split(strings.TrimSuffix(permissionChoices(), "\n"), "\n")...)
+		f.hints = []keyHint{{"1/2/3", "choose"}, {"Esc", "back"}}
+		return f
+	}
+	lines := m.pickUserHead(inner)
 	err := m.errorFor("picker", "other")
-	if err != nil {
-		body += truncate(errorStatus(err, m.detailsKey(), innerWidth(width)), innerWidth(width)) + "\n"
+	switch {
+	case m.loading:
+		lines = append(lines, "Loading managed users...")
+	case len(m.availableUsers) == 0 && err != nil:
+		lines = append(lines, "Managed users could not be loaded. Esc returns to Access.")
+	case len(m.availableUsers) == 0:
+		lines = append(lines, "No matching users. Clear the filter or refresh Managed users.")
 	}
-	if m.loading {
-		body += "Loading managed users..."
-	} else if len(m.availableUsers) == 0 && err != nil {
-		body += "Managed users could not be loaded. Esc returns to Access."
-	} else if len(m.availableUsers) == 0 {
-		body += "No matching users. Clear the filter or refresh Managed users."
-	}
-	rows := m.browseVisibleRows()
+	rows := m.pickUserRows()
 	cursor, offset := viewportBounds(m.userPickerCursor, m.userPickerOffset, len(m.availableUsers), rows)
 	for i := offset; i < min(len(m.availableUsers), offset+rows); i++ {
 		if i == cursor {
-			body += rowSelectedStyle.Render(pad("▸ "+m.availableUsers[i].label(), innerWidth(width))) + "\n"
+			lines = append(lines, rowSelectedStyle.Render(pad("▸ "+m.availableUsers[i].label(), inner)))
 			continue
 		}
-		body += "  " + m.availableUsers[i].label() + "\n"
+		lines = append(lines, "  "+m.availableUsers[i].label())
 	}
-	return renderPanel("Assign user to "+clean(m.currentBucketName()), body, "/: Filter  Enter: Select  Esc: Cancel", width, height)
+	f.lines = lines
+	f.hints = filterHints(m.userPickerFilter)
+	if f.hints == nil {
+		f.hints = []keyHint{{"Enter", "select"}, {"/", "filter"}, {"Esc", "cancel"}}
+	}
+	return f
 }
 
 // --- Details ---

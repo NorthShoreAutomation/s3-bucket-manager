@@ -253,6 +253,10 @@ var layoutScenes = []layoutScene{
 	{"popup-url-upload", func(a *App) { urlScene(a, "https://media.example.com/exports/2026-11-2_ACM_v1.zip") }},
 	{"popup-url-upload-review", urlReviewScene},
 	{"popup-file-picker", pickerScene},
+	{"popup-assign-user", assignScene},
+	{"popup-assign-user-2", func(a *App) { assignScene(a); step(a, key("j")); step(a, tea.KeyMsg{Type: tea.KeyEnter}) }},
+	{"popup-add-access", addAccessScene},
+	{"popup-add-access-2", func(a *App) { addAccessScene(a); step(a, tea.KeyMsg{Type: tea.KeyEnter}) }},
 }
 
 func setupBucketsList(a *App) {
