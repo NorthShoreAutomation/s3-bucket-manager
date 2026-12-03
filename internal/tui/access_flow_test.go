@@ -783,3 +783,31 @@ func TestAccessUpdateKeepsTheCursorOnItsFolderRow(t *testing.T) {
 		t.Fatalf("cursor left the public/ row after the update: %q", row)
 	}
 }
+
+// A refresh error marks user management denied only when nothing was
+// updated and the error is a denial of the policy write itself.
+// Integration item C.
+func TestRefreshErrorRecordsADenialOnlyForTheWrite(t *testing.T) {
+	skipped := func(updated int, action string) error {
+		cause := fmt.Errorf("could not set policy for user %q: %w", "bob", awstest.Denied("IAM", strings.TrimPrefix(action, "iam:"), action))
+		return fmt.Errorf("refresh skipped 1 user (%q) and updated %d: %w", "bob", updated, cause)
+	}
+	for _, c := range []struct {
+		name    string
+		count   int
+		err     error
+		want    accessState
+		wantSrc accessSource
+	}{
+		{"others updated", 1, skipped(1, "iam:PutUserPolicy"), stateAllowed, sourceObserved},
+		{"write denied, none updated", 0, skipped(0, "iam:PutUserPolicy"), stateDenied, sourceObserved},
+		{"read denied, none updated", 0, skipped(0, "iam:GetUserPolicy"), stateUnknown, sourceNone},
+		{"throttled", 0, awstest.APIErr("IAM", "PutUserPolicy", "Throttling", "Rate exceeded"), stateUnknown, sourceNone},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := layoutApp(100, 30)
+			a.learn(usersResultMsg{kind: resultRefresh, count: c.count, err: c.err})
+			assertState(t, a.access, "", "", capManageUsers, c.want, c.wantSrc)
+		})
+	}
+}
