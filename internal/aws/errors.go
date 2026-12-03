@@ -349,10 +349,8 @@ func bucketRegion(f *Failure) string {
 		return ""
 	}
 	region := re.Response.Header.Get("X-Amz-Bucket-Region")
-	if !regionPattern.MatchString(region) {
+	if !ValidRegion(region) {
 		return ""
 	}
 	return region
 }
-
-var regionPattern = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
