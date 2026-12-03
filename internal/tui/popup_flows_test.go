@@ -378,23 +378,23 @@ func TestAddBucketAccessIsAListThenPermissionInOnePopup(t *testing.T) {
 	assertPopupOver(t, a.View(), "Add bucket access · 1/2", "Bucket access · demo-uploader")
 	step(&a, key("j"))
 	step(&a, key("enter"))
-	if a.users.mode != usersDetailPickPerm || a.users.pendingBucket != "app-review-drop" {
-		t.Fatalf("Enter: mode %d bucket %q", a.users.mode, a.users.pendingBucket)
+	if usersModeOf(a.users) != usersDetailPickPerm || draftOf(a.users).bucket != "app-review-drop" {
+		t.Fatalf("Enter: mode %d bucket %q", usersModeOf(a.users), draftOf(a.users).bucket)
 	}
 	assertPopupOver(t, a.View(), "Add bucket access · 2/2", "Bucket access · demo-uploader")
 	step(&a, key("esc"))
-	if a.users.mode != usersDetailPickBucket || a.users.picker.cursor != 1 {
+	if usersModeOf(a.users) != usersDetailPickBucket || pickerCursor(a.users) != 1 {
 		t.Fatal("Esc on step 2 goes back to the list with the cursor kept")
 	}
 	step(&a, key("enter"))
 	step(&a, key("2"))
-	if a.users.mode != usersDetailReview || a.users.pendingPermission != model.PermReadWrite {
+	if usersModeOf(a.users) != usersDetailReview || draftOf(a.users).permission != model.PermReadWrite {
 		t.Fatal("choosing a permission goes on to the review")
 	}
 	step(&a, key("esc"))
 	step(&a, key("a"))
 	step(&a, key("esc"))
-	if a.users.mode != usersDetail {
+	if usersModeOf(a.users) != usersDetail {
 		t.Fatal("Esc on step 1 closes the popup")
 	}
 }
@@ -407,8 +407,8 @@ func TestNewUserIsOnePopupOfFourSteps(t *testing.T) {
 		}
 		a = layoutApp(100, 30)
 		newUserScene(&a, n)
-		if a.users.mode != want {
-			t.Fatalf("step %d: mode %d", n, a.users.mode)
+		if usersModeOf(a.users) != want {
+			t.Fatalf("step %d: mode %d", n, usersModeOf(a.users))
 		}
 		assertPopupOver(t, a.View(), fmt.Sprintf("New user · %d/4", n), "Managed users")
 	}
@@ -429,29 +429,29 @@ func TestNewUserBackKeepsEarlierAnswers(t *testing.T) {
 	a := layoutApp(100, 30)
 	newUserScene(&a, 4)
 	step(&a, key("esc")) // to the permission
-	if a.users.mode != usersCreatePerm || a.users.pendingPermission != model.PermReadWrite {
+	if usersModeOf(a.users) != usersCreatePerm || draftOf(a.users).permission != model.PermReadWrite {
 		t.Fatal("back to step 3 keeps the permission")
 	}
 	if text := strings.Join(popupLines(t, a.View(), "New user"), "\n"); !strings.Contains(text, "▸ [2] Read and upload") {
 		t.Fatalf("the chosen permission is not marked:\n%s", ansi.Strip(a.View()))
 	}
 	step(&a, key("esc")) // to the bucket
-	if a.users.mode != usersCreateBuckets || a.users.pendingBucket != "app-logs" || a.users.picker.cursor != 1 {
-		t.Fatalf("back to step 2 keeps the bucket: cursor %d", a.users.picker.cursor)
+	if usersModeOf(a.users) != usersCreateBuckets || draftOf(a.users).bucket != "app-logs" || pickerCursor(a.users) != 1 {
+		t.Fatalf("back to step 2 keeps the bucket: cursor %d", pickerCursor(a.users))
 	}
 	step(&a, key("esc")) // to the name
-	if a.users.mode != usersCreate || a.users.nameInput.Value() != "editor-jo" {
+	if usersModeOf(a.users) != usersCreate || draftOf(a.users).name != "editor-jo" {
 		t.Fatal("back to step 1 keeps the name")
 	}
 	// Forward again: the bucket list reloads with the same bucket chosen.
 	step(&a, key("enter"))
-	step(&a, usersResultMsg{id: uint64(a.users.pickerLoad), kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive"}, {name: "app-logs"}, {name: "app-review-drop"}}})
-	if a.users.picker.cursor != 1 {
-		t.Fatalf("the reloaded list lost the chosen bucket: cursor %d", a.users.picker.cursor)
+	step(&a, usersResultMsg{id: pickerRequest(a.users), kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive"}, {name: "app-logs"}, {name: "app-review-drop"}}})
+	if pickerCursor(a.users) != 1 {
+		t.Fatalf("the reloaded list lost the chosen bucket: cursor %d", pickerCursor(a.users))
 	}
 	step(&a, key("enter"))
 	step(&a, key("3"))
-	if a.users.mode != usersCreateReview || a.users.pendingBucket != "app-logs" || a.users.pendingPermission != model.PermReadWriteDelete {
+	if usersModeOf(a.users) != usersCreateReview || draftOf(a.users).bucket != "app-logs" || draftOf(a.users).permission != model.PermReadWriteDelete {
 		t.Fatal("forward again keeps the bucket and takes the new permission")
 	}
 }
@@ -470,7 +470,7 @@ func TestCredentialsPopupClosesOnlyWithEnter(t *testing.T) {
 	}
 	for _, k := range []tea.KeyMsg{key("esc"), key("q")} {
 		step(&a, k)
-		if a.users.mode != usersShowCreds || a.users.creds.secretKey == "" {
+		if usersModeOf(a.users) != usersShowCreds || a.users.creds.secretKey == "" {
 			t.Fatalf("%s closed the credentials", k)
 		}
 		if !strings.Contains(ansi.Strip(a.View()), "You won't see this secret again. Press Enter to close.") {
@@ -482,12 +482,12 @@ func TestCredentialsPopupClosesOnlyWithEnter(t *testing.T) {
 		t.Fatalf("Enter on an unsaved secret asks:\n%s", ansi.Strip(a.View()))
 	}
 	step(&a, key("esc"))
-	if a.users.creds.confirmExit || a.users.mode != usersShowCreds {
+	if a.users.creds.confirmExit || usersModeOf(a.users) != usersShowCreds {
 		t.Fatal("Esc on the question stays")
 	}
 	step(&a, key("enter"))
 	step(&a, key("a"))
-	if a.users.mode != usersList || a.users.creds.secretKey != "" || a.users.creds.accessKeyID != "" || a.users.creds.username != "" {
+	if usersModeOf(a.users) != usersList || a.users.creds.secretKey != "" || a.users.creds.accessKeyID != "" || a.users.creds.username != "" {
 		t.Fatal("closing clears the credentials")
 	}
 }
@@ -524,7 +524,7 @@ func TestCredentialsPopupRevealCopyAndSave(t *testing.T) {
 		t.Fatalf("save failed: %q", shownLine(a.users.creds.saveErr))
 	}
 	step(&a, key("enter"))
-	if a.users.mode != usersList || a.users.creds.secretKey != "" {
+	if usersModeOf(a.users) != usersList || a.users.creds.secretKey != "" {
 		t.Fatal("Enter closes a saved secret and clears it")
 	}
 }
@@ -534,7 +534,7 @@ func TestNewKeyCredentialsShowOverTheKeys(t *testing.T) {
 	setupUserKeys(&a)
 	a.users.creds = newCredentials("demo-uploader", "EXAMPLEKEYID0003", "sample-secret-not-a-credential")
 	a.users.creds.returnKeys = true
-	a.users.mode = usersShowCreds
+	setUsersMode(&a.users, usersShowCreds)
 	assertPopupOver(t, a.View(), "New credentials", "Access keys · demo-uploader")
 }
 
@@ -599,8 +599,8 @@ func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
 			func(a App) bool { return urlUploadPopup(a.buckets) == nil }},
 		// Letters, ! and vim keys type into the name.
 		{"new user name", func(a *App) { usersListScene(a); step(a, key("c")) }, "", "editor-jo", "!jkhl",
-			func(a App) bool { return a.users.mode == usersCreate }, func(a App) string { return a.users.nameInput.Value() },
-			func(a App) bool { return a.users.mode == usersList }},
+			func(a App) bool { return usersModeOf(a.users) == usersCreate }, func(a App) string { return draftOf(a.users).name },
+			func(a App) bool { return usersModeOf(a.users) == usersList }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

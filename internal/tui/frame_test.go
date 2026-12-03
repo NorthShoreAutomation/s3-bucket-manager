@@ -292,22 +292,22 @@ func TestUsersKeymap(t *testing.T) {
 	m.loading = false
 	m.items = []userItem{{name: "alice"}, {name: "bob"}}
 	m, _ = m.update(key("k"))
-	if m.mode != usersList || m.list.cursor != 1 {
+	if usersModeOf(m) != usersList || m.list.cursor != 1 {
 		t.Fatal("k must move up (wrapping), not open access keys")
 	}
 	m.list.cursor = 0
 	m, _ = m.update(key("K"))
-	if m.mode != usersKeys || m.detailUser != "alice" {
+	if usersModeOf(m) != usersKeys || m.detailUser != "alice" {
 		t.Fatal("K did not open access keys")
 	}
 	m.keyLoading = false
 	m.keyListKnown = true
 	m.keys = []model.AccessKey{{AccessKeyID: "key-1", Status: "Active"}}
 	m, _ = m.update(key("t"))
-	if m.mode != usersKeyReview || m.keyAction != "deactivate" {
-		t.Fatalf("t on an active key: mode=%v action=%q", m.mode, m.keyAction)
+	if usersModeOf(m) != usersKeyReview || m.keyAction != "deactivate" {
+		t.Fatalf("t on an active key: mode=%v action=%q", usersModeOf(m), m.keyAction)
 	}
-	m.mode = usersKeys
+	setUsersMode(&m, usersKeys)
 	m.keys[0].Status = "Inactive"
 	m, _ = m.update(key("t"))
 	if m.keyAction != "activate" {
@@ -317,11 +317,11 @@ func TestUsersKeymap(t *testing.T) {
 	m.loading = false
 	m.items = []userItem{{name: "alice"}}
 	m, _ = m.update(key("d"))
-	if m.mode != usersList {
+	if usersModeOf(m) != usersList {
 		t.Fatal("d must no longer delete a user")
 	}
 	m, _ = m.update(key("x"))
-	if m.mode != usersConfirmDelete {
+	if usersModeOf(m) != usersConfirmDelete {
 		t.Fatal("x did not start deleting the user")
 	}
 }
@@ -331,11 +331,11 @@ func TestUsersAssignOpensPickerAfterAccessLoads(t *testing.T) {
 	m.loading = false
 	m.items = []userItem{{name: "alice"}}
 	m, cmd := m.update(key("a"))
-	if cmd == nil || m.mode != usersDetail || !m.assignAfterLoad {
+	if cmd == nil || usersModeOf(m) != usersDetail || !m.assignAfterLoad {
 		t.Fatal("a did not load the user's access first")
 	}
 	m, _ = m.update(usersResultMsg{id: uint64(m.accessLoad), kind: "access", username: "alice", access: []model.BucketAccess{{Bucket: "b", Permission: model.PermRead}}})
-	if m.mode != usersDetailPickBucket || m.pendingAction != "add" {
-		t.Fatalf("picker did not open after access loaded: mode=%v", m.mode)
+	if usersModeOf(m) != usersDetailPickBucket || draftOf(m).action != accessAdd {
+		t.Fatalf("picker did not open after access loaded: mode=%v", usersModeOf(m))
 	}
 }

@@ -15,7 +15,7 @@ import (
 
 func TestCustomisedPolicyShowsGrantsWithNote(t *testing.T) {
 	m := newUsersModel(nil)
-	m.mode = usersDetail
+	setUsersMode(&m, usersDetail)
 	m.detailUser = "s3m-a"
 	m.accessLoad = 7
 	m.width, m.height = 100, 30
@@ -36,8 +36,8 @@ func TestCustomisedPolicyShowsGrantsWithNote(t *testing.T) {
 	}
 	for _, k := range []tea.KeyMsg{key("e"), key("a"), key("x"), key("enter")} {
 		next, cmd := m.update(k)
-		if next.mode != usersDetail || cmd != nil {
-			t.Fatalf("%q must not start an edit of a customised policy (mode %v)", k.String(), next.mode)
+		if usersModeOf(next) != usersDetail || cmd != nil {
+			t.Fatalf("%q must not start an edit of a customised policy (mode %v)", k.String(), usersModeOf(next))
 		}
 	}
 	assertFixtureBounds(t, view, 100, 30)

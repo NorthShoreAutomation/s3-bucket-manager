@@ -11,7 +11,7 @@ const clipboardNote = "Clipboard managers may keep a history."
 func TestCopiedSecretWarnsAboutClipboardHistory(t *testing.T) {
 	a := screenFixture(120, 40)
 	a.screen = screenUsers
-	a.users.mode = usersShowCreds
+	setUsersMode(&a.users, usersShowCreds)
 	a.users.creds.copyText = func(string) error { return nil }
 	step(&a, key("c"))
 	if !strings.Contains(a.users.creds.message, "Copied. "+clipboardNote) {

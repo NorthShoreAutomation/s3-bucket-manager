@@ -22,15 +22,15 @@ var partialCases = []struct {
 	{"user creation", "User creation stopped partway", `user "new-user" was created`, func(a *App) {
 		a.screen = screenUsers
 		a.users.loading = false
-		a.users.mode = usersCreateReview
+		setUsersMode(&a.users, usersCreateReview)
 		a.users.mutation.id = 9
 		step(a, usersResultMsg{id: 9, kind: "create", username: "new-user", err: &awsClient.PartialUserCreationError{Username: "new-user", Step: "attaching access", Err: awstest.Denied("IAM", "PutUserPolicy", "iam:PutUserPolicy")}})
 	}},
 	{"user deletion", "Deletion stopped partway", `"old-user" still exists`, func(a *App) {
 		a.screen = screenUsers
 		a.users.loading = false
-		a.users.mode = usersConfirmDelete
-		a.users.deleteUser = "old-user"
+		setUsersMode(&a.users, usersConfirmDelete)
+		editUsersDraft(&a.users, func(d *usersDraft) { d.deleteUser = "old-user" })
 		a.users.mutation.id = 9
 		step(a, usersResultMsg{id: 9, kind: "delete", username: "old-user", err: &awsClient.PartialUserDeletionError{Username: "old-user", Step: "deleting keys", Completed: []string{"removed policy"}, Err: awstest.Denied("IAM", "DeleteAccessKey", "iam:DeleteAccessKey")}})
 	}},
@@ -88,11 +88,11 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 			assertFixtureBounds(t, view, 100, 30)
 			assertNoRawIdentifiers(t, view)
 
-			screen, mode, users := a.screen, a.buckets.mode, a.users.mode
+			screen, mode, users := a.screen, a.buckets.mode, usersModeOf(a.users)
 			for _, k := range []tea.KeyMsg{key("q"), key("x"), key("?"), key("p"), key("esc"), key("down"), key("U"), key("e"), key("E")} {
 				step(&a, k)
 			}
-			if a.popup == nil || a.screen != screen || a.buckets.mode != mode || a.users.mode != users || a.commands != nil || a.profiles != nil || a.quitPrompt {
+			if a.popup == nil || a.screen != screen || a.buckets.mode != mode || usersModeOf(a.users) != users || a.commands != nil || a.profiles != nil || a.quitPrompt {
 				t.Fatal("a key other than Enter or ! acted while the popup was open")
 			}
 			if strings.Contains(ansi.Strip(a.View()), "WHAT HAPPENED") {

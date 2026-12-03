@@ -198,7 +198,7 @@ func TestUserConfirmationTiers(t *testing.T) {
 	m.loading = false
 	m.items = []userItem{{name: "alice"}}
 	m, _ = m.update(key("x"))
-	if next, _ := m.update(key("y")); next.mutation.running || next.mode != usersConfirmDelete {
+	if next, _ := m.update(key("y")); next.mutation.running || usersModeOf(next) != usersConfirmDelete {
 		t.Fatal("y deleted the user")
 	}
 	m.confirmField.input.SetValue("Alice")
@@ -215,7 +215,7 @@ func TestUserConfirmationTiers(t *testing.T) {
 
 	keys := func(status string) usersModel {
 		k := newUsersModel(&awsClient.Client{})
-		k.mode = usersKeys
+		setUsersMode(&k, usersKeys)
 		k.detailUser = "alice"
 		k.keyListKnown = true
 		k.keys = []model.AccessKey{{AccessKeyID: "AKIAEXAMPLE0001", Status: status}}
@@ -246,19 +246,16 @@ func TestUserConfirmationTiers(t *testing.T) {
 
 func TestGrantingIsAReviewAndChangingNeedsYes(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{})
-	m.mode = usersDetailReview
+	setUsersMode(&m, usersDetailReview)
 	m.detailUser = "alice"
-	m.pendingAction = "add"
-	m.pendingBucket = "files"
-	m.pendingPermission = model.PermRead
+	editUsersDraft(&m, func(d *usersDraft) { d.action, d.bucket, d.permission = accessAdd, "files", model.PermRead })
 	if !strings.Contains(ansi.Strip(m.view()), "Enter grant access") {
 		t.Fatalf("grant dialog:\n%s", ansi.Strip(m.view()))
 	}
 	if _, cmd := m.update(key("enter")); cmd == nil {
 		t.Fatal("Enter did not grant")
 	}
-	m.pendingAction = "edit"
-	m.pendingOld = model.PermReadWrite
+	editUsersDraft(&m, func(d *usersDraft) { d.action, d.old = accessEdit, model.PermReadWrite })
 	if _, cmd := m.update(key("enter")); cmd != nil {
 		t.Fatal("Enter alone changed a grant")
 	}

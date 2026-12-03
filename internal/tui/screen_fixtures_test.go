@@ -34,12 +34,6 @@ func screenFixture(width, height int) App {
 	a.buckets.open.accessCursor = 1
 	a.users.detailUser = "sample-user"
 	a.users.detailKnown = true
-	a.users.pendingBucket = "example-bucket"
-	a.users.pendingPermission = model.PermReadWrite
-	a.users.pendingOld = model.PermRead
-	a.users.pendingAction = "edit"
-	a.users.nameInput.SetValue("sample-user")
-	a.users.deleteUser = "sample-user"
 	a.users.keyListKnown = true
 	a.users.keys = []model.AccessKey{{AccessKeyID: "EXAMPLE_KEY_ID", Status: "Inactive", CreateDate: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}}
 	a.users.keyTarget = a.users.keys[0]
@@ -52,13 +46,24 @@ func screenFixture(width, height int) App {
 		name := fmt.Sprintf("sample-%02d-資料", i)
 		a.users.items = append(a.users.items, userItem{name: name, keyCount: 1, keyCountKnown: true, created: "2026-01-02"})
 		a.users.detailAccess = append(a.users.detailAccess, model.BucketAccess{Bucket: name, Permission: model.PermRead})
-		a.users.availableBuckets = append(a.users.availableBuckets, bucketItem{name: name, region: "us-west-2"})
 		a.buckets.assign.users = append(a.buckets.assign.users, userItem{name: name, created: "2026-01-02"})
 		a.buckets.open.users = append(a.buckets.open.users, bucketUserItem{username: name, permission: model.PermRead})
 		files = append(files, awsClient.BrowseItem{Name: name + ".txt", Key: a.buckets.files.prefix + name + ".txt", Size: 1024})
 	}
 	setBrowse(&a.buckets, append(a.buckets.files.items, files...)...)
 	return a
+}
+
+// setFixtureUsersMode puts a screenFixture's users screens at mode, its
+// dialog holding sample answers and fifty buckets to pick from.
+func setFixtureUsersMode(a *App, mode usersMode) {
+	a.screen = screenUsers
+	setUsersMode(&a.users, mode)
+	var buckets []bucketItem
+	for i := 0; i < 50; i++ {
+		buckets = append(buckets, bucketItem{name: fmt.Sprintf("sample-%02d-資料", i), region: "us-west-2"})
+	}
+	fillUsersDialog(&a.users, buckets)
 }
 
 func assertFixtureBounds(t *testing.T, view string, width, height int) {
@@ -98,8 +103,7 @@ func TestEveryUserScreenFitsAndShowsItsAction(t *testing.T) {
 		for _, c := range cases {
 			t.Run(fmt.Sprintf("%dx%d/mode-%d", size[0], size[1], c.mode), func(t *testing.T) {
 				a := screenFixture(size[0], size[1])
-				a.screen = screenUsers
-				a.users.mode = c.mode
+				setFixtureUsersMode(&a, c.mode)
 				if c.mode == usersKeyDelete {
 					a.users.keyAction = "delete"
 					a.users.confirmField.input.SetValue("E_ID")
@@ -160,7 +164,7 @@ func TestCredentialDialogStatesKeepTheirActionsVisible(t *testing.T) {
 			t.Run(fmt.Sprintf("%dx%d/%s", size[0], size[1], state), func(t *testing.T) {
 				a := screenFixture(size[0], size[1])
 				a.screen = screenUsers
-				a.users.mode = usersShowCreds
+				setUsersMode(&a.users, usersShowCreds)
 				action := "Enter done"
 				switch state {
 				case "save":
@@ -195,13 +199,13 @@ func TestUserAndBucketListsKeepPagedFocusVisible(t *testing.T) {
 				a.screen = screenUsers
 				switch kind {
 				case "users":
-					a.users.mode = usersList
+					setFixtureUsersMode(&a, usersList)
 				case "user-access":
-					a.users.mode = usersDetail
+					setFixtureUsersMode(&a, usersDetail)
 				case "create-bucket-picker":
-					a.users.mode = usersCreateBuckets
+					setFixtureUsersMode(&a, usersCreateBuckets)
 				case "add-bucket-picker":
-					a.users.mode = usersDetailPickBucket
+					setFixtureUsersMode(&a, usersDetailPickBucket)
 				case "bucket-user-picker":
 					a.screen = screenBuckets
 					a.buckets.mode = bucketDetailPickUser

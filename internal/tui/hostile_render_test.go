@@ -108,13 +108,12 @@ func hostilize(a *App) {
 		u.items[i].name = hostile(u.items[i].name)
 	}
 	u.detailUser = hostile("user")
-	u.deleteUser = hostile("user")
-	u.pendingBucket = hostile("bucket")
+	editUsersDraft(u, func(d *usersDraft) { d.deleteUser, d.bucket = hostile("user"), hostile("bucket") })
 	for i := range u.detailAccess {
 		u.detailAccess[i].Bucket = hostile(u.detailAccess[i].Bucket)
 	}
-	for i := range u.availableBuckets {
-		u.availableBuckets[i].name = hostile(u.availableBuckets[i].name)
+	for i, b := range pickerBuckets(*u) {
+		pickerBuckets(*u)[i].name = hostile(b.name)
 	}
 	for i := range u.keys {
 		u.keys[i].AccessKeyID = hostile(u.keys[i].AccessKeyID)
@@ -161,8 +160,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 		for _, mode := range allUsersModes() {
 			t.Run(fmt.Sprintf("%dx%d/users-%d", size[0], size[1], mode), func(t *testing.T) {
 				a := screenFixture(size[0], size[1])
-				a.screen = screenUsers
-				a.users.mode = mode
+				setFixtureUsersMode(&a, mode)
 				a.users.creds = newCredentials(hostile("user"), hostile("KEY"), "sample-secret-not-a-credential")
 				hostilize(&a)
 				assertNoHostileRunes(t, a.render())

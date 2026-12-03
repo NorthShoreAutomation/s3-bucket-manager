@@ -70,7 +70,7 @@ func TestDenialsRenderAsNoticesAndOtherErrorsAsALine(t *testing.T) {
 		}},
 		{"user keys action", func(a *App, err error) {
 			a.screen = screenUsers
-			a.users.mode = usersKeys
+			setUsersMode(&a.users, usersKeys)
 			a.users.detailUser = "demo-uploader"
 			a.users.keyListKnown = true
 			a.users.setDetailError(err)

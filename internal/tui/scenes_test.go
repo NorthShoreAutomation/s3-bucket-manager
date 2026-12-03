@@ -125,8 +125,9 @@ var layoutScenes = []layoutScene{
 	}},
 	{"confirm-review-grant", func(a *App) {
 		a.screen = screenUsers
-		a.users.mode = usersDetailReview
-		a.users.detailUser, a.users.pendingAction, a.users.pendingBucket, a.users.pendingPermission = "reviewer", "add", "app-logs", model.PermRead
+		setUsersMode(&a.users, usersDetailReview)
+		a.users.detailUser = "reviewer"
+		editUsersDraft(&a.users, func(d *usersDraft) { d.action, d.bucket, d.permission = accessAdd, "app-logs", model.PermRead })
 		a.users.confirmField.start()
 	}},
 	{"confirm-name-key", func(a *App) {
@@ -147,9 +148,10 @@ var layoutScenes = []layoutScene{
 	{"confirm-yes-remove-user-access", func(a *App) { userAccessScene(a); step(a, key("x")) }},
 	{"confirm-yes-change-user-access", func(a *App) {
 		userAccessScene(a)
-		a.users.mode = usersDetailReview
-		a.users.pendingAction, a.users.pendingBucket = "edit", "app-logs"
-		a.users.pendingOld, a.users.pendingPermission = model.PermRead, model.PermReadWrite
+		setUsersMode(&a.users, usersDetailReview)
+		editUsersDraft(&a.users, func(d *usersDraft) {
+			d.action, d.bucket, d.old, d.permission = accessEdit, "app-logs", model.PermRead, model.PermReadWrite
+		})
 		a.users.confirmField.start()
 	}},
 	{"confirm-review-create-key", func(a *App) {
@@ -292,7 +294,7 @@ func accessReadableScene(a *App) {
 // userAccessScene is a user's bucket access list.
 func userAccessScene(a *App) {
 	a.screen = screenUsers
-	a.users.mode = usersDetail
+	setUsersMode(&a.users, usersDetail)
 	a.users.detailUser = "demo-uploader"
 	a.users.detailKnown = true
 	a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}, {Bucket: "app-logs", Permission: model.PermRead}}
@@ -300,7 +302,7 @@ func userAccessScene(a *App) {
 
 func setupUserKeys(a *App) {
 	a.screen = screenUsers
-	a.users.mode = usersKeys
+	setUsersMode(&a.users, usersKeys)
 	a.users.detailUser = "demo-uploader"
 	a.users.keyListKnown = true
 	a.users.keys = []model.AccessKey{{AccessKeyID: "EXAMPLEKEYID0001", Status: "Active", CreateDate: time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)}, {AccessKeyID: "EXAMPLEKEYID0002", Status: "Inactive", CreateDate: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}}
@@ -395,12 +397,12 @@ func addAccessScene(a *App) {
 	a.screen = screenUsers
 	a.users.loading = false
 	a.users.items = []userItem{{name: "demo-uploader", keyCount: 1, keyCountKnown: true, created: "2026-06-30"}}
-	a.users.mode = usersDetail
+	setUsersMode(&a.users, usersDetail)
 	a.users.detailUser = "demo-uploader"
 	a.users.detailKnown = true
 	a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}}
 	step(a, key("a"))
-	step(a, usersResultMsg{id: uint64(a.users.pickerLoad), kind: "buckets", username: "demo-uploader", buckets: []bucketItem{{name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
+	step(a, usersResultMsg{id: pickerRequest(a.users), kind: "buckets", username: "demo-uploader", buckets: []bucketItem{{name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
 }
 
 // usersListScene is the users list with two managed users.
@@ -419,7 +421,7 @@ func newUserScene(a *App, n int) {
 		return
 	}
 	step(a, key("enter"))
-	step(a, usersResultMsg{id: uint64(a.users.pickerLoad), kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive", region: "us-west-2"}, {name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
+	step(a, usersResultMsg{id: pickerRequest(a.users), kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive", region: "us-west-2"}, {name: "app-logs", region: "us-west-2"}, {name: "app-review-drop", region: "us-east-1"}}})
 	if n == 2 {
 		return
 	}
@@ -435,7 +437,7 @@ func newUserScene(a *App, n int) {
 func credentialsScene(a *App) {
 	usersListScene(a)
 	a.users.creds = newCredentials("editor-jo", "EXAMPLEKEYID0003", "sample-secret-not-a-credential")
-	a.users.mode = usersShowCreds
+	setUsersMode(&a.users, usersShowCreds)
 	a.users.creds.savePath = "/home/editor/.s3m/credentials/editor-jo-EXAMPLEKEYID0003.json"
 	a.users.creds.pathInput.SetValue(a.users.creds.savePath)
 }

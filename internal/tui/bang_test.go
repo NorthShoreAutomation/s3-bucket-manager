@@ -131,8 +131,8 @@ func TestEStillEditsOnAccessAndUsers(t *testing.T) {
 	a.users.setDetailError(awstest.Denied("IAM", "GetUserPolicy", "iam:GetUserPolicy"))
 	a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}}
 	step(&a, key("e"))
-	if detailsOpen(a) || a.users.mode != usersDetailPickPerm {
-		t.Fatalf("e on user access: mode %v, details %v", a.users.mode, detailsOpen(a))
+	if detailsOpen(a) || usersModeOf(a.users) != usersDetailPickPerm {
+		t.Fatalf("e on user access: mode %v, details %v", usersModeOf(a.users), detailsOpen(a))
 	}
 	b := layoutApp(100, 30)
 	goToTab(&b.buckets, 1)

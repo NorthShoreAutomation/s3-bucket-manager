@@ -95,7 +95,7 @@ func TestUsersScreensHideDeniedHints(t *testing.T) {
 			t.Fatalf("%q still hinted: %q", banned, lastLine(a.View()))
 		}
 	}
-	a.users.mode = usersKeys
+	setUsersMode(&a.users, usersKeys)
 	a.users.detailUser = "alice"
 	a.users.keyListKnown = true
 	if hints := lastLine(a.View()); strings.Contains(hints, "c create key") || strings.Contains(hints, "x delete") {
@@ -128,7 +128,7 @@ func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
 	m.items = []userItem{{name: "alice"}, {name: "bob"}}
 	m.width, m.height = 100, 30
 	m, _ = m.update(key("R"))
-	if m.mode != usersRefreshPolicies {
+	if usersModeOf(m) != usersRefreshPolicies {
 		t.Fatal("R did not open the review")
 	}
 	if view := strings.Join(strings.Fields(ansi.Strip(m.view())), " "); !strings.Contains(view, "Re-apply current access for 2 managed users") || !strings.Contains(view, "(adds self-read).") || !strings.Contains(view, "Type REFRESH to confirm") {
@@ -148,8 +148,8 @@ func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
 		t.Fatal("REFRESH did not start the refresh")
 	}
 	m, _ = m.update(cmd())
-	if len(fake.putUsers()) != 2 || m.mode != usersList || m.message != "Refreshed s3m policies for 2 managed users." {
-		t.Fatalf("put %v, mode %v, message %q", fake.putUsers(), m.mode, m.message)
+	if len(fake.putUsers()) != 2 || usersModeOf(m) != usersList || m.message != "Refreshed s3m policies for 2 managed users." {
+		t.Fatalf("put %v, mode %v, message %q", fake.putUsers(), usersModeOf(m), m.message)
 	}
 }
 

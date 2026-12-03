@@ -144,8 +144,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		for _, mode := range allUsersModes() {
 			t.Run(fmt.Sprintf("%dx%d/user-mode-%d", size[0], size[1], mode), func(t *testing.T) {
 				a := withErrors(screenFixture(size[0], size[1]))
-				a.screen = screenUsers
-				a.users.mode = mode
+				setFixtureUsersMode(&a, mode)
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
 				assertNoRawIdentifiers(t, view)
@@ -297,11 +296,11 @@ func TestAddUserPickerShowsItsDenial(t *testing.T) {
 func TestUsersBucketPickerShowsDeniedListBuckets(t *testing.T) {
 	app := deniedApp(t)
 	app.screen = screenUsers
-	app.users.mode = usersCreate
-	app.users.nameInput.SetValue("new-user")
+	setUsersMode(&app.users, usersCreate)
+	editUsersDraft(&app.users, func(d *usersDraft) { d.name = "new-user" })
 	cmd := step(app, key("enter"))
-	if app.users.mode != usersCreateBuckets || cmd == nil {
-		t.Fatalf("bucket picker did not open: mode=%v", app.users.mode)
+	if usersModeOf(app.users) != usersCreateBuckets || cmd == nil {
+		t.Fatalf("bucket picker did not open: mode=%v", usersModeOf(app.users))
 	}
 	step(app, cmd())
 	plain := ansi.Strip(app.View())
@@ -326,9 +325,9 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 	}
 	app := deniedApp(t)
 	app.screen = screenUsers
-	app.users.mode = usersConfirmDelete
+	setUsersMode(&app.users, usersConfirmDelete)
 	app.users.loading = false
-	app.users.deleteUser = "sample-user"
+	editUsersDraft(&app.users, func(d *usersDraft) { d.deleteUser = "sample-user" })
 	app.users.mutation.id = 7
 	step(app, usersResultMsg{id: 7, kind: "delete", username: "sample-user", err: err})
 	// A partial deletion opens the partial-failure popup.
@@ -352,7 +351,7 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 	}
 	step(app, key("esc"))
 	step(app, key("enter"))
-	if app.popup != nil || app.users.mode != usersConfirmDelete {
+	if app.popup != nil || usersModeOf(app.users) != usersConfirmDelete {
 		t.Fatal("Esc then Enter did not close details and the popup")
 	}
 }

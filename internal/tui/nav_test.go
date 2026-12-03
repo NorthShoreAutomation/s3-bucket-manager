@@ -125,8 +125,8 @@ func TestVimKeysTypeIntoTextFields(t *testing.T) {
 	for _, r := range "jkhl" {
 		u, _ = u.update(key(string(r)))
 	}
-	if u.filter.query != "jkhl" || u.mode != usersList {
-		t.Fatalf("users filter = %q, mode %v", u.filter.query, u.mode)
+	if u.filter.query != "jkhl" || usersModeOf(u) != usersList {
+		t.Fatalf("users filter = %q, mode %v", u.filter.query, usersModeOf(u))
 	}
 }
 
@@ -171,7 +171,7 @@ func TestVimKeysMoveOpenAndGoBack(t *testing.T) {
 		t.Fatalf("j wrapped to %d", u.list.cursor)
 	}
 	u, _ = u.update(key("l"))
-	if u.mode != usersDetail || u.detailUser != "alice" {
+	if usersModeOf(u) != usersDetail || u.detailUser != "alice" {
 		t.Fatal("l did not open the user")
 	}
 	u.detailLoading = false
@@ -181,7 +181,7 @@ func TestVimKeysMoveOpenAndGoBack(t *testing.T) {
 		t.Fatalf("k in user access went to %d", u.accessList.cursor)
 	}
 	u, _ = u.update(key("K"))
-	if u.mode != usersKeys {
+	if usersModeOf(u) != usersKeys {
 		t.Fatal("K did not open keys")
 	}
 	u.keyLoading = false
@@ -191,11 +191,11 @@ func TestVimKeysMoveOpenAndGoBack(t *testing.T) {
 		t.Fatalf("k in keys went to %d", u.keyList.cursor)
 	}
 	u, _ = u.update(key("h"))
-	if u.mode != usersDetail {
+	if usersModeOf(u) != usersDetail {
 		t.Fatal("h did not leave keys")
 	}
 	u, _ = u.update(key("h"))
-	if u.mode != usersList {
+	if usersModeOf(u) != usersList {
 		t.Fatal("h did not leave user access")
 	}
 }
@@ -210,16 +210,16 @@ func TestPickersWrap(t *testing.T) {
 		t.Fatalf("user picker up went to %d", a.buckets.assign.list.cursor)
 	}
 	u := newUsersModel(nil)
-	u.mode = usersDetailPickBucket
-	u.availableBuckets = []bucketItem{{name: "a"}, {name: "b"}}
+	setUsersMode(&u, usersDetailPickBucket)
+	setPickerBuckets(&u, []bucketItem{{name: "a"}, {name: "b"}}...)
 	u, _ = u.update(key("k"))
-	if u.picker.cursor != 1 {
-		t.Fatalf("bucket picker up went to %d", u.picker.cursor)
+	if pickerCursor(u) != 1 {
+		t.Fatalf("bucket picker up went to %d", pickerCursor(u))
 	}
-	u.mode = usersCreateBuckets
+	setUsersMode(&u, usersCreateBuckets)
 	u, _ = u.update(key("down"))
-	if u.picker.cursor != 0 {
-		t.Fatalf("create bucket picker down went to %d", u.picker.cursor)
+	if pickerCursor(u) != 0 {
+		t.Fatalf("create bucket picker down went to %d", pickerCursor(u))
 	}
 	step(&a, key("esc"))
 	step(&a, key("u"))
@@ -306,7 +306,8 @@ func TestUsersListKeepsItsScrollUntilTheCursorLeavesTheView(t *testing.T) {
 	}
 
 	// The access list scrolls the same way.
-	m.mode, m.detailUser, m.detailKnown = usersDetail, "alice", true
+	setUsersMode(&m, usersDetail)
+	m.detailUser, m.detailKnown = "alice", true
 	m, _ = m.update(key("end"))
 	first = firstListedUser(t, m.view())
 	m, _ = m.update(key("k"))
