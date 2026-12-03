@@ -981,7 +981,7 @@ func (m bucketsModel) updateCreate(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			return m, nil
 		}
 		m.loading = true
-		if err := validateBucketName(name); err != nil {
+		if err := awsClient.ValidateBucketName(name); err != nil {
 			m.loading = false
 			m.setError("create", err)
 			return m, nil

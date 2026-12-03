@@ -1,6 +1,7 @@
 package aws
 
 import (
+	"errors"
 	"net"
 	"regexp"
 	"strings"
@@ -12,26 +13,29 @@ var (
 	partitionPattern  = regexp.MustCompile(`^aws(-[a-z]+)*$`)
 )
 
-// ValidBucketName reports whether name follows the S3 general purpose bucket
-// naming rules. It rejects wildcards and patterns, so a name that passes can be
-// placed in an ARN without widening it.
-func ValidBucketName(name string) bool {
+// ValidateBucketName checks name against the S3 general purpose bucket
+// naming rules and says which rule it breaks. It rejects wildcards and
+// patterns, so a name that passes can be placed in an ARN without widening it.
+func ValidateBucketName(name string) error {
 	if len(name) < 3 || len(name) > 63 || !bucketNamePattern.MatchString(name) ||
 		strings.Contains(name, "..") || net.ParseIP(name) != nil {
-		return false
+		return errors.New("use 3-63 lowercase letters, numbers, dots, or hyphens; start and end with a letter or number")
 	}
 	for _, prefix := range []string{"xn--", "sthree-", "amzn-s3-demo-"} {
 		if strings.HasPrefix(name, prefix) {
-			return false
+			return errors.New("bucket name uses a reserved prefix")
 		}
 	}
 	for _, suffix := range []string{"-s3alias", "--ol-s3", ".mrap", "--x-s3", "--table-s3"} {
 		if strings.HasSuffix(name, suffix) {
-			return false
+			return errors.New("bucket name uses a reserved suffix")
 		}
 	}
-	return true
+	return nil
 }
+
+// ValidBucketName reports whether ValidateBucketName accepts name.
+func ValidBucketName(name string) bool { return ValidateBucketName(name) == nil }
 
 // ValidRegion reports whether region looks like an AWS region name, such as
 // us-east-1 or us-gov-west-1.
