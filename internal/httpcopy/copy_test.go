@@ -413,6 +413,13 @@ func TestRun_refusesUnsafeDerivedName(t *testing.T) {
 		"invisible in filename*": {`attachment; filename*=UTF-8''invoice%E2%81%A3.pdf`, "https://cdn.example.com/d"},
 		"invisible in URL path":  {"", "https://cdn.example.com/x/invoice%E2%81%A3.pdf"},
 		"tag rune in filename*":  {`attachment; filename*=UTF-8''invoice%F3%A0%81%81.pdf`, "https://cdn.example.com/d"},
+		// Default-ignorable runes that are not format runes.
+		"CGJ in filename*":           {`attachment; filename*=UTF-8''invoice%CD%8F.pdf`, "https://cdn.example.com/d"},
+		"CGJ in URL path":            {"", "https://cdn.example.com/x/invoice%CD%8F.pdf"},
+		"Hangul filler in filename*": {`attachment; filename*=UTF-8''invoice%E3%85%A4.pdf`, "https://cdn.example.com/d"},
+		"VS16 after a letter":        {`attachment; filename*=UTF-8''invoice%EF%B8%8F.pdf`, "https://cdn.example.com/d"},
+		"VS17 in filename*":          {`attachment; filename*=UTF-8''invoice%F3%A0%84%80.pdf`, "https://cdn.example.com/d"},
+		"Mongolian FVS in filename*": {`attachment; filename*=UTF-8''invoice%E1%A0%8B.pdf`, "https://cdn.example.com/d"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -480,5 +487,21 @@ func TestLastPathSegment(t *testing.T) {
 		if got := lastPathSegment(in); got != want {
 			t.Errorf("lastPathSegment(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// TestDeriveKeyRefusesDefaultIgnorableNames checks the exploit cases at the
+// function that builds the key.
+func TestDeriveKeyRefusesDefaultIgnorableNames(t *testing.T) {
+	for _, name := range []string{"invoice\u034f.pdf", "invoice\u3164.pdf", "invoice\ufe0f.pdf", "invoice\U000e0100.pdf", "invoice\u17b4.pdf"} {
+		if !unsafeName(name) {
+			t.Errorf("unsafeName(%q) = false", name)
+		}
+		if _, err := deriveKey("in/", `attachment; filename="`+name+`"`, "", "https://cdn.example.com/d"); !errors.Is(err, ErrUnsafeSourceName) {
+			t.Errorf("deriveKey(%q) err = %v, want ErrUnsafeSourceName", name, err)
+		}
+	}
+	if unsafeName("\u2764\ufe0f.png") {
+		t.Error("unsafeName refused a heart emoji with its variation selector")
 	}
 }

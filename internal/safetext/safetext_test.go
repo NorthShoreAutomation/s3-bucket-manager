@@ -60,6 +60,47 @@ func TestCleanEscapesInvisibleFormatRunes(t *testing.T) {
 	}
 }
 
+// Default-ignorable code points render as nothing, so each one could hide
+// inside a name: "invoice<U+034F>.pdf" shows as "invoice.pdf". Every
+// range of Unicode's Default_Ignorable_Code_Point is escaped.
+func TestCleanEscapesDefaultIgnorableRunes(t *testing.T) {
+	for _, n := range []rune{0x034f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x180b, 0x180c, 0x180d, 0x180f, 0x2065, 0x3164,
+		0xfe00, 0xfe0e, 0xfe0f, 0xffa0, 0xfff0, 0xfff8, 0x1bca0, 0x1d173, 0xe0000, 0xe0002, 0xe0080, 0xe0100, 0xe01ef, 0xe01f0, 0xe0fff} {
+		in := "invoice" + r(n) + ".pdf"
+		if !Unsafe(n) {
+			t.Errorf("Unsafe(%U) = false", n)
+		}
+		if got := Clean(in); strings.ContainsRune(got, n) {
+			t.Errorf("Clean(%q) = %q, want %U escaped", in, got, n)
+		}
+	}
+	for _, n := range []rune{0x034e, 0x1161, 0x17b6, 0x3165, 0xfe10, 0xffa1, 0xe1000} {
+		if Unsafe(n) {
+			t.Errorf("Unsafe(%U) = true, want false", n)
+		}
+	}
+}
+
+// A text or emoji variation selector straight after an emoji is how
+// ordinary emoji are written, so it is kept there and nowhere else.
+func TestCleanKeepsVariationSelectorAfterEmoji(t *testing.T) {
+	for _, s := range []string{
+		r(0x2764) + r(0xfe0f) + " love.png", // red heart
+		"sun " + r(0x2600) + r(0xfe0e),      // sun, text style
+		r(0x203c) + r(0xfe0f) + ".txt",      // double exclamation (Extended_Pictographic, Po)
+		r(0x1f3f3) + r(0xfe0f) + ".png",     // white flag
+	} {
+		if got := Clean(s); got != s {
+			t.Errorf("Clean(%q) = %q, want unchanged", s, got)
+		}
+	}
+	for _, s := range []string{"a" + r(0xfe0f), r(0xfe0f) + "a", "1" + r(0xfe0f), r(0x2764) + r(0xfe0f) + r(0xfe0f), r(0x2764) + r(0xfe01)} {
+		if got := Clean(s); !strings.Contains(got, bs+"u") {
+			t.Errorf("Clean(%q) = %q, want the variation selector escaped", s, got)
+		}
+	}
+}
+
 func TestCleanLeavesNormalTextUntouched(t *testing.T) {
 	for _, s := range []string{"", "plain.txt", "résumé.pdf", "資料/報告.xlsx", "emoji 🎉" + r(0x1f469) + r(0x1f4bb) + ".png", "back\\slash", "日本語 テキスト"} {
 		if got := Clean(s); got != s {
@@ -73,7 +114,7 @@ func TestCleanOutputHasNoDangerousRunes(t *testing.T) {
 	for n := rune(0); n < 0x3000; n++ {
 		all.WriteRune(n)
 	}
-	for n := rune(0xe0000); n < 0xe0100; n++ {
+	for n := rune(0xe0000); n < 0xe1000; n++ {
 		all.WriteRune(n)
 	}
 	all.WriteString("\xff\xfe" + r(0xfeff))

@@ -15,18 +15,21 @@ import (
 	"unicode/utf8"
 )
 
-// Unsafe reports whether r must not reach a terminal as-is: C0 controls
-// (tab and newline included), DEL, C1 controls, the line and paragraph
-// separators, and every Unicode format rune (category Cf). Cf holds the
-// runes that reorder text (bidi embeddings, overrides and isolates,
-// LRM/RLM/ALM) and the invisible ones that can hide inside a name (zero
-// width space, joiners, word joiner, invisible operators, soft hyphen,
-// BOM, interlinear annotation marks, tag characters).
+// Unsafe reports whether r is unsafe on its own, without looking at the
+// text around it: C0 controls (tab and newline included), DEL, C1
+// controls, the line and paragraph separators, every Unicode format rune
+// (category Cf) and every default-ignorable code point.
 //
-// ZWJ (U+200D) is included on purpose: it is what joins emoji sequences,
-// but it is equally invisible between letters, and s3m shows names so the
-// user can tell them apart. An emoji ZWJ sequence is shown with its joiner
-// escaped.
+// Cf holds the runes that reorder text (bidi embeddings, overrides and
+// isolates, LRM/RLM/ALM) and invisible ones (zero width space, joiners,
+// word joiner, invisible operators, soft hyphen, BOM, tag characters).
+// Default_Ignorable_Code_Point adds runes that render as nothing although
+// they are marks or letters: the combining grapheme joiner, variation
+// selectors, Hangul fillers, Khmer inherent vowels and Mongolian free
+// variation selectors. Any of them can hide inside a name.
+//
+// Clean and Terminal keep a variation selector U+FE0E or U+FE0F straight
+// after an emoji, where it only picks the emoji's style.
 func Unsafe(r rune) bool {
 	switch {
 	case r < 0x20, r == 0x7f, r >= 0x80 && r <= 0x9f:
@@ -36,15 +39,74 @@ func Unsafe(r rune) bool {
 	case r < 0xa0:
 		return false
 	}
-	return unicode.Is(unicode.Cf, r)
+	return unicode.Is(unicode.Cf, r) || unicode.Is(defaultIgnorable, r)
 }
 
-// Clean returns s with every Unsafe rune replaced by a visible escape:
-// \t, \n, \r, \xHH for other C0 controls and DEL, \uHHHH for C1 and
-// format runes, and \UHHHHHHHH for format runes past U+FFFF. Invalid
-// UTF-8 becomes U+FFFD. Other text, including accents, CJK and emoji, is
-// unchanged (an emoji ZWJ sequence shows its joiner escaped). Clean does
-// not allocate when s is already safe.
+// defaultIgnorable is Default_Ignorable_Code_Point from Unicode 18.0
+// DerivedCoreProperties.txt. The Go standard library has no table for it.
+var defaultIgnorable = &unicode.RangeTable{
+	R16: []unicode.Range16{
+		{Lo: 0x00ad, Hi: 0x00ad, Stride: 1},
+		{Lo: 0x034f, Hi: 0x034f, Stride: 1},
+		{Lo: 0x061c, Hi: 0x061c, Stride: 1},
+		{Lo: 0x115f, Hi: 0x1160, Stride: 1},
+		{Lo: 0x17b4, Hi: 0x17b5, Stride: 1},
+		{Lo: 0x180b, Hi: 0x180f, Stride: 1},
+		{Lo: 0x200b, Hi: 0x200f, Stride: 1},
+		{Lo: 0x202a, Hi: 0x202e, Stride: 1},
+		{Lo: 0x2060, Hi: 0x206f, Stride: 1},
+		{Lo: 0x3164, Hi: 0x3164, Stride: 1},
+		{Lo: 0xfe00, Hi: 0xfe0f, Stride: 1},
+		{Lo: 0xfeff, Hi: 0xfeff, Stride: 1},
+		{Lo: 0xffa0, Hi: 0xffa0, Stride: 1},
+		{Lo: 0xfff0, Hi: 0xfff8, Stride: 1},
+	},
+	R32: []unicode.Range32{
+		{Lo: 0x1bca0, Hi: 0x1bca3, Stride: 1},
+		{Lo: 0x1d173, Hi: 0x1d17a, Stride: 1},
+		{Lo: 0xe0000, Hi: 0xe0fff, Stride: 1},
+	},
+}
+
+// isEmoji approximates Extended_Pictographic, which Go has no table for:
+// symbols (So, but not U+FFFD, which stands for invalid input), the few
+// Extended_Pictographic runes outside So below U+1F000, and the whole
+// U+1F000-U+1FFFD block, which also takes in the skin-tone modifiers.
+func isEmoji(r rune) bool {
+	switch {
+	case r == utf8.RuneError:
+		return false
+	case r >= 0x1f000 && r <= 0x1fffd:
+		return true
+	case r == 0x203c, r == 0x2049, r == 0x2139, r == 0x2194, r >= 0x25fb && r <= 0x25fe,
+		r == 0x2934, r == 0x2935, r == 0x3030, r == 0x303d:
+		return true
+	}
+	return unicode.Is(unicode.So, r)
+}
+
+// unsafeAt reports whether r, which starts at byte i of s, must be
+// escaped there. It is Unsafe(r) with one exception that depends on the
+// neighbours: a variation selector U+FE0E/U+FE0F straight after an emoji.
+func unsafeAt(s string, i int, r rune) bool {
+	if !Unsafe(r) {
+		return false
+	}
+	switch r {
+	case 0xfe0e, 0xfe0f:
+		prev, _ := utf8.DecodeLastRuneInString(s[:i])
+		return !isEmoji(prev)
+	}
+	return true
+}
+
+// Clean returns s with every unsafe rune replaced by a visible escape:
+// \t, \n, \r, \xHH for other C0 controls and DEL, \uHHHH for C1, format
+// and default-ignorable runes, and \UHHHHHHHH for those past U+FFFF.
+// Invalid UTF-8 becomes U+FFFD. Other text, including accents, CJK and
+// emoji with their variation selectors, is unchanged (an emoji ZWJ
+// sequence shows its joiner escaped). Clean does not allocate when s is
+// already safe.
 func Clean(s string) string {
 	i := firstUnsafe(s)
 	if i < 0 {
@@ -53,7 +115,7 @@ func Clean(s string) string {
 	var b strings.Builder
 	b.Grow(len(s) + 8)
 	b.WriteString(s[:i])
-	writeClean(&b, s[i:])
+	writeClean(&b, s, i)
 	return b.String()
 }
 
@@ -70,7 +132,7 @@ func firstUnsafe(s string) int {
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
-		if (r == utf8.RuneError && size == 1) || Unsafe(r) {
+		if (r == utf8.RuneError && size == 1) || unsafeAt(s, i, r) {
 			return i
 		}
 		i += size
@@ -78,18 +140,24 @@ func firstUnsafe(s string) int {
 	return -1
 }
 
-func writeClean(b *strings.Builder, s string) {
-	for i := 0; i < len(s); {
+// writeClean writes s[from:] to b, escaped. Neighbours are read from all
+// of s.
+func writeClean(b *strings.Builder, s string, from int) {
+	for i := from; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
+		writeRune(b, s, i, r, size)
 		i += size
-		switch {
-		case r == utf8.RuneError && size == 1:
-			b.WriteRune(utf8.RuneError)
-		case !Unsafe(r):
-			b.WriteRune(r)
-		default:
-			writeEscape(b, r)
-		}
+	}
+}
+
+func writeRune(b *strings.Builder, s string, i int, r rune, size int) {
+	switch {
+	case r == utf8.RuneError && size == 1:
+		b.WriteRune(utf8.RuneError)
+	case !unsafeAt(s, i, r):
+		b.WriteRune(r)
+	default:
+		writeEscape(b, r)
 	}
 }
 
@@ -133,15 +201,8 @@ func Terminal(s string) string {
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
+		writeRune(&b, s, i, r, size)
 		i += size
-		switch {
-		case r == utf8.RuneError && size == 1:
-			b.WriteRune(utf8.RuneError)
-		case !Unsafe(r):
-			b.WriteRune(r)
-		default:
-			writeEscape(&b, r)
-		}
 	}
 	return b.String()
 }
@@ -156,11 +217,10 @@ func needsTerminalClean(s string) bool {
 			i++
 			continue
 		}
-		j := firstUnsafe(s[i : i+min(len(s)-i, utf8.UTFMax)])
-		if j == 0 {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if (r == utf8.RuneError && size == 1) || unsafeAt(s, i, r) {
 			return true
 		}
-		_, size := utf8.DecodeRuneInString(s[i:])
 		i += size
 	}
 	return false
