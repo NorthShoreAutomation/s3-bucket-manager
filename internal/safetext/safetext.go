@@ -123,7 +123,7 @@ func unsafeAt(s string, i int, r rune) bool {
 // joiningScript is the script table of r when r is a letter or mark of a
 // script other than Latin, Common or Inherited, or nil.
 func joiningScript(r rune) *unicode.RangeTable {
-	if r == utf8.RuneError || !(unicode.IsLetter(r) || unicode.IsMark(r)) ||
+	if r == utf8.RuneError || !unicode.IsLetter(r) && !unicode.IsMark(r) ||
 		unicode.In(r, unicode.Latin, unicode.Common, unicode.Inherited) {
 		return nil
 	}
