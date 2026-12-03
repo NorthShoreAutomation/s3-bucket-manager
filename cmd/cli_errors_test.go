@@ -232,7 +232,7 @@ func sourceServer(t *testing.T) string {
 
 func TestHTTPCopySendsIfNoneMatchByDefault(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2"}
-	code, _, stderr := runCmd(t, cliRun{s3: fake}, "http-copy", "--allow-private-network", sourceServer(t), "s3://b/dir/file.txt")
+	code, _, stderr := runCmd(t, cliRun{s3: fake}, "http-copy", "--allow-private-network", sourceServer(t), "s3://example-bucket/dir/file.txt")
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, stderr)
 	}
@@ -250,11 +250,11 @@ func TestHTTPCopySendsIfNoneMatchByDefault(t *testing.T) {
 func TestHTTPCopyRefusesToOverwrite(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2", putErr: apiFailure("PutObject", "PreconditionFailed",
 		"At least one of the pre-conditions you specified did not hold")}
-	code, _, stderr := runCmd(t, cliRun{s3: fake}, "http-copy", "--allow-private-network", sourceServer(t), "s3://b/dir/")
+	code, _, stderr := runCmd(t, cliRun{s3: fake}, "http-copy", "--allow-private-network", sourceServer(t), "s3://example-bucket/dir/")
 	if code == 0 {
 		t.Fatal("412 must fail")
 	}
-	want := "Error: Destination exists: s3://b/dir/file.txt. Nothing was overwritten. Use --overwrite to replace it."
+	want := "Error: Destination exists: s3://example-bucket/dir/file.txt. Nothing was overwritten. Use --overwrite to replace it."
 	if !strings.Contains(stderr, want+"\n") {
 		t.Fatalf("stderr:\n%s", stderr)
 	}
@@ -265,7 +265,7 @@ func TestHTTPCopyRefusesToOverwrite(t *testing.T) {
 
 func TestHTTPCopyOverwriteUsesHeadETag(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2", headObjectTag: `"abc"`}
-	code, _, stderr := runCmd(t, cliRun{s3: fake}, "http-copy", "--allow-private-network", "--overwrite", sourceServer(t), "s3://b/dir/file.txt")
+	code, _, stderr := runCmd(t, cliRun{s3: fake}, "http-copy", "--allow-private-network", "--overwrite", sourceServer(t), "s3://example-bucket/dir/file.txt")
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, stderr)
 	}
@@ -276,21 +276,21 @@ func TestHTTPCopyOverwriteUsesHeadETag(t *testing.T) {
 
 func TestHTTPCopyOverwriteDeniedHeadFallsBackWithWarning(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2", headObjectErr: apiFailure("HeadObject", "Forbidden", "")}
-	code, _, stderr := runCmd(t, cliRun{s3: fake}, "http-copy", "--allow-private-network", "--overwrite", sourceServer(t), "s3://b/dir/file.txt")
+	code, _, stderr := runCmd(t, cliRun{s3: fake}, "http-copy", "--allow-private-network", "--overwrite", sourceServer(t), "s3://example-bucket/dir/file.txt")
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, stderr)
 	}
 	if fake.put.IfMatch != nil || fake.put.IfNoneMatch != nil {
 		t.Fatalf("expected unconditional upload: %+v", fake.put)
 	}
-	if !strings.Contains(stderr, "Warning:") || !strings.Contains(stderr, "s3://b/dir/file.txt") {
+	if !strings.Contains(stderr, "Warning:") || !strings.Contains(stderr, "s3://example-bucket/dir/file.txt") {
 		t.Fatalf("warning missing:\n%s", stderr)
 	}
 }
 
 func TestHTTPCopyRegionFlagSkipsLookup(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2"}
-	code, _, stderr := runCmd(t, cliRun{s3: fake}, "http-copy", "--allow-private-network", "--region", "ap-south-1", sourceServer(t), "s3://b/f.txt")
+	code, _, stderr := runCmd(t, cliRun{s3: fake}, "http-copy", "--allow-private-network", "--region", "ap-south-1", sourceServer(t), "s3://example-bucket/f.txt")
 	if code != 0 || fake.putRegion != "ap-south-1" {
 		t.Fatalf("code %d region %q: %s", code, fake.putRegion, stderr)
 	}

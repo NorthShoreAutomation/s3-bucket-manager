@@ -90,6 +90,9 @@ var bucketCreateCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
+		if err := awsClient.ValidateBucketName(name); err != nil {
+			return fmt.Errorf("invalid bucket name %q: %w", name, err)
+		}
 		ctx := context.Background()
 		client, err := connect(ctx)
 		if err != nil {

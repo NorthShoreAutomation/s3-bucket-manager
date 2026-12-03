@@ -83,3 +83,17 @@ func TestCreateBucketHintHasNoAccountID(t *testing.T) {
 		}
 	}
 }
+
+func TestCLIBucketNamesAreValidatedBeforeConnecting(t *testing.T) {
+	for _, args := range [][]string{
+		{"bucket", "create", "Bad_Name"},
+		{"bucket", "create", "xn--reserved"},
+		{"http-copy", "--allow-private-network", "https://example.com/f", "s3://Bad_Name/key"},
+		{"http-copy", "--allow-private-network", "https://example.com/f", "s3://ab/key"},
+	} {
+		code, _, stderr := runCmd(t, cliRun{}, args...)
+		if code == 0 || !(strings.Contains(stderr, "lowercase") || strings.Contains(stderr, "reserved")) {
+			t.Fatalf("%v: exit %d\n%s", args, code, stderr)
+		}
+	}
+}
