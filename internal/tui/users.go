@@ -699,7 +699,7 @@ func (m usersModel) updateList(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		return m, nil
 	}
 	indices := m.userIndices()
-	m.list.move(msg.String(), len(indices), m.rows())
+	m.list.move(msg.String(), len(indices), m.listRows())
 	switch msg.String() {
 	case "esc":
 		if m.filter.query != "" {
@@ -886,7 +886,7 @@ func (m usersModel) updateDetail(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 		return m, nil
 	}
 	indices := m.accessIndices()
-	m.accessList.move(msg.String(), len(indices), m.rows())
+	m.accessList.move(msg.String(), len(indices), m.accessRows())
 	if m.customisedPolicy() {
 		switch msg.String() {
 		case "enter", "e", "a", "x":
@@ -1001,7 +1001,7 @@ func (m usersModel) updateDetailConfirmRemove(msg tea.KeyMsg) (usersModel, tea.C
 
 func (m usersModel) updateKeys(msg tea.KeyMsg) (usersModel, tea.Cmd) {
 	if m.mode == usersKeys {
-		m.keyList.move(msg.String(), len(m.keys), m.rows())
+		m.keyList.move(msg.String(), len(m.keys), m.keyRows())
 		switch msg.String() {
 		case "esc", "left", "h":
 			m.mode = usersDetail
@@ -1335,19 +1335,35 @@ func (m usersModel) view() string {
 	return m.viewList()
 }
 
-// rows is how many list rows fit: borders, filter, column header and status.
-func (m usersModel) rows() int {
-	_, height := m.size()
-	return max(1, height-6) // borders, title rows, header and its rule
+// listRows is how many users show: the panel's body less the filter line,
+// the column header and its rule.
+func (m usersModel) listRows() int {
+	width, height := m.size()
+	return max(1, m.listChrome(width).bodyRows(height)-len(m.listHead())-2)
+}
+
+// listChrome is the users list panel without its body: its title, status
+// and pinned notice.
+func (m usersModel) listChrome(width int) panel {
+	p := panel{tabs: []string{"Managed users"}, keepLast: true, status: m.messageStatus()}
+	if len(m.items) > 0 || m.messageErr() == nil {
+		p.notice = m.userNotice(m.messageErr(), width)
+	}
+	return p
+}
+
+// listHead is the lines above the users table: the filter, when set.
+func (m usersModel) listHead() []string {
+	if line := filterLine(m.filter, len(m.userIndices()), len(m.items)); line != "" {
+		return []string{line}
+	}
+	return nil
 }
 
 func (m usersModel) viewList() string {
 	width, height := m.size()
 	inner := innerWidth(width)
-	p := panel{tabs: []string{"Managed users"}, keepLast: true, status: m.messageStatus()}
-	if len(m.items) > 0 || m.messageErr() == nil {
-		p.notice = m.userNotice(m.messageErr(), width)
-	}
+	p := m.listChrome(width)
 	p.hints = filterHints(m.filter)
 	if p.hints == nil {
 		p.hints = []keyHint{{"Enter", "open"}, {"c", "create"}, {"e", "permission"}, {"a", "assign"}, {"K", "keys"}, {"x", "delete"}, {"/", "filter"}, {"R", "refresh policies"}, {"?", "commands"}}
@@ -1359,9 +1375,7 @@ func (m usersModel) viewList() string {
 	}
 	indices := m.userIndices()
 	p.right = plural(len(m.items), "user")
-	if line := filterLine(m.filter, len(indices), len(m.items)); line != "" {
-		p.lines = append(p.lines, line)
-	}
+	p.lines = m.listHead()
 	if len(indices) == 0 {
 		switch {
 		case len(m.items) == 0 && isDenial(m.messageErr()):
@@ -1383,7 +1397,7 @@ func (m usersModel) viewList() string {
 	}
 	nameWidth = max(10, min(nameWidth, inner-2-2-7-2-10))
 	p.lines = append(p.lines, tableHeader("  "+pad("USERNAME", nameWidth)+"  "+pad("KEYS", 7)+"  CREATED", inner)...)
-	start, end := m.list.window(len(indices), m.rows())
+	start, end := m.list.window(len(indices), m.listRows())
 	for row := start; row < end; row++ {
 		u := m.items[indices[row]]
 		count := "Unknown"
@@ -1400,10 +1414,47 @@ func (m usersModel) viewList() string {
 	return p.render(width, height)
 }
 
+// accessRows is how many grants show on a user's bucket access: the
+// panel's body less the lines above the table, the header and its rule.
+func (m usersModel) accessRows() int {
+	width, height := m.size()
+	return max(1, m.detailChrome("Bucket access", width).bodyRows(height)-len(m.accessHead(innerWidth(width)))-2)
+}
+
+// keyRows is how many keys show: the panel's body less the column header
+// and its rule.
+func (m usersModel) keyRows() int {
+	width, height := m.size()
+	return max(1, m.detailChrome("Access keys", width).bodyRows(height)-2)
+}
+
+// detailChrome is a user's bucket access or keys panel without its body:
+// its title, status and pinned notice.
+func (m usersModel) detailChrome(title string, width int) panel {
+	return panel{tabs: []string{title + " · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr(), width)}
+}
+
+// accessHead is the lines above a user's bucket access table: the
+// customised-policy notice and the filter, when they show.
+func (m usersModel) accessHead(inner int) []string {
+	var head []string
+	if m.customisedPolicy() {
+		head = append(head, noticeLines("Customised policy", []string{
+			"This user's s3m policy was changed outside s3m, so s3m won't edit it.",
+			"Edit it in IAM. The grants s3m wrote are listed below.",
+		}, inner-2)...)
+		head = append(head, "")
+	}
+	if line := filterLine(m.detailFilter, len(m.accessIndices()), len(m.detailAccess)); line != "" {
+		head = append(head, line)
+	}
+	return head
+}
+
 func (m usersModel) viewDetail() string {
 	width, height := m.size()
 	inner := innerWidth(width)
-	p := panel{tabs: []string{"Bucket access · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr(), width)}
+	p := m.detailChrome("Bucket access", width)
 	p.hints = filterHints(m.detailFilter)
 	if p.hints == nil {
 		p.hints = []keyHint{{"e", "edit"}, {"a", "add"}, {"x", "remove"}, {"K", "keys"}, {"/", "filter"}, {"Esc", "back"}, {"?", "commands"}}
@@ -1420,17 +1471,10 @@ func (m usersModel) viewDetail() string {
 	}
 	if m.customisedPolicy() {
 		p.hints = []keyHint{{"K", "keys"}, {"/", "filter"}, {"Esc", "back"}, {"?", "commands"}}
-		p.lines = append(p.lines, noticeLines("Customised policy", []string{
-			"This user's s3m policy was changed outside s3m, so s3m won't edit it.",
-			"Edit it in IAM. The grants s3m wrote are listed below.",
-		}, inner-2)...)
-		p.lines = append(p.lines, "")
 	}
 	indices := m.accessIndices()
 	p.right = plural(len(m.detailAccess), "bucket")
-	if line := filterLine(m.detailFilter, len(indices), len(m.detailAccess)); line != "" {
-		p.lines = append(p.lines, line)
-	}
+	p.lines = m.accessHead(inner)
 	if len(indices) == 0 {
 		p.lines = append(p.lines, "", "  No matching bucket access. Press a to add access.")
 		return p.render(width, height)
@@ -1441,7 +1485,7 @@ func (m usersModel) viewDetail() string {
 	}
 	nameWidth = max(10, min(nameWidth, inner-2-2-26))
 	p.lines = append(p.lines, tableHeader("  "+pad("BUCKET", nameWidth)+"  PERMISSION", inner)...)
-	start, end := m.accessList.window(len(indices), m.rows())
+	start, end := m.accessList.window(len(indices), m.accessRows())
 	for row := start; row < end; row++ {
 		a := m.detailAccess[indices[row]]
 		cells := pad(middleTruncate(clean(a.Bucket), nameWidth), nameWidth) + "  " + permissionLabel(a.Permission)
@@ -1695,8 +1739,8 @@ func (m usersModel) userDialogNotice(err error) string {
 func (m usersModel) viewKeys() string {
 	width, height := m.size()
 	inner := innerWidth(width)
-	p := panel{tabs: []string{"Access keys · " + clean(m.detailUser)}, keepLast: true, status: m.detailStatus(), notice: m.userNotice(m.detailErr(), width),
-		hints: permittedHints([]keyHint{{"c", "create key"}, {"t", "toggle active"}, {"x", "delete"}, {"r", "refresh"}, {"Esc", "back"}, {"?", "commands"}}, screenIDUserKeys, m.record, "", "")}
+	p := m.detailChrome("Access keys", width)
+	p.hints = permittedHints([]keyHint{{"c", "create key"}, {"t", "toggle active"}, {"x", "delete"}, {"r", "refresh"}, {"Esc", "back"}, {"?", "commands"}}, screenIDUserKeys, m.record, "", "")
 	if m.keyLoading {
 		p.lines = []string{"Loading keys..."}
 		return p.render(width, height)
@@ -1708,7 +1752,7 @@ func (m usersModel) viewKeys() string {
 	p.right = plural(len(m.keys), "key")
 	idWidth := max(12, min(24, inner-2-2-10-2-10))
 	p.lines = tableHeader("  "+pad("KEY ID", idWidth)+"  "+pad("STATUS", 10)+"  CREATED", inner)
-	start, end := m.keyList.window(len(m.keys), m.rows())
+	start, end := m.keyList.window(len(m.keys), m.keyRows())
 	for row := start; row < end; row++ {
 		key := m.keys[row]
 		id, status := clean(key.AccessKeyID), clean(key.Status)

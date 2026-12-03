@@ -169,23 +169,34 @@ func (m bucketsModel) listHints() []keyHint {
 	return []keyHint{{"Enter", "open"}, {"o", "open by name"}, {"/", "filter"}, {"c", "create"}, {"x", "delete"}, {"U", "users"}, {"p", "profile"}, {"q", "quit"}, {"?", "commands"}}
 }
 
-// visibleRows returns how many bucket rows fit in the list panel.
+// visibleRows returns how many bucket rows fit in the list panel: its body
+// less the source note, the column header and its rule.
 func (m bucketsModel) visibleRows() int {
 	_, height := m.size()
-	rows := height - 4 // borders, column header and its rule
+	rows := m.listChrome(m.listWidth()).bodyRows(height) - 2
 	if m.listDenied {
 		rows-- // source note
-	}
-	if notice := m.statusNotice(m.width); len(notice) > 0 {
-		rows -= len(notice)
-	} else if m.listStatus() != "" {
-		rows--
 	}
 	return max(1, rows)
 }
 
+// listWidth is the bucket list panel width: the terminal, less the Info
+// panel when it shows.
+func (m bucketsModel) listWidth() int {
+	width, _ := m.size()
+	if m.listShowsInfo() {
+		return width - infoWidth(width)
+	}
+	return width
+}
+
+// listChrome is the bucket list panel without its body.
+func (m bucketsModel) listChrome(width int) panel {
+	return panel{tabs: []string{"Buckets"}, hints: permittedHints(m.listHints(), screenIDBuckets, m.access, "", ""), keepLast: true, status: m.listStatus(), notice: m.statusNotice(width)}
+}
+
 func (m bucketsModel) listPanel(width int) panel {
-	p := panel{tabs: []string{"Buckets"}, hints: permittedHints(m.listHints(), screenIDBuckets, m.access, "", ""), keepLast: true, status: m.listStatus(), notice: m.statusNotice(width)}
+	p := m.listChrome(width)
 	inner := innerWidth(width)
 	if m.loading {
 		body := "Loading buckets..."
@@ -631,17 +642,16 @@ func (m bucketsModel) filesHints() []keyHint {
 	return []keyHint{{"d", "download"}, {"u", "upload"}, {"s", "share"}, {"x", "delete"}, {"n", "folder"}, {"/", "filter"}, {"Space", "select"}, {"i", "path"}, {"?", "commands"}}
 }
 
-// browseVisibleRows returns how many file rows fit in the Files panel.
+// browseVisibleRows returns how many file rows fit in the Files panel: its
+// body less the location head, the column header and its rule.
 func (m bucketsModel) browseVisibleRows() int {
 	_, height := m.size()
-	// Borders, the location head, the column header and its rule.
-	rows := height - 2 - len(m.locationHead("", "", 1)) - 2
-	if notice := m.statusNotice(m.filesWidth()); len(notice) > 0 {
-		rows -= len(notice)
-	} else if m.filesStatus() != "" {
-		rows--
-	}
-	return max(1, rows)
+	return max(1, m.filesChrome(m.filesWidth()).bodyRows(height)-len(m.locationHead("", "", 1))-2)
+}
+
+// filesChrome is the Files panel without its body.
+func (m bucketsModel) filesChrome(width int) panel {
+	return panel{tabs: detailTabs, active: 0, keepLast: true, status: m.filesStatus(), notice: m.statusNotice(width)}
 }
 
 // gutterWidth is the Files row gutter: a cursor column ("▸ ") and a mark
@@ -821,7 +831,8 @@ func (c fileColumns) row(item awsClient.BrowseItem, inner int, cursor, marked bo
 func (m bucketsModel) filesPanel(width int) panel {
 	b := m.items[m.list.cursor]
 	inner := innerWidth(width)
-	p := panel{tabs: detailTabs, active: 0, hints: permittedHints(m.filesHints(), screenIDFiles, m.access, b.name, m.browsePrefix), keepLast: true, status: m.filesStatus(), notice: m.statusNotice(width)}
+	p := m.filesChrome(width)
+	p.hints = permittedHints(m.filesHints(), screenIDFiles, m.access, b.name, m.browsePrefix)
 	head := m.locationHead(b.name, m.browsePrefix, inner)
 	if m.loading {
 		p.lines = append(head, m.spinner.View()+" Loading...")
@@ -1163,10 +1174,7 @@ func (m bucketsModel) accessPanel(width int) panel {
 	lines, cursorLine := m.accessLines(inner)
 	head := m.locationHead(m.currentBucketName(), "", inner)
 	_, height := m.size()
-	rows := height - 2 - len(head)
-	if p.status != "" {
-		rows--
-	}
+	rows := p.bodyRows(height) - len(head)
 	start := 0
 	if cursorLine >= rows {
 		start = cursorLine - rows + 1
@@ -1360,10 +1368,7 @@ func (m bucketsModel) detailsPanel(width int) panel {
 	lines := m.detailsLines(inner)
 	head := m.locationHead(m.currentBucketName(), "", inner)
 	_, height := m.size()
-	rows := max(1, height-2-len(head))
-	if p.status != "" {
-		rows--
-	}
+	rows := max(1, p.bodyRows(height)-len(head))
 	offset := max(0, min(m.dialogOffset, max(0, len(lines)-rows)))
 	p.lines = append(head, lines[offset:]...)
 	return p

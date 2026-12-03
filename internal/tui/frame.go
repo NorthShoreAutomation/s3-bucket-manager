@@ -75,17 +75,8 @@ func (p panel) render(width, height int) string {
 	rows := height - 2
 	out := make([]string, 0, height)
 	out = append(out, p.topBorder(width))
-	notice := p.notice
-	if len(notice) > rows-1 {
-		notice = nil // too small to show it; the caller's status still applies
-	}
-	bodyRows := rows
-	switch {
-	case len(notice) > 0:
-		bodyRows -= len(notice)
-	case p.status != "" && rows > 0:
-		bodyRows--
-	}
+	notice := p.pinnedNotice(rows)
+	bodyRows := p.bodyRows(height)
 	for i := 0; i < bodyRows; i++ {
 		line := ""
 		if i < len(p.lines) {
@@ -102,6 +93,29 @@ func (p panel) render(width, height int) string {
 	}
 	out = append(out, p.bottomBorder(width))
 	return strings.Join(out, "\n")
+}
+
+// pinnedNotice is the notice when it fits in rows (the rows between the
+// borders) with a body line to spare; a panel too small shows none.
+func (p panel) pinnedNotice(rows int) []string {
+	if len(p.notice) > rows-1 {
+		return nil // too small to show it; the caller's status still applies
+	}
+	return p.notice
+}
+
+// bodyRows is how many body lines the panel shows at height: the rows
+// between the borders, less the pinned notice or the status line. Lists
+// size their window with it, so the cursor row never sits under a notice.
+func (p panel) bodyRows(height int) int {
+	rows := max(2, height) - 2
+	switch notice := p.pinnedNotice(rows); {
+	case len(notice) > 0:
+		return rows - len(notice)
+	case p.status != "" && rows > 0:
+		return rows - 1
+	}
+	return rows
 }
 
 func (p panel) row(line string, inner int) string {
