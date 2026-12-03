@@ -87,3 +87,53 @@ func TestAddAccessRequestDoesNotOutliveItsUser(t *testing.T) {
 		t.Fatalf("bob's access opened %T unasked", m.popup)
 	}
 }
+
+// Buckets that arrive after the wizard went back to the name step are
+// dropped; the bucket step loads afresh when it opens again.
+func TestWizardDropsBucketsAfterLeavingTheBucketStep(t *testing.T) {
+	m := guardUsers()
+	for _, k := range []string{"c", "bob", "enter"} {
+		m, _ = m.update(key(k))
+	}
+	if usersModeOf(m) != usersCreateBuckets {
+		t.Fatalf("not on the bucket step: mode %v", usersModeOf(m))
+	}
+	id := pickerRequest(m)
+	m, _ = m.update(key("esc"))
+	m, _ = m.update(usersResultMsg{id: id, kind: resultBuckets, buckets: []bucketItem{{name: "example-bucket"}}, err: errors.New("bucket list boom")})
+	if usersModeOf(m) != usersCreate || !pickerBusy(m) || len(pickerBuckets(m)) != 0 || m.errs.get(errUserPicker) != nil {
+		t.Fatalf("buckets applied on the name step: mode %v %s", usersModeOf(m), usersState(m))
+	}
+}
+
+// Access that loads while a dialog is open, or while the keys page is
+// showing, does not open Add bucket access over it.
+func TestAddAccessWaitsForTheAccessPage(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		elsewhere func(m *usersModel)
+	}{
+		{"dialog", func(m *usersModel) { m.popup = refreshPolicies{} }},
+		{"keys", func(m *usersModel) { m.mode = usersKeys }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := guardUsers()
+			m, _ = m.update(key("a"))
+			c.elsewhere(&m)
+			before := usersModeOf(m)
+			m, _ = m.update(usersResultMsg{id: uint64(m.detail.load), kind: resultAccess, username: "alice"})
+			if usersModeOf(m) != before || m.detail.assignAfterLoad {
+				t.Fatalf("access opened Add bucket access: mode %v, was %v", usersModeOf(m), before)
+			}
+		})
+	}
+}
+
+// The credentials screen has no Commands panel of its own.
+func TestCredentialsScreenHasNoScreenID(t *testing.T) {
+	m := guardUsers()
+	m.mode = usersShowCreds
+	if id := m.screenID(); id != screenNone {
+		t.Fatalf("credentials screen ID %v", id)
+	}
+}
