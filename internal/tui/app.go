@@ -25,24 +25,21 @@ const (
 
 // App is the root Bubble Tea model.
 type App struct {
-	client     *awsClient.Client
-	screen     screen
-	width      int
-	height     int
-	buckets    bucketsModel
-	users      usersModel
-	quitPrompt bool
-	commands   *commandsPanel
+	client  *awsClient.Client
+	screen  screen
+	width   int
+	height  int
+	buckets bucketsModel
+	users   usersModel
+	// overlays are the dialogs over the screen, top last; see overlay.
+	overlays []overlay
 	// access is the session access record, shared with the sub-models by
 	// pointer and written only in Update.
 	access *sessionAccess
 	// session counts profile switches; command results carry it.
 	session uint64
-	// profiles is the p "Switch profile" dialog, when open.
-	profiles *profileDialog
-	// popup is the modal for a half-done failure; started is set once this
-	// session has worked, so a later credentials failure means expiry.
-	popup   *failurePopup
+	// started is set once this session has worked, so a later
+	// credentials failure means expiry (see failurePopup).
 	started bool
 	// profileCache holds what the profile dialog learned this session;
 	// profileChecks runs its checks.
@@ -127,46 +124,17 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	if k, ok := msg.(tea.KeyMsg); ok {
-		// Keys go to the overlay render draws on top: popup, quit prompt,
-		// commands, then profiles.
-		if a.popup != nil && k.String() != "ctrl+c" {
-			if !a.popup.update(k) {
-				a.popup = nil
-			}
-			return a, nil
-		}
-		if a.quitPrompt {
-			a.quitPrompt = false
-			if k.String() == "y" {
-				a.buckets.quitAfterCancel = true
-				cmd := a.cancelOperation()
-				return a, cmd
-			}
-			return a, nil
-		}
-		if a.commands != nil && k.String() != "ctrl+c" {
-			run, open, denied := a.commands.update(k)
-			if !open {
-				a.commands = nil
-			}
-			if denied != "" {
-				a.setStatus(denied)
-				return a, nil
-			}
-			if run != nil {
-				return a.handle(keyMsgFor(run.press))
-			}
-			return a, nil
-		}
-		if a.profiles != nil && k.String() != "ctrl+c" {
-			return a.updateProfiles(k)
+		// Keys go to the overlays first, top down.
+		if o := a.overlayFor(k); o != nil {
+			cmd := o.update(&a, k)
+			return a, cmd
 		}
 		if k.String() == "ctrl+c" && a.operationActive() {
 			cmd := a.cancelOperation()
 			return a, cmd
 		}
 		if k.String() == "q" && a.operationActive() {
-			a.quitPrompt = true
+			a.open(quitPrompt{})
 			return a, nil
 		}
 		if !a.isTextInputActive() {
@@ -177,10 +145,11 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// ? lists the commands of the current screen.
 				if id := a.currentScreenID(); id != screenNone {
 					bucket, prefix := a.scope()
-					a.commands = newCommandsPanel(id, a.commandsRow(id), a.access, bucket, prefix)
+					c := newCommandsPanel(id, a.commandsRow(id), a.access, bucket, prefix)
 					if a.visibleError() != nil {
-						a.commands.addErrorDetails()
+						c.addErrorDetails()
 					}
+					a.open(c)
 				}
 				return a, nil
 			case "p":
@@ -204,17 +173,18 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch a.route(msg) {
 	case toProfiles:
-		if id, ok := msg.(profileIdentityMsg); ok && a.profiles == nil {
+		d, open := overlayOf[*profileDialog](a)
+		if id, ok := msg.(profileIdentityMsg); ok && !open {
 			// Cached for the next time the dialog opens.
 			if a.profileCache != nil {
 				a.profileCache[id.profile] = id.outcome
 			}
 			return a, nil
 		}
-		if a.profiles == nil {
+		if !open {
 			return a, nil
 		}
-		return a.updateProfiles(msg)
+		return a.updateProfiles(d, msg)
 	}
 	a.learn(msg)
 	var cmd tea.Cmd
@@ -326,16 +296,8 @@ func (a App) render() string {
 		content = a.buckets.view()
 	}
 	content = fitTerminal(content, width, bodyHeight)
-	switch {
-	case a.popup != nil:
-		content = a.popup.render(content, width, bodyHeight)
-	case a.quitPrompt:
-		content = popupFrame{title: "Cancel task and quit?", size: popupMedium, body: "Completed changes will remain. Stay to continue monitoring.",
-			hints: []keyHint{{"y", "cancel and quit"}, {"any other key", "stay"}}, keepLast: true, cursor: -1, fit: true}.render(content, width, bodyHeight)
-	case a.commands != nil:
-		content = a.commands.render(content, width, bodyHeight)
-	case a.profiles != nil:
-		content = a.profiles.render(content, width, bodyHeight)
+	if o := a.topOverlay(); o != nil {
+		content = o.render(content, width, bodyHeight)
 	}
 	return fitTerminal(a.topBar(width)+"\n"+content, width, height)
 }

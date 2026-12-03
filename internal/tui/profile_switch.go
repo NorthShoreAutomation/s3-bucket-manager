@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -126,7 +127,7 @@ func (a *App) openProfiles() tea.Cmd {
 	if a.homeProfile == "" {
 		a.homeProfile = current
 	}
-	a.profiles = &profileDialog{loading: true, current: current, home: a.homeProfile, names: []string{current}, ident: a.profileCache}
+	a.open(&profileDialog{loading: true, current: current, home: a.homeProfile, names: []string{current}, ident: a.profileCache})
 	list := a.listProfiles
 	if list == nil {
 		list = awsClient.ListProfiles
@@ -141,8 +142,8 @@ func (a *App) openProfiles() tea.Cmd {
 // with force, for r), at most checkConcurrency at a time. credential_process
 // profiles are not signed in to; they run only when switched to.
 func (a *App) resolveAll(force bool) tea.Cmd {
-	d := a.profiles
-	if d == nil {
+	d, open := overlayOf[*profileDialog](*a)
+	if !open {
 		return nil
 	}
 	if a.profileChecks == nil {
@@ -153,7 +154,7 @@ func (a *App) resolveAll(force bool) tea.Cmd {
 		if o, known := d.ident[name]; known && !force && (o.lists != 0 || o.err != nil || o.resolving || o.deferred) {
 			continue
 		}
-		cmds = append(cmds, a.resolveProfile(name))
+		cmds = append(cmds, a.resolveProfile(d, name))
 	}
 	return tea.Batch(cmds...)
 }
@@ -164,8 +165,7 @@ func (a *App) resolveAll(force bool) tea.Cmd {
 // when that succeeds, asks for one bucket with ListBuckets. Both are
 // read-only. The current profile reuses its client. The account ID is never
 // kept.
-func (a *App) resolveProfile(profile string) tea.Cmd {
-	d := a.profiles
+func (a *App) resolveProfile(d *profileDialog, profile string) tea.Cmd {
 	prev := d.ident[profile]
 	d.ident[profile] = profileOutcome{resolving: true, identity: prev.identity, info: prev.info}
 	factory, loadInfo, sdkProfile := a.clientFactory(), a.profileInfo, d.sdkProfile(profile)
@@ -284,9 +284,8 @@ func profileReason(err error) string {
 	return "can't sign in — " + errorLine(err)
 }
 
-// updateProfiles handles a message while the dialog is open.
-func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd) {
-	d := a.profiles
+// updateProfiles handles a message while dialog d is open.
+func (a App) updateProfiles(d *profileDialog, msg tea.Msg) (App, tea.Cmd) {
 	switch msg := msg.(type) {
 	case profilesLoadedMsg:
 		d.loading = false
@@ -346,7 +345,7 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd) {
 		}
 		switch msg.String() {
 		case "esc", "q", "p", "left", "h":
-			a.profiles = nil
+			a.close(d)
 		case "r":
 			// Check every profile again.
 			return a, a.resolveAll(true)
@@ -360,7 +359,7 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd) {
 			}
 			profile := d.names[d.cursor]
 			if profile == d.current {
-				a.profiles = nil
+				a.close(d)
 				return a, nil
 			}
 			d.err = nil
@@ -406,9 +405,11 @@ func (a App) switchTo(client *awsClient.Client) (App, tea.Cmd) {
 	a.users = u
 	a.access = b.access
 	a.screen = screenBuckets
-	a.commands = nil
-	a.profiles = nil
-	a.quitPrompt = false
+	// Dialogs close; a failure popup stays to be read.
+	a.overlays = slices.DeleteFunc(slices.Clone(a.overlays), func(o overlay) bool {
+		_, failure := o.(*failurePopup)
+		return !failure
+	})
 	a.session++
 	return a, start
 }

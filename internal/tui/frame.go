@@ -527,7 +527,7 @@ func (f popupFrame) box(width, height int) string {
 
 // render draws the popup centred over base, which is dimmed.
 func (f popupFrame) render(base string, width, height int) string {
-	return overlay(base, f.box(width, height), width, height)
+	return centreOver(base, f.box(width, height), width, height)
 }
 
 // sgrSequence matches an SGR colour sequence.
@@ -557,8 +557,8 @@ func dimBackdrop(base string) string {
 	return strings.Join(lines, "\n")
 }
 
-// overlay places box centred over base, which shows dimmed around it.
-func overlay(base, box string, width, height int) string {
+// centreOver places box centred over base, which shows dimmed around it.
+func centreOver(base, box string, width, height int) string {
 	backdropOn, _ := backdropCodes()
 	baseLines := strings.Split(dimBackdrop(base), "\n")
 	for len(baseLines) < height {

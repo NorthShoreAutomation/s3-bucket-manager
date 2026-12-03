@@ -310,10 +310,10 @@ func (c commandsPanel) statusAt(i int) actionStatus {
 	return actionStatus{state: stateAllowed}
 }
 
-// update handles a key while the panel is open. It returns the action to
+// choose handles a key while the panel is open. It returns the action to
 // run, if any, whether the panel stays open, and the reason when the chosen
 // action is not permitted (it is then not run).
-func (c *commandsPanel) update(msg tea.KeyMsg) (run *action, open bool, denied string) {
+func (c *commandsPanel) choose(msg tea.KeyMsg) (run *action, open bool, denied string) {
 	_, rows := c.selectable()
 	pos := 0
 	for i, r := range rows {

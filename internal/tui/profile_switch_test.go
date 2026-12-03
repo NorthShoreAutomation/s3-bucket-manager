@@ -387,7 +387,7 @@ func TestNoProbeSurvivesAProfileSwitch(t *testing.T) {
 	a.app.client.DisableProbes()
 	a.app = a.app.withNoProbe(true)
 	a.feed(a.step(key("p")))
-	for a.app.profiles.names[a.app.profiles.cursor] != "other" {
+	for d := profilesOf(a.app); d.names[d.cursor] != "other"; d = profilesOf(a.app) {
 		a.step(key("up"))
 	}
 	a.feed(a.step(key("enter")))

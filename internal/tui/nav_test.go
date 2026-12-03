@@ -235,12 +235,12 @@ func TestCommandsPanelSkipsExplanationRowsAndWraps(t *testing.T) {
 		t.Fatal("cursor starts on a row that cannot run")
 	}
 	first := c.cursor
-	c.update(key("up"))
+	c.choose(key("up"))
 	if c.cursor == first || c.items[c.cursor].press == "" {
 		t.Fatalf("up from the first row went to %q", c.items[c.cursor].label)
 	}
 	for i := 0; i < len(c.items)*2; i++ {
-		c.update(key("down"))
+		c.choose(key("down"))
 		if c.items[c.cursor].press == "" {
 			t.Fatalf("cursor stopped on %q", c.items[c.cursor].label)
 		}
