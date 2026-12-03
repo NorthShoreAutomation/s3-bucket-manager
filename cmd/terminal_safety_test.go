@@ -72,7 +72,7 @@ func TestHTTPCopyRefusesHostileServerFileName(t *testing.T) {
 			srv := httptest.NewServer(handler)
 			defer srv.Close()
 			fake := &cliS3{location: "eu-west-2"}
-			code, stdout, stderr := runCLI(t, fake, httpCopyLocal(srv.URL+"/download", "s3://b/dir/")...)
+			code, stdout, stderr := runCmd(t, cliRun{s3: fake}, httpCopyLocal(srv.URL+"/download", "s3://example-bucket/dir/")...)
 			if code == 0 || fake.put != nil {
 				t.Fatalf("hostile file name was accepted: code %d put %+v", code, fake.put)
 			}
@@ -88,7 +88,7 @@ func TestHTTPCopyRefusesHostileURLPathName(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("hello")) }))
 	defer srv.Close()
 	fake := &cliS3{location: "eu-west-2"}
-	code, stdout, stderr := runCLI(t, fake, httpCopyLocal(srv.URL+"/x/%1b%5b2Jevil.bin", "s3://b/dir/")...)
+	code, stdout, stderr := runCmd(t, cliRun{s3: fake}, httpCopyLocal(srv.URL+"/x/%1b%5b2Jevil.bin", "s3://example-bucket/dir/")...)
 	if code == 0 || fake.put != nil {
 		t.Fatalf("hostile path name was accepted: code %d", code)
 	}
@@ -102,7 +102,7 @@ func TestHTTPCopyExplicitKeyIgnoresHostileServerName(t *testing.T) {
 	}))
 	defer srv.Close()
 	fake := &cliS3{location: "eu-west-2"}
-	code, stdout, stderr := runCLI(t, fake, httpCopyLocal(srv.URL+"/download", "s3://b/dir/report.pdf")...)
+	code, stdout, stderr := runCmd(t, cliRun{s3: fake}, httpCopyLocal(srv.URL+"/download", "s3://example-bucket/dir/report.pdf")...)
 	if code != 0 || fake.put == nil || *fake.put.Key != "dir/report.pdf" {
 		t.Fatalf("code %d stderr %s", code, stderr)
 	}
@@ -116,7 +116,7 @@ func TestHTTPCopyErrorOmitsServerBody(t *testing.T) {
 		_, _ = w.Write([]byte("body-marker \x1b]52;c;ZXZpbA==\x07"))
 	}))
 	defer srv.Close()
-	code, stdout, stderr := runCLI(t, &cliS3{location: "eu-west-2"}, httpCopyLocal(srv.URL+"/f", "s3://b/f")...)
+	code, stdout, stderr := runCmd(t, cliRun{s3: &cliS3{location: "eu-west-2"}}, httpCopyLocal(srv.URL+"/f", "s3://example-bucket/f")...)
 	if code == 0 {
 		t.Fatal("403 must fail")
 	}

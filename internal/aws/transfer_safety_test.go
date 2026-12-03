@@ -121,8 +121,8 @@ func TestObjectWriteConditionUnverifiable(t *testing.T) {
 				if !errors.Is(err, tt.err) {
 					t.Fatal("unverifiable result lost the original error")
 				}
-				if got := Message(err); !strings.Contains(got, "s3:GetObject") {
-					t.Fatalf("Message = %q, want the missing permission named", got)
+				if got := Explain(err).Action; got != "s3:GetObject" {
+					t.Fatalf("Action = %q, want the missing permission named", got)
 				}
 			}
 		})

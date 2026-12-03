@@ -27,6 +27,11 @@ const (
 	KindThrottled
 	// KindPrecondition means a conditional request did not hold.
 	KindPrecondition
+	// KindNotFound means the target was not found: code NotFound, NoSuchKey
+	// or 404, or a body-less HTTP 404. That is usually a missing key, but
+	// HeadBucket on a missing bucket also returns NotFound. NoSuchBucket from
+	// other calls stays KindOther.
+	KindNotFound
 )
 
 // String returns a short lowercase name for the kind.
@@ -42,6 +47,8 @@ func (k Kind) String() string {
 		return "throttled"
 	case KindPrecondition:
 		return "precondition"
+	case KindNotFound:
+		return "not found"
 	default:
 		return "other"
 	}
@@ -51,12 +58,12 @@ func (k Kind) String() string {
 // Error text is unchanged and errors.Is / errors.As still reach the cause.
 type Failure struct {
 	Kind     Kind
-	Service  string // SDK service ID, e.g. "S3", "IAM"
-	Op       string // SDK operation name, e.g. "HeadObject"
-	Action   string // IAM action, e.g. "s3:GetObject"; empty if unknown
-	Resource string // resource named by the error (ARN or object key); may be empty
-	Reason   string // short human reason for a denial, e.g. "explicit deny"; may be empty
-	Code     string // AWS error code; empty when the response had none
+	Service  string     // SDK service ID, e.g. "S3", "IAM"
+	Op       string     // SDK operation name, e.g. "HeadObject"
+	Action   string     // IAM action, e.g. "s3:GetObject"; empty if unknown
+	Resource string     // resource named by the error (ARN or object key); may be empty
+	Reason   DenyReason // why a denial happened, when AWS said; ReasonNone otherwise
+	Code     string     // AWS error code; empty when the response had none
 	Err      error
 }
 
@@ -72,13 +79,17 @@ func (f *Failure) Error() string {
 func (f *Failure) Unwrap() error { return f.Err }
 
 var (
-	deniedCodes     = codeSet("AccessDenied", "AccessDeniedException", "Forbidden")
-	credentialCodes = codeSet("InvalidAccessKeyId", "SignatureDoesNotMatch", "ExpiredToken",
-		"ExpiredTokenException", "InvalidClientTokenId", "RequestTimeTooSkewed")
+	deniedCodes = codeSet("AccessDenied", "AccessDeniedException", "Forbidden")
+	// invalidKeyCodes and expiredCodes are the credential failures
+	// ProfileFailureReason tells apart; all of them are KindCredentials.
+	invalidKeyCodes = codeSet("InvalidAccessKeyId", "SignatureDoesNotMatch", "InvalidClientTokenId",
+		"UnrecognizedClientException")
+	expiredCodes  = codeSet("ExpiredToken", "ExpiredTokenException", "RequestExpired", "TokenRefreshRequired")
 	regionCodes   = codeSet("PermanentRedirect", "MovedPermanently")
 	throttleCodes = codeSet("SlowDown", "Throttling", "ThrottlingException",
 		"TooManyRequestsException", "RequestLimitExceeded")
 	preconditionCodes = codeSet("PreconditionFailed", "ConditionalRequestConflict")
+	notFoundCodes     = codeSet("NotFound", "NoSuchKey", "404")
 )
 
 func codeSet(codes ...string) map[string]bool {
@@ -145,7 +156,7 @@ func classify(code string, status int) Kind {
 	switch {
 	case deniedCodes[code]:
 		return KindDenied
-	case credentialCodes[code]:
+	case invalidKeyCodes[code], expiredCodes[code], code == "RequestTimeTooSkewed":
 		return KindCredentials
 	case regionCodes[code]:
 		return KindWrongRegion
@@ -153,6 +164,8 @@ func classify(code string, status int) Kind {
 		return KindThrottled
 	case preconditionCodes[code]:
 		return KindPrecondition
+	case notFoundCodes[code]:
+		return KindNotFound
 	case code != "":
 		return KindOther
 	}
@@ -165,6 +178,8 @@ func classify(code string, status int) Kind {
 		return KindThrottled
 	case http.StatusPreconditionFailed:
 		return KindPrecondition
+	case http.StatusNotFound:
+		return KindNotFound
 	}
 	return KindOther
 }
@@ -210,69 +225,104 @@ func fillFromMessage(f *Failure, message string) {
 	f.Reason = denialReason(message)
 }
 
-func denialReason(message string) string {
-	lower := strings.ToLower(message)
-	switch {
-	case strings.Contains(lower, "blockpublicpolicy"), strings.Contains(lower, "block public access"):
-		return "Block Public Access"
-	case strings.Contains(lower, "service control policy"):
-		return "service control policy"
-	case strings.Contains(lower, "permissions boundary"):
-		return "permissions boundary"
-	case strings.Contains(lower, "explicit deny"):
+// DenyReason is why AWS denied a request, when its message says.
+type DenyReason int
+
+const (
+	// ReasonNone means the message gave no reason.
+	ReasonNone DenyReason = iota
+	// ReasonExplicitDeny is a Deny statement in an identity or resource policy.
+	ReasonExplicitDeny
+	// ReasonSCP is an organisation service control policy.
+	ReasonSCP
+	// ReasonBoundary is the identity's permissions boundary.
+	ReasonBoundary
+	// ReasonBlockPublicAccess is the bucket's or account's Block Public Access.
+	ReasonBlockPublicAccess
+)
+
+// String returns the reason as AWS words it, or "" for ReasonNone.
+func (r DenyReason) String() string {
+	switch r {
+	case ReasonExplicitDeny:
 		return "explicit deny"
+	case ReasonSCP:
+		return "service control policy"
+	case ReasonBoundary:
+		return "permissions boundary"
+	case ReasonBlockPublicAccess:
+		return "Block Public Access"
 	}
 	return ""
 }
 
-// opActions maps SDK operation names used by s3m to the IAM action they need.
-var opActions = map[string]string{
+func denialReason(message string) DenyReason {
+	lower := strings.ToLower(message)
+	switch {
+	case strings.Contains(lower, "blockpublicpolicy"), strings.Contains(lower, "block public access"):
+		return ReasonBlockPublicAccess
+	case strings.Contains(lower, "service control policy"):
+		return ReasonSCP
+	case strings.Contains(lower, "permissions boundary"):
+		return ReasonBoundary
+	case strings.Contains(lower, "explicit deny"):
+		return ReasonExplicitDeny
+	}
+	return ReasonNone
+}
+
+// opInfo is the IAM action an SDK operation needs and a short verb phrase
+// for it, such as "List buckets".
+type opInfo struct{ action, verb string }
+
+// ops describes the SDK operations s3m uses.
+var ops = map[string]opInfo{
 	// S3 reads
-	"ListBuckets":          "s3:ListAllMyBuckets",
-	"HeadBucket":           "s3:ListBucket",
-	"GetBucketLocation":    "s3:GetBucketLocation",
-	"ListObjects":          "s3:ListBucket",
-	"ListObjectsV2":        "s3:ListBucket",
-	"ListObjectVersions":   "s3:ListBucketVersions",
-	"HeadObject":           "s3:GetObject",
-	"GetObject":            "s3:GetObject",
-	"GetBucketPolicy":      "s3:GetBucketPolicy",
-	"GetPublicAccessBlock": "s3:GetBucketPublicAccessBlock",
+	"ListBuckets":          {"s3:ListAllMyBuckets", "List buckets"},
+	"HeadBucket":           {"s3:ListBucket", "Open bucket"},
+	"GetBucketLocation":    {"s3:GetBucketLocation", "Read bucket region"},
+	"ListObjects":          {"s3:ListBucket", "List files"},
+	"ListObjectsV2":        {"s3:ListBucket", "List files"},
+	"ListObjectVersions":   {"s3:ListBucketVersions", "List versions"},
+	"HeadObject":           {"s3:GetObject", "Check file"},
+	"GetObject":            {"s3:GetObject", "Download"},
+	"GetBucketPolicy":      {"s3:GetBucketPolicy", "Read bucket policy"},
+	"GetPublicAccessBlock": {"s3:GetBucketPublicAccessBlock", "Read public settings"},
 	// S3 writes
-	"PutObject":               "s3:PutObject",
-	"CreateMultipartUpload":   "s3:PutObject",
-	"UploadPart":              "s3:PutObject",
-	"CompleteMultipartUpload": "s3:PutObject",
-	"AbortMultipartUpload":    "s3:AbortMultipartUpload",
-	"DeleteObject":            "s3:DeleteObject",
-	"DeleteObjects":           "s3:DeleteObject",
-	"CreateBucket":            "s3:CreateBucket",
-	"DeleteBucket":            "s3:DeleteBucket",
-	"PutBucketPolicy":         "s3:PutBucketPolicy",
-	"DeleteBucketPolicy":      "s3:DeleteBucketPolicy",
-	"PutPublicAccessBlock":    "s3:PutBucketPublicAccessBlock",
+	"PutObject":               {"s3:PutObject", "Upload"},
+	"CreateMultipartUpload":   {"s3:PutObject", "Upload"},
+	"UploadPart":              {"s3:PutObject", "Upload"},
+	"CompleteMultipartUpload": {"s3:PutObject", "Upload"},
+	"AbortMultipartUpload":    {"s3:AbortMultipartUpload", "Cancel upload"},
+	"DeleteObject":            {"s3:DeleteObject", "Delete"},
+	"DeleteObjects":           {"s3:DeleteObject", "Delete"},
+	"CreateBucket":            {"s3:CreateBucket", "Create bucket"},
+	"DeleteBucket":            {"s3:DeleteBucket", "Delete bucket"},
+	"PutBucketPolicy":         {"s3:PutBucketPolicy", "Change bucket policy"},
+	"DeleteBucketPolicy":      {"s3:DeleteBucketPolicy", "Remove bucket policy"},
+	"PutPublicAccessBlock":    {"s3:PutBucketPublicAccessBlock", "Change public settings"},
 	// IAM
-	"ListUsers":        "iam:ListUsers",
-	"ListUserTags":     "iam:ListUserTags",
-	"TagUser":          "iam:TagUser",
-	"CreateUser":       "iam:CreateUser",
-	"DeleteUser":       "iam:DeleteUser",
-	"GetUserPolicy":    "iam:GetUserPolicy",
-	"PutUserPolicy":    "iam:PutUserPolicy",
-	"DeleteUserPolicy": "iam:DeleteUserPolicy",
-	"ListUserPolicies": "iam:ListUserPolicies",
-	"ListAccessKeys":   "iam:ListAccessKeys",
-	"CreateAccessKey":  "iam:CreateAccessKey",
-	"DeleteAccessKey":  "iam:DeleteAccessKey",
-	"UpdateAccessKey":  "iam:UpdateAccessKey",
+	"ListUsers":        {"iam:ListUsers", "List users"},
+	"ListUserTags":     {"iam:ListUserTags", "Read user tags"},
+	"TagUser":          {"iam:TagUser", "Tag user"},
+	"CreateUser":       {"iam:CreateUser", "Create user"},
+	"DeleteUser":       {"iam:DeleteUser", "Delete user"},
+	"GetUserPolicy":    {"iam:GetUserPolicy", "Read user access"},
+	"PutUserPolicy":    {"iam:PutUserPolicy", "Grant user access"},
+	"DeleteUserPolicy": {"iam:DeleteUserPolicy", "Remove user access"},
+	"ListUserPolicies": {"iam:ListUserPolicies", "List user policies"},
+	"ListAccessKeys":   {"iam:ListAccessKeys", "List access keys"},
+	"CreateAccessKey":  {"iam:CreateAccessKey", "Create access key"},
+	"DeleteAccessKey":  {"iam:DeleteAccessKey", "Delete access key"},
+	"UpdateAccessKey":  {"iam:UpdateAccessKey", "Change access key"},
 	// CloudWatch and STS
-	"GetMetricStatistics": "cloudwatch:GetMetricStatistics",
-	"GetCallerIdentity":   "sts:GetCallerIdentity",
+	"GetMetricStatistics": {"cloudwatch:GetMetricStatistics", "Read bucket statistics"},
+	"GetCallerIdentity":   {"sts:GetCallerIdentity", "Check identity"},
 }
 
 func opAction(service, op string) string {
-	if a, ok := opActions[op]; ok {
-		return a
+	if info, ok := ops[op]; ok {
+		return info.action
 	}
 	if service == "IAM" && op != "" {
 		return "iam:" + op
@@ -280,106 +330,9 @@ func opAction(service, op string) string {
 	return ""
 }
 
-// opVerbs gives a short user-facing verb phrase for each operation.
-var opVerbs = map[string]string{
-	"ListBuckets":             "List buckets",
-	"HeadBucket":              "Open bucket",
-	"GetBucketLocation":       "Read bucket region",
-	"ListObjects":             "List files",
-	"ListObjectsV2":           "List files",
-	"ListObjectVersions":      "List versions",
-	"HeadObject":              "Check file",
-	"GetObject":               "Download",
-	"GetBucketPolicy":         "Read bucket policy",
-	"GetPublicAccessBlock":    "Read public settings",
-	"PutObject":               "Upload",
-	"CreateMultipartUpload":   "Upload",
-	"UploadPart":              "Upload",
-	"CompleteMultipartUpload": "Upload",
-	"AbortMultipartUpload":    "Cancel upload",
-	"DeleteObject":            "Delete",
-	"DeleteObjects":           "Delete",
-	"CreateBucket":            "Create bucket",
-	"DeleteBucket":            "Delete bucket",
-	"PutBucketPolicy":         "Change bucket policy",
-	"DeleteBucketPolicy":      "Remove bucket policy",
-	"PutPublicAccessBlock":    "Change public settings",
-	"ListUsers":               "List users",
-	"ListUserTags":            "Read user tags",
-	"TagUser":                 "Tag user",
-	"CreateUser":              "Create user",
-	"DeleteUser":              "Delete user",
-	"GetUserPolicy":           "Read user access",
-	"PutUserPolicy":           "Grant user access",
-	"DeleteUserPolicy":        "Remove user access",
-	"ListUserPolicies":        "List user policies",
-	"ListAccessKeys":          "List access keys",
-	"CreateAccessKey":         "Create access key",
-	"DeleteAccessKey":         "Delete access key",
-	"UpdateAccessKey":         "Change access key",
-	"GetMetricStatistics":     "Read bucket statistics",
-	"GetCallerIdentity":       "Check identity",
-}
-
-const maxMessageCols = 76
-
-// Message returns one plain line describing err, suitable for a status bar.
-// It never includes request IDs, host IDs, ARNs or account IDs.
-func Message(err error) string {
-	f := Explain(err)
-	if f == nil {
-		return ""
-	}
-	switch f.Kind {
-	case KindDenied:
-		return deniedMessage(f)
-	case KindCredentials:
-		return "AWS credentials are invalid or expired. Renew them and press r."
-	case KindWrongRegion:
-		// No CLI flags: the TUI shows this, and s3m already retries in the
-		// bucket's region where it can. The CLI adds its own hint.
-		if region := WrongRegion(err); region != "" {
-			return "This bucket is in " + region + "."
-		}
-		return "This bucket is in another region."
-	case KindThrottled:
-		return "AWS is throttling requests. Wait and press r."
-	case KindPrecondition:
-		return "The object changed during the upload check. Review and retry."
-	}
-	return otherMessage(f)
-}
-
-func deniedMessage(f *Failure) string {
-	verb := opVerbs[f.Op]
-	if verb == "" {
-		verb = "Action"
-	}
-	if f.Reason == "Block Public Access" {
-		return fit(verb+" not permitted: Block Public Access prevents it.",
-			"Not permitted: Block Public Access prevents it.")
-	}
-	if f.Action == "" {
-		return verb + " not permitted with these credentials."
-	}
-	return fit(
-		verb+" not permitted: these credentials lack "+f.Action+".",
-		verb+" not permitted: credentials lack "+f.Action+".",
-		"Not permitted: these credentials lack "+f.Action+".",
-		"Not permitted: missing "+f.Action+".",
-	)
-}
-
-// fit returns the first candidate within the column limit, else the last
-// candidate truncated.
-func fit(candidates ...string) string {
-	for _, c := range candidates {
-		if len([]rune(c)) <= maxMessageCols {
-			return c
-		}
-	}
-	return truncate(candidates[len(candidates)-1])
-}
+// OpVerb is a short verb phrase for an SDK operation, such as "List buckets"
+// for ListBuckets, or "" when the operation is unknown.
+func OpVerb(op string) string { return ops[op].verb }
 
 // WrongRegion is the bucket's region from a wrong-region error's
 // X-Amz-Bucket-Region header, or "" when err is not one or the header is
@@ -398,71 +351,8 @@ func bucketRegion(f *Failure) string {
 		return ""
 	}
 	region := re.Response.Header.Get("X-Amz-Bucket-Region")
-	if !regionPattern.MatchString(region) {
+	if !ValidRegion(region) {
 		return ""
 	}
 	return region
-}
-
-var regionPattern = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
-
-func otherMessage(f *Failure) string {
-	var msg string
-	var apiErr smithy.APIError
-	if errors.As(f.Err, &apiErr) {
-		msg = apiErr.ErrorMessage()
-		if msg == "" {
-			msg = apiErr.ErrorCode()
-		}
-	}
-	if msg != "" {
-		if verb := opVerbs[f.Op]; verb != "" {
-			msg = verb + " failed: " + msg
-		}
-	} else if f.Err != nil {
-		msg = f.Err.Error()
-	}
-	msg = sanitize(msg)
-	if msg == "" {
-		msg = "AWS request failed."
-	}
-	return truncate(msg)
-}
-
-var noisePatterns = []*regexp.Regexp{
-	regexp.MustCompile(`operation error [^:,]+: [^,]+, `),
-	regexp.MustCompile(`https? response error StatusCode: \d+, `),
-	regexp.MustCompile(`RequestID: [^,]*,? ?`),
-	regexp.MustCompile(`HostID: [^,]*,? ?`),
-	regexp.MustCompile(`api error [^:]*: `),
-}
-
-var (
-	arnPattern     = regexp.MustCompile(`"?arn:aws[a-zA-Z-]*:\S*`)
-	accountPattern = regexp.MustCompile(`\b\d{12}\b`)
-	spacePattern   = regexp.MustCompile(`\s+`)
-)
-
-// sanitize removes SDK noise and identifiers and collapses the text to one line.
-func sanitize(s string) string {
-	for _, p := range noisePatterns {
-		s = p.ReplaceAllString(s, "")
-	}
-	s = arnPattern.ReplaceAllString(s, "<resource>")
-	s = accountPattern.ReplaceAllString(s, "<account>")
-	s = spacePattern.ReplaceAllString(s, " ")
-	return strings.TrimSpace(s)
-}
-
-// truncate shortens s to the column limit, preferring a word boundary.
-func truncate(s string) string {
-	r := []rune(s)
-	if len(r) <= maxMessageCols {
-		return s
-	}
-	cut := string(r[:maxMessageCols-3])
-	if i := strings.LastIndex(cut, " "); i > maxMessageCols/2 {
-		cut = cut[:i]
-	}
-	return strings.TrimRight(cut, " ,;:") + "..."
 }

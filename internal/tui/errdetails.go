@@ -61,13 +61,13 @@ func detailsWhy(f *awsClient.Failure) string {
 	switch f.Kind {
 	case awsClient.KindDenied:
 		switch f.Reason {
-		case "explicit deny":
+		case awsClient.ReasonExplicitDeny:
 			return "A policy explicitly denies " + action + "."
-		case "service control policy":
+		case awsClient.ReasonSCP:
 			return "An organisation service control policy blocks " + action + "."
-		case "permissions boundary":
+		case awsClient.ReasonBoundary:
 			return "The key's permissions boundary does not allow " + action + "."
-		case "Block Public Access":
+		case awsClient.ReasonBlockPublicAccess:
 			return "Block Public Access settings on the bucket or account prevent this."
 		}
 		if action != "" {
@@ -86,13 +86,6 @@ func detailsWhy(f *awsClient.Failure) string {
 	return ""
 }
 
-// actionLevels names the s3m access level that includes an S3 action.
-var actionLevels = map[string]string{
-	"s3:ListBucket": "Read", "s3:GetObject": "Read",
-	"s3:PutObject": "Read + Write", "s3:AbortMultipartUpload": "Read + Write",
-	"s3:DeleteObject": "Read + Write + Delete",
-}
-
 // detailsActions is what the user can do about err, by kind. It names keys,
 // never CLI flags or commands.
 func detailsActions(kind awsClient.Kind, f *awsClient.Failure, err error) []string {
@@ -101,8 +94,8 @@ func detailsActions(kind awsClient.Kind, f *awsClient.Failure, err error) []stri
 		ask := "Ask an admin to allow this request."
 		if f != nil && f.Action != "" {
 			ask = "Ask an admin to allow " + clean(f.Action)
-			if level := actionLevels[f.Action]; level != "" {
-				ask += " (" + level + ")"
+			if level, ok := awsClient.LevelForAction(f.Action); ok {
+				ask += " (" + levelLabel(level) + ")"
 			}
 			if bucket := resourceBucket(f.Resource); bucket != "" {
 				ask += " on " + clean(bucket)

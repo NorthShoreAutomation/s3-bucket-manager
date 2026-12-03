@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
@@ -90,6 +89,9 @@ var bucketCreateCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
+		if err := awsClient.ValidateBucketName(name); err != nil {
+			return fmt.Errorf("invalid bucket name %q: %w", name, err)
+		}
 		ctx := context.Background()
 		client, err := connect(ctx)
 		if err != nil {
@@ -107,13 +109,13 @@ var bucketCreateCmd = &cobra.Command{
 		}
 
 		if jsonOut {
-			return json.NewEncoder(os.Stdout).Encode(map[string]string{
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{
 				"name":   name,
 				"region": bucketRegion,
 				"status": "created",
 			})
 		}
-		fmt.Printf("Created bucket %q in %s (private by default)\n", name, bucketRegion)
+		fmt.Fprintf(cmd.OutOrStdout(), "Created bucket %q in %s (private by default)\n", name, bucketRegion)
 		return nil
 	},
 }
@@ -122,7 +124,7 @@ var bucketCreateCmd = &cobra.Command{
 // hint is generic: it must not print the account ID.
 func createBucketError(name string, err error) error {
 	hint := fmt.Sprintf("try another name, such as %s-<suffix>; bucket names are shared by all AWS accounts.", name)
-	switch awsErrorCode(err) {
+	switch awsClient.Explain(err).Code {
 	case "BucketAlreadyExists":
 		return &cliError{msg: fmt.Sprintf("Could not create bucket: the name %q is already taken.", name), hint: hint, err: err}
 	case "BucketAlreadyOwnedByYou":
@@ -177,12 +179,12 @@ var bucketDeleteCmd = &cobra.Command{
 		}
 
 		if jsonOut {
-			return json.NewEncoder(os.Stdout).Encode(map[string]string{
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{
 				"name":   name,
 				"status": "deleted",
 			})
 		}
-		fmt.Printf("Deleted bucket %q\n", name)
+		fmt.Fprintf(cmd.OutOrStdout(), "Deleted bucket %q\n", name)
 		return nil
 	},
 }

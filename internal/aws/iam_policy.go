@@ -8,10 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
-
-	"github.com/aws/smithy-go"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -43,12 +40,9 @@ func (e *CustomisedPolicyError) Error() string {
 		more = fmt.Sprintf("; and %d more", len(reasons)-3)
 		reasons = reasons[:3]
 	}
-	return fmt.Sprintf("%s was changed outside s3m (%s%s), so s3m will not modify it. Customised policy — edit in IAM.",
+	return fmt.Sprintf("%s was changed outside s3m (%s%s), so s3m will not modify it",
 		who, strings.Join(reasons, "; "), more)
 }
-
-// Summary is the one-line text for status bars.
-func (e *CustomisedPolicyError) Summary() string { return e.Error() }
 
 // Is reports whether target is ErrCustomisedPolicy.
 func (e *CustomisedPolicyError) Is(target error) bool { return target == ErrCustomisedPolicy }
@@ -84,6 +78,17 @@ func actionsForPermission(level model.PermissionLevel) []string {
 
 var permissionLevels = []model.PermissionLevel{model.PermRead, model.PermReadWrite, model.PermReadWriteDelete}
 
+// LevelForAction returns the lowest s3m permission level that grants action,
+// or false when no level does.
+func LevelForAction(action string) (model.PermissionLevel, bool) {
+	for _, level := range permissionLevels {
+		if slices.Contains(actionsForPermission(level), action) {
+			return level, true
+		}
+	}
+	return "", false
+}
+
 // levelForActions returns the level whose action set equals actions exactly.
 // Any other set, including a subset, a superset or a wildcard, is not s3m's.
 func levelForActions(actions []string) (model.PermissionLevel, bool) {
@@ -94,12 +99,6 @@ func levelForActions(actions []string) (model.PermissionLevel, bool) {
 		}
 	}
 	return "", false
-}
-
-func sortedUnique(values []string) []string {
-	out := slices.Clone(values)
-	sort.Strings(out)
-	return slices.Compact(out)
 }
 
 // validateAccesses rejects bucket names that are not plain S3 bucket names
@@ -185,8 +184,7 @@ func (c *Client) readBucketAccess(ctx context.Context, username string) (accesse
 		PolicyName: awssdk.String(policyName),
 	})
 	if err != nil {
-		var apiErr smithy.APIError
-		if errors.As(err, &apiErr) && apiErr.ErrorCode() == "NoSuchEntity" {
+		if Explain(err).Code == "NoSuchEntity" {
 			return nil, false, nil
 		}
 		return nil, false, fmt.Errorf("could not get policy for user %q: %w", username, err)
@@ -205,6 +203,9 @@ func (c *Client) readBucketAccess(ctx context.Context, username string) (accesse
 	}
 	return accesses, true, nil
 }
+
+// iamStatementKeys are the only keys s3m writes in an IAM policy statement.
+var iamStatementKeys = []string{"Sid", "Effect", "Action", "Resource"}
 
 var s3mSidPattern = regexp.MustCompile(`^s3m[0-9]+$`)
 
@@ -228,7 +229,7 @@ func parseBucketAccess(encoded, partition string) ([]model.BucketAccess, error) 
 			reasons = append(reasons, fmt.Sprintf("document has %s", key))
 		}
 	}
-	if version, _ := jsonString(doc["Version"]); version != "2012-10-17" {
+	if jsonText(doc["Version"]) != "2012-10-17" {
 		reasons = append(reasons, "policy version is not 2012-10-17")
 	}
 	var statements []json.RawMessage
@@ -244,7 +245,7 @@ func parseBucketAccess(encoded, partition string) ([]model.BucketAccess, error) 
 			reasons = append(reasons, fmt.Sprintf("statement #%d is not an object", i+1))
 			continue
 		}
-		sid, _ := jsonString(fields["Sid"])
+		sid := jsonText(fields["Sid"])
 		label := fmt.Sprintf("statement %q", sid)
 		if sid == "" {
 			label = fmt.Sprintf("statement #%d", i+1)
@@ -278,13 +279,13 @@ func parseBucketAccess(encoded, partition string) ([]model.BucketAccess, error) 
 // s3mBucketStatement returns the access of a statement exactly as s3m writes
 // it, or the reason it is not one.
 func s3mBucketStatement(fields map[string]json.RawMessage, partition string) (model.BucketAccess, string) {
-	if extra := extraKeys(fields); extra != "" {
+	if extra := extraKeys(fields, iamStatementKeys...); extra != "" {
 		return model.BucketAccess{}, "uses " + extra
 	}
-	if sid, _ := jsonString(fields["Sid"]); !s3mSidPattern.MatchString(sid) {
+	if !s3mSidPattern.MatchString(jsonText(fields["Sid"])) {
 		return model.BucketAccess{}, "was not written by s3m"
 	}
-	if effect, _ := jsonString(fields["Effect"]); effect != "Allow" {
+	if jsonText(fields["Effect"]) != "Allow" {
 		return model.BucketAccess{}, "is not an Allow"
 	}
 	actions, ok := jsonStrings(fields["Action"])
@@ -312,10 +313,10 @@ func s3mBucketStatement(fields map[string]json.RawMessage, partition string) (mo
 // isS3mSelfRead reports whether fields is s3m's self-read statement, current
 // or legacy. The legacy form always used the aws partition.
 func isS3mSelfRead(fields map[string]json.RawMessage, partition string) bool {
-	if extraKeys(fields) != "" {
+	if extraKeys(fields, iamStatementKeys...) != "" {
 		return false
 	}
-	if effect, _ := jsonString(fields["Effect"]); effect != "Allow" {
+	if jsonText(fields["Effect"]) != "Allow" {
 		return false
 	}
 	actions, ok := jsonStrings(fields["Action"])
@@ -325,50 +326,6 @@ func isS3mSelfRead(fields map[string]json.RawMessage, partition string) bool {
 	resources, ok := jsonStrings(fields["Resource"])
 	return ok && len(resources) == 1 &&
 		(resources[0] == selfReadResource(partition) || resources[0] == selfReadResource(defaultPartition))
-}
-
-// extraKeys names statement keys other than Sid, Effect, Action and Resource,
-// such as Condition, NotAction, NotResource, Principal or NotPrincipal.
-func extraKeys(fields map[string]json.RawMessage) string {
-	var extra []string
-	for _, key := range sortedKeys(fields) {
-		switch key {
-		case "Sid", "Effect", "Action", "Resource":
-		default:
-			extra = append(extra, key)
-		}
-	}
-	return strings.Join(extra, ", ")
-}
-
-func sortedKeys(m map[string]json.RawMessage) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-func jsonString(raw json.RawMessage) (string, bool) {
-	var s string
-	if raw == nil || json.Unmarshal(raw, &s) != nil {
-		return "", false
-	}
-	return s, true
-}
-
-// jsonStrings reads a policy value that is one string or a non-empty list of
-// strings.
-func jsonStrings(raw json.RawMessage) ([]string, bool) {
-	if s, ok := jsonString(raw); ok {
-		return []string{s}, true
-	}
-	var list []string
-	if raw == nil || json.Unmarshal(raw, &list) != nil || len(list) == 0 {
-		return nil, false
-	}
-	return list, true
 }
 
 // SetUserBucketAccess replaces a user's bucket access policy. If accesses is empty,
@@ -401,8 +358,7 @@ func (c *Client) writeBucketAccess(ctx context.Context, username string, accesse
 			PolicyName: awssdk.String(policyName),
 		})
 		if err != nil {
-			var apiErr smithy.APIError
-			if errors.As(err, &apiErr) && apiErr.ErrorCode() == "NoSuchEntity" {
+			if Explain(err).Code == "NoSuchEntity" {
 				return nil
 			}
 			return fmt.Errorf("could not delete policy for user %q: %w", username, err)

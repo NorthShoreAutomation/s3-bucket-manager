@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/awstest"
 )
 
@@ -50,14 +51,14 @@ func TestInfoPanelDescribesTheFolderWhenNothingIsFocused(t *testing.T) {
 func TestOpenByNameValidatesTheNormalisedName(t *testing.T) {
 	for input, want := range map[string]string{"name-ok": "name-ok", "s3://name-ok": "name-ok", "s3://name-ok/path/": "name-ok", " s3://name.ok/a/b.txt ": "name.ok"} {
 		got := normalizeBucketName(input)
-		if got != want || validateBucketName(got) != nil {
-			t.Errorf("%q → %q (%v), want %q", input, got, validateBucketName(got), want)
+		if got != want || awsClient.ValidateBucketName(got) != nil {
+			t.Errorf("%q → %q (%v), want %q", input, got, awsClient.ValidateBucketName(got), want)
 		}
 	}
 	for _, input := range []string{"bad\x1bname", "na\nme", "tab\tname"} {
 		// The text field strips control characters as they are typed; the
 		// validator refuses them too.
-		if validateBucketName(normalizeBucketName(input)) == nil {
+		if awsClient.ValidateBucketName(normalizeBucketName(input)) == nil {
 			t.Errorf("%q accepted", input)
 		}
 	}

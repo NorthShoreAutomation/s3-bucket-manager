@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/dcorbell/s3m/internal/httpresolve"
+	"github.com/dcorbell/s3m/internal/partsize"
 	"github.com/dcorbell/s3m/internal/progress"
 	"github.com/dcorbell/s3m/internal/safetext"
 )
@@ -128,7 +129,7 @@ func Run(ctx context.Context, up Uploader, opt Options) (key string, err error) 
 	// Compute part size.
 	partSize := opt.PartSize
 	if partSize <= 0 {
-		partSize = ComputePartSize(resp.ContentLength)
+		partSize = partsize.Auto(resp.ContentLength)
 	}
 
 	// Determine BytesTotal for progress; -1 when unknown.
@@ -345,28 +346,4 @@ func lastPathSegment(rawURL string) string {
 		}
 	}
 	return rawURL
-}
-
-// ComputePartSize returns an appropriate S3 multipart upload part size for the
-// given Content-Length.  The calculation ensures the total number of parts
-// stays comfortably under the S3 limit of 10,000 parts.
-//
-//   - contentLength <= 0 (unknown): returns 256 MiB.
-//   - Otherwise: max(64 MiB, ceil(contentLength / 9500)).
-func ComputePartSize(contentLength int64) int64 {
-	const (
-		minPart      = 64 << 20  // 64 MiB - S3 minimum for non-final parts
-		fallbackPart = 256 << 20 // 256 MiB when Content-Length is unknown
-		safetyDiv    = 9500      // stay well under the 10,000-part S3 cap
-	)
-
-	if contentLength <= 0 {
-		return fallbackPart
-	}
-
-	computed := (contentLength + safetyDiv - 1) / safetyDiv
-	if computed < minPart {
-		return minPart
-	}
-	return computed
 }

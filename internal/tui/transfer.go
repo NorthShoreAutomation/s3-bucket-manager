@@ -16,6 +16,7 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/confirm"
+	"github.com/dcorbell/s3m/internal/partsize"
 	"github.com/dcorbell/s3m/internal/progress"
 )
 
@@ -108,7 +109,7 @@ func (m bucketsModel) updateTransferChecked(msg transferCheckedMsg) (bucketsMode
 	r.err = msg.err
 	if r.unverifiable {
 		r.condition, r.exists, r.err = nil, false, nil
-		r.denial = awsClient.Message(msg.err)
+		r.denial = awsMessage(msg.err)
 	}
 	r.checked = r.err == nil
 	if r.checked && r.exists {
@@ -223,7 +224,7 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 			}
 			snap.Store(&progress.Snapshot{Total: info.Size()})
 			reader := progress.NewReader(f, func(done int64) { snap.Store(&progress.Snapshot{Done: done, Total: info.Size()}) })
-			if err := m.client.UploadStreamConditional(ctx, bucket.name, r.key, bucket.region, reader, awsClient.AutoPartSize(info.Size()), 0, r.condition); err != nil {
+			if err := m.client.UploadStreamConditional(ctx, bucket.name, r.key, bucket.region, reader, partsize.Auto(info.Size()), 0, r.condition); err != nil {
 				return bucketErrorMsg{err: err, kind: "transfer", bucket: bucket.name}
 			}
 			return uploadDoneMsg{filename: r.key}

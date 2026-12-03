@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,7 +14,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
-	"github.com/spf13/cobra"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
@@ -104,35 +102,6 @@ func (f *cliS3) PutObject(_ context.Context, in *s3.PutObjectInput, optFns ...fu
 	return &s3.PutObjectOutput{}, nil
 }
 
-func resetCLIGlobals() {
-	profile, region, bucket = "", "", ""
-	jsonOut, debug = false, false
-	deleteBucketYes = false
-	httpCopyOverwrite = false
-	httpCopyAllowPrivate = false
-	httpCopyPartSize = "0"
-	httpCopyConcurrency = 0
-}
-
-// runCLI executes args against a fresh root wired like the real one, with
-// AWS replaced by fake. It returns the exit code and captured output.
-func runCLI(t *testing.T, fake *cliS3, args ...string) (int, string, string) {
-	t.Helper()
-	resetCLIGlobals()
-	prev := newClient
-	newClient = func(context.Context, string, string) (*awsClient.Client, error) {
-		return &awsClient.Client{S3: fake, Region: "us-east-1", Account: "123456789012"}, nil
-	}
-	t.Cleanup(func() { newClient = prev; resetCLIGlobals() })
-
-	root := &cobra.Command{Use: "s3m", SilenceUsage: true, SilenceErrors: true}
-	addPersistentFlags(root)
-	root.AddCommand(bucketCmd, accessCmd, httpCopyCmd)
-	var out, errOut bytes.Buffer
-	code := execute(root, args, &out, &errOut)
-	return code, out.String(), errOut.String()
-}
-
 func nonEmptyLines(s string) []string {
 	var lines []string
 	for _, l := range strings.Split(s, "\n") {
@@ -146,7 +115,7 @@ func nonEmptyLines(s string) []string {
 func TestDeniedListBucketsPrintsOneLineAndHint(t *testing.T) {
 	fake := &cliS3{listErr: apiFailure("ListBuckets", "AccessDenied",
 		"User: arn:aws:iam::123456789012:user/x is not authorized to perform: s3:ListAllMyBuckets")}
-	code, _, stderr := runCLI(t, fake, "bucket", "list")
+	code, _, stderr := runCmd(t, cliRun{s3: fake}, "bucket", "list")
 	if code != 1 {
 		t.Fatalf("exit code %d", code)
 	}
@@ -166,7 +135,7 @@ func TestDeniedListBucketsPrintsOneLineAndHint(t *testing.T) {
 }
 
 func TestUnknownFlagStillShowsUsage(t *testing.T) {
-	code, _, stderr := runCLI(t, &cliS3{}, "bucket", "list", "--nope")
+	code, _, stderr := runCmd(t, cliRun{s3: &cliS3{}}, "bucket", "list", "--nope")
 	if code != 1 {
 		t.Fatalf("exit code %d", code)
 	}
@@ -179,7 +148,7 @@ func TestUnknownFlagStillShowsUsage(t *testing.T) {
 }
 
 func TestWrongArgumentCountStillShowsUsage(t *testing.T) {
-	code, _, stderr := runCLI(t, &cliS3{}, "bucket", "create")
+	code, _, stderr := runCmd(t, cliRun{s3: &cliS3{}}, "bucket", "create")
 	if code != 1 || !strings.Contains(stderr, "Usage:") || strings.Count(stderr, "Error:") != 1 {
 		t.Fatalf("code %d, stderr:\n%s", code, stderr)
 	}
@@ -187,11 +156,11 @@ func TestWrongArgumentCountStillShowsUsage(t *testing.T) {
 
 func TestDebugAddsRawErrorChain(t *testing.T) {
 	fake := &cliS3{listErr: apiFailure("ListBuckets", "AccessDenied", "Access Denied")}
-	_, _, plain := runCLI(t, fake, "bucket", "list")
+	_, _, plain := runCmd(t, cliRun{s3: fake}, "bucket", "list")
 	if strings.Contains(plain, "operation error") {
 		t.Fatalf("raw chain without --debug:\n%s", plain)
 	}
-	_, _, stderr := runCLI(t, fake, "bucket", "list", "--debug")
+	_, _, stderr := runCmd(t, cliRun{s3: fake}, "bucket", "list", "--debug")
 	lines := nonEmptyLines(stderr)
 	if !strings.HasPrefix(lines[0], "Error: List buckets not permitted") {
 		t.Fatalf("first line: %q", lines[0])
@@ -202,23 +171,15 @@ func TestDebugAddsRawErrorChain(t *testing.T) {
 }
 
 func TestCredentialFailureAtStartupIsPlainAndCLIWorded(t *testing.T) {
-	resetCLIGlobals()
-	prev := newClient
-	newClient = func(context.Context, string, string) (*awsClient.Client, error) {
-		return nil, &smithy.OperationError{ServiceID: "STS", OperationName: "GetCallerIdentity",
-			Err: &smithy.GenericAPIError{Code: "ExpiredToken", Message: "The security token included in the request is expired"}}
-	}
-	t.Cleanup(func() { newClient = prev })
-	root := &cobra.Command{Use: "s3m", SilenceUsage: true, SilenceErrors: true}
-	addPersistentFlags(root)
-	root.AddCommand(bucketCmd)
-	var out, errOut bytes.Buffer
-	if code := execute(root, []string{"bucket", "list"}, &out, &errOut); code != 1 {
+	expired := &smithy.OperationError{ServiceID: "STS", OperationName: "GetCallerIdentity",
+		Err: &smithy.GenericAPIError{Code: "ExpiredToken", Message: "The security token included in the request is expired"}}
+	code, _, stderr := runCmd(t, cliRun{connectErr: expired}, "bucket", "list")
+	if code != 1 {
 		t.Fatalf("exit code %d", code)
 	}
-	lines := nonEmptyLines(errOut.String())
+	lines := nonEmptyLines(stderr)
 	if len(lines) != 1 || !strings.HasPrefix(lines[0], "Error: AWS credentials are invalid or expired.") {
-		t.Fatalf("stderr:\n%s", errOut.String())
+		t.Fatalf("stderr:\n%s", stderr)
 	}
 	if strings.Contains(lines[0], "press r") {
 		t.Fatalf("TUI wording in CLI: %q", lines[0])
@@ -227,12 +188,12 @@ func TestCredentialFailureAtStartupIsPlainAndCLIWorded(t *testing.T) {
 
 func TestCreateBucketNameHintOnlyForTakenNames(t *testing.T) {
 	for _, code := range []string{"BucketAlreadyExists", "BucketAlreadyOwnedByYou"} {
-		_, _, stderr := runCLI(t, &cliS3{createErr: apiFailure("CreateBucket", code, "taken")}, "bucket", "create", "photos")
+		_, _, stderr := runCmd(t, cliRun{s3: &cliS3{createErr: apiFailure("CreateBucket", code, "taken")}}, "bucket", "create", "photos")
 		if !strings.Contains(stderr, "Hint: try another name, such as photos-<suffix>;") {
 			t.Fatalf("%s: hint missing:\n%s", code, stderr)
 		}
 	}
-	_, _, stderr := runCLI(t, &cliS3{createErr: apiFailure("CreateBucket", "AccessDenied", "Access Denied")}, "bucket", "create", "photos")
+	_, _, stderr := runCmd(t, cliRun{s3: &cliS3{createErr: apiFailure("CreateBucket", "AccessDenied", "Access Denied")}}, "bucket", "create", "photos")
 	if strings.Contains(stderr, "Hint:") || strings.Contains(stderr, "taken") {
 		t.Fatalf("name hint on a denial:\n%s", stderr)
 	}
@@ -243,7 +204,7 @@ func TestCreateBucketNameHintOnlyForTakenNames(t *testing.T) {
 
 func TestBucketDeleteResolvesRegion(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2"}
-	code, _, stderr := runCLI(t, fake, "bucket", "delete", "b", "--yes")
+	code, _, stderr := runCmd(t, cliRun{s3: fake}, "bucket", "delete", "b", "--yes")
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, stderr)
 	}
@@ -254,7 +215,7 @@ func TestBucketDeleteResolvesRegion(t *testing.T) {
 
 func TestBucketDeleteRegionFallbackWarns(t *testing.T) {
 	fake := &cliS3{}
-	code, _, stderr := runCLI(t, fake, "bucket", "delete", "b", "--yes")
+	code, _, stderr := runCmd(t, cliRun{s3: fake}, "bucket", "delete", "b", "--yes")
 	if code != 0 || fake.deleteRegion != "us-east-1" || !strings.Contains(stderr, "Warning:") {
 		t.Fatalf("code %d region %q stderr:\n%s", code, fake.deleteRegion, stderr)
 	}
@@ -271,7 +232,7 @@ func sourceServer(t *testing.T) string {
 
 func TestHTTPCopySendsIfNoneMatchByDefault(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2"}
-	code, _, stderr := runCLI(t, fake, "http-copy", "--allow-private-network", sourceServer(t), "s3://b/dir/file.txt")
+	code, _, stderr := runCmd(t, cliRun{s3: fake}, "http-copy", "--allow-private-network", sourceServer(t), "s3://example-bucket/dir/file.txt")
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, stderr)
 	}
@@ -289,11 +250,11 @@ func TestHTTPCopySendsIfNoneMatchByDefault(t *testing.T) {
 func TestHTTPCopyRefusesToOverwrite(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2", putErr: apiFailure("PutObject", "PreconditionFailed",
 		"At least one of the pre-conditions you specified did not hold")}
-	code, _, stderr := runCLI(t, fake, "http-copy", "--allow-private-network", sourceServer(t), "s3://b/dir/")
+	code, _, stderr := runCmd(t, cliRun{s3: fake}, "http-copy", "--allow-private-network", sourceServer(t), "s3://example-bucket/dir/")
 	if code == 0 {
 		t.Fatal("412 must fail")
 	}
-	want := "Error: Destination exists: s3://b/dir/file.txt. Nothing was overwritten. Use --overwrite to replace it."
+	want := "Error: Destination exists: s3://example-bucket/dir/file.txt. Nothing was overwritten. Use --overwrite to replace it."
 	if !strings.Contains(stderr, want+"\n") {
 		t.Fatalf("stderr:\n%s", stderr)
 	}
@@ -304,7 +265,7 @@ func TestHTTPCopyRefusesToOverwrite(t *testing.T) {
 
 func TestHTTPCopyOverwriteUsesHeadETag(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2", headObjectTag: `"abc"`}
-	code, _, stderr := runCLI(t, fake, "http-copy", "--allow-private-network", "--overwrite", sourceServer(t), "s3://b/dir/file.txt")
+	code, _, stderr := runCmd(t, cliRun{s3: fake}, "http-copy", "--allow-private-network", "--overwrite", sourceServer(t), "s3://example-bucket/dir/file.txt")
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, stderr)
 	}
@@ -315,21 +276,21 @@ func TestHTTPCopyOverwriteUsesHeadETag(t *testing.T) {
 
 func TestHTTPCopyOverwriteDeniedHeadFallsBackWithWarning(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2", headObjectErr: apiFailure("HeadObject", "Forbidden", "")}
-	code, _, stderr := runCLI(t, fake, "http-copy", "--allow-private-network", "--overwrite", sourceServer(t), "s3://b/dir/file.txt")
+	code, _, stderr := runCmd(t, cliRun{s3: fake}, "http-copy", "--allow-private-network", "--overwrite", sourceServer(t), "s3://example-bucket/dir/file.txt")
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, stderr)
 	}
 	if fake.put.IfMatch != nil || fake.put.IfNoneMatch != nil {
 		t.Fatalf("expected unconditional upload: %+v", fake.put)
 	}
-	if !strings.Contains(stderr, "Warning:") || !strings.Contains(stderr, "s3://b/dir/file.txt") {
+	if !strings.Contains(stderr, "Warning:") || !strings.Contains(stderr, "s3://example-bucket/dir/file.txt") {
 		t.Fatalf("warning missing:\n%s", stderr)
 	}
 }
 
 func TestHTTPCopyRegionFlagSkipsLookup(t *testing.T) {
 	fake := &cliS3{location: "eu-west-2"}
-	code, _, stderr := runCLI(t, fake, "http-copy", "--allow-private-network", "--region", "ap-south-1", sourceServer(t), "s3://b/f.txt")
+	code, _, stderr := runCmd(t, cliRun{s3: fake}, "http-copy", "--allow-private-network", "--region", "ap-south-1", sourceServer(t), "s3://example-bucket/f.txt")
 	if code != 0 || fake.putRegion != "ap-south-1" {
 		t.Fatalf("code %d region %q: %s", code, fake.putRegion, stderr)
 	}
@@ -338,7 +299,7 @@ func TestHTTPCopyRegionFlagSkipsLookup(t *testing.T) {
 func TestCLIMessageKeepsPartialCreationContext(t *testing.T) {
 	denied := apiFailure("PutPublicAccessBlock", "AccessDenied", "Access Denied")
 	got := cliMessage(fmt.Errorf("wrapped: %w", &awsClient.PartialBucketCreationError{Bucket: "b", Err: denied}))
-	if !strings.Contains(got, `Bucket "b" was created`) || !strings.Contains(got, "s3:PutBucketPublicAccessBlock") || strings.Contains(got, "operation error") {
+	if !strings.Contains(got, `bucket "b" was created`) || !strings.Contains(got, "s3:PutBucketPublicAccessBlock") || strings.Contains(got, "operation error") {
 		t.Fatalf("got %q", got)
 	}
 	if got := cliMessage(errors.New("plain local failure")); got != "plain local failure" {

@@ -327,7 +327,7 @@ func (m urlUploadModel) updateInput(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 				}
 				condition, err := uploader.ObjectWriteCondition(ctx, bucket, resolved.Key, region)
 				if errors.Is(err, awsClient.ErrDestinationUnverifiable) {
-					return urlUploadResolvedMsg{ID: id, resolved: resolved, denial: awsClient.Message(err)}
+					return urlUploadResolvedMsg{ID: id, resolved: resolved, denial: awsMessage(err)}
 				}
 				if err != nil {
 					return urlUploadResolveFailedMsg{ID: id, err: err}

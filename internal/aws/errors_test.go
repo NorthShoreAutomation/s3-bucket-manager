@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws/retry"
@@ -61,7 +59,7 @@ type explainCase struct {
 	service  string
 	op       string
 	action   string
-	reason   string
+	reason   DenyReason
 	code     string
 	resource string
 }
@@ -69,7 +67,7 @@ type explainCase struct {
 func explainCases() []explainCase {
 	return []explainCase{
 		{name: "explicit deny", err: sdkErr("S3", "GetBucketPolicy", 403, "AccessDenied", explicitDenyMsg),
-			kind: KindDenied, service: "S3", op: "GetBucketPolicy", action: "s3:GetBucketPolicy", reason: "explicit deny", code: "AccessDenied", resource: "arn:aws:s3:::acme-drop"},
+			kind: KindDenied, service: "S3", op: "GetBucketPolicy", action: "s3:GetBucketPolicy", reason: ReasonExplicitDeny, code: "AccessDenied", resource: "arn:aws:s3:::acme-drop"},
 		{name: "iam access denied exception", err: sdkErr("IAM", "ListUsers", 403, "AccessDeniedException", "not authorized"),
 			kind: KindDenied, service: "IAM", op: "ListUsers", action: "iam:ListUsers", code: "AccessDeniedException"},
 		{name: "cloudwatch access denied", err: sdkErr("CloudWatch", "GetMetricStatistics", 403, "AccessDenied", "User is not authorized"),
@@ -81,11 +79,11 @@ func explainCases() []explainCase {
 		{name: "kms decrypt", err: sdkErr("S3", "GetObject", 403, "AccessDenied", kmsMsg),
 			kind: KindDenied, service: "S3", op: "GetObject", action: "kms:Decrypt", code: "AccessDenied", resource: "arn:aws:kms:us-east-1:123456789012:key/abcd"},
 		{name: "block public access", err: sdkErr("S3", "PutBucketPolicy", 403, "AccessDenied", bpaMsg),
-			kind: KindDenied, service: "S3", op: "PutBucketPolicy", action: "s3:PutBucketPolicy", reason: "Block Public Access", code: "AccessDenied", resource: "arn:aws:s3:::acme-drop"},
+			kind: KindDenied, service: "S3", op: "PutBucketPolicy", action: "s3:PutBucketPolicy", reason: ReasonBlockPublicAccess, code: "AccessDenied", resource: "arn:aws:s3:::acme-drop"},
 		{name: "service control policy", err: sdkErr("S3", "DeleteObject", 403, "AccessDenied", scpMsg),
-			kind: KindDenied, service: "S3", op: "DeleteObject", action: "s3:DeleteObject", reason: "service control policy", code: "AccessDenied", resource: "arn:aws:s3:::acme-drop/a.txt"},
+			kind: KindDenied, service: "S3", op: "DeleteObject", action: "s3:DeleteObject", reason: ReasonSCP, code: "AccessDenied", resource: "arn:aws:s3:::acme-drop/a.txt"},
 		{name: "permissions boundary", err: sdkErr("IAM", "ListUsers", 403, "AccessDenied", boundaryMsg),
-			kind: KindDenied, service: "IAM", op: "ListUsers", action: "iam:ListUsers", reason: "permissions boundary", code: "AccessDenied", resource: "arn:aws:iam::123456789012:user/"},
+			kind: KindDenied, service: "IAM", op: "ListUsers", action: "iam:ListUsers", reason: ReasonBoundary, code: "AccessDenied", resource: "arn:aws:iam::123456789012:user/"},
 		{name: "list buckets denied", err: sdkErr("S3", "ListBuckets", 403, "AccessDenied", "Access Denied"),
 			kind: KindDenied, service: "S3", op: "ListBuckets", action: "s3:ListAllMyBuckets", code: "AccessDenied"},
 		{name: "expired token", err: sdkErr("STS", "GetCallerIdentity", 403, "ExpiredToken", "The security token included in the request is expired"),
@@ -113,6 +111,20 @@ func explainCases() []explainCase {
 			kind: KindPrecondition, service: "S3", op: "PutObject", action: "s3:PutObject", code: "PreconditionFailed"},
 		{name: "conditional conflict", err: sdkErr("S3", "CompleteMultipartUpload", 409, "ConditionalRequestConflict", "A conflicting operation occurred."),
 			kind: KindPrecondition, service: "S3", op: "CompleteMultipartUpload", action: "s3:PutObject", code: "ConditionalRequestConflict"},
+		{name: "missing key", err: sdkErr("S3", "GetObject", 404, "NoSuchKey", "The specified key does not exist."),
+			kind: KindNotFound, service: "S3", op: "GetObject", action: "s3:GetObject", code: "NoSuchKey"},
+		{name: "head of missing key", err: sdkErr("S3", "HeadObject", 404, "NotFound", "Not Found"),
+			kind: KindNotFound, service: "S3", op: "HeadObject", action: "s3:GetObject", code: "NotFound"},
+		{name: "404 without code", err: sdkErr("S3", "DeleteObject", 404, "", ""),
+			kind: KindNotFound, service: "S3", op: "DeleteObject", action: "s3:DeleteObject"},
+		{name: "missing bucket is not a missing key", err: sdkErr("S3", "GetObject", 404, "NoSuchBucket", "The specified bucket does not exist"),
+			kind: KindOther, service: "S3", op: "GetObject", action: "s3:GetObject", code: "NoSuchBucket"},
+		{name: "unrecognized client", err: sdkErr("IAM", "ListUsers", 403, "UnrecognizedClientException", "The security token included in the request is invalid."),
+			kind: KindCredentials, service: "IAM", op: "ListUsers", action: "iam:ListUsers", code: "UnrecognizedClientException"},
+		{name: "request expired", err: sdkErr("STS", "GetCallerIdentity", 400, "RequestExpired", "Request has expired."),
+			kind: KindCredentials, service: "STS", op: "GetCallerIdentity", action: "sts:GetCallerIdentity", code: "RequestExpired"},
+		{name: "token refresh required", err: sdkErr("S3", "ListBuckets", 400, "TokenRefreshRequired", "token must be refreshed"),
+			kind: KindCredentials, service: "S3", op: "ListBuckets", action: "s3:ListAllMyBuckets", code: "TokenRefreshRequired"},
 		{name: "plain error", err: errors.New("dial tcp: connection refused"), kind: KindOther},
 	}
 }
@@ -135,7 +147,7 @@ func checkFailure(t *testing.T, f *Failure, tc explainCase) {
 		t.Errorf("Action = %q, want %q", f.Action, tc.action)
 	}
 	if f.Reason != tc.reason {
-		t.Errorf("Reason = %q, want %q", f.Reason, tc.reason)
+		t.Errorf("Reason = %v, want %v", f.Reason, tc.reason)
 	}
 	if f.Code != tc.code {
 		t.Errorf("Code = %q, want %q", f.Code, tc.code)
@@ -182,9 +194,6 @@ func TestExplainNil(t *testing.T) {
 	if f := Explain(nil); f != nil {
 		t.Fatalf("Explain(nil) = %+v, want nil", f)
 	}
-	if m := Message(nil); m != "" {
-		t.Fatalf("Message(nil) = %q, want empty", m)
-	}
 }
 
 func TestExplainIsIdempotent(t *testing.T) {
@@ -217,6 +226,7 @@ func TestKindString(t *testing.T) {
 		KindWrongRegion:  "wrong region",
 		KindThrottled:    "throttled",
 		KindPrecondition: "precondition",
+		KindNotFound:     "not found",
 	}
 	for k, s := range want {
 		if k.String() != s {
@@ -229,108 +239,6 @@ func TestKindString(t *testing.T) {
 	}
 }
 
-var (
-	twelveDigits = regexp.MustCompile(`\d{12}`)
-	leakMarkers  = []string{"RequestID", "HostID", "arn:aws", "api error", "StatusCode"}
-)
-
-func TestMessageIsPlainAndShort(t *testing.T) {
-	cases := explainCases()
-	cases = append(cases, explainCase{name: "raw response text", err: errors.New(
-		"operation error S3: GetObject, https response error StatusCode: 500, RequestID: ABC, HostID: xyz/123=, api error InternalError: We encountered an internal error for arn:aws:s3:::acme-drop in 123456789012")})
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			msg := Message(tc.err)
-			if msg == "" {
-				t.Fatal("empty message")
-			}
-			if strings.ContainsAny(msg, "\r\n") {
-				t.Errorf("message spans lines: %q", msg)
-			}
-			for _, marker := range leakMarkers {
-				if strings.Contains(msg, marker) {
-					t.Errorf("message %q contains %q", msg, marker)
-				}
-			}
-			if twelveDigits.MatchString(msg) {
-				t.Errorf("message %q contains a 12-digit number", msg)
-			}
-			if len([]rune(msg)) > 76 {
-				t.Errorf("message is %d columns, want <= 76: %q", len([]rune(msg)), msg)
-			}
-			wrapped := fmt.Errorf("outer: %w", tc.err)
-			if Explain(tc.err).Kind != KindOther && Message(wrapped) != msg {
-				t.Errorf("wrapped message %q differs from %q", Message(wrapped), msg)
-			}
-		})
-	}
-}
-
-func TestMessageWording(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want string
-	}{
-		{"denied list", sdkErr("S3", "ListObjectsV2", 403, "AccessDenied", "Access Denied"),
-			"List files not permitted: these credentials lack s3:ListBucket."},
-		{"denied policy", sdkErr("S3", "GetBucketPolicy", 403, "AccessDenied", explicitDenyMsg),
-			"Read bucket policy not permitted: these credentials lack s3:GetBucketPolicy."},
-		{"denied head", sdkErr("S3", "HeadObject", 403, "Forbidden", "Forbidden"),
-			"Check file not permitted: these credentials lack s3:GetObject."},
-		{"denied kms", sdkErr("S3", "GetObject", 403, "AccessDenied", kmsMsg),
-			"Download not permitted: these credentials lack kms:Decrypt."},
-		{"denied users", sdkErr("IAM", "ListUsers", 403, "AccessDeniedException", "not authorized"),
-			"List users not permitted: these credentials lack iam:ListUsers."},
-		{"denied unknown op", sdkErr("Glacier", "Thaw", 403, "AccessDenied", "Access Denied"),
-			"Action not permitted with these credentials."},
-		{"block public access", sdkErr("S3", "PutBucketPolicy", 403, "AccessDenied", bpaMsg),
-			"Change bucket policy not permitted: Block Public Access prevents it."},
-		{"credentials", sdkErr("STS", "GetCallerIdentity", 403, "ExpiredToken", "expired"),
-			"AWS credentials are invalid or expired. Renew them and press r."},
-		{"region known", withRegionHeader(sdkErr("S3", "HeadObject", 301, "", ""), "eu-west-1"),
-			"This bucket is in eu-west-1."},
-		{"region unknown", sdkErr("S3", "ListObjectsV2", 301, "PermanentRedirect", "addressed using the specified endpoint"),
-			"This bucket is in another region."},
-		{"throttled", sdkErr("S3", "PutObject", 503, "SlowDown", "Please reduce your request rate."),
-			"AWS is throttling requests. Wait and press r."},
-		{"precondition", sdkErr("S3", "PutObject", 412, "PreconditionFailed", "pre-conditions did not hold"),
-			"The object changed during the upload check. Review and retry."},
-		{"other api", sdkErr("S3", "GetObject", 403, "InvalidObjectState", "The operation is not valid for the object's storage class"),
-			"Download failed: The operation is not valid for the object's storage class"},
-		{"other plain", errors.New("dial tcp: connection refused"), "dial tcp: connection refused"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := Message(tt.err); got != tt.want {
-				t.Errorf("Message() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestMessageTruncatesLongOtherErrors(t *testing.T) {
-	long := errors.New(strings.Repeat("something went wrong ", 20))
-	msg := Message(long)
-	if len([]rune(msg)) > 76 {
-		t.Fatalf("message is %d columns: %q", len([]rune(msg)), msg)
-	}
-	if !strings.HasSuffix(msg, "...") {
-		t.Fatalf("truncated message should end with an ellipsis: %q", msg)
-	}
-}
-
-func TestMessageKeepsDeniedWithinWidthForLongActions(t *testing.T) {
-	err := sdkErr("S3", "PutPublicAccessBlock", 403, "AccessDenied", "Access Denied")
-	msg := Message(err)
-	if len([]rune(msg)) > 76 {
-		t.Fatalf("message is %d columns: %q", len([]rune(msg)), msg)
-	}
-	if !strings.Contains(msg, "s3:PutBucketPublicAccessBlock") {
-		t.Fatalf("message should still name the action: %q", msg)
-	}
-}
-
 func TestFailureFromS3Error(t *testing.T) {
 	str := func(s string) *string { return &s }
 	f := FailureFromS3Error("DeleteObjects", s3types.Error{Code: str("AccessDenied"), Key: str("reports/q1.csv"), Message: str("Access Denied")})
@@ -339,9 +247,6 @@ func TestFailureFromS3Error(t *testing.T) {
 	}
 	if Explain(f) != f {
 		t.Fatal("Explain should return a Failure unchanged")
-	}
-	if got := Message(f); got != "Delete not permitted: these credentials lack s3:DeleteObject." {
-		t.Fatalf("Message() = %q", got)
 	}
 	var apiErr smithy.APIError
 	if !errors.As(f, &apiErr) || apiErr.ErrorCode() != "AccessDenied" {
@@ -374,5 +279,28 @@ func TestIsAccessDeniedAcceptsForbidden(t *testing.T) {
 	}
 	if isAccessDenied(nil) {
 		t.Fatal("nil is not access denied")
+	}
+}
+
+func TestDenyReasonString(t *testing.T) {
+	want := map[DenyReason]string{
+		ReasonNone:              "",
+		ReasonExplicitDeny:      "explicit deny",
+		ReasonSCP:               "service control policy",
+		ReasonBoundary:          "permissions boundary",
+		ReasonBlockPublicAccess: "Block Public Access",
+	}
+	for r, s := range want {
+		if r.String() != s {
+			t.Errorf("%d.String() = %q, want %q", int(r), r.String(), s)
+		}
+	}
+}
+
+func TestEveryOpHasActionAndVerb(t *testing.T) {
+	for op, info := range ops {
+		if info.action == "" || info.verb == "" || OpVerb(op) != info.verb {
+			t.Errorf("%s: %+v", op, info)
+		}
 	}
 }

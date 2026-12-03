@@ -2,40 +2,17 @@ package cmd
 
 import (
 	"bytes"
-	"context"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/spf13/cobra"
-
-	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
-
-func runUserCLI(t *testing.T, args ...string) (int, string) {
-	t.Helper()
-	resetCLIGlobals()
-	userBuckets, userPermission = "", "read-write-delete"
-	prev := newClient
-	newClient = func(context.Context, string, string) (*awsClient.Client, error) {
-		t.Fatal("invalid input must be rejected before connecting to AWS")
-		return nil, nil
-	}
-	t.Cleanup(func() { newClient = prev; resetCLIGlobals(); userBuckets = "" })
-	root := &cobra.Command{Use: "s3m", SilenceUsage: true, SilenceErrors: true}
-	addPersistentFlags(root)
-	root.AddCommand(userCmd)
-	var out, errOut bytes.Buffer
-	code := execute(root, args, &out, &errOut)
-	return code, errOut.String()
-}
 
 func TestUserCreateRejectsBucketPatterns(t *testing.T) {
 	for _, buckets := range []string{"*", "prod-*", "logs,*", "a,,b", "ok-bucket,arn:aws:s3:::x", "Bad_Name"} {
-		code, stderr := runUserCLI(t, "user", "create", "bob", "--buckets", buckets)
+		code, _, stderr := runCmd(t, cliRun{}, "user", "create", "bob", "--buckets", buckets)
 		if code != 1 || !strings.Contains(stderr, "not a valid bucket name") {
 			t.Fatalf("--buckets %q: exit %d\n%s", buckets, code, stderr)
 		}
@@ -97,12 +74,41 @@ func TestCLISaveCredentialsRefusesWithoutHome(t *testing.T) {
 
 func TestCreateBucketHintHasNoAccountID(t *testing.T) {
 	for _, code := range []string{"BucketAlreadyExists", "BucketAlreadyOwnedByYou"} {
-		_, _, stderr := runCLI(t, &cliS3{createErr: apiFailure("CreateBucket", code, "taken")}, "bucket", "create", "photos")
+		_, _, stderr := runCmd(t, cliRun{s3: &cliS3{createErr: apiFailure("CreateBucket", code, "taken")}}, "bucket", "create", "photos")
 		if regexp.MustCompile(`\d{12}`).MatchString(stderr) {
 			t.Fatalf("%s: account ID in output:\n%s", code, stderr)
 		}
 		if !strings.Contains(stderr, "photos-<suffix>") {
 			t.Fatalf("%s: generic hint missing:\n%s", code, stderr)
+		}
+	}
+}
+
+// http-copy writes to a bucket that already exists, so it must accept names
+// that today's creation rules reject, and only refuse what cannot be a
+// bucket at all.
+func TestHTTPCopyDestinationAcceptsExistingBucketNames(t *testing.T) {
+	for _, name := range []string{"Legacy_Bucket", "xn--example-bucket", "example-bucket"} {
+		bucket, key, err := parseS3Dest("s3://" + name + "/key")
+		if err != nil || bucket != name || key != "key" {
+			t.Errorf("%s: %q %q %v", name, bucket, key, err)
+		}
+	}
+	for _, name := range []string{"bad*name", "bad?name", "bad name", "bad\tname", "bad\x1bname"} {
+		if _, _, err := parseS3Dest("s3://" + name + "/key"); err == nil {
+			t.Errorf("%q accepted", name)
+		}
+	}
+}
+
+func TestCLIBucketNamesAreValidatedBeforeConnecting(t *testing.T) {
+	for _, args := range [][]string{
+		{"bucket", "create", "Bad_Name"},
+		{"bucket", "create", "xn--reserved"},
+	} {
+		code, _, stderr := runCmd(t, cliRun{}, args...)
+		if code == 0 || (!strings.Contains(stderr, "lowercase") && !strings.Contains(stderr, "reserved")) {
+			t.Fatalf("%v: exit %d\n%s", args, code, stderr)
 		}
 	}
 }

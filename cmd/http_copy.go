@@ -56,14 +56,19 @@ proxy resolves it again, so that check is best effort.`,
 
 // s3DestPattern matches s3://<bucket>/<key> where bucket is non-empty and a
 // slash separator is required between bucket and key (key may be empty).
-var s3DestPattern = regexp.MustCompile(`^s3://([a-zA-Z0-9.\-_]+)/(.*)$`)
+var s3DestPattern = regexp.MustCompile(`^s3://([^/]+)/(.*)$`)
 
 // parseS3Dest splits an s3://bucket/key string into its components.
-// Returns an error when the format is wrong or the bucket part is empty.
+// Returns an error when the format is wrong or the bucket name is not valid.
 func parseS3Dest(dest string) (bucket, key string, err error) {
 	m := s3DestPattern.FindStringSubmatch(dest)
 	if m == nil {
 		return "", "", fmt.Errorf("destination must be in the form s3://<bucket>/<key>, got %q", dest)
+	}
+	// The destination bucket already exists, so only its shape is checked;
+	// creation rules would reject older valid names.
+	if err := awsClient.ValidateExistingBucketName(m[1]); err != nil {
+		return "", "", fmt.Errorf("invalid bucket name %q: %w", m[1], err)
 	}
 	return m[1], m[2], nil
 }
@@ -306,7 +311,7 @@ func prepareOverwrite(ctx context.Context, client *awsClient.Client, opts *httpc
 	switch {
 	case err == nil:
 		opts.Condition = condition // nil when absent: If-None-Match: *
-	case awsClient.Explain(err).Kind == awsClient.KindDenied:
+	case errors.Is(err, awsClient.ErrDestinationUnverifiable):
 		fmt.Fprintf(warnings, "Warning: cannot read %s to check it; replacing it without a change check.\n", safetext.Clean("s3://"+opts.Bucket+"/"+opts.Key))
 		opts.Conditional = false
 	default:

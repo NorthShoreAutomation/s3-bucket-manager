@@ -5,12 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
-	"github.com/aws/smithy-go"
 	"github.com/spf13/cobra"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/errtext"
 	"github.com/dcorbell/s3m/internal/safetext"
 )
 
@@ -111,63 +110,21 @@ func reportError(w io.Writer, cmd *cobra.Command, err error, withDebug bool) {
 	}
 	if withDebug {
 		line("Debug: ", cause.Error())
-		if isAWSError(cause) {
+		if errtext.IsAWS(cause) {
 			f := awsClient.Explain(cause)
 			line("Debug: ", fmt.Sprintf("kind=%s service=%s op=%s code=%s action=%s", f.Kind, f.Service, f.Op, f.Code, f.Action))
 		}
 	}
 }
 
-// cliMessage is awsClient.Message worded for a command line. Errors that did
-// not come from AWS are printed as they are.
+// cliMessage is errtext.Line worded for a command line, plus the --region
+// hint for a bucket in another region.
 func cliMessage(err error) string {
-	var user *awsClient.PartialUserCreationError
-	if errors.As(err, &user) {
-		return fmt.Sprintf("User %q was already created; %s failed: %s Review this user in IAM before retrying. No automatic deletion was performed.",
-			user.Username, user.Step, cliMessage(user.Err))
-	}
-	var created *awsClient.PartialBucketCreationError
-	if errors.As(err, &created) {
-		return fmt.Sprintf("Bucket %q was created but public access setup failed: %s Inspect this bucket before retrying.",
-			created.Bucket, cliMessage(created.Err))
-	}
-	var notManaged *awsClient.NotManagedUserError
-	if errors.As(err, &notManaged) {
-		if notManaged.Err == nil {
-			return notManaged.Summary()
-		}
-		return fmt.Sprintf("Could not confirm that user %q is managed by s3m, so nothing was changed: %s",
-			notManaged.Username, cliMessage(notManaged.Err))
-	}
-	if !isAWSError(err) {
-		return err.Error()
-	}
-	if f := awsClient.Explain(err); f != nil && f.Kind == awsClient.KindWrongRegion {
+	if errtext.IsAWS(err) && awsClient.Explain(err).Kind == awsClient.KindWrongRegion {
 		if region := awsClient.WrongRegion(err); region != "" {
 			return "Bucket is in another region; reopen with --region " + region + "."
 		}
 		return "Bucket is in another region; reopen with the bucket's --region."
 	}
-	msg := awsClient.Message(err)
-	// Message is shared with the TUI, where r retries.
-	if base, ok := strings.CutSuffix(msg, " and press r."); ok {
-		msg = base + " and retry."
-	}
-	return msg
-}
-
-func isAWSError(err error) bool {
-	var op *smithy.OperationError
-	var api smithy.APIError
-	var failure *awsClient.Failure
-	return errors.As(err, &op) || errors.As(err, &api) || errors.As(err, &failure)
-}
-
-// awsErrorCode returns the AWS error code behind err, or "".
-func awsErrorCode(err error) string {
-	var api smithy.APIError
-	if errors.As(err, &api) {
-		return api.ErrorCode()
-	}
-	return ""
+	return errtext.Line(err, "retry")
 }

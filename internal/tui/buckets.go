@@ -33,15 +33,23 @@ type bucketItem struct {
 	accessKnown   bool
 	statsUpdated  time.Time
 	managedPublic bool
-	policyKnown   bool
-	statsChecked  bool   // a statistics read has finished
-	statsErr      error  // why statistics are unknown, if a read failed
-	access        string // access level from a fallback source; empty when unknown
+	// managedCustomised: the root grant is public but was edited outside s3m.
+	managedCustomised bool
+	policyKnown       bool
+	statsChecked      bool   // a statistics read has finished
+	statsErr          error  // why statistics are unknown, if a read failed
+	access            string // access level from a fallback source; empty when unknown
 }
 
 type prefixItem struct {
 	prefix   string
 	isPublic bool
+	// customised: the folder's s3m grant is public but was edited outside s3m.
+	customised bool
+}
+
+func prefixItemFor(a model.PrefixAccess) prefixItem {
+	return prefixItem{prefix: a.Prefix, isPublic: a.IsPublic, customised: a.Customised}
 }
 
 type bucketsMode int
@@ -618,6 +626,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		}
 		m.prefixes = msg.prefixes
 		m.items[m.cursor].managedPublic = msg.rootPublic
+		m.items[m.cursor].managedCustomised = msg.rootCustomised
 		m.items[m.cursor].policyKnown = msg.known
 		m.policyNote = ""
 		if msg.policyErr != nil {
@@ -708,6 +717,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		}
 		msg.bucket.policyKnown = m.items[m.cursor].policyKnown
 		msg.bucket.managedPublic = m.items[m.cursor].managedPublic
+		msg.bucket.managedCustomised = m.items[m.cursor].managedCustomised
 		msg.bucket.access = m.items[m.cursor].access
 		m.items[m.cursor] = msg.bucket
 		return m, nil
@@ -981,7 +991,7 @@ func (m bucketsModel) updateCreate(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 			return m, nil
 		}
 		m.loading = true
-		if err := validateBucketName(name); err != nil {
+		if err := awsClient.ValidateBucketName(name); err != nil {
 			m.loading = false
 			m.setError("create", err)
 			return m, nil
@@ -1494,15 +1504,6 @@ func (m *bucketsModel) resetPrefixState() {
 	m.policyNote = ""
 }
 
-// policyUnreadableNote explains a denied bucket policy read without the raw error.
-func policyUnreadableNote(err error) string {
-	action := "s3:GetBucketPolicy"
-	if f := awsClient.Explain(err); f != nil && f.Action != "" {
-		action = f.Action
-	}
-	return "Bucket policy not readable with these credentials (" + action + ")"
-}
-
 // loadPrefixes fetches prefix list and access status for the currently selected bucket.
 func (m bucketsModel) loadPrefixes() tea.Cmd {
 	bucket := m.items[m.cursor]
@@ -1523,15 +1524,15 @@ func (m bucketsModel) loadPrefixes() tea.Cmd {
 			return bucketErrorMsg{err: err, kind: "prefixes", bucket: bucket.name, request: request}
 		}
 		items := make([]prefixItem, 0, len(prefixNames))
-		rootPublic := false
+		var root prefixItem
 		for _, a := range accesses {
 			if a.Prefix == "" {
-				rootPublic = a.IsPublic
+				root = prefixItemFor(a)
 				continue
 			}
-			items = append(items, prefixItem{prefix: a.Prefix, isPublic: a.IsPublic})
+			items = append(items, prefixItemFor(a))
 		}
-		return prefixesLoadedMsg{bucket: bucket.name, prefixes: items, request: request, rootPublic: rootPublic, known: policyErr == nil, policyErr: policyErr}
+		return prefixesLoadedMsg{bucket: bucket.name, prefixes: items, request: request, rootPublic: root.isPublic, rootCustomised: root.customised, known: policyErr == nil, policyErr: policyErr}
 	}
 }
 

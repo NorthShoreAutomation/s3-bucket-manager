@@ -7,6 +7,8 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+
+	awsClient "github.com/dcorbell/s3m/internal/aws"
 )
 
 // bucketOpenResolvedMsg carries the region found for a bucket typed in the
@@ -68,7 +70,7 @@ func (m bucketsModel) updateOpenByName(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 		if name == "" {
 			return m, nil
 		}
-		if err := validateBucketName(name); err != nil {
+		if err := awsClient.ValidateBucketName(name); err != nil {
 			m.setError("open", err)
 			return m, nil
 		}

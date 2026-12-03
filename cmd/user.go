@@ -1,11 +1,11 @@
 package cmd
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"text/tabwriter"
 
@@ -43,7 +43,7 @@ func writeUserList(out, warnings io.Writer, users []model.User, listErr error, a
 		return listErr
 	}
 	if listErr != nil {
-		fmt.Fprintf(warnings, "Warning: user metadata is incomplete: %s\n", safetext.Clean(listErr.Error()))
+		fmt.Fprintf(warnings, "Warning: user metadata is incomplete: %s\n", safetext.Clean(cliMessage(listErr)))
 	}
 	if asJSON {
 		enc := json.NewEncoder(out)
@@ -115,29 +115,25 @@ var userCreateCmd = &cobra.Command{
 		}
 
 		if jsonOut {
-			enc := json.NewEncoder(os.Stdout)
+			enc := json.NewEncoder(cmd.OutOrStdout())
 			enc.SetIndent("", "  ")
 			return enc.Encode(key)
 		}
 
-		fmt.Println("User created successfully!")
-		fmt.Println()
-		fmt.Printf("  Username:       %s\n", safetext.Clean(key.UserName))
-		fmt.Printf("  Access Key ID:  %s\n", key.AccessKeyID)
-		fmt.Printf("  Secret Key:     %s\n", key.SecretAccessKey)
-		fmt.Printf("  Buckets:        %s\n", strings.Join(buckets, ", "))
-		fmt.Printf("  Permission:     %s\n", perm)
-		fmt.Println()
-		fmt.Println("  WARNING: This is the only time the secret key will be shown.")
-		fmt.Println()
+		fmt.Fprintln(cmd.OutOrStdout(), "User created successfully!")
+		fmt.Fprintln(cmd.OutOrStdout())
+		fmt.Fprintf(cmd.OutOrStdout(), "  Username:       %s\n", safetext.Clean(key.UserName))
+		fmt.Fprintf(cmd.OutOrStdout(), "  Access Key ID:  %s\n", key.AccessKeyID)
+		fmt.Fprintf(cmd.OutOrStdout(), "  Secret Key:     %s\n", key.SecretAccessKey)
+		fmt.Fprintf(cmd.OutOrStdout(), "  Buckets:        %s\n", strings.Join(buckets, ", "))
+		fmt.Fprintf(cmd.OutOrStdout(), "  Permission:     %s\n", perm)
+		fmt.Fprintln(cmd.OutOrStdout())
+		fmt.Fprintln(cmd.OutOrStdout(), "  WARNING: This is the only time the secret key will be shown.")
+		fmt.Fprintln(cmd.OutOrStdout())
 
-		fmt.Print("Save credentials to file? [y/N]: ")
-		var confirm string
-		fmt.Scanln(&confirm)
-		if confirm == "y" || confirm == "Y" {
-			return saveCredentials(os.Stdout, key.UserName, key.AccessKeyID, key.SecretAccessKey)
+		if askYesNo(cmd.InOrStdin(), cmd.OutOrStdout(), "Save credentials to file? [y/N]: ") {
+			return saveCredentials(cmd.OutOrStdout(), key.UserName, key.AccessKeyID, key.SecretAccessKey)
 		}
-
 		return nil
 	},
 }
@@ -156,6 +152,15 @@ func parseBucketList(value string) ([]string, error) {
 		buckets = append(buckets, name)
 	}
 	return buckets, nil
+}
+
+// askYesNo prints question and reports whether the answer is y or Y. Any
+// other answer, or no input, is no.
+func askYesNo(in io.Reader, out io.Writer, question string) bool {
+	fmt.Fprint(out, question)
+	answer, _ := bufio.NewReader(in).ReadString('\n')
+	answer = strings.TrimSpace(answer)
+	return answer == "y" || answer == "Y"
 }
 
 // saveCredentials writes the key to a new 0600 file in the home directory.
@@ -203,9 +208,9 @@ var userDeleteCmd = &cobra.Command{
 		}
 
 		if jsonOut {
-			return json.NewEncoder(os.Stdout).Encode(map[string]string{"username": username, "status": "deleted"})
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{"username": username, "status": "deleted"})
 		}
-		fmt.Printf("Deleted user %q and all their access keys\n", username)
+		fmt.Fprintf(cmd.OutOrStdout(), "Deleted user %q and all their access keys\n", username)
 		return nil
 	},
 }
@@ -228,17 +233,17 @@ var userRotateKeyCmd = &cobra.Command{
 		}
 
 		if jsonOut {
-			enc := json.NewEncoder(os.Stdout)
+			enc := json.NewEncoder(cmd.OutOrStdout())
 			enc.SetIndent("", "  ")
 			return enc.Encode(key)
 		}
 
-		fmt.Println("New access key created!")
-		fmt.Println()
-		fmt.Printf("  Access Key ID:  %s\n", key.AccessKeyID)
-		fmt.Printf("  Secret Key:     %s\n", key.SecretAccessKey)
-		fmt.Println()
-		fmt.Println("  WARNING: This is the only time the secret key will be shown.")
+		fmt.Fprintln(cmd.OutOrStdout(), "New access key created!")
+		fmt.Fprintln(cmd.OutOrStdout())
+		fmt.Fprintf(cmd.OutOrStdout(), "  Access Key ID:  %s\n", key.AccessKeyID)
+		fmt.Fprintf(cmd.OutOrStdout(), "  Secret Key:     %s\n", key.SecretAccessKey)
+		fmt.Fprintln(cmd.OutOrStdout())
+		fmt.Fprintln(cmd.OutOrStdout(), "  WARNING: This is the only time the secret key will be shown.")
 		return nil
 	},
 }

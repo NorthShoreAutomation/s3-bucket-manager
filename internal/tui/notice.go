@@ -88,11 +88,11 @@ func denialLines(err error, means string) []string {
 	lines := []string{errorLine(err)}
 	if f := awsClient.Explain(err); f != nil {
 		switch {
-		case f.Reason == "Block Public Access":
+		case f.Reason == awsClient.ReasonBlockPublicAccess:
 		case f.Action != "" && !strings.Contains(lines[0], f.Action):
 			lines = append(lines, "Needs "+clean(f.Action))
-		case f.Reason != "" && !strings.Contains(lines[0], f.Reason):
-			lines = append(lines, clean(f.Reason))
+		case f.Reason != awsClient.ReasonNone && !strings.Contains(lines[0], f.Reason.String()):
+			lines = append(lines, clean(f.Reason.String()))
 		}
 	}
 	if means != "" {

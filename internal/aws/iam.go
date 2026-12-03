@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -20,6 +19,9 @@ const (
 	managedTagKey   = "s3m:managed"
 	managedTagValue = "true"
 	policyName      = "s3m-bucket-access"
+
+	// ManagedTag is the IAM user tag that marks users s3m manages.
+	ManagedTag = managedTagKey + "=" + managedTagValue
 )
 
 // ErrIAMAccessDenied signals that the current credentials cannot perform
@@ -34,63 +36,38 @@ func isAccessDenied(err error) bool {
 	return f != nil && f.Kind == KindDenied
 }
 
-// iamWorkers bounds concurrent per-user IAM requests, as ListBuckets does for S3.
-const iamWorkers = 8
-
-// forEachBounded calls fn for every index in [0, n) using at most iamWorkers goroutines.
-func forEachBounded(n int, fn func(idx int)) {
-	jobs := make(chan int)
-	var workers sync.WaitGroup
-	for range min(iamWorkers, n) {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			for idx := range jobs {
-				fn(idx)
-			}
-		}()
-	}
-	for i := range n {
-		jobs <- i
-	}
-	close(jobs)
-	workers.Wait()
+// SummaryError reports that one kind of request failed for Count users and
+// keeps only the first error. First is Explain of that error, so it is a
+// *Failure even when the error did not come from AWS (a
+// CustomisedPolicyError, for example, has Kind KindOther). Error returns
+// the raw text, for --debug and the details view; errtext words it for
+// display. Unwrap returns First, so errors.Is and errors.As reach the
+// original error through it.
+type SummaryError struct {
+	What  string // what failed, such as "could not read tags"
+	Count int
+	First *Failure
 }
 
-// summaryError reports that one kind of request failed for several users.
-// Its text gives the count and the first cause; it unwraps to the first
-// failure, so Explain and errors.Is/As still see the original error.
-type summaryError struct {
-	msg   string
-	first *Failure
+func (e *SummaryError) Error() string {
+	noun := "users"
+	if e.Count == 1 {
+		noun = "user"
+	}
+	return fmt.Sprintf("%s for %d %s: %v", e.What, e.Count, noun, e.First)
 }
+func (e *SummaryError) Unwrap() error { return e.First }
 
-func (e *summaryError) Error() string { return e.msg }
-func (e *summaryError) Unwrap() error { return e.first }
-
-// Summary returns the error text, which is already one plain line built
-// from Message, for callers that show errors on screen.
-func (e *summaryError) Summary() string { return e.msg }
-
-// summarize returns nil for no errors, otherwise one error of the form
-// "<what> for N user(s): <Message of first>".
+// summarize returns nil for no errors, otherwise one *SummaryError.
 func summarize(what string, errs []error) error {
 	if len(errs) == 0 {
 		return nil
 	}
-	noun := "users"
-	if len(errs) == 1 {
-		noun = "user"
-	}
-	first := Explain(errs[0])
-	return &summaryError{
-		msg:   fmt.Sprintf("%s for %d %s: %s", what, len(errs), noun, Message(first)),
-		first: first,
-	}
+	return &SummaryError{What: what, Count: len(errs), First: Explain(errs[0])}
 }
 
 // ListManagedUsers returns IAM users tagged with s3m:managed=true.
-// Tag checks and key counts are fetched concurrently, at most iamWorkers at a time.
+// Tag checks and key counts are fetched concurrently, at most poolWorkers at a time.
 // When some reads fail, the users that could be read are returned together with
 // at most one summarised error per kind of read (tags, access keys).
 func (c *Client) ListManagedUsers(ctx context.Context) ([]model.User, error) {
@@ -104,7 +81,7 @@ func (c *Client) listManagedUsers(ctx context.Context, withKeys bool) ([]model.U
 		output, err := c.IAM.ListUsers(ctx, &iam.ListUsersInput{Marker: marker})
 		if err != nil {
 			if isAccessDenied(err) {
-				return nil, ErrIAMAccessDenied
+				return nil, fmt.Errorf("%w: %w", ErrIAMAccessDenied, err)
 			}
 			return nil, fmt.Errorf("could not list users: %w", err)
 		}
@@ -191,16 +168,9 @@ func (e *NotManagedUserError) Error() string {
 	if e.Err != nil {
 		return fmt.Sprintf("could not confirm that user %q is managed by s3m, so nothing was changed: %v", e.Username, e.Err)
 	}
-	return fmt.Sprintf("user %q is not managed by s3m (no %s=%s tag); s3m only changes users it manages, so nothing was changed", e.Username, managedTagKey, managedTagValue)
+	return fmt.Sprintf("user %q is not managed by s3m (no %s tag); s3m only changes users it manages, so nothing was changed", e.Username, ManagedTag)
 }
 
-// Summary is the one-line text for status bars, with the cause in plain words.
-func (e *NotManagedUserError) Summary() string {
-	if e.Err != nil {
-		return fmt.Sprintf("Could not confirm that user %q is managed by s3m, so nothing was changed: %s", e.Username, Message(e.Err))
-	}
-	return fmt.Sprintf("User %q is not managed by s3m (no %s=%s tag), so nothing was changed.", e.Username, managedTagKey, managedTagValue)
-}
 func (e *NotManagedUserError) Unwrap() error { return e.Err }
 
 // Is reports whether target is ErrNotManagedUser.

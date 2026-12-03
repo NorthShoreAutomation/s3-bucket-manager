@@ -589,8 +589,10 @@ type prefixesLoadedMsg struct {
 	prefixes   []prefixItem
 	request    uint64
 	rootPublic bool
-	known      bool
-	policyErr  error // set when known is false because the policy read was denied
+	// rootCustomised: the root grant is public but was edited outside s3m.
+	rootCustomised bool
+	known          bool
+	policyErr      error // set when known is false because the policy read was denied
 }
 
 type credentialsMsg struct {

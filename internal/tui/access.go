@@ -344,7 +344,8 @@ func (s *sessionAccess) ObserveError(bucket, prefix string, err error) {
 		return
 	}
 	if errors.Is(err, awsClient.ErrIAMAccessDenied) {
-		// ListManagedUsers returns the bare sentinel for a denied iam:ListUsers.
+		// ListManagedUsers wraps a denied iam:ListUsers in this sentinel
+		// (with the AWS error as cause), so it is matched before Explain.
 		s.Record("", "", capManageUsers, stateDenied, sourceDeduced, "iam:ListUsers")
 		return
 	}

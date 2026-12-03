@@ -34,7 +34,6 @@ type mockS3 struct {
 	getPublicAccessBlockErr    error
 	putPublicAccessBlockErr    error
 	putObjectErr               error
-	putObjectContentLength     *int64
 	listObjectsV2Output        *s3.ListObjectsV2Output
 	getBucketPolicyOutput      *s3.GetBucketPolicyOutput
 	getBucketPolicyErr         error
@@ -77,7 +76,6 @@ func (m *mockS3) HeadBucket(ctx context.Context, params *s3.HeadBucketInput, opt
 }
 
 func (m *mockS3) PutObject(ctx context.Context, params *s3.PutObjectInput, optFns ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
-	m.putObjectContentLength = params.ContentLength
 	return &s3.PutObjectOutput{}, m.putObjectErr
 }
 
@@ -358,58 +356,6 @@ func TestUploadStream(t *testing.T) {
 	}
 	if mock.completeMultipartKey != key {
 		t.Errorf("expected CompleteMultipartUpload key %q, got %q", key, mock.completeMultipartKey)
-	}
-}
-
-func TestUploadObjectSizedSetsContentLength(t *testing.T) {
-	const size int64 = 1234
-	mock := &mockS3{}
-	client := &Client{S3: mock, Region: "us-east-1"}
-
-	if err := client.UploadObjectSized(context.Background(), "test-bucket", "file.txt", "us-west-2", bytes.NewReader(make([]byte, size)), size); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if mock.putObjectContentLength == nil {
-		t.Fatal("expected ContentLength to be set")
-	}
-	if got := *mock.putObjectContentLength; got != size {
-		t.Fatalf("ContentLength = %d, want %d", got, size)
-	}
-}
-
-func TestAutoPartSize(t *testing.T) {
-	const (
-		mib = 1024 * 1024
-		gib = 1024 * mib
-		tib = 1024 * gib
-	)
-	cases := []struct {
-		name string
-		size int64
-		want int64
-	}{
-		{"unknown zero", 0, 256 * mib},
-		{"unknown negative", -1, 256 * mib},
-		{"small rounds up to minimum", 1 * mib, 64 * mib},
-		{"5.6GB stays at minimum", 6012954214, 64 * mib},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := AutoPartSize(tc.size); got != tc.want {
-				t.Errorf("AutoPartSize(%d) = %d; want %d", tc.size, got, tc.want)
-			}
-		})
-	}
-
-	// 5 TiB must scale up so part count stays under the cap.
-	huge := int64(5) * tib
-	got := AutoPartSize(huge)
-	if parts := huge / got; parts > 9500 {
-		t.Errorf("AutoPartSize(5TiB) = %d gives %d parts; want <= 9500", got, parts)
-	}
-	if got < 64*mib {
-		t.Errorf("AutoPartSize(5TiB) = %d; want >= 64MiB", got)
 	}
 }
 

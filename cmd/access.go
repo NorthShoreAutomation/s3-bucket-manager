@@ -45,7 +45,7 @@ var accessShowCmd = &cobra.Command{
 		}
 
 		if len(prefixes) == 0 {
-			fmt.Printf("Bucket %q has no prefixes (folders).\n", bucket)
+			fmt.Fprintf(cmd.OutOrStdout(), "Bucket %q has no prefixes (folders).\n", bucket)
 			return nil
 		}
 
@@ -77,6 +77,9 @@ func writePrefixAccess(out, warnings io.Writer, accesses []model.PrefixAccess, e
 			access = "private"
 			if a.IsPublic {
 				access = "PUBLIC"
+			}
+			if a.IsPublic && a.Customised {
+				access = "PUBLIC (customised)"
 			}
 		}
 		fmt.Fprintf(w, "%s\t%s\n", safetext.Clean(a.Prefix), access)

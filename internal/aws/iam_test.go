@@ -569,6 +569,10 @@ func TestListManagedUsersReturnsErrIAMAccessDenied(t *testing.T) {
 	if !errors.Is(err, ErrIAMAccessDenied) {
 		t.Fatalf("expected ErrIAMAccessDenied, got %v", err)
 	}
+	// The cause is kept, so --debug and the details view see the denial.
+	if f := Explain(err); f.Kind != KindDenied || f.Code != "AccessDenied" {
+		t.Fatalf("cause lost: %+v", f)
+	}
 }
 
 func TestListManagedUsersAccessDeniedExceptionMapped(t *testing.T) {

@@ -9,7 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 
-	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/awstest"
 )
 
@@ -139,7 +138,7 @@ func TestS3HostIDShowsOnlyInTheDetails(t *testing.T) {
 	if !strings.Contains(flat, "Host ID "+awstest.HostID) {
 		t.Fatalf("details lack the Host ID row:\n%s", errorDetails(err))
 	}
-	for name, text := range map[string]string{"scrub": scrub(raw), "Message": awsClient.Message(err), "errorLine": errorLine(err)} {
+	for name, text := range map[string]string{"Line": plainErrorLine(err), "Message": awsMessage(err), "errorLine": errorLine(err)} {
 		if strings.Contains(text, "HostID") || strings.Contains(text, awstest.HostID) || strings.Contains(text, awstest.RequestID) {
 			t.Errorf("%s keeps an identifier: %q", name, text)
 		}
