@@ -261,3 +261,34 @@ func TestRateMeterShowsAStall(t *testing.T) {
 		t.Fatalf("pace after bytes moved again = %q", got)
 	}
 }
+
+// Upload progress counts bytes read, and the uploader reads a whole part
+// before sending it. A 40 MiB upload on a 5 MiB/s link reads 40/40 at the
+// first tick, then sends for about 8 s with no progress: never "stalled",
+// and no frozen speed or ETA, but "sending…". Bytes read again bring the
+// speed back. Review: round 3, item 1.
+func TestUploadMeterNeverShowsStalled(t *testing.T) {
+	const mib = 1 << 20
+	t0 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	p := transferProgress{done: 40 * mib, total: 40 * mib}
+	r := newUploadMeter(t0)
+	r.observe(40*mib, t0.Add(250*time.Millisecond))
+	for _, at := range []time.Duration{500 * time.Millisecond, 2 * time.Second, 9 * time.Second} {
+		r.observe(40*mib, t0.Add(at))
+		if got := r.pace(p); got != "sending…" {
+			t.Fatalf("pace %v into a 40 MiB upload = %q, want sending…", at, got)
+		}
+	}
+	big := transferProgress{done: 64 * mib, total: 128 * mib}
+	r = newUploadMeter(t0)
+	r.observe(64*mib, t0.Add(time.Second))
+	r.observe(64*mib, t0.Add(10*time.Second))
+	if got := r.pace(big); got != "sending…" {
+		t.Fatalf("pace while the first part sends = %q", got)
+	}
+	r.observe(65*mib, t0.Add(11*time.Second))
+	big.done = 65 * mib
+	if got := r.pace(big); !strings.Contains(got, "ETA") {
+		t.Fatalf("pace once reading resumes = %q", got)
+	}
+}

@@ -201,6 +201,9 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	m.failedTransferReview = &r
 	m.transferSnap = snap
 	m.transferMeter = newRateMeter(time.Now())
+	if r.upload {
+		m.transferMeter = newUploadMeter(time.Now())
+	}
 	m.cancelAsk = false
 	m.errs.clear(errTransfer, errOther)
 	m.transferLabel = "Downloading " + r.name
@@ -390,9 +393,22 @@ type rateMeter struct {
 	lastMove time.Time // when bytes last moved
 	rate     float64   // bytes per second; 0 until measured
 	stalled  bool
+	// upload counts bytes read, not sent: the uploader reads a whole part
+	// before sending it, so a pause in progress is a part being sent, never
+	// a stall. sending is true while progress pauses.
+	upload, sending bool
 }
 
+// newRateMeter is the meter for a download, whose progress is bytes
+// received: one that stops moving is stalled.
 func newRateMeter(now time.Time) rateMeter { return rateMeter{lastTime: now, lastMove: now} }
+
+// newUploadMeter is the meter for an upload; see rateMeter.upload.
+func newUploadMeter(now time.Time) rateMeter {
+	r := newRateMeter(now)
+	r.upload = true
+	return r
+}
 
 // observe records done bytes at now. The rate keeps its last value through
 // a short pause; after stallAfter with no bytes the transfer is stalled.
@@ -404,7 +420,9 @@ func (r *rateMeter) observe(done int64, now time.Time) {
 		}
 		r.lastMove = now
 	}
-	r.stalled = r.rate > 0 && now.Sub(r.lastMove) >= stallAfter
+	quiet := r.rate > 0 && now.After(r.lastMove)
+	r.sending = r.upload && quiet
+	r.stalled = !r.upload && quiet && now.Sub(r.lastMove) >= stallAfter
 	r.lastDone, r.lastTime = done, now
 }
 
@@ -429,10 +447,14 @@ func (r rateMeter) amounts(p transferProgress, withPct bool) string {
 }
 
 // pace is "<rate> - ETA <eta>"; the ETA appears once a rate is measured
-// and the total is known. A stalled transfer's pace is "stalled".
+// and the total is known. A stalled download's pace is "stalled"; an
+// upload sending a part it has read is "sending…", not a frozen speed.
 func (r rateMeter) pace(p transferProgress) string {
-	if r.stalled {
+	switch {
+	case r.stalled:
 		return "stalled"
+	case r.sending:
+		return "sending…"
 	}
 	rate := progress.FormatRate(r.rate)
 	if p.total <= 0 || r.rate <= 0 {

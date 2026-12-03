@@ -349,7 +349,7 @@ func (m urlUploadModel) startUpload() (urlUploadModel, tea.Cmd) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
 	m.phase = urlUploadPhaseProgress
-	m.meter = newRateMeter(time.Now())
+	m.meter = newUploadMeter(time.Now())
 	m.cancelling = false
 	uploader, bucket, region, id, resolved, condition, httpClient := m.aws, m.bucket, m.region, m.id, m.resolved, m.condition, m.httpClient
 	run := func() tea.Msg {
