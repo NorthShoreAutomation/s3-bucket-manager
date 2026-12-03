@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -31,6 +32,11 @@ type ProfileInfo struct {
 	NeedsMFA bool
 }
 
+// ErrProfileNotFound is LoadProfileInfo's error for a profile that is not
+// in the shared files: unlike an unreadable file, nothing configured there
+// can run when signing in to it.
+var ErrProfileNotFound = errors.New("profile not in the shared config")
+
 // LoadProfileInfo reads a profile's kind and region with the SDK's shared
 // config loader. The loader parses the whole profile, but only the kind and
 // region leave this function: no key value is kept or returned.
@@ -45,6 +51,10 @@ func LoadProfileInfo(ctx context.Context, profile string) (ProfileInfo, error) {
 		o.ConfigFiles = []string{configPath}
 		o.CredentialsFiles = []string{credentialsPath}
 	})
+	var missing config.SharedConfigProfileNotExistError
+	if errors.As(err, &missing) {
+		return ProfileInfo{}, fmt.Errorf("%w: %w", ErrProfileNotFound, err)
+	}
 	if err != nil {
 		return ProfileInfo{}, err
 	}
