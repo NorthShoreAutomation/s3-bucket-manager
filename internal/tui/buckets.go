@@ -431,9 +431,13 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			m.bulkDelete.finish()
 			m.message = "Bucket deletion stopped. Completed deletions remain. " + m.deleteProgress
 			if m.deleteRemoved > 0 && !errors.Is(msg.err, context.Canceled) {
-				// The bucket captured at x: r may have reloaded the list
-				// and moved the cursor since.
-				m.errs.set(errDeleteBucket, &stoppedDeleteError{bucket: m.deleteBucket.name, removed: m.deleteRemoved, err: msg.err})
+				// The bucket the delete was started for, carried in its
+				// error: r may have reloaded the list and moved the cursor.
+				name := msg.bucket
+				if name == "" {
+					name = m.deleteBucket.name
+				}
+				m.errs.set(errDeleteBucket, &stoppedDeleteError{bucket: name, removed: m.deleteRemoved, err: msg.err})
 			}
 			return m, nil
 		}
@@ -898,6 +902,11 @@ func (m bucketsModel) updateList(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 	case "o":
 		return m.beginOpenByName()
 	case "x":
+		if m.bulkDelete.running {
+			// deleteBucket names the running delete until it ends.
+			m.message = "A bucket deletion is still running. Wait for it to finish."
+			return m, nil
+		}
 		if len(m.items) > 0 {
 			m.errs.clear(errDeleteBucket)
 			m.mode = bucketsConfirmDeleteNonEmpty
@@ -1017,10 +1026,10 @@ func (m bucketsModel) updateConfirmDeleteNonEmpty(msg tea.KeyMsg) (bucketsModel,
 				}
 			})
 			if err != nil {
-				return bucketErrorMsg{err: err, kind: errDeleteBucket}
+				return bucketErrorMsg{err: err, kind: errDeleteBucket, bucket: bucket.name}
 			}
 			if err := m.client.DeleteBucket(ctx, bucket.name, bucket.region); err != nil {
-				return bucketErrorMsg{err: err, kind: errDeleteBucket}
+				return bucketErrorMsg{err: err, kind: errDeleteBucket, bucket: bucket.name}
 			}
 			return bucketDeleteCompleteMsg{message: fmt.Sprintf("Deleted bucket %s and its contents", bucket.name)}
 		})

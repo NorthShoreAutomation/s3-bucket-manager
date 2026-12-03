@@ -243,3 +243,37 @@ func TestBucketDeletionPopupNamesTheDeletedBucket(t *testing.T) {
 		t.Fatalf("popup does not name alpha:\n%s", flat)
 	}
 }
+
+// A second x while a bucket delete runs is refused, and the popup still
+// names the bucket the running delete is about, carried in its error.
+// Review: #98 comment 4785342756 (follow-up).
+func TestSecondDeleteWhileOneRunsIsRefused(t *testing.T) {
+	a := layoutApp(100, 30)
+	a.screen = screenBuckets
+	a.buckets.mode = bucketsList
+	a.buckets.loading = false
+	a.buckets.items = []bucketItem{{name: "alpha"}, {name: "beta"}}
+	a.buckets.list.cursor = 0
+	step(&a, key("x"))
+	a.buckets.mode = bucketsList
+	a.buckets.bulkDelete = task{running: true, id: 9}
+	step(&a, key("j"))
+	step(&a, key("x"))
+	if a.buckets.mode == bucketsConfirmDeleteNonEmpty || a.buckets.deleteBucket.name != "alpha" {
+		t.Fatalf("x during a delete opened a confirm: mode %d, deleting %q", a.buckets.mode, a.buckets.deleteBucket.name)
+	}
+	if !strings.Contains(ansi.Strip(a.View()), "A bucket deletion is still running") {
+		t.Fatalf("no status line:\n%s", ansi.Strip(a.View()))
+	}
+	// Even with deleteBucket changed, the error names its own bucket.
+	a.buckets.deleteBucket = bucketItem{name: "beta"}
+	step(&a, deleteProgressMsg{deleted: 5})
+	step(&a, bucketErrorMsg{kind: errDeleteBucket, bucket: "alpha", err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket"), task: 9})
+	if a.popup == nil {
+		t.Fatalf("no popup:\n%s", ansi.Strip(a.View()))
+	}
+	flat := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(a.View()), "│", " ")), " ")
+	if !strings.Contains(flat, `"alpha"`) || strings.Contains(flat, `"beta"`) {
+		t.Fatalf("popup does not name alpha:\n%s", flat)
+	}
+}

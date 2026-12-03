@@ -166,7 +166,9 @@ func (m bucketsModel) matchesError(msg bucketErrorMsg) bool {
 	if msg.task != 0 && !m.ownsTask(msg.task) {
 		return false
 	}
-	if msg.bucket != "" && msg.bucket != m.currentBucketName() {
+	// A bucket delete runs from the list, whatever the cursor is on; its
+	// task id ties the error to it.
+	if msg.bucket != "" && msg.bucket != m.currentBucketName() && msg.kind != errDeleteBucket {
 		return false
 	}
 	switch msg.kind {
