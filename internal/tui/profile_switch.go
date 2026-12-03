@@ -242,9 +242,8 @@ func profileReason(err error) string {
 	return "can't sign in — " + errorLine(err)
 }
 
-// updateProfiles handles a message while the dialog is open. handled is
-// false for messages the rest of the app should still see.
-func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd, bool) {
+// updateProfiles handles a message while the dialog is open.
+func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd) {
 	d := a.profiles
 	switch msg := msg.(type) {
 	case profilesLoadedMsg:
@@ -264,57 +263,57 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd, bool) {
 				d.cursor = i
 			}
 		}
-		return a, a.resolveAll(false), true
+		return a, a.resolveAll(false)
 	case profileIdentityMsg:
 		d.ident[msg.profile] = msg.outcome
-		return a, nil, true
+		return a, nil
 	case profileSwitchedMsg:
 		if msg.profile != d.switching {
-			return a, nil, true
+			return a, nil
 		}
 		d.switching = ""
 		if msg.err != nil {
 			d.err = msg.err
-			return a, nil, true
+			return a, nil
 		}
 		next, cmd := a.switchTo(msg.client)
-		return next, cmd, true
+		return next, cmd
 	case tea.KeyMsg:
 		if d.switching != "" {
 			if msg.String() == "esc" {
 				// The sign-in result will be dropped.
 				d.switching = ""
 			}
-			return a, nil, true
+			return a, nil
 		}
 		if d.details != nil {
 			if d.details.update(msg) {
 				d.details = nil
 			}
-			return a, nil, true
+			return a, nil
 		}
 		if next, ok := listMove(msg.String(), d.cursor, len(d.names), 10, true); ok {
 			d.cursor = next
-			return a, a.resolveFocused(), true
+			return a, a.resolveFocused()
 		}
 		switch msg.String() {
 		case "esc", "q", "p", "left", "h":
 			a.profiles = nil
 		case "r":
 			// Check every profile again.
-			return a, a.resolveAll(true), true
+			return a, a.resolveAll(true)
 		case "!", "ctrl+o":
 			if d.err != nil {
 				d.details = newErrorDetails(d.err)
 			}
 		case "enter", "right", "l":
 			if d.loading || d.cursor < 0 || d.cursor >= len(d.names) {
-				return a, nil, true
+				return a, nil
 			}
 			profile := d.names[d.cursor]
 			if profile == d.current {
 				a.profiles = nil
-				return a, nil, true
+				return a, nil
 			}
 			d.err = nil
 			d.switching = profile
@@ -324,11 +323,11 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd, bool) {
 				defer cancel()
 				client, err := factory(ctx, profile, "")
 				return profileSwitchedMsg{profile: profile, client: client, err: err}
-			}, true
+			}
 		}
-		return a, nil, true
+		return a, nil
 	}
-	return a, nil, false
+	return a, nil
 }
 
 // switchTo replaces the client everywhere it is held and starts a new

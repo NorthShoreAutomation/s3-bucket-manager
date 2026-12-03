@@ -312,7 +312,7 @@ func TestUsersBucketPickerShowsDeniedListBuckets(t *testing.T) {
 	}
 	assertNoRawIdentifiers(t, plain)
 	step(app, key("!"))
-	if !strings.Contains(app.users.inspectText, "ListBuckets") {
+	if !strings.Contains(usersDetails(app.users), "ListBuckets") {
 		t.Fatal("! did not open picker error details")
 	}
 }
@@ -383,4 +383,12 @@ func TestErrorLineKeepsS3mContext(t *testing.T) {
 		}
 		assertNoRawIdentifiers(t, line)
 	}
+}
+
+// usersDetails is the text of the users screens' open error details.
+func usersDetails(m usersModel) string {
+	if m.errView == nil {
+		return ""
+	}
+	return errorDetails(m.errView.err)
 }

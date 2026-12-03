@@ -150,8 +150,7 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		if a.profiles != nil && k.String() != "ctrl+c" {
-			next, cmd, _ := a.updateProfiles(k)
-			return next, cmd
+			return a.updateProfiles(k)
 		}
 		if k.String() == "ctrl+c" && a.operationActive() {
 			cmd := a.cancelOperation()
@@ -206,8 +205,7 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.profiles == nil {
 			return a, nil
 		}
-		next, cmd, _ := a.updateProfiles(msg)
-		return next, cmd
+		return a.updateProfiles(msg)
 	}
 	a.learn(msg)
 	var cmd tea.Cmd

@@ -186,9 +186,8 @@ type usersModel struct {
 	dialogOffset        int
 	// errs holds the failures on the list line (errUserList, errUserAction),
 	// the detail line (errUserDetail) and the bucket picker (errUserPicker).
-	errs        errorSet
-	inspectText string
-	errView     *errorDetailsView // the open error details
+	errs    errorSet
+	errView *errorDetailsView // the open error details
 	// assignAfterLoad opens the add-bucket picker when the user's access loads.
 	assignAfterLoad bool
 	// discard asks before Esc drops a typed new user name.
@@ -217,7 +216,7 @@ func (m *usersModel) resetDetailState() {
 	m.detailFilter = userFilter{}
 }
 func (m usersModel) ownsInput() bool {
-	return m.inspectText != "" || m.mutation.running || m.filter.active || m.pickerFilter.active || m.detailFilter.active || (m.mode != usersList && m.mode != usersDetail)
+	return m.errView != nil || m.mutation.running || m.filter.active || m.pickerFilter.active || m.detailFilter.active || (m.mode != usersList && m.mode != usersDetail)
 }
 
 // messageErr is the failure on the users list line, or nil.
@@ -382,7 +381,7 @@ func (m usersModel) mutationStatus() string {
 }
 func (m usersModel) update(msg tea.Msg) (usersModel, tea.Cmd) {
 	previousMode := m.mode
-	if key, ok := msg.(tea.KeyMsg); ok && m.inspectText == "" && !isDetailsKey(key.String(), m.detailsKey()) {
+	if key, ok := msg.(tea.KeyMsg); ok && m.errView == nil && !isDetailsKey(key.String(), m.detailsKey()) {
 		// An action's denial notice clears on the next key; a denied list
 		// stays explained in place of the list.
 		if m.mode == usersList && isDenial(m.messageErr()) && len(m.items) > 0 {
@@ -411,7 +410,7 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 	case tea.KeyMsg:
 		if m.errView != nil {
 			if m.errView.update(msg) {
-				m.errView, m.inspectText = nil, ""
+				m.errView = nil
 			}
 			return m, nil
 		}
@@ -422,7 +421,6 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 			return m, nil
 		}
 		if err := m.visibleError(); err != nil && isDetailsKey(msg.String(), m.detailsKey()) {
-			m.inspectText = errorDetails(err)
 			m.errView = newErrorDetails(err)
 			return m, nil
 		}
@@ -1182,6 +1180,11 @@ func (m usersModel) closeCredentials() (usersModel, tea.Cmd) {
 	m.resetDetailState()
 	return m.loadUsers()
 }
+
+// permissionLabel names a level in the users screens, where an admin
+// chooses what to grant, so it says what the level lets the user do.
+// levelLabel is the shorter name the top bar and Details tab use for the
+// caller's own access.
 func permissionLabel(p model.PermissionLevel) string {
 	switch p {
 	case "":
@@ -1279,7 +1282,7 @@ func (m usersModel) view() string {
 	width, height := m.size()
 	if m.errView != nil {
 		base := m
-		base.errView, base.inspectText = nil, ""
+		base.errView = nil
 		return m.errView.render(base.view(), width, height)
 	}
 	switch m.mode {

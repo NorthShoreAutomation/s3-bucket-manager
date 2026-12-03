@@ -1202,8 +1202,7 @@ func (m bucketsModel) updateBucketDetailPickPerm(msg tea.KeyMsg) (bucketsModel, 
 		m.pendingUser = ""
 		return m, nil
 	}
-	perms := map[string]model.PermissionLevel{"1": model.PermRead, "2": model.PermReadWrite, "3": model.PermReadWriteDelete}
-	perm, ok := perms[msg.String()]
+	perm, ok := permissionKey(msg.String())
 	if !ok {
 		return m, nil
 	}
