@@ -156,6 +156,7 @@ s3m works with keys that can do only part of the job, such as a key that can upl
 - When AWS denies a call, s3m keeps going with what it can read. It shows "not permitted" where something is missing, and `!` explains what to ask an administrator for.
 - When you open a bucket or folder, s3m checks what your key can do and shows the result in the Info panel. Download access is checked with a read-only request. Upload and delete are checked without writing anything. If a check is impossible, s3m says why.
 - s3m never shows request IDs, ARNs or account IDs.
+- Users that s3m creates can read their own inline policies (`iam:GetUserPolicy` on themselves only), so s3m can show them their access. If that grant would push the policy over IAM's 2,048-character limit, s3m leaves it out (`s3m user create` says so), and checks that key's access instead. Press `R` on Managed users to give existing users the grant.
 - `--no-probe` turns these checks off. They are also off when a custom S3 endpoint is set.
 
 ## License

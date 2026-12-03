@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A policy edited outside s3m is shown, never rewritten: "Customised policy — edit in IAM". A public folder whose grant was edited outside s3m shows as "Public (customised)".
 - s3m changes only IAM users tagged `s3m:managed=true`, and refuses when it can't read the tags.
 - Public folders must end with `/`. Wildcards and policy variables are refused. Making a folder public is refused while the bucket policy has other public statements. Removing the last public grant turns the public access block back on.
-- Managed users can read their own s3m policy (`iam:GetUserPolicy`), so s3m can show their access. Policy ARNs use the account's partition, which fixes GovCloud and China.
+- Managed users can read their own inline policies (`iam:GetUserPolicy` on their own user only), so s3m can show their access. This includes any other inline policy attached to that user, not only s3m's. Policy ARNs use the account's partition, which fixes GovCloud and China.
 - `http-copy` never overwrites an existing object without `--overwrite`.
 
 ### Fixed

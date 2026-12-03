@@ -195,7 +195,8 @@ func buildBucketPolicy(accesses []model.BucketAccess, partition string, selfRead
 }
 
 // selfReadSid identifies the statement that lets a managed user read its own
-// s3m policy, so s3m can show that user what its key may do.
+// inline policies (s3m's among them), so s3m can show that user what its key
+// may do.
 const selfReadSid = "s3mSelfRead"
 
 // selfReadStatement allows the calling user to read its own inline policies,
@@ -216,8 +217,9 @@ func selfReadResource(partition string) string {
 }
 
 // legacySelfReadActions is the wider self-read statement written before it
-// was narrowed to iam:GetUserPolicy. It is still recognised as s3m's, so a
-// refresh replaces it with the narrow one.
+// was narrowed to iam:GetUserPolicy. It also let the key list its own inline
+// policies and read its own user record (tags, permissions boundary). It is
+// still recognised as s3m's, so a refresh replaces it with the narrow one.
 var legacySelfReadActions = []string{"iam:GetUser", "iam:GetUserPolicy", "iam:ListUserPolicies"}
 
 // GetUserBucketAccess retrieves the bucket access list for a user by parsing their
