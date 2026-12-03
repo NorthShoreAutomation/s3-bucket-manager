@@ -33,7 +33,7 @@ func layoutApp(width, height int) App {
 	b.loading = false
 	setBuckets(b, bucketItem{name: "demo-media-archive", region: "us-west-2", created: "2026-06-30", accessKnown: true, statsChecked: true,
 		statsErr: awstest.Denied("CloudWatch", "GetMetricStatistics", "cloudwatch:GetMetricStatistics")})
-	b.mode = bucketDetail
+	openListed(b)
 	b.browsePrefix = "clients/acme/"
 	modified := time.Date(2026, 11, 2, 13, 28, 0, 0, time.Local)
 	setBrowse(b, []awsClient.BrowseItem{
@@ -77,7 +77,7 @@ var layoutScenes = []layoutScene{
 	{"files-deep-path", func(a *App) {
 		a.buckets.browsePrefix = "clients/acme/projects/2026/quarterly-reconciliation-exports/final-deliverables/2026/"
 	}},
-	{"access-tab-location", func(a *App) { a.buckets.detailTab = 1 }},
+	{"access-tab-location", func(a *App) { goToTab(&a.buckets, 1) }},
 	{"error-details-denied", func(a *App) {
 		a.buckets.openErrorDetails(awstest.Denied("S3", "PutObject", "s3:PutObject"))
 	}},
@@ -167,12 +167,12 @@ var layoutScenes = []layoutScene{
 	{"access-unreadable-iam-denied", func(a *App) { step(a, key("tab")) }},
 	{"access-readable-users", accessReadableScene},
 	{"commands-access", func(a *App) { step(a, key("tab")); step(a, key("?")) }},
-	{"details-stats-denied", func(a *App) { a.buckets.detailTab = 2 }},
+	{"details-stats-denied", func(a *App) { goToTab(&a.buckets, 2) }},
 	{"details-stats-known", func(a *App) {
 		b := &a.buckets.items[0]
 		b.statsKnown, b.statsErr, b.objects, b.sizeBytes = true, nil, 63, 453400000
 		b.statsUpdated = time.Date(2026, 12, 1, 0, 0, 0, 0, time.Local)
-		a.buckets.detailTab = 2
+		goToTab(&a.buckets, 2)
 	}},
 	{"confirm-delete-file", func(a *App) { step(a, key("x")) }},
 	{"buckets-list", setupBucketsList},
@@ -347,7 +347,7 @@ func transferScene(a *App, exists bool) {
 		tag := "\"etag\""
 		etag = &tag
 	}
-	step(a, transferCheckedMsg{id: a.buckets.transferReview.id, condition: etag})
+	step(a, transferCheckedMsg{id: reviewPopup(a.buckets).id, condition: etag})
 }
 
 // progressScene shows an upload part way through.
@@ -372,7 +372,7 @@ func urlScene(a *App, url string) {
 func urlReviewScene(a *App) {
 	urlScene(a, "https://media.example.com/exports/2026-11-2_ACM_v1.zip")
 	tag := "\"etag\""
-	step(a, urlUploadResolvedMsg{ID: a.buckets.urlUpload.id, resolved: httpcopy.Resolved{URL: "https://media.example.com/exports/2026-11-2_ACM_v1.zip", Key: "clients/acme/2026-11-2_ACM_v1.zip", BytesTotal: 56728371}, condition: &tag})
+	step(a, urlUploadResolvedMsg{ID: urlUploadPopup(a.buckets).id, resolved: httpcopy.Resolved{URL: "https://media.example.com/exports/2026-11-2_ACM_v1.zip", Key: "clients/acme/2026-11-2_ACM_v1.zip", BytesTotal: 56728371}, condition: &tag})
 }
 
 // pickerScene opens the local file picker with sample files.

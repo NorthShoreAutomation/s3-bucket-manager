@@ -63,7 +63,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 				t.Run(fmt.Sprintf("%dx%d/bucket-mode-%d/tab-%d", size[0], size[1], mode, tab), func(t *testing.T) {
 					a := withErrors(screenFixture(size[0], size[1]))
 					a.buckets.mode = mode
-					a.buckets.detailTab = tab
+					goToTab(&a.buckets, tab)
 					view := a.View()
 					assertFixtureBounds(t, view, size[0], size[1])
 					assertNoRawIdentifiers(t, view)
@@ -87,8 +87,8 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		})
 		t.Run(fmt.Sprintf("%dx%d/details-your-access", size[0], size[1]), func(t *testing.T) {
 			a := withErrors(screenFixture(size[0], size[1]))
-			a.buckets.mode = bucketDetail
-			a.buckets.detailTab = 2
+			openListed(&a.buckets)
+			goToTab(&a.buckets, 2)
 			for offset := 0; offset < 30; offset += 3 {
 				a.buckets.dialogOffset = offset
 				view := a.View()
@@ -99,8 +99,8 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d/commands-with-denied-rows", size[0], size[1]), func(t *testing.T) {
 			for _, tab := range []int{0, 1, 2} {
 				a := withErrors(screenFixture(size[0], size[1]))
-				a.buckets.mode = bucketDetail
-				a.buckets.detailTab = tab
+				openListed(&a.buckets)
+				goToTab(&a.buckets, tab)
 				a.buckets.errs.clear(bucketErrorKinds...)
 				step(&a, key("?"))
 				if a.commands == nil {
@@ -137,7 +137,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 			setBuckets(&a.buckets)
 			assertNoRawIdentifiers(t, a.View())
 			setBuckets(&a.buckets, []bucketItem{{name: "example-bucket"}}...)
-			a.buckets.mode = bucketDetail
+			openListed(&a.buckets)
 			setBrowse(&a.buckets)
 			assertNoRawIdentifiers(t, a.View())
 		})
@@ -153,7 +153,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		}
 		t.Run(fmt.Sprintf("%dx%d/dialogs", size[0], size[1]), func(t *testing.T) {
 			a := withErrors(screenFixture(size[0], size[1]))
-			a.buckets.mode = bucketDetail
+			openListed(&a.buckets)
 			review := &transferReview{upload: true, source: "/tmp/example.txt", key: "example.txt", err: denied("PutObject", "s3:PutObject")}
 			a.buckets.transferReview = review
 			assertNoRawIdentifiers(t, a.View())
@@ -192,7 +192,7 @@ func deniedApp(t *testing.T) *App {
 	app := NewApp(&awsClient.Client{S3: browseDeniedS3{}, IAM: selfReadIAM{}})
 	step(&app, tea.WindowSizeMsg{Width: 100, Height: 30})
 	setBuckets(&app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
-	app.buckets.mode = bucketDetail
+	openListed(&app.buckets)
 	app.buckets.loading = false
 	app.buckets.bucketUsersLoading = false
 	return &app
@@ -279,7 +279,7 @@ func TestAccessErrorStaysOnAccessTabAndClearsOnLoad(t *testing.T) {
 
 func TestAddUserPickerShowsItsDenial(t *testing.T) {
 	app := deniedApp(t)
-	app.buckets.detailTab = 1
+	goToTab(&app.buckets, 1)
 	cmd := step(app, key("a"))
 	if app.buckets.mode != bucketDetailPickUser || cmd == nil {
 		t.Fatalf("picker did not open: mode=%v", app.buckets.mode)

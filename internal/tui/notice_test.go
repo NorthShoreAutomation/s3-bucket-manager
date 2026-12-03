@@ -113,7 +113,7 @@ func TestInlineNoticesReplaceTheMissingContent(t *testing.T) {
 		}, []string{"List files not permitted", "Press r to retry."}},
 		{"access policy and users", func(a *App) { step(a, key("tab")) },
 			[]string{"bucket policy isn't readable", "Needs s3:GetBucketPolicy", "Managed users can't be listed", "lack iam:ListUsers"}},
-		{"details stats", func(a *App) { a.buckets.detailTab = 2 },
+		{"details stats", func(a *App) { goToTab(&a.buckets, 2) },
 			[]string{"Read bucket statistics not permitted: needs cloudwatch:GetMetricStatistics.", "Object count and size are unknown."}},
 		{"users list", func(a *App) {
 			a.screen = screenUsers
@@ -168,10 +168,10 @@ func TestDialogsShowDenialsAsNotices(t *testing.T) {
 
 	a = layoutApp(100, 30)
 	step(&a, key("s"))
-	if a.buckets.share == nil {
+	if sharePopup(a.buckets) == nil {
 		t.Fatal("s did not open share")
 	}
-	a.buckets.share.err = awstest.Denied("S3", "GetObject", "s3:GetObject")
+	sharePopup(a.buckets).err = awstest.Denied("S3", "GetObject", "s3:GetObject")
 	if view := a.View(); noticeCount(view) != 1 || strings.Contains(ansi.Strip(view), "Error:") {
 		t.Fatalf("share:\n%s", ansi.Strip(view))
 	}
@@ -211,7 +211,7 @@ func TestSectionNoticeOffersDetailsOnlyForItsOwnError(t *testing.T) {
 	}{{"managed users", 1}, {"statistics", 2}} {
 		t.Run(c.name, func(t *testing.T) {
 			a := layoutApp(100, 30)
-			a.buckets.detailTab = c.tab
+			goToTab(&a.buckets, c.tab)
 			if view := ansi.Strip(a.View()); !strings.Contains(view, "╰─ ! details") {
 				t.Fatalf("the notice does not offer its details:\n%s", view)
 			}

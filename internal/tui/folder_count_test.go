@@ -50,7 +50,7 @@ func TestStaleFolderCountCannotOpenDeleteInAnotherBucket(t *testing.T) {
 	stub := &folderCountReviewS3{t: t}
 	app := NewApp(&awsClient.Client{S3: stub})
 	setBuckets(&app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}, {name: "bucket-b", region: "us-west-2"}}...)
-	app.buckets.mode = bucketDetail
+	openListed(&app.buckets)
 	app.buckets.loading = false
 	app.buckets.width = 100
 	app.buckets.height = 25
@@ -110,7 +110,7 @@ func TestFolderCountResultsAndFailuresIgnoreNewerBrowse(t *testing.T) {
 			stub := &folderCountReviewS3{t: t}
 			m := newBucketsModel(&awsClient.Client{S3: stub})
 			m.loading = false
-			m.mode = bucketDetail
+			openListed(&m)
 			setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 			setBrowse(&m, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}...)
 			m, cmd := m.updateBrowse(key("x"))
@@ -134,7 +134,7 @@ func TestFolderCountKeepsCurrentDeletionWorking(t *testing.T) {
 	stub := &folderCountReviewS3{t: t}
 	m := newBucketsModel(&awsClient.Client{S3: stub})
 	m.loading = false
-	m.mode = bucketDetail
+	openListed(&m)
 	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
 	setBrowse(&m, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}...)
 	m, cmd := m.updateBrowse(key("x"))

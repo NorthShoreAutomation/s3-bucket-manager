@@ -64,7 +64,7 @@ func uploadReviewModel(t *testing.T, stub *writeOnlyS3) bucketsModel {
 	}
 	m := newBucketsModel(&awsClient.Client{S3: stub})
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
-	m.mode = bucketDetail
+	openListed(&m)
 	m, cmd := m.prepareLocalUpload(source)
 	checked, ok := cmd().(transferCheckedMsg)
 	if !ok {
@@ -92,7 +92,7 @@ func runTransfer(t *testing.T, cmd tea.Cmd) tea.Msg {
 func TestUploadReviewUnverifiableDestinationUploadsWithoutOverwrite(t *testing.T) {
 	stub := &writeOnlyS3{}
 	m := uploadReviewModel(t, stub)
-	r := m.transferReview
+	r := reviewPopup(m)
 	if r.err != nil || !r.checked || r.exists || r.condition != nil {
 		t.Fatalf("denied check was not treated as unverifiable: checked=%v exists=%v err=%v", r.checked, r.exists, r.err)
 	}
@@ -121,7 +121,7 @@ func TestUploadReviewUnverifiableDestinationExistsFailsWithoutOverwrite(t *testi
 	m, cmd := m.updateTransferReview(key("enter"))
 	msg := runTransfer(t, cmd)
 	m, _ = m.update(msg)
-	if m.transferReview == nil || m.transferReview.err == nil {
+	if reviewPopup(m) == nil || reviewPopup(m).err == nil {
 		t.Fatal("refused upload did not return to the review")
 	}
 	view := strings.Join(strings.Fields(strings.ReplaceAll(m.viewTransferReview(), "│", "")), " ")
@@ -138,7 +138,7 @@ func TestUploadReviewUnverifiableDestinationExistsFailsWithoutOverwrite(t *testi
 func TestUploadReviewExistingDestinationStillNeedsOverwriteConsent(t *testing.T) {
 	stub := &writeOnlyS3{etag: awssdk.String(`"old"`)}
 	m := uploadReviewModel(t, stub)
-	if !m.transferReview.exists {
+	if !reviewPopup(m).exists {
 		t.Fatal("existing destination not detected")
 	}
 	m, cmd := m.updateTransferReview(key("enter"))
@@ -153,7 +153,7 @@ func TestUploadReviewExistingDestinationStillNeedsOverwriteConsent(t *testing.T)
 	if cmd != nil || m.transferSnap != nil {
 		t.Fatal("o or y replaced an existing object")
 	}
-	m.transferReview.overwrite.input.SetValue("Yes")
+	reviewPopup(m).overwrite.input.SetValue("Yes")
 	m, cmd = m.updateTransferReview(key("enter"))
 	if cmd == nil {
 		t.Fatal("explicit overwrite did not start")

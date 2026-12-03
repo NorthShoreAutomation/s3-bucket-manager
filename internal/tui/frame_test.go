@@ -45,7 +45,7 @@ func TestTopBarDoesNotRepeatTheBucket(t *testing.T) {
 	if !strings.Contains(ansi.Strip(wide.View()), "us-west-2") {
 		t.Fatal("the Info panel lost the region")
 	}
-	wide.buckets.detailTab = 2
+	goToTab(&wide.buckets, 2)
 	if !strings.Contains(ansi.Strip(wide.View()), "us-west-2") {
 		t.Fatal("Details lost the region")
 	}
@@ -126,7 +126,7 @@ func TestQuestionMarkOpensCommandsAndEnterRunsTheAction(t *testing.T) {
 		step(&a, key("down"))
 	}
 	step(&a, key("enter"))
-	if a.commands != nil || !a.buckets.uploadChooser {
+	if a.commands != nil || !uploadChooserOpen(a.buckets) {
 		t.Fatal("Enter did not run the highlighted upload action")
 	}
 	step(&a, key("esc"))
@@ -140,7 +140,7 @@ func TestQuestionMarkOpensCommandsAndEnterRunsTheAction(t *testing.T) {
 func TestEnterOnAFileOpensTheFilePanel(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("enter"))
-	if a.buckets.filePanel == nil || a.buckets.filePanel.Name != "2026-11-2_ACM_v1.zip" {
+	if filePanelItem(a.buckets) == nil || filePanelItem(a.buckets).Name != "2026-11-2_ACM_v1.zip" {
 		t.Fatal("Enter on a file did not open its panel")
 	}
 	plain := ansi.Strip(a.View())
@@ -156,12 +156,12 @@ func TestEnterOnAFileOpensTheFilePanel(t *testing.T) {
 		t.Fatalf("i copied %q", copied)
 	}
 	step(&a, key("q"))
-	if a.buckets.filePanel != nil {
+	if filePanelItem(a.buckets) != nil {
 		t.Fatal("q closes the file panel without quitting")
 	}
 	step(&a, key("enter"))
 	step(&a, key("x"))
-	if a.buckets.filePanel != nil || a.buckets.mode != bucketDetailConfirm {
+	if filePanelItem(a.buckets) != nil || a.buckets.mode != bucketDetailConfirm {
 		t.Fatalf("x in the file panel did not reach the delete confirmation: mode=%v", a.buckets.mode)
 	}
 }
@@ -171,7 +171,7 @@ func TestFilesKeymap(t *testing.T) {
 	step(&a, key("g"))
 	a.listProfiles = func() ([]string, error) { return nil, nil }
 	step(&a, key("p"))
-	if a.buckets.transferReview != nil || a.buckets.showFilePicker || a.buckets.uploadChooser {
+	if reviewPopup(a.buckets) != nil || pickerOpen(a.buckets) || uploadChooserOpen(a.buckets) {
 		t.Fatal("old download and upload keys must not transfer")
 	}
 	if a.profiles == nil {
@@ -179,17 +179,17 @@ func TestFilesKeymap(t *testing.T) {
 	}
 	step(&a, key("esc"))
 	step(&a, key("d"))
-	if a.buckets.transferReview == nil || a.buckets.transferReview.upload {
+	if reviewPopup(a.buckets) == nil || reviewPopup(a.buckets).upload {
 		t.Fatal("d did not start a download")
 	}
 	a = layoutApp(100, 30)
 	step(&a, key("u"))
 	step(&a, key("tab"))
-	if !a.buckets.uploadChooser || a.buckets.uploadChoice != 1 {
+	if !uploadChooserOpen(a.buckets) || a.buckets.uploadChoice != 1 {
 		t.Fatal("u did not open the upload chooser or Tab did not switch")
 	}
 	step(&a, key("enter"))
-	if a.buckets.uploadChooser || a.buckets.urlUpload == nil {
+	if uploadChooserOpen(a.buckets) || urlUploadPopup(a.buckets) == nil {
 		t.Fatal("choosing From a URL did not open the URL upload")
 	}
 	a = layoutApp(100, 30)

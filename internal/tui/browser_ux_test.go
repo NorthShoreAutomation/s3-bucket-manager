@@ -34,7 +34,7 @@ func TestBucketFilterUpdatesWhileTypingAndProtectsShortcuts(t *testing.T) {
 func TestFileFilterSearchesWholeListingAndActionsUseFullKeys(t *testing.T) {
 	m := newBucketsModel(nil)
 	m.loading = false
-	m.mode = bucketDetail
+	openListed(&m)
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	var files []awsClient.BrowseItem
 	for i := 0; i < 1500; i++ {
@@ -63,7 +63,7 @@ func TestFileFilterSearchesWholeListingAndActionsUseFullKeys(t *testing.T) {
 func TestObsoleteBrowseAndPrefixResultsCannotReplaceCurrentResource(t *testing.T) {
 	m := newBucketsModel(nil)
 	setBuckets(&m, []bucketItem{{name: "new"}}...)
-	m.mode = bucketDetail
+	openListed(&m)
 	m.browsePrefix = "current/"
 	m.loading = true
 	m, _ = m.update(browseLoadedMsg{bucket: "old", prefix: "other/", items: []awsClient.BrowseItem{{Name: "wrong"}}})
@@ -104,7 +104,7 @@ func TestBucketFilesAndDialogsFitSupportedTerminalSizes(t *testing.T) {
 		m.width = size[0]
 		m.height = size[1]
 		m.loading = false
-		m.mode = bucketDetail
+		openListed(&m)
 		setBuckets(&m, []bucketItem{{name: strings.Repeat("long", 15)}}...)
 		var files []awsClient.BrowseItem
 		for i := 0; i < 100; i++ {
@@ -130,7 +130,7 @@ func TestFileBrowserShowsLocationListingAndPinnedHints(t *testing.T) {
 	for _, size := range [][2]int{{60, 12}, {60, 15}, {80, 24}, {120, 40}} {
 		for _, status := range []string{"", "Upload complete."} {
 			a := screenFixture(size[0], size[1])
-			a.buckets.mode = bucketDetail
+			openListed(&a.buckets)
 			a.buckets.browse.cursor = 49
 			a.buckets.detailMessage = status
 			view := a.View()
@@ -201,8 +201,8 @@ func TestBucketUserPickerFiltersAndDoesNotTreatLettersAsCommands(t *testing.T) {
 func TestAccessChangesAlwaysRequireReview(t *testing.T) {
 	m := newBucketsModel(nil)
 	setBuckets(&m, []bucketItem{{name: "bucket", isPublic: true, accessKnown: true, policyKnown: true, managedPublic: true}}...)
-	m.mode = bucketDetail
-	m.detailTab = 1
+	openListed(&m)
+	goToTab(&m, 1)
 	m.loading = false
 	m, cmd := m.update(key("enter"))
 	if m.mode != bucketDetailConfirm || cmd == nil || m.loading {
@@ -242,7 +242,7 @@ func TestNewFolderChecksFilteredOutEntries(t *testing.T) {
 func TestFolderFailurePreservesInputAndMatchingError(t *testing.T) {
 	m := newBucketsModel(nil)
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
-	m.mode = bucketDetail
+	openListed(&m)
 	m.prefixInput.SetValue("draft")
 	_, id := m.mutation.start()
 	m, _ = m.update(bucketErrorMsg{kind: errFolder, err: errors.New("permission denied"), task: id})
@@ -258,7 +258,7 @@ func TestFolderFailurePreservesInputAndMatchingError(t *testing.T) {
 func TestLeavingBucketInvalidatesDelayedBrowseResults(t *testing.T) {
 	m := newBucketsModel(nil)
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
-	m.mode = bucketDetail
+	openListed(&m)
 	m.browseLoad = 4
 	m, _ = m.leaveBucket()
 	m.loading = true
@@ -271,7 +271,7 @@ func TestLeavingBucketInvalidatesDelayedBrowseResults(t *testing.T) {
 func TestInspectShowsFullObjectPathAndReturnsToSelection(t *testing.T) {
 	m := newBucketsModel(nil)
 	m.loading = false
-	m.mode = bucketDetail
+	openListed(&m)
 	m.width = 80
 	m.height = 24
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)

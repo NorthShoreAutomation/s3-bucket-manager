@@ -151,9 +151,9 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				scene.setup(&a)
 				hostilize(&a)
 				assertNoHostileRunes(t, a.render())
-				a.buckets.detailTab = 1
+				goToTab(&a.buckets, 1)
 				assertNoHostileRunes(t, a.render())
-				a.buckets.detailTab = 2
+				goToTab(&a.buckets, 2)
 				assertNoHostileRunes(t, a.render())
 			})
 		}
@@ -172,7 +172,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				t.Run(fmt.Sprintf("%dx%d/buckets-%d-%d", size[0], size[1], mode, tab), func(t *testing.T) {
 					a := screenFixture(size[0], size[1])
 					a.buckets.mode = mode
-					a.buckets.detailTab = tab
+					goToTab(&a.buckets, tab)
 					hostilize(&a)
 					a.buckets.errs.set(errOpen, hostileError())
 					assertNoHostileRunes(t, a.render())
@@ -182,7 +182,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d/overlays", size[0], size[1]), func(t *testing.T) {
 			base := func() App {
 				a := screenFixture(size[0], size[1])
-				a.buckets.mode = bucketDetail
+				openListed(&a.buckets)
 				hostilize(&a)
 				return a
 			}
@@ -242,7 +242,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				if !upload {
 					// A download suggests a local name from the key.
 					next, _ := a.buckets.prepareDownload(aws.BrowseItem{Name: hostile("file"), Key: a.buckets.browsePrefix + hostile("file")})
-					r.path = next.transferReview.path
+					r.path = reviewPopup(next).path
 				}
 				a.buckets.transferReview = r
 				assertNoHostileRunes(t, a.render())

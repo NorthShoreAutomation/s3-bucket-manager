@@ -143,7 +143,7 @@ func TestEveryBucketScreenFitsAndShowsItsAction(t *testing.T) {
 			t.Run(fmt.Sprintf("%dx%d/mode-%d/tab-%d", size[0], size[1], c.mode, c.tab), func(t *testing.T) {
 				a := screenFixture(size[0], size[1])
 				a.buckets.mode = c.mode
-				a.buckets.detailTab = c.tab
+				goToTab(&a.buckets, c.tab)
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
 				if !strings.Contains(ansi.Strip(view), c.action) {
@@ -207,7 +207,7 @@ func TestUserAndBucketListsKeepPagedFocusVisible(t *testing.T) {
 					a.buckets.mode = bucketDetailPickUser
 				case "files":
 					a.screen = screenBuckets
-					a.buckets.mode = bucketDetail
+					openListed(&a.buckets)
 				case "buckets":
 					a.screen = screenBuckets
 					var buckets []bucketItem
@@ -233,7 +233,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {60, 15}} {
 		t.Run(fmt.Sprintf("%dx%d/local-picker", size[0], size[1]), func(t *testing.T) {
 			a := screenFixture(size[0], size[1])
-			a.buckets.mode = bucketDetail
+			openListed(&a.buckets)
 			a.buckets.showFilePicker = true
 			fp := filePickerModel{path: "/example/資料/" + strings.Repeat("long-folder/", 3), width: size[0], height: size[1] - 7}
 			for i := 0; i < 50; i++ {
@@ -254,7 +254,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 		for _, phase := range []urlUploadPhase{urlUploadPhaseInput, urlUploadPhaseResolve, urlUploadPhaseReview, urlUploadPhaseProgress} {
 			t.Run(fmt.Sprintf("%dx%d/url-%d", size[0], size[1], phase), func(t *testing.T) {
 				a := screenFixture(size[0], size[1])
-				a.buckets.mode = bucketDetail
+				openListed(&a.buckets)
 				m := newURLUpload(nil, "example-bucket", "us-west-2", a.buckets.browsePrefix)
 				m.width = size[0]
 				m.phase = phase
@@ -271,7 +271,7 @@ func TestPickerURLAndShareScreensKeepActionsVisible(t *testing.T) {
 		for _, stage := range []shareStage{shareChoose, shareCustom, shareReview, sharePreparing, shareShorter, shareGenerating, shareResult, shareLink} {
 			t.Run(fmt.Sprintf("%dx%d/share-%d", size[0], size[1], stage), func(t *testing.T) {
 				a := screenFixture(size[0], size[1])
-				a.buckets.mode = bucketDetail
+				openListed(&a.buckets)
 				m := newShare(nil, "example-bucket", a.buckets.browsePrefix+"sample.txt", "us-west-2")
 				m.stage = stage
 				m.choice = 3

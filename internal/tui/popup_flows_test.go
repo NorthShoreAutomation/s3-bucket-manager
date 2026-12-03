@@ -79,12 +79,12 @@ func popupJoined(t *testing.T, view, title string) string {
 func TestSharePopupOpensOverFiles(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("s"))
-	if a.buckets.share == nil {
+	if sharePopup(a.buckets) == nil {
 		t.Fatal("share did not open")
 	}
 	assertPopupOver(t, a.View(), "Share link", "Files")
 	step(&a, key("esc"))
-	if a.buckets.share != nil && a.buckets.share.active {
+	if sharePopup(a.buckets) != nil && sharePopup(a.buckets).active {
 		t.Fatal("Esc on the expiry choice closes the popup")
 	}
 }
@@ -140,7 +140,7 @@ func TestTransferReviewOpensOverFilesAndOverwriteNeedsYes(t *testing.T) {
 		t.Fatal("overwrite started without yes")
 	}
 	step(&a, key("esc"))
-	if a.buckets.transferReview != nil {
+	if reviewPopup(a.buckets) != nil {
 		t.Fatal("Esc closes the review")
 	}
 }
@@ -148,7 +148,7 @@ func TestTransferReviewOpensOverFilesAndOverwriteNeedsYes(t *testing.T) {
 func TestDownloadReviewOpensOverFilesWithThePathField(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("d"))
-	if a.buckets.transferReview == nil || !a.buckets.transferReview.editing {
+	if reviewPopup(a.buckets) == nil || !reviewPopup(a.buckets).editing {
 		t.Fatal("d opens the download review with the path field")
 	}
 	assertPopupOver(t, a.View(), "Download file", "Files")
@@ -294,13 +294,13 @@ func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 func TestURLUploadIsOnePopupFromURLToReview(t *testing.T) {
 	a := layoutApp(100, 30)
 	urlScene(&a, "https://media.example.com/a.zip")
-	if a.buckets.urlUpload == nil {
+	if urlUploadPopup(a.buckets) == nil {
 		t.Fatal("upload from URL did not open")
 	}
 	assertPopupOver(t, a.View(), "Upload from URL · 1/2", "Files")
 	// The review arrives later and shows in the same popup.
 	tag := "\"etag\""
-	step(&a, urlUploadResolvedMsg{ID: a.buckets.urlUpload.id, resolved: httpcopy.Resolved{URL: "https://media.example.com/a.zip", Key: "clients/acme/a.zip", BytesTotal: 10}, condition: &tag})
+	step(&a, urlUploadResolvedMsg{ID: urlUploadPopup(a.buckets).id, resolved: httpcopy.Resolved{URL: "https://media.example.com/a.zip", Key: "clients/acme/a.zip", BytesTotal: 10}, condition: &tag})
 	view := a.View()
 	assertPopupOver(t, view, "Upload from URL · 2/2", "Files")
 	if text := strings.Join(popupLines(t, view, "Upload from URL"), " "); !strings.Contains(text, "Destination exists") || !strings.Contains(text, "s3://demo-media-archive/clients/acme/a.zip") {
@@ -308,7 +308,7 @@ func TestURLUploadIsOnePopupFromURLToReview(t *testing.T) {
 	}
 	// Esc steps back to the URL as typed.
 	step(&a, key("esc"))
-	if a.buckets.urlUpload == nil || a.buckets.urlUpload.phase != urlUploadPhaseInput || a.buckets.urlUpload.urlInput.Value() != "https://media.example.com/a.zip" {
+	if urlUploadPopup(a.buckets) == nil || urlUploadPopup(a.buckets).phase != urlUploadPhaseInput || urlUploadPopup(a.buckets).urlInput.Value() != "https://media.example.com/a.zip" {
 		t.Fatal("Esc on the review steps back to the URL")
 	}
 }
@@ -574,7 +574,7 @@ func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
 			func(a App) bool { return a.buckets.mode == bucketDetail }},
 		// Leaving the duration steps back to the choices, with the text gone.
 		{"share custom duration", func(a *App) {
-			if a.buckets.share != nil && a.buckets.share.active {
+			if sharePopup(a.buckets) != nil && sharePopup(a.buckets).active {
 				press(a, "esc") // close the choices
 			}
 			press(a, "s")
@@ -584,19 +584,19 @@ func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
 			step(a, key("enter"))
 		}, "", "2", "0",
 			func(a App) bool {
-				return a.buckets.share != nil && a.buckets.share.active && a.buckets.share.stage == shareCustom
+				return sharePopup(a.buckets) != nil && sharePopup(a.buckets).active && sharePopup(a.buckets).stage == shareCustom
 			},
-			func(a App) string { return a.buckets.share.customInput.Value() },
+			func(a App) string { return sharePopup(a.buckets).customInput.Value() },
 			func(a App) bool {
-				return a.buckets.share.active && a.buckets.share.stage == shareChoose && a.buckets.share.customInput.Value() == ""
+				return sharePopup(a.buckets).active && sharePopup(a.buckets).stage == shareChoose && sharePopup(a.buckets).customInput.Value() == ""
 			}},
 		// The suggested path counts as untouched.
 		{"download path", func(a *App) { step(a, key("d")) }, downloadPath, "x", "y",
-			func(a App) bool { return a.buckets.transferReview != nil }, func(a App) string { return a.buckets.transferReview.path.Value() },
-			func(a App) bool { return a.buckets.transferReview == nil }},
+			func(a App) bool { return reviewPopup(a.buckets) != nil }, func(a App) string { return reviewPopup(a.buckets).path.Value() },
+			func(a App) bool { return reviewPopup(a.buckets) == nil }},
 		{"upload from URL", func(a *App) { urlScene(a, "") }, "", "https://x", "/a",
-			func(a App) bool { return a.buckets.urlUpload != nil }, func(a App) string { return a.buckets.urlUpload.urlInput.Value() },
-			func(a App) bool { return a.buckets.urlUpload == nil }},
+			func(a App) bool { return urlUploadPopup(a.buckets) != nil }, func(a App) string { return urlUploadPopup(a.buckets).urlInput.Value() },
+			func(a App) bool { return urlUploadPopup(a.buckets) == nil }},
 		// Letters, ! and vim keys type into the name.
 		{"new user name", func(a *App) { usersListScene(a); step(a, key("c")) }, "", "editor-jo", "!jkhl",
 			func(a App) bool { return a.users.mode == usersCreate }, func(a App) string { return a.users.nameInput.Value() },
@@ -647,7 +647,7 @@ func TestErrorDetailsOpenOverAPopupAndReturnToIt(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("s"))
 	denied := awstest.Denied("S3", "GetObject", "s3:GetObject")
-	a.buckets.share.err = denied
+	sharePopup(a.buckets).err = denied
 	view := ansi.Strip(a.View())
 	if !strings.Contains(view, "Not permitted") || !strings.Contains(view, "! details") {
 		t.Fatalf("the denial is not a notice inside the popup:\n%s", view)
@@ -658,7 +658,7 @@ func TestErrorDetailsOpenOverAPopupAndReturnToIt(t *testing.T) {
 		t.Fatalf("! did not open details over the popup:\n%s", view)
 	}
 	step(&a, key("esc"))
-	if a.buckets.share == nil || !a.buckets.share.active {
+	if sharePopup(a.buckets) == nil || !sharePopup(a.buckets).active {
 		t.Fatal("Esc from the details closed the popup")
 	}
 	assertPopupOver(t, a.View(), "Share link", "Files")
@@ -702,7 +702,7 @@ func TestURLReviewWrapsALongSourceUnderItsValue(t *testing.T) {
 		a := layoutApp(width, 30)
 		urlScene(&a, url)
 		tag := "\"etag\""
-		step(&a, urlUploadResolvedMsg{ID: a.buckets.urlUpload.id, resolved: httpcopy.Resolved{URL: url, Key: "clients/acme/2026-11-2_ACM_v1.zip", BytesTotal: 56728371}, condition: &tag})
+		step(&a, urlUploadResolvedMsg{ID: urlUploadPopup(a.buckets).id, resolved: httpcopy.Resolved{URL: url, Key: "clients/acme/2026-11-2_ACM_v1.zip", BytesTotal: 56728371}, condition: &tag})
 		lines := strings.Split(ansi.Strip(a.View()), "\n")
 		from := -1
 		for i, line := range lines {

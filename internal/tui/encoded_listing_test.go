@@ -31,7 +31,7 @@ func TestEncodedKeyListsAndShowsAsEscape(t *testing.T) {
 	app := NewApp(&awsClient.Client{S3: encodedS3{}})
 	step(&app, tea.WindowSizeMsg{Width: 100, Height: 30})
 	setBuckets(&app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
-	app.buckets.mode = bucketDetail
+	openListed(&app.buckets)
 	app.buckets.loading = true
 	app.buckets.bucketUsersLoading = false
 	step(&app, app.buckets.loadBrowse()())

@@ -15,11 +15,11 @@ func TestDownloadReviewDoesNotWriteOrReplaceBeforeConsent(t *testing.T) {
 	}
 	m := newBucketsModel(nil)
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
-	m.mode = bucketDetail
+	openListed(&m)
 	m, _ = m.prepareDownload(awsClient.BrowseItem{Name: "report.txt", Key: "report.txt"})
-	m.transferReview.path.SetValue(dest)
+	reviewPopup(m).path.SetValue(dest)
 	m, cmd := m.updateTransferReview(key("enter"))
-	if cmd != nil || !m.transferReview.exists || m.transferSnap != nil {
+	if cmd != nil || !reviewPopup(m).exists || m.transferSnap != nil {
 		t.Fatal("existing path did not stop for consent")
 	}
 	m, cmd = m.updateTransferReview(key("enter"))
@@ -27,7 +27,7 @@ func TestDownloadReviewDoesNotWriteOrReplaceBeforeConsent(t *testing.T) {
 		t.Fatal("Enter approved an overwrite")
 	}
 	m, _ = m.updateTransferReview(key("esc"))
-	if m.transferReview != nil {
+	if reviewPopup(m) != nil {
 		t.Fatal("cancel did not close preview")
 	}
 	data, err := os.ReadFile(dest)
@@ -39,11 +39,11 @@ func TestDownloadReviewDoesNotWriteOrReplaceBeforeConsent(t *testing.T) {
 func TestUploadCheckFailurePreservesSourceAndCannotStart(t *testing.T) {
 	m := newBucketsModel(nil)
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
-	m.mode = bucketDetail
+	openListed(&m)
 	m, _ = m.prepareLocalUpload("/local/report.txt")
-	m, _ = m.updateTransferChecked(transferCheckedMsg{id: m.transferReview.id, err: os.ErrPermission})
+	m, _ = m.updateTransferChecked(transferCheckedMsg{id: reviewPopup(m).id, err: os.ErrPermission})
 	m, cmd := m.updateTransferReview(key("enter"))
-	if cmd != nil || m.transferSnap != nil || m.transferReview.source != "/local/report.txt" {
+	if cmd != nil || m.transferSnap != nil || reviewPopup(m).source != "/local/report.txt" {
 		t.Fatal("unknown destination allowed mutation or lost source")
 	}
 }

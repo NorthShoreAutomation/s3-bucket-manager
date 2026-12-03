@@ -82,7 +82,7 @@ func unreadablePolicyApp(stub *unreadablePolicyS3, buckets ...string) *App {
 		items = append(items, bucketItem{name: b, region: "us-west-2"})
 	}
 	setBuckets(&app.buckets, items...)
-	app.buckets.mode = bucketDetail
+	openListed(&app.buckets)
 	app.buckets.loading = false
 	app.buckets.width = 100
 	app.buckets.height = 30

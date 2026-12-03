@@ -113,7 +113,7 @@ func TestBrowseKeysIgnoredDuringTransferExceptCancel(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("expected no command for non-cancel key during transfer")
 	}
-	if updated.showFilePicker {
+	if pickerOpen(updated) {
 		t.Fatal("expected upload picker not to open during transfer")
 	}
 
@@ -353,7 +353,7 @@ func TestRootFilePickerKeysRouteThroughDetail(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("expected root picker escape not to start a command")
 	}
-	if updated.showFilePicker {
+	if pickerOpen(updated) {
 		t.Fatal("expected escape to close the root file picker")
 	}
 	if updated.mode != bucketDetail {
@@ -415,7 +415,7 @@ func TestBucketDetailShowsLoadErrorInsteadOfEmptyState(t *testing.T) {
 		mode:  bucketDetail,
 	}
 	m.errs.set(errUsers, errors.New("failed to fetch access"))
-	m.detailTab = 1
+	goToTab(&m, 1)
 
 	view := m.viewDetail()
 
@@ -499,7 +499,7 @@ func TestDirectBucketDetailKeepsLoadingStateUntilUsersArrive(t *testing.T) {
 			{prefix: "installers/"},
 		},
 	})
-	updated.detailTab = 1
+	goToTab(&updated, 1)
 	view := updated.viewDetail()
 
 	if !strings.Contains(view, "Loading assigned users...") {
@@ -515,7 +515,7 @@ func TestBucketDetailOmitsCreatedWhenUnknown(t *testing.T) {
 		items: []bucketItem{{name: "bucket-a", region: "us-west-2"}},
 		mode:  bucketDetail,
 	}
-	m.detailTab = 2
+	goToTab(&m, 2)
 
 	view := m.viewDetail()
 

@@ -31,11 +31,11 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 		{"files", func(a *App) { a.buckets.errs.set(errDelete, denied) }, "Delete not permitted", "DeleteObject"},
 		{"files listing denied", func(a *App) { layoutSceneNamed(t, "files-list-denied").setup(a) }, "List files not permitted", "ListObjectsV2"},
 		{"bucket list denied", func(a *App) { layoutSceneNamed(t, "buckets-denied").setup(a) }, "List buckets not permitted", "ListBuckets"},
-		{"access users denied", func(a *App) { a.buckets.detailTab = 1 }, "List users not permitted", "ListUsers"},
-		{"details stats denied", func(a *App) { a.buckets.detailTab = 2 }, "Read bucket statistics not permitted", "GetMetricStatistics"},
-		{"access", func(a *App) { a.buckets.detailTab = 1; a.buckets.errs.set(errPrefixes, denied) }, "", "DeleteObject"},
+		{"access users denied", func(a *App) { goToTab(&a.buckets, 1) }, "List users not permitted", "ListUsers"},
+		{"details stats denied", func(a *App) { goToTab(&a.buckets, 2) }, "Read bucket statistics not permitted", "GetMetricStatistics"},
+		{"access", func(a *App) { goToTab(&a.buckets, 1); a.buckets.errs.set(errPrefixes, denied) }, "", "DeleteObject"},
 		{"access listing denied", func(a *App) {
-			a.buckets.detailTab = 1
+			goToTab(&a.buckets, 1)
 			step(a, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: errPrefixes, bucket: "demo-media-archive", request: a.buckets.prefixLoad.next()})
 		}, "List files not permitted", "ListObjectsV2"},
 		{"users", func(a *App) {
@@ -135,7 +135,7 @@ func TestEStillEditsOnAccessAndUsers(t *testing.T) {
 		t.Fatalf("e on user access: mode %v, details %v", a.users.mode, detailsOpen(a))
 	}
 	b := layoutApp(100, 30)
-	b.buckets.detailTab = 1
+	goToTab(&b.buckets, 1)
 	b.buckets.items[0].policyKnown = true
 	b.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&b, key("e"))

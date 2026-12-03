@@ -26,7 +26,7 @@ func filesModel(file string) bucketsModel {
 	m := newBucketsModel(&awsClient.Client{})
 	m.loading = false
 	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
-	m.mode = bucketDetail
+	openListed(&m)
 	m.browsePrefix = "docs/"
 	setBrowse(&m, []awsClient.BrowseItem{{Name: file, Key: "docs/" + file}, {Name: "old/", Key: "docs/old/", IsFolder: true}}...)
 	return m
@@ -160,7 +160,7 @@ func TestDeletingABucketNeedsItsName(t *testing.T) {
 func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 	// Remove a user's access from the bucket Access tab: y used to do it.
 	m := filesModel("a.txt")
-	m.detailTab = 1
+	goToTab(&m, 1)
 	m.bucketUsers = []bucketUserItem{{"alice", model.PermRead}}
 	m.detailCursor = 1
 	m, _ = m.update(key("x"))
@@ -180,7 +180,7 @@ func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 
 	// Make public.
 	p := filesModel("a.txt")
-	p.detailTab = 1
+	goToTab(&p, 1)
 	p.items[0].policyKnown = true
 	p, _ = p.update(key("enter"))
 	if p.mode != bucketDetailConfirm || !strings.Contains(ansi.Strip(p.view()), "Enter make public") {

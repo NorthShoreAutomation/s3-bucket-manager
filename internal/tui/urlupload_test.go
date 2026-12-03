@@ -114,7 +114,7 @@ func TestAppCtrlCCancelsURLUploadInsteadOfQuitting(t *testing.T) {
 	if cmd != nil {
 		t.Fatalf("expected no quit command while URL upload is active, got %v", cmd)
 	}
-	if updated.buckets.urlUpload == nil {
+	if urlUploadPopup(updated.buckets) == nil {
 		t.Fatal("expected URL upload modal to remain active until cancellation result arrives")
 	}
 }

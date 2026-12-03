@@ -112,11 +112,11 @@ func TestShareWarnsWhenDownloadIsDenied(t *testing.T) {
 	a.buckets.share = nil
 	a.access.record("demo-media-archive", "clients/acme/", capDownload, stateDenied, sourceProbe, "")
 	step(&a, key("s"))
-	if a.buckets.share == nil {
+	if sharePopup(a.buckets) == nil {
 		t.Fatal("share did not open")
 	}
 	// The warning is inside the share popup.
-	if plain := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(a.buckets.share.View(100, 29)), "│", "")), " "); !strings.Contains(plain, "These credentials can't download here, so a link they sign won't work.") {
+	if plain := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(sharePopup(a.buckets).View(100, 29)), "│", "")), " "); !strings.Contains(plain, "These credentials can't download here, so a link they sign won't work.") {
 		t.Fatalf("share dialog has no warning:\n%s", ansi.Strip(a.View()))
 	}
 }

@@ -72,7 +72,7 @@ func TestChecksRespectNoProbe(t *testing.T) {
 	if h, p, d := s.counts(); h+p+d != 0 {
 		t.Fatalf("--no-probe still probed: %d head, %d put, %d delete", h, p, d)
 	}
-	a.app.buckets.detailTab = 2
+	goToTab(&a.app.buckets, 2)
 	if body := a.body(); !strings.Contains(body, noteChecksOff) {
 		t.Fatalf("Details do not say checks are off:\n%s", body)
 	}
@@ -171,10 +171,10 @@ func TestImpossibleChecksSayWhy(t *testing.T) {
 	a.step(tea.WindowSizeMsg{Width: 160, Height: 40})
 	a.app.buckets.loading = false
 	setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
-	a.app.buckets.mode = bucketDetail
+	openListed(&a.app.buckets)
 	a.app.screen = screenBucketDetail
 	a.feed(a.step(browseLoadedMsg{bucket: "bucket-a", items: nil, request: a.app.buckets.browseLoad.next()}))
-	a.app.buckets.detailTab = 2
+	goToTab(&a.app.buckets, 2)
 	body := a.body()
 	for _, want := range []string{noteNoFile[:20], noteNeedsWriting[:20]} {
 		if !strings.Contains(body, want) {

@@ -339,7 +339,7 @@ func TestEmptyFolderProbesUploadOnlyWhenDownloadIsKnown(t *testing.T) {
 		a := newAccessApp(t, s, nil)
 		a.app.buckets.loading = false
 		setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
-		a.app.buckets.mode = bucketDetail
+		openListed(&a.app.buckets)
 		empty.request = a.app.buckets.browseLoad.next()
 		return a
 	}
@@ -668,7 +668,7 @@ func TestActionResultsUpdateTheRecord(t *testing.T) {
 	a := newAccessApp(t, newAccessS3(), nil)
 	a.app.buckets.loading = false
 	setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
-	a.app.buckets.mode = bucketDetail
+	openListed(&a.app.buckets)
 	a.app.buckets.browsePrefix = "docs/"
 	access := a.app.access
 
@@ -740,7 +740,7 @@ func TestSubfolderUploadProbeIgnoresBucketLevelDownload(t *testing.T) {
 	a := newAccessApp(t, s, nil)
 	a.app.buckets.loading = false
 	setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
-	a.app.buckets.mode = bucketDetail
+	openListed(&a.app.buckets)
 	a.app.buckets.browsePrefix = "sub/"
 	a.app.access.observeSuccess("bucket-a", "", capDownload)
 	a.feed(a.step(browseLoadedMsg{bucket: "bucket-a", prefix: "sub/", items: []awsClient.BrowseItem{{Name: "deeper", Key: "sub/deeper/", IsFolder: true}}}))
