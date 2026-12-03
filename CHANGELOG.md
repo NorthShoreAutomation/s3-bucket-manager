@@ -6,26 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-### Security
-- Error lines no longer show an account ID inside an AWS hostname, such as an access point or S3 Control host, or after "account", as in `account.123456789012`. Timestamps in file and object names, such as `backup-202612031030.tar`, are still kept. Fixes #115.
-- The full message in the error details (`!`) no longer shows request IDs, host IDs, ARNs or account IDs. The rest of the message is shown whole.
-### Fixed
-- Upload and New folder no longer show as "not permitted" in a folder where another policy denies reads but allows writes. The upload check is refused there for the read, so s3m now confirms reads before calling a refusal a denial; when it can't, Upload stays unknown and works or fails on first use. Fixes #113.
+### Changed
+- AWS SDK for Go v2 modules updated to v1.49.0 (config v1.33.26, credentials v1.21.7, s3 v1.117.1, s3/manager v1.23.34, iam v1.69.0, sts v1.54.0, cloudwatch v1.77.1), smithy-go to v1.28.13, and golang.org/x/sys to v0.50.0 (fixes GO-2026-5024 on Windows).
 
 ### Fixed
+- Upload and New folder no longer show as "not permitted" in a folder where another policy denies reads but allows writes. The upload check is refused there for the read, so s3m now confirms reads before calling a refusal a denial; when it can't, Upload stays unknown and works or fails on first use. Fixes #113.
 - An upload from a URL whose source stops sending in the middle of a part shows "source stalled" instead of "sending…". "sending…" now means a whole part has been read and is being sent to S3. Fixes #114.
-### Fixed
 - New downloads work on FAT32, exFAT and network drives without hard links. s3m falls back to creating the file exclusively and copying into it, so it still never replaces an existing file. Part of #106.
 - `~` works in the download destination, as it does in the upload file picker. Both also accept `~\`. Part of #106.
 - The upload file picker opens symbolic links to folders, such as `/tmp` on macOS, instead of listing them as files and trying to upload a folder. A broken link is listed as "Broken" and can't be selected. Part of #106.
 - On Windows, the suggested download name is one Windows can create: `: * ? " < > |`, `\` and control characters become `_`, a trailing dot or space is dropped, and device names such as `CON`, `NUL`, `COM1` or `aux.txt` get a `_` prefix. Part of #106.
 - The tests build on Windows: the FIFO test is now Unix-only. Part of #106.
-### Changed
-- AWS SDK for Go v2 modules updated to v1.49.0 (config v1.33.26, credentials v1.21.7, s3 v1.117.1, s3/manager v1.23.34, iam v1.69.0, sts v1.54.0, cloudwatch v1.77.1), smithy-go to v1.28.13, and golang.org/x/sys to v0.50.0 (fixes GO-2026-5024 on Windows).
-
-### Fixed
 - A `credential_process` helper never reads the terminal while the TUI runs. When expired credentials need a helper that prompts (SSO, MFA, a password), the request fails at once and says to refresh them outside s3m and press r, naming the profile. Before, the helper fought the TUI for keystrokes or hung. Command-line commands still let it prompt. Fixes #112.
 - The `p` dialog sends no request for a profile whose settings can't be read; its row says so. Before, it signed in to it as if it had no `credential_process`.
+
+### Security
+- Error lines no longer show an account ID inside an AWS hostname, such as an access point or S3 Control host, or after "account", as in `account.123456789012`. Timestamps in file and object names, such as `backup-202612031030.tar`, are still kept. Fixes #115.
+- The full message in the error details (`!`) no longer shows request IDs, host IDs, ARNs or account IDs. The rest of the message is shown whole.
 
 ## [1.0.0] - 2026-12-03
 ### Added
