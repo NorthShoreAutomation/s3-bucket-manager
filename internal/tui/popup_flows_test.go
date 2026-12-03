@@ -217,6 +217,32 @@ func TestDownloadPathFieldFollowsTheCursor(t *testing.T) {
 	}
 }
 
+// Narrowing the terminal with the cursor inside the field's view refits
+// the field: the To row is never cut and the cursor's text stays in view.
+// Review: #111-7.
+func TestDownloadPathFieldRefitsOnResize(t *testing.T) {
+	// Fits the field at 80 columns, not at 60.
+	long := "/home/alice/exports/clients/acme/report-HERE.pdf"
+	a := layoutApp(80, 24)
+	step(&a, key("d"))
+	a.buckets.transferReview.path.SetValue(long)
+	step(&a, key("home"))
+	for range 25 {
+		step(&a, key("right"))
+	}
+	step(&a, tea.WindowSizeMsg{Width: 60, Height: 20})
+	for _, line := range strings.Split(ansi.Strip(a.View()), "\n") {
+		if !strings.Contains(line, " To ") {
+			continue
+		}
+		if strings.Contains(line, "…") || !strings.Contains(line, "clients/acme") {
+			t.Fatalf("To row after narrowing: %q", line)
+		}
+		return
+	}
+	t.Fatalf("no To row:\n%s", ansi.Strip(a.View()))
+}
+
 func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 	a := layoutApp(100, 30)
 	cancelled := false

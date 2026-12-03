@@ -315,7 +315,13 @@ func (m bucketsModel) fitPathField() {
 	room := kvRoom(m.transferRows(), popupInner(popupMedium, m.width))
 	if width := max(1, room-ansi.StringWidth(r.path.Prompt)-1); r.path.Width != width {
 		r.path.Width = width
-		r.path.SetCursor(r.path.Position()) // recompute the visible window
+		// The textinput only scrolls when the cursor leaves its window, so
+		// a window kept from a wider field would stay too wide. Rebuild it
+		// from the end (moving there always scrolls), then bring the
+		// cursor back, which scrolls left only if it is now out of view.
+		pos := r.path.Position()
+		r.path.CursorEnd()
+		r.path.SetCursor(pos)
 	}
 }
 
