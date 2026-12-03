@@ -92,17 +92,15 @@ func (p panel) render(width, height int) string {
 		}
 		out = append(out, p.row(line, inner))
 	}
+	for _, line := range note {
+		out = append(out, p.row(line, inner))
+	}
 	if len(notice) > 0 {
 		for _, line := range notice {
 			out = append(out, p.row(line, inner))
 		}
-	} else {
-		for _, line := range note {
-			out = append(out, p.row(line, inner))
-		}
-		if bodyRows+len(note) < rows {
-			out = append(out, p.row(p.status, inner))
-		}
+	} else if bodyRows+len(note) < rows {
+		out = append(out, p.row(p.status, inner))
 	}
 	out = append(out, p.bottomBorder(width))
 	return strings.Join(out, "\n")
@@ -117,14 +115,14 @@ func (p panel) pinnedNotice(rows int) []string {
 	return p.notice
 }
 
-// pinnedNote is the note when no notice shows and it fits in rows with a
-// body line and the status line to spare; a panel too small shows none.
+// pinnedNote is the note, above the notice or the status line, when it
+// fits in rows with a body line and those to spare; a panel too small
+// shows none.
 func (p panel) pinnedNote(rows int) []string {
-	if len(p.pinnedNotice(rows)) > 0 {
-		return nil
-	}
 	spare := 1
-	if p.status != "" {
+	if notice := p.pinnedNotice(rows); len(notice) > 0 {
+		spare += len(notice)
+	} else if p.status != "" {
 		spare++
 	}
 	if len(p.note) > rows-spare {
@@ -134,16 +132,15 @@ func (p panel) pinnedNote(rows int) []string {
 }
 
 // bodyRows is how many body lines the panel shows at height: the rows
-// between the borders, less the pinned notice, or the pinned note and the
+// between the borders, less the pinned note and the pinned notice or the
 // status line. Lists size their window with it, so the cursor row never
 // sits under a notice.
 func (p panel) bodyRows(height int) int {
 	rows := max(2, height) - 2
-	if notice := p.pinnedNotice(rows); len(notice) > 0 {
-		return rows - len(notice)
-	}
 	used := len(p.pinnedNote(rows))
-	if p.status != "" && rows > 0 {
+	if notice := p.pinnedNotice(rows); len(notice) > 0 {
+		used += len(notice)
+	} else if p.status != "" && rows > 0 {
 		used++
 	}
 	return rows - used

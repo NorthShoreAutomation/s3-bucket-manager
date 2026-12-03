@@ -1122,8 +1122,14 @@ func policyAction(note string) string {
 
 func (m bucketsModel) accessPanel(width int) panel {
 	inner := innerWidth(width)
+	// The self-read note goes inside the notice of the reload that followed
+	// its save, and in its own box otherwise.
+	means, note := "", noteBox(m.accessNote, inner)
+	if err := m.noticeErr(); err != nil && err == m.accessNoteErr && isDenial(err) {
+		means, note = clean(m.accessNote), nil
+	}
 	p := panel{tabs: detailTabs, active: 1, hints: m.accessHints(), keepLast: true, status: m.statusText(),
-		notice: denialNotice(m.noticeErr(), clean(m.accessNote), innerWidth(width), m.detailsKey()), note: noteBox(m.accessNote, innerWidth(width))}
+		notice: denialNotice(m.noticeErr(), means, inner, m.detailsKey()), note: note}
 	lines, cursorLine := m.accessLines(inner)
 	head := m.locationHead(m.currentBucketName(), "", inner)
 	_, height := m.size()

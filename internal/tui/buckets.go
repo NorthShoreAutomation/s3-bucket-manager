@@ -133,6 +133,9 @@ type bucketsModel struct {
 	confirmFunc    func(context.Context) taskResult
 	detailMessage  string // status message in detail view
 	accessNote     string // boxed note on Access: the self-read note of the last edit
+	// accessNoteErr is the users reload failure that followed the save the
+	// note belongs to: only its notice carries the note.
+	accessNoteErr error
 
 	// Bucket user access
 	bucketUsers        []bucketUserItem // users with access to current bucket
@@ -421,6 +424,10 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 			// The policy may have been saved before the failure: its
 			// self-read note still applies.
 			m.accessNote = msg.note
+			m.accessNoteErr = nil
+			if msg.note != "" {
+				m.accessNoteErr = msg.err
+			}
 		}
 		if msg.kind == errPrefixes && m.list.cursor >= 0 && m.list.cursor < len(m.items) {
 			m.items[m.list.cursor].policyKnown = false
@@ -713,7 +720,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		m.setBucketUsers(userPermsToItems(msg.users))
 		m.errs.clear(errAccess, errPicker, errUsers, errOther)
 		m.setDetailMessage(msg.message)
-		m.accessNote = msg.note
+		m.accessNote, m.accessNoteErr = msg.note, nil
 		m.loading = false
 		return m, nil
 
@@ -1189,7 +1196,7 @@ func (m bucketsModel) updateDetail(msg tea.KeyMsg) (bucketsModel, tea.Cmd) {
 // Access tab's note belongs to the line it came with, so it goes too.
 func (m *bucketsModel) setDetailMessage(text string) {
 	m.detailMessage = text
-	m.accessNote = ""
+	m.accessNote, m.accessNoteErr = "", nil
 }
 
 func (m bucketsModel) leaveBucket() (bucketsModel, tea.Cmd) {

@@ -2,12 +2,14 @@ package tui
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/awstest"
@@ -158,5 +160,57 @@ func TestBucketAccessReloadFailureKeepsTheSelfReadNote(t *testing.T) {
 			}
 			assertNoteShown(t, view, `"reviewer"`)
 		})
+	}
+}
+
+// The self-read note goes inside a permission notice only when that notice
+// is the users reload that followed the save; any other denial on Access
+// leaves it in its own Note box. Either way it shows once.
+// Review: round 3, item 2.
+func TestSelfReadNoteStaysOutOfUnrelatedDenials(t *testing.T) {
+	a := layoutApp(100, 40)
+	a.buckets.client.IAM = tooBigOnce()
+	assignScene(&a)
+	step(&a, key("j"))
+	step(&a, key("enter"))
+	step(&a, key("1"))
+	runApp(&a, step(&a, key("enter")))
+	step(&a, bucketErrorMsg{err: awstest.Denied("S3", "PutBucketPolicy", "s3:PutBucketPolicy"), kind: errOther, bucket: a.buckets.currentBucketName()})
+	view := ansi.Strip(a.View())
+	if n := strings.Count(view, "Self-read left out"); n != 1 {
+		t.Fatalf("self-read note shown %d times:\n%s", n, view)
+	}
+	lines := strings.Split(view, "\n")
+	policy, self := -1, -1
+	for i, line := range lines {
+		if strings.Contains(line, "s3:PutBucketPolicy") {
+			policy = i
+		}
+		if strings.Contains(line, "Self-read left out") {
+			self = i
+		}
+	}
+	if policy < 0 || self < 0 {
+		t.Fatalf("notice or note missing:\n%s", view)
+	}
+	// The note's own box sits above the notice, never inside it.
+	if self > policy {
+		t.Fatalf("self-read note inside the PutBucketPolicy notice:\n%s", view)
+	}
+}
+
+// TestSelfReadNoteShowsOnceInTheReloadDenial: the reload denial carries
+// the note in its notice, and no second Note box repeats it.
+func TestSelfReadNoteShowsOnceInTheReloadDenial(t *testing.T) {
+	a := layoutApp(100, 40)
+	a.buckets.client.IAM = listFailingIAM{tooBigOnce(), awstest.Denied("IAM", "ListUsers", "iam:ListUsers")}
+	assignScene(&a)
+	step(&a, key("j"))
+	step(&a, key("enter"))
+	step(&a, key("1"))
+	runApp(&a, step(&a, key("enter")))
+	view := ansi.Strip(a.View())
+	if n := strings.Count(view, "Self-read left out"); n != 1 {
+		t.Fatalf("self-read note shown %d times:\n%s", n, view)
 	}
 }
