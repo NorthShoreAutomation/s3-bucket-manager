@@ -153,7 +153,7 @@ func outcomeOf(err error, retry string) (Outcome, bool) {
 	return Outcome{}, false
 }
 
-// Sentence ends line with a full stop so another sentence can follow.
+// sentence ends line with a full stop so another sentence can follow.
 func sentence(line string) string {
 	if line == "" || strings.HasSuffix(line, ".") || strings.HasSuffix(line, "...") {
 		return line
@@ -268,8 +268,5 @@ func scrub(s string) string {
 	s = accountPattern.ReplaceAllString(s, "<account>")
 	return oneLine(s)
 }
-
-// Scrub is scrub with the result trimmed.
-func Scrub(s string) string { return strings.TrimSpace(scrub(s)) }
 
 func oneLine(s string) string { return spacePattern.ReplaceAllString(s, " ") }
