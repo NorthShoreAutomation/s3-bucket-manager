@@ -500,28 +500,8 @@ func (f popupFrame) render(base string, width, height int) string {
 	return overlay(base, f.box(width, height), width, height)
 }
 
-// dialogSize is the popup size for a dialog's preferred width.
-func dialogSize(preferred int) popupSize {
-	switch {
-	case preferred <= 56:
-		return popupSmall
-	case preferred <= 80:
-		return popupMedium
-	}
-	return popupLarge
-}
-
-// dialogWidth is the width of a dialog that prefers preferred columns.
-func dialogWidth(width, preferred int) int {
-	w, _ := popupDims(dialogSize(preferred), width, 24)
-	return w
-}
-
 // sgrSequence matches an SGR colour sequence.
 var sgrSequence = regexp.MustCompile("\x1b\\[[0-9;:]*m")
-
-// backdropStyle is a dimmed backdrop line: faint, no colour.
-var backdropStyle = lipgloss.NewStyle().Faint(true)
 
 // backdropCodes are the sequences around a dimmed line, empty without
 // colour.

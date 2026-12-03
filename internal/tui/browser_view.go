@@ -372,7 +372,7 @@ func (m bucketsModel) viewListDialog() string {
 	case bucketsCreate:
 		f.title = "Create bucket"
 		f.body = "Name: " + m.nameInput.View() + "\nRegion: " + m.clientRegion() + "\nUse 3-63 lowercase letters, numbers, dots, or hyphens."
-		f.body += m.dialogStatus(innerWidth(dialogWidth(width, 64)))
+		f.body += m.dialogStatus(popupInner(popupMedium, width))
 		f.hints = []keyHint{{"Enter", "continue"}, {"Esc", "cancel"}, {"PgUp/PgDn", "scroll"}}
 		if m.partialBucketCreated {
 			f.body += "\nThe bucket exists. Inspect Access before retrying setup."
@@ -383,7 +383,7 @@ func (m bucketsModel) viewListDialog() string {
 		}
 		return f.render(backdrop, width, height)
 	case bucketsConfirmDeleteNonEmpty:
-		return m.confirmSpec().render(m.confirmField, backdrop, width, height, 64, m.dialogOffset, m.dialogStatus(innerWidth(dialogWidth(width, 64))))
+		return m.confirmSpec().render(m.confirmField, backdrop, width, height, popupMedium, m.dialogOffset, m.dialogStatus(popupInner(popupMedium, width)))
 	case bucketsOpenByName:
 		f.title = "Open bucket"
 		f.body = m.openInput.View()
@@ -395,7 +395,7 @@ func (m bucketsModel) viewListDialog() string {
 		case m.openResolving:
 			f.status = m.spinner.View() + " Finding the bucket's region…"
 		case m.errs.get(errOpen) != nil:
-			f.body += "\n" + strings.Join(errorLines(m.errs.get(errOpen), "", innerWidth(dialogWidth(width, 64)), m.detailsKey()), "\n")
+			f.body += "\n" + strings.Join(errorLines(m.errs.get(errOpen), "", popupInner(popupMedium, width), m.detailsKey()), "\n")
 		}
 	}
 	return f.render(backdrop, width, height)
@@ -518,7 +518,7 @@ func (m bucketsModel) viewDetailDialog() string {
 	backdrop := base.viewDetail()
 	if m.mode == bucketDetailAddFolder {
 		body := "Folder name: " + m.prefixInput.View() + "\nDestination: " + clean("s3://"+b.name+"/"+m.browsePrefix)
-		body += m.dialogStatus(innerWidth(dialogWidth(width, 64)))
+		body += m.dialogStatus(popupInner(popupMedium, width))
 		f := popupFrame{title: "New folder", size: popupMedium, body: body, offset: m.dialogOffset, cursor: -1, fit: true,
 			hints: []keyHint{{"Enter", "create folder"}, {"Esc", "cancel"}, {"PgUp/PgDn", "scroll"}}}
 		if m.discard.asking {
@@ -526,7 +526,7 @@ func (m bucketsModel) viewDetailDialog() string {
 		}
 		return f.render(backdrop, width, height)
 	}
-	return m.confirmSpec().render(m.confirmField, backdrop, width, height, 64, m.dialogOffset, m.dialogStatus(innerWidth(dialogWidth(width, 64))))
+	return m.confirmSpec().render(m.confirmField, backdrop, width, height, popupMedium, m.dialogOffset, m.dialogStatus(popupInner(popupMedium, width)))
 }
 
 // confirmSpec is the confirmation the current mode asks for.
@@ -891,12 +891,12 @@ func (m bucketsModel) fileInfoPanel(width int) panel {
 func (m bucketsModel) viewFilePanel(backdrop string) string {
 	width, height := m.size()
 	item := *m.filePanel
-	dw := dialogWidth(width, 64)
+	inner := popupInner(popupMedium, width)
 	facts := []kv{{"Type", "Folder"}}
 	if !item.IsFolder {
 		facts = []kv{{"Size", formatSize(item.Size)}, {"Modified", fileModifiedText(item)}}
 	}
-	lines := append([]string{strongStyle.Render(middleTruncate(itemLabel(item), innerWidth(dw))), ""}, kvBlock(facts, innerWidth(dw))...)
+	lines := append([]string{strongStyle.Render(middleTruncate(itemLabel(item), inner)), ""}, kvBlock(facts, inner)...)
 	lines = append(lines, "", section("Path"), clean("s3://"+m.currentBucketName()+"/"+item.Key))
 	if m.filePanelNote != "" {
 		lines = append(lines, "", dimStyle.Render(clean(m.filePanelNote)))
@@ -914,9 +914,9 @@ func (m bucketsModel) viewFilePanel(backdrop string) string {
 func (m bucketsModel) viewUploadChooser(backdrop string) string {
 	width, height := m.size()
 	b := m.items[m.list.cursor]
-	dw := dialogWidth(width, 56)
+	inner := popupInner(popupSmall, width)
 	choices := []string{"From this computer", "From a URL"}
-	lines := append([]string{dimStyle.Render(middleTruncate(clean("To s3://"+b.name+"/"+m.browsePrefix), innerWidth(dw))), ""}, choiceLines(choices, m.uploadChoice, innerWidth(dw))...)
+	lines := append([]string{dimStyle.Render(middleTruncate(clean("To s3://"+b.name+"/"+m.browsePrefix), inner)), ""}, choiceLines(choices, m.uploadChoice, inner)...)
 	return popupFrame{title: "Upload", size: popupSmall, body: strings.Join(lines, "\n"), cursor: -1, fit: true,
 		hints: []keyHint{{"Tab", "switch"}, {"Enter", "choose"}, {"Esc", "cancel"}}, keepLast: true}.render(backdrop, width, height)
 }
@@ -1138,7 +1138,7 @@ func (m bucketsModel) viewAccessDialog() string {
 	case m.mode == bucketDetailPickPerm:
 		return m.editPermissionFrame().render(backdrop, width, height)
 	default:
-		return m.confirmSpec().render(m.confirmField, backdrop, width, height, 56, 0, "")
+		return m.confirmSpec().render(m.confirmField, backdrop, width, height, popupSmall, 0, "")
 	}
 }
 

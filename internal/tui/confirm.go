@@ -98,13 +98,13 @@ func (c confirmSpec) hints() []keyHint {
 
 // frame is the confirmation popup, with extra (status and notices) under
 // the body.
-func (c confirmSpec) frame(f confirmField, width, preferred, offset int, extra string) popupFrame {
-	return popupFrame{title: c.title, size: dialogSize(preferred), body: c.body(f) + extra, hints: c.hints(), offset: offset, cursor: -1, fit: true}
+func (c confirmSpec) frame(f confirmField, size popupSize, offset int, extra string) popupFrame {
+	return popupFrame{title: c.title, size: size, body: c.body(f) + extra, hints: c.hints(), offset: offset, cursor: -1, fit: true}
 }
 
 // render draws the confirmation over base.
-func (c confirmSpec) render(f confirmField, base string, width, height, preferred, offset int, extra string) string {
-	return c.frame(f, width, preferred, offset, extra).render(base, width, height)
+func (c confirmSpec) render(f confirmField, base string, width, height int, size popupSize, offset int, extra string) string {
+	return c.frame(f, size, offset, extra).render(base, width, height)
 }
 
 // lastFour is the end of an access key ID that deleting it asks for.

@@ -366,9 +366,6 @@ func (a App) switchTo(client *awsClient.Client) (App, tea.Cmd) {
 	return a, start
 }
 
-// profileDialogWidth is the dialog's preferred width.
-const profileDialogWidth = 96
-
 // profileDetail is a profile row's detail text, plain and styled: identity,
 // kind, region and whether it can list buckets, or why it can't sign in.
 func profileDetail(o profileOutcome, known bool) (plain, styled string) {
@@ -405,9 +402,8 @@ func profileDetail(o profileOutcome, known bool) (plain, styled string) {
 
 // render draws the dialog centred over base.
 func (d profileDialog) render(base string, width, height int) string {
-	dw := dialogWidth(width, profileDialogWidth)
-	inner := innerWidth(dw)
-	f := popupFrame{title: "Switch profile", size: dialogSize(profileDialogWidth), hints: []keyHint{{"Enter", "switch"}, {"r", "check again"}, {"Esc", "cancel"}}, keepLast: true, cursor: -1, fit: true}
+	inner := popupInner(popupLarge, width)
+	f := popupFrame{title: "Switch profile", size: popupLarge, hints: []keyHint{{"Enter", "switch"}, {"r", "check again"}, {"Esc", "cancel"}}, keepLast: true, cursor: -1, fit: true}
 	if d.details != nil {
 		return d.details.render(base, width, height)
 	}

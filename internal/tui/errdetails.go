@@ -21,8 +21,6 @@ import (
 // copyDetails puts the plain details on the clipboard; tests replace it.
 var copyDetails = clipboard.WriteAll
 
-var warnBorderStyle = lipgloss.NewStyle().Foreground(colorWarningTxt)
-
 // detailBlock is one section of the details: plain text lines, bullets, or
 // label/value rows.
 type detailBlock struct {

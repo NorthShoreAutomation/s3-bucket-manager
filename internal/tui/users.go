@@ -1297,10 +1297,10 @@ func (m usersModel) view() string {
 		base := m
 		base.mode = usersList
 		extra := ""
-		if lines := m.dialogStatus(m.listErr(), m.message, innerWidth(dialogWidth(width, 64))); lines != nil {
+		if lines := m.dialogStatus(m.listErr(), m.message, popupInner(popupMedium, width)); lines != nil {
 			extra = "\n\n" + strings.Join(lines, "\n")
 		}
-		return m.confirmSpec().render(m.confirmField, base.viewList(), width, height, 64, m.dialogOffset, extra)
+		return m.confirmSpec().render(m.confirmField, base.viewList(), width, height, popupMedium, m.dialogOffset, extra)
 	case usersDetail:
 		return m.viewDetail()
 	case usersDetailPickBucket:
@@ -1315,7 +1315,7 @@ func (m usersModel) view() string {
 	case usersDetailReview, usersDetailConfirmRemove:
 		base := m
 		base.mode = usersDetail
-		f := m.confirmSpec().frame(m.confirmField, width, 64, m.dialogOffset, m.detailExtra())
+		f := m.confirmSpec().frame(m.confirmField, popupMedium, m.dialogOffset, m.detailExtra())
 		if m.mutation.running {
 			f.hints = cancelWaitHints
 		}
@@ -1325,7 +1325,7 @@ func (m usersModel) view() string {
 	case usersKeyReview, usersKeyDelete:
 		base := m
 		base.mode = usersKeys
-		return m.confirmSpec().render(m.confirmField, base.viewKeys(), width, height, 68, m.dialogOffset, m.detailExtra())
+		return m.confirmSpec().render(m.confirmField, base.viewKeys(), width, height, popupMedium, m.dialogOffset, m.detailExtra())
 	}
 	return m.viewList()
 }
@@ -1644,7 +1644,7 @@ func (m usersModel) detailExtra() string {
 	if m.customisedPolicy() {
 		err = nil // shown as the customised-policy notice on the screen
 	}
-	if lines := m.dialogStatus(err, m.detailMessage, innerWidth(dialogWidth(width, 64))); lines != nil {
+	if lines := m.dialogStatus(err, m.detailMessage, popupInner(popupMedium, width)); lines != nil {
 		return "\n\n" + strings.Join(lines, "\n")
 	}
 	return ""
@@ -1666,9 +1666,9 @@ func (m usersModel) confirmSpec() confirmSpec {
 		rows := []kv{{"User", clean(m.detailUser)}, {"Bucket", clean(m.pendingBucket)}, {"Current", permissionLabel(m.pendingOld)}}
 		if m.mode == usersDetailConfirmRemove || m.pendingAction == accessRemove {
 			rows = append(rows, kv{"Requested", "Remove bucket access"})
-			return confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: kvBlock(rows, innerWidth(dialogWidth(width, 64)))}
+			return confirmSpec{tier: confirm.TypeYes, title: "Remove access", action: "Remove access", lines: kvBlock(rows, popupInner(popupMedium, width))}
 		}
-		lines := kvBlock(append(rows, kv{"Requested", permissionLabel(m.pendingPermission)}), innerWidth(dialogWidth(width, 64)))
+		lines := kvBlock(append(rows, kv{"Requested", permissionLabel(m.pendingPermission)}), popupInner(popupMedium, width))
 		if m.pendingAction == accessAdd {
 			// A new grant is safe: a review is enough.
 			return confirmSpec{tier: confirm.Review, title: "Grant access", action: "Grant access", lines: lines}

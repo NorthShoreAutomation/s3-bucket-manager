@@ -3,20 +3,9 @@ package tui
 import (
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
-)
-
-// Permission notices are the one exception to "no boxes inside boxes": a
-// missing permission gets its own red box so it is never mistaken for
-// missing content.
-var (
-	noticeBorderStyle = lipgloss.NewStyle().Foreground(colorDanger)
-	noticeTextStyle   = lipgloss.NewStyle().Foreground(colorDanger)
-	// detailsKeyStyle is the details key in a notice or popup border.
-	detailsKeyStyle = lipgloss.NewStyle().Foreground(colorDanger).Bold(true)
 )
 
 const noticeTitle = "Not permitted"
@@ -72,10 +61,6 @@ func denialLines(err error, means string) []string {
 	}
 	return lines
 }
-
-// keyCapStyle marks a key to press inside a call to action. Reverse video
-// keeps it visible without colour.
-var keyCapStyle = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true).Reverse(true)
 
 // ctaPadX is the space either side of the call-to-action text.
 const ctaPadX = 4
