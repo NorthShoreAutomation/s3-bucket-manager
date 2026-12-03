@@ -89,14 +89,14 @@ func isEmoji(r rune) bool {
 // escaped there. It is Unsafe(r) with exceptions that depend on the
 // neighbours:
 //   - a variation selector U+FE0E/U+FE0F straight after an emoji;
-//   - ZWNJ or ZWJ between two letters or marks of the same script, other
-//     than Latin, Common and Inherited, as Persian and Indic spelling use
-//     them;
+//   - ZWNJ or ZWJ between two letters or marks of the same script, when
+//     that script's spelling uses joiners (joiningScripts), as Persian
+//     and Indic names do;
 //   - ZWJ between two emoji (an emoji's own variation selector may come
 //     between it and the ZWJ), as in emoji ZWJ sequences.
 //
-// Between Latin letters, digits or punctuation a joiner changes nothing
-// visible, so it is escaped there.
+// Anywhere else, for example between Latin, Cyrillic, Greek or Han
+// letters, a joiner changes nothing visible, so it is escaped there.
 func unsafeAt(s string, i int, r rune) bool {
 	if !Unsafe(r) {
 		return false
@@ -120,14 +120,27 @@ func unsafeAt(s string, i int, r rune) bool {
 	return true
 }
 
-// joiningScript is the script table of r when r is a letter or mark of a
-// script other than Latin, Common or Inherited, or nil.
+// joiningScripts are the scripts whose ordinary spelling uses ZWNJ or ZWJ
+// between letters: the cursive joining scripts (Arabic, Syriac, N'Ko,
+// Mongolian, Phags-pa) and the Brahmic scripts whose conjuncts, half forms
+// and vowel forms they control (Devanagari, Bengali, Gurmukhi, Gujarati,
+// Oriya, Tamil, Telugu, Kannada, Malayalam, Sinhala, Khmer, Myanmar).
+// Tibetan and Thai are left out: their spelling does not use joiners, and
+// in any other script a joiner only makes two names look the same.
+var joiningScripts = []*unicode.RangeTable{
+	unicode.Arabic, unicode.Syriac, unicode.Nko, unicode.Mongolian, unicode.Phags_Pa,
+	unicode.Devanagari, unicode.Bengali, unicode.Gurmukhi, unicode.Gujarati, unicode.Oriya,
+	unicode.Tamil, unicode.Telugu, unicode.Kannada, unicode.Malayalam, unicode.Sinhala,
+	unicode.Khmer, unicode.Myanmar,
+}
+
+// joiningScript is the script table of r when r is a letter or mark of one
+// of joiningScripts, or nil.
 func joiningScript(r rune) *unicode.RangeTable {
-	if r == utf8.RuneError || !unicode.IsLetter(r) && !unicode.IsMark(r) ||
-		unicode.In(r, unicode.Latin, unicode.Common, unicode.Inherited) {
+	if !unicode.IsLetter(r) && !unicode.IsMark(r) {
 		return nil
 	}
-	for _, t := range unicode.Scripts {
+	for _, t := range joiningScripts {
 		if unicode.Is(t, r) {
 			return t
 		}

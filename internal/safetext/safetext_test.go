@@ -103,12 +103,15 @@ func TestCleanKeepsVariationSelectorAfterEmoji(t *testing.T) {
 
 // ZWNJ and ZWJ are part of ordinary Persian and Indic spelling and of
 // emoji sequences, so they are kept between two letters or marks of the
-// same script (not Latin, Common or Inherited) and ZWJ between two emoji.
+// same script that uses joiners, and ZWJ between two emoji.
 // Anywhere else they only hide something, and are escaped.
 func TestCleanJoinersOnlyWhereTheyJoin(t *testing.T) {
 	keep := []string{
 		r(0x0645) + r(0x06cc) + r(0x200c) + r(0x062e) + ".pdf",                       // Persian "mi-kh", ZWNJ
 		r(0x0915) + r(0x094d) + r(0x200d) + r(0x0937),                                // Devanagari half form, ZWJ after virama
+		r(0x0d23) + r(0x0d4d) + r(0x200d) + r(0x0d1f),                                // Malayalam, ZWJ after virama
+		r(0x0dbb) + r(0x0dca) + r(0x200d) + r(0x0dba),                                // Sinhala yansaya
+		r(0x1780) + r(0x200c) + r(0x17cb),                                            // Khmer
 		r(0x1f468) + r(0x200d) + r(0x1f469) + r(0x200d) + r(0x1f467) + ".jpg",        // family
 		r(0x1f3f3) + r(0xfe0f) + r(0x200d) + r(0x1f308),                              // rainbow flag
 		r(0x1f469) + r(0x1f3fd) + r(0x200d) + r(0x1f4bb),                             // technologist, skin tone
@@ -129,6 +132,14 @@ func TestCleanJoinersOnlyWhereTheyJoin(t *testing.T) {
 		r(0x1f468) + r(0x200c) + r(0x1f469),                      // ZWNJ is not an emoji joiner
 		r(0x1f468) + r(0x200d) + "a",                             // emoji then a letter
 		"1" + r(0x200d) + "2", "a" + r(0x0301) + r(0x200d) + "b", // Common, Inherited
+		// Scripts that do not use joiners: the name looks the same without.
+		r(0x043e) + r(0x0442) + r(0x200d) + r(0x0447) + r(0x0435) + r(0x0442) + ".pdf", // Cyrillic
+		r(0x03b1) + r(0x200d) + r(0x03b2) + ".pdf",                                     // Greek
+		r(0x5831) + r(0x200c) + r(0x544a) + ".xlsx",                                    // Han
+		r(0x05e9) + r(0x200d) + r(0x05dc) + ".txt",                                     // Hebrew
+		r(0xd55c) + r(0x200c) + r(0xae00) + ".txt",                                     // Hangul
+		r(0x0e01) + r(0x200d) + r(0x0e02),                                              // Thai
+		r(0x0f40) + r(0x200d) + r(0x0f41),                                              // Tibetan
 	}
 	for _, s := range escape {
 		got := Clean(s)
