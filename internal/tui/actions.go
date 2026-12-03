@@ -96,7 +96,7 @@ var actionTable = []action{
 	{"Enter | e", "e", "Edit public access", "Access", on(screenIDAccess), capChangePublic, "edit", policyRow},
 	{"Enter | e", "e", "Edit user access", "Access", on(screenIDAccess), capManageUsers, "edit", userRow},
 	{"a", "a", "Add user", "Access", on(screenIDAccess), capManageUsers, "add user", anyRow},
-	{"x", "x", "Remove user", "Access", on(screenIDAccess), capManageUsers, "remove", anyRow},
+	{"x", "x", "Remove user", "Access", on(screenIDAccess), capManageUsers, "remove", userRow},
 
 	// Users
 	{"Enter", "enter", "Open bucket access", "Users", on(screenIDUsers), capNone, "open", anyRow},

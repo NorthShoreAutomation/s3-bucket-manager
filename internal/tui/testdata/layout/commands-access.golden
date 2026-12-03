@@ -9,18 +9,18 @@ s3m dev                                                          demo-uploader �
 │   │ Need│ ACCESS                                                                       │       │ │
 │   │ Publ│   Enter | e    Edit public access   unknown                                  │       │ │
 │   ╰─────│   a            Add user             unknown                                  │───────╯ │
-│ ▸   Buck│   x            Remove user          unknown                                  │         │
-│     clie│                                                                              │         │
-│     publ│ NAVIGATION                                                                   │         │
-│         │   ↑ | k        Up (wraps)                                                    │         │
-│ MANAGED │   ↓ | j        Down (wraps)                                                  │         │
-│   ╭─┤ No│   Home / End   First / last                                                  │───────╮ │
-│   │ List│   Esc | ← | h  Back                                                          │       │ │
-│   │ Mana│   Tab          Next view                                                     │       │ │
-│   ╰─ ! d│   r            Refresh                                                       │───────╯ │
-│         │   p            Switch profile                                                │         │
+│ ▸   Buck│                                                                              │         │
+│     clie│ NAVIGATION                                                                   │         │
+│     publ│   ↑ | k        Up (wraps)                                                    │         │
+│         │   ↓ | j        Down (wraps)                                                  │         │
+│ MANAGED │   Home / End   First / last                                                  │         │
+│   ╭─┤ No│   Esc | ← | h  Back                                                          │───────╮ │
+│   │ List│   Tab          Next view                                                     │       │ │
+│   │ Mana│   r            Refresh                                                       │       │ │
+│   ╰─ ! d│   p            Switch profile                                                │───────╯ │
 │         │   U            Managed users                                                 │         │
 │         │   q            Quit                                                          │         │
+│         │                                                                              │         │
 │         │                                                                              │         │
 │         │                                                                              │         │
 │         │ ● allowed  ● not permitted  ◉ public  ○ inactive                             │         │

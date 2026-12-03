@@ -974,8 +974,8 @@ func (m bucketsModel) accessHints() []keyHint {
 	}
 	if !m.usersUnavailable() && !m.bucketUsersLoading {
 		hints = append(hints, hintFor(screenIDAccess, "a"))
-		if len(m.bucketUsers) > 0 {
-			hints = append(hints, hintFor(screenIDAccess, "x"))
+		if row == userRow {
+			hints = append(hints, rowHint(screenIDAccess, row, "x"))
 		}
 	}
 	hints = append(hints, hintFor(screenIDAccess, "tab"), hintFor(screenIDAccess, "r"), commandsHint)
