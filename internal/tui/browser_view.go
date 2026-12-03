@@ -502,9 +502,9 @@ func (m bucketsModel) accessHints() []keyHint {
 	// by the same rowKind. Like the panel, the public-access hint stays
 	// while the policy is still unknown (Enter then asks for a refresh)
 	// and goes once the change is known denied, or the screen says the
-	// policy is not readable.
+	// policy or the folders are not readable.
 	row := m.cursorRowKind()
-	if row == userRow || b.policyKnown || m.open.policyNote == "" {
+	if row == userRow || b.policyKnown || m.open.policyNote == "" && !isDenial(m.errs.get(errPrefixes)) {
 		hints = append(hints, rowHint(screenIDAccess, row, "e"))
 	}
 	if !m.usersUnavailable() && !m.open.usersLoading {

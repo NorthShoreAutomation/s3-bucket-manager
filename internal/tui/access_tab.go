@@ -389,6 +389,10 @@ func (m *bucketsModel) askRemoveUser() tea.Cmd {
 
 func (m bucketsModel) toggleSelected() (bucketsModel, tea.Cmd) {
 	bucket := m.open.bucket
+	if !bucket.policyKnown && m.open.policyNote != "" {
+		m.errs.set(errAccess, plainError("The bucket policy isn't readable with these credentials, so public access can't be changed."))
+		return m, nil
+	}
 	if !bucket.policyKnown {
 		m.errs.set(errAccess, errors.New("public policy is unknown; refresh Access before editing"))
 		return m, nil

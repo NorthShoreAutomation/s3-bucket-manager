@@ -447,3 +447,27 @@ func TestPublicAccessEditOfferedWhilePolicyUnknown(t *testing.T) {
 		t.Fatalf("? lists the denied edit as %+v", st)
 	}
 }
+
+// A denied folder listing on Access hides the public-access edit, as the
+// screen explains the denial in its place; and where the policy is known
+// unreadable, Enter says so instead of asking for a refresh that can't
+// help.
+func TestPublicAccessEditWhenAccessIsUnreadable(t *testing.T) {
+	a := layoutApp(100, 30)
+	step(&a, key("tab"))
+	step(&a, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: errPrefixes, bucket: "demo-media-archive", request: a.buckets.open.prefixLoad.next()})
+	if a.buckets.open.policyNote != "" || !isDenial(a.buckets.errs.get(errPrefixes)) {
+		t.Fatal("not in the denied-listing state")
+	}
+	if hints := lastLine(a.View()); strings.Contains(hints, "Enter edit") {
+		t.Fatalf("border offers the edit beside a denied listing: %q", hints)
+	}
+
+	a = layoutApp(100, 30)
+	step(&a, key("tab"))
+	step(&a, key("e"))
+	view := ansi.Strip(a.View())
+	if strings.Contains(view, "refresh Access") || !strings.Contains(view, "isn't readable with these credentials") {
+		t.Fatalf("Enter on an unreadable policy:\n%s", view)
+	}
+}
