@@ -42,7 +42,7 @@ func suggestedDownloadName(key, goos string) string {
 // windowsSafeName makes name usable as a Windows file name: the characters
 // Windows forbids (including control characters and path separators) become
 // "_", a trailing dot or space is dropped, and a reserved device name such as
-// CON, NUL, COM1 or aux.txt gets a "_" prefix so it can't open a device.
+// CON, NUL, COM1, CONIN$ or aux.txt gets a "_" prefix so it can't open a device.
 func windowsSafeName(name string) string {
 	name = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || strings.ContainsRune(`<>:"/\|?*`, r) {
@@ -61,12 +61,21 @@ func windowsSafeName(name string) string {
 	return name
 }
 
-// windowsReserved reports a Windows device name, whatever its case.
+// windowsReserved reports a Windows device name, whatever its case: the
+// names Go's own reserved list covers, including COM¹–³, LPT¹–³, CONIN$ and
+// CONOUT$.
 func windowsReserved(stem string) bool {
-	switch s := strings.ToUpper(stem); s {
-	case "CON", "PRN", "AUX", "NUL":
+	s := strings.ToUpper(stem)
+	switch s {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
 		return true
-	default:
-		return len(s) == 4 && (strings.HasPrefix(s, "COM") || strings.HasPrefix(s, "LPT")) && s[3] >= '1' && s[3] <= '9'
 	}
+	if !strings.HasPrefix(s, "COM") && !strings.HasPrefix(s, "LPT") {
+		return false
+	}
+	switch s[3:] {
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³":
+		return true
+	}
+	return false
 }
