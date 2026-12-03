@@ -187,9 +187,9 @@ func TestDialogsShowDenialsAsNotices(t *testing.T) {
 func TestActionDenialClearsOnTheNextKey(t *testing.T) {
 	a := layoutApp(100, 30)
 	a.buckets.setError("delete", deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
-	step(&a, key("e"))
+	step(&a, key("!"))
 	if !strings.Contains(a.buckets.inspectText, "s3:DeleteObject") {
-		t.Fatal("e did not open the details of the denial")
+		t.Fatal("! did not open the details of the denial")
 	}
 	step(&a, tea.KeyMsg{Type: tea.KeyEsc})
 	if noticeCount(a.View()) != 1 {

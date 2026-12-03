@@ -382,3 +382,13 @@ func keyCell(keys string, width int) string {
 	cell := strings.Join(parts, dimStyle.Render(sep))
 	return cell + strings.Repeat(" ", max(0, width-ansi.StringWidth(keys)))
 }
+
+// errorDetailsAction opens the details of the error on screen.
+var errorDetailsAction = action{"!", "!", "Error details", "Error", nil, capNone}
+
+// addErrorDetails lists ! first while an error is on screen.
+func (c *commandsPanel) addErrorDetails() {
+	c.items = append([]action{errorDetailsAction}, c.items...)
+	c.status = append([]actionStatus{statusOf(nil, "", "", errorDetailsAction)}, c.status...)
+	c.cursor, _ = c.selectable()
+}

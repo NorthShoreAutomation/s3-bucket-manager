@@ -51,7 +51,7 @@ type profileDialog struct {
 	ident     map[string]profileOutcome // the App's session cache
 	switching string                    // profile being signed in to
 	err       error                     // the last switch failure
-	details   bool                      // e shows the failure in full
+	details   *errorDetailsView         // ! shows the failure in full
 }
 
 type profilesLoadedMsg struct {
@@ -316,9 +316,9 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd, bool) {
 			}
 			return a, nil, true
 		}
-		if d.details {
-			if msg.String() == "esc" || msg.String() == "e" || msg.String() == "enter" {
-				d.details = false
+		if d.details != nil {
+			if d.details.update(msg) {
+				d.details = nil
 			}
 			return a, nil, true
 		}
@@ -332,9 +332,9 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd, bool) {
 		case "r":
 			// Check every profile again.
 			return a, a.resolveAll(true), true
-		case "e":
+		case "!", "ctrl+o":
 			if d.err != nil {
-				d.details = true
+				d.details = newErrorDetails(d.err)
 			}
 		case "enter", "right", "l":
 			if d.loading || d.cursor < 0 || d.cursor >= len(d.names) {
@@ -437,9 +437,8 @@ func (d profileDialog) render(base string, width, height int) string {
 	dw := dialogWidth(width, profileDialogWidth)
 	inner := innerWidth(dw)
 	p := panel{tabs: []string{"Switch profile"}, hints: []keyHint{{"Enter", "switch"}, {"r", "check again"}, {"Esc", "cancel"}}, keepLast: true}
-	if d.details && d.err != nil {
-		p.hints = []keyHint{{"Esc", "back"}}
-		return renderDialog(base, p, errorDetails(d.err), width, height, profileDialogWidth, 0)
+	if d.details != nil {
+		return d.details.render(base, width, height)
 	}
 	nameWidth := 8
 	for _, n := range d.names {
@@ -473,9 +472,9 @@ func (d profileDialog) render(base string, width, height int) string {
 		p.status = "Signing in to " + clean(d.switching) + "…"
 	case d.err != nil && isDenial(d.err):
 		lines = append(lines, "")
-		lines = append(lines, noticeLines(noticeTitle, append(denialLines(d.err, "You're still on the current profile."), "e: Details"), inner)...)
+		lines = append(lines, noticeLinesHint(noticeTitle, denialLines(d.err, "You're still on the current profile."), inner, "!")...)
 	case d.err != nil:
-		p.status = errorStatus(d.err, "e", inner)
+		p.status = errorStatus(d.err, "!", inner)
 	case d.loadErr != nil:
 		p.status = dimStyle.Render(truncate("Some profiles could not be read: "+errorLine(d.loadErr), inner))
 	}

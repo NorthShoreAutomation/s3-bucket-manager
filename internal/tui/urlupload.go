@@ -471,7 +471,7 @@ func (m urlUploadModel) viewInput() string {
 	s += "Destination filename or path (optional):\n" + m.keyInput.View() + "\n"
 	if inputError := clean(m.inputError); inputError != "" {
 		if m.inputErr != nil {
-			s += errorStyle.Render(truncate(inputError, max(10, m.viewWidth()-17))) + helpStyle.Render("  ctrl+o: Details") + "\n"
+			s += errorStyle.Render(truncate(inputError, max(10, m.viewWidth()-17))) + detailsHint("ctrl+o") + "\n"
 		} else {
 			s += errorStyle.Render(truncate(inputError, m.viewWidth())) + "\n"
 		}

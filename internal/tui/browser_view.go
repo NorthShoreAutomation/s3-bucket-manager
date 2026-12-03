@@ -78,6 +78,11 @@ func plural(n int, word string) string {
 
 func (m bucketsModel) view() string {
 	width, height := m.size()
+	if m.errView != nil {
+		base := m
+		base.errView, base.inspectText = nil, ""
+		return m.errView.render(base.view(), width, height)
+	}
 	if m.inspectText != "" {
 		title := m.inspectTitle
 		if title == "" {
@@ -377,7 +382,7 @@ func (m bucketsModel) viewListDialog() string {
 		case m.openResolving:
 			p.status = m.spinner.View() + " Finding the bucket's region…"
 		case isDenial(m.errorFor("open")):
-			body += "\n" + noticeBox(noticeTitle, append(denialLines(m.errorFor("open"), ""), m.detailsKey()+": Details"), innerWidth(dialogWidth(width, 64)))
+			body += "\n" + noticeBoxHint(noticeTitle, denialLines(m.errorFor("open"), ""), innerWidth(dialogWidth(width, 64)), m.detailsKey())
 		case m.errorFor("open") != nil:
 			for _, line := range strings.Split(wrapWords(errorLine(m.errorFor("open")), innerWidth(dialogWidth(width, 64))), "\n") {
 				body += "\n" + errorStyle.Render(line)
@@ -773,9 +778,7 @@ func (m bucketsModel) filesPanel(width int) panel {
 		// No table header over an empty or unlisted folder.
 		p.lines = head
 		if err := m.errorFor("browse"); isDenial(err) && m.filterScope == "" {
-			notice := denialLines(err, "")
-			notice[len(notice)-1] += "   " + m.detailsKey() + ": Details"
-			p.lines = append(p.lines, noticeLines(noticeTitle, notice, inner)...)
+			p.lines = append(p.lines, noticeLinesHint(noticeTitle, denialLines(err, ""), inner, m.detailsKey())...)
 			p.lines = append(p.lines, "", "  Press r to retry.")
 			return p
 		}
@@ -999,9 +1002,7 @@ func (m bucketsModel) accessLines(inner int) ([]string, int) {
 	}
 	switch err := m.errorFor("prefixes"); {
 	case isDenial(err):
-		notice := denialLines(err, "Public status is shown as unknown.")
-		notice[len(notice)-1] += "   " + m.detailsKey() + ": Details"
-		lines = append(lines, indent(noticeLines(noticeTitle, notice, inner-2))...)
+		lines = append(lines, indent(noticeLinesHint(noticeTitle, denialLines(err, "Public status is shown as unknown."), inner-2, m.detailsKey()))...)
 	case !b.policyKnown && m.policyNote != "":
 		notice := []string{"The bucket policy isn't readable with this key."}
 		if action := policyAction(m.policyNote); action != "" {
@@ -1321,9 +1322,7 @@ func (m bucketsModel) statusNotice(width int) []string {
 	if !isDenial(err) {
 		return nil
 	}
-	lines := denialLines(err, "")
-	lines[len(lines)-1] += "   " + m.detailsKey() + ": Details"
-	return noticeLines(noticeTitle, lines, innerWidth(width))
+	return noticeLinesHint(noticeTitle, denialLines(err, ""), innerWidth(width), m.detailsKey())
 }
 
 // dialogNotice is the same notice inside a dialog dw columns wide, or "".
@@ -1332,7 +1331,7 @@ func (m bucketsModel) dialogNotice(dw int) string {
 	if !isDenial(err) {
 		return ""
 	}
-	return "\n" + noticeBox(noticeTitle, append(denialLines(err, ""), m.detailsKey()+": Details"), innerWidth(dw))
+	return "\n" + noticeBoxHint(noticeTitle, denialLines(err, ""), innerWidth(dw), m.detailsKey())
 }
 
 // filesWidth is the Files panel width: the terminal, less the Info panel

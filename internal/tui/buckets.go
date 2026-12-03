@@ -79,6 +79,7 @@ type bucketsModel struct {
 	partialBucketCreated bool
 	mutationCancel       context.CancelFunc
 	inspectText          string
+	errView              *errorDetailsView // the open error details (inspectText is set too)
 	inspectTitle         string
 	browseRequests       *atomic.Uint64
 	prefixRequests       *atomic.Uint64
@@ -306,6 +307,12 @@ func (m bucketsModel) update(msg tea.Msg) (bucketsModel, tea.Cmd) {
 }
 
 func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
+	if key, ok := msg.(tea.KeyMsg); ok && m.errView != nil {
+		if m.errView.update(key) {
+			m.errView, m.inspectText, m.inspectTitle = nil, "", ""
+		}
+		return m, nil
+	}
 	if key, ok := msg.(tea.KeyMsg); ok && m.inspectText != "" {
 		switch key.String() {
 		case "esc":
@@ -329,7 +336,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		return m.updateOpenByName(key)
 	}
 	if key, ok := msg.(tea.KeyMsg); ok && !m.filterActive && !m.userPickerFilter.active && !m.mutationPending {
-		if err := m.visibleError(); err != nil && key.String() == m.detailsKey() {
+		if err := m.visibleError(); err != nil && isDetailsKey(key.String(), m.detailsKey()) {
 			m.openErrorDetails(err)
 			return m, nil
 		}
@@ -2051,7 +2058,7 @@ func (m bucketsModel) updateDeleteFolder(msg tea.KeyMsg) (bucketsModel, tea.Cmd)
 // denial when the next key (other than the details key) is pressed on the
 // list or Files, Access or Details.
 func (m *bucketsModel) clearActionDenial(key string) {
-	if (m.mode != bucketsList && m.mode != bucketDetail) || m.inspectText != "" || m.overlayOpen() || key == m.detailsKey() {
+	if (m.mode != bucketsList && m.mode != bucketDetail) || m.inspectText != "" || m.overlayOpen() || isDetailsKey(key, m.detailsKey()) {
 		return
 	}
 	for _, kind := range mutationErrorKinds {

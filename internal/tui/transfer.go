@@ -240,9 +240,9 @@ func (m bucketsModel) viewTransferReview() string {
 		body += "Source: " + clean("s3://"+m.currentBucketName()+"/"+r.key) + "\n"
 	}
 	if r.err != nil && isDenial(r.err) {
-		body += noticeBox(noticeTitle, append(denialLines(r.err, ""), "Use r to edit and retry.   "+m.detailsKey()+": Details"), innerWidth(m.width))
+		body += noticeBoxHint(noticeTitle, append(denialLines(r.err, ""), "Use r to edit and retry."), innerWidth(m.width), m.detailsKey())
 	} else if r.err != nil {
-		body += errorStyle.Render("Error: "+uploadFailureText(r.err, r.unverifiable)) + "\nUse r to edit and retry.  " + m.detailsKey() + ": Details"
+		body += errorStyle.Render("Error: "+uploadFailureText(r.err, r.unverifiable)) + "\nUse r to edit and retry." + detailsHint(m.detailsKey())
 	} else if !r.editing && !r.checked {
 		body += "Checking destination..."
 	}

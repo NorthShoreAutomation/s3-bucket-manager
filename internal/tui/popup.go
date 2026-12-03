@@ -25,13 +25,12 @@ func (e *stoppedDeleteError) Unwrap() error { return e.err }
 
 // failurePopup is a modal for a failure that left things half done, or for
 // credentials that stopped working mid-session. While it is open only
-// Enter (dismiss) and e (details) do anything.
+// Enter (dismiss) and ! (details; ctrl+o too) do anything.
 type failurePopup struct {
 	title   string
 	lines   []string // what was completed, what wasn't, what to do next
 	err     error
-	details bool
-	offset  int
+	details *errorDetailsView // the open details
 }
 
 // popupFor returns the modal for err, or nil when err is reported in the
@@ -101,30 +100,25 @@ func popupFor(err error, started bool) *failurePopup {
 // update handles a key while the popup is open. It returns false when the
 // popup closes.
 func (p *failurePopup) update(k tea.KeyMsg) bool {
-	if p.details {
-		switch k.String() {
-		case "esc", "enter":
-			p.details, p.offset = false, 0
-		case "up", "k":
-			p.offset = max(0, p.offset-1)
-		case "down", "j":
-			p.offset++
+	if p.details != nil {
+		if p.details.update(k) {
+			p.details = nil
 		}
 		return true
 	}
 	switch k.String() {
 	case "enter":
 		return false
-	case "e":
-		p.details = true
+	case "!", "ctrl+o":
+		p.details = newErrorDetails(p.err)
 	}
 	return true
 }
 
 // render draws the popup centred over base, with a red border.
 func (p *failurePopup) render(base string, width, height int) string {
-	if p.details {
-		return renderScrollablePanel("Error details", errorDetails(p.err), "Up/Down: Scroll  Esc: Back", width, height, p.offset)
+	if p.details != nil {
+		return p.details.render(base, width, height)
 	}
 	dw := max(20, min(width-4, 72))
 	inner := dw - 4
@@ -142,7 +136,7 @@ func (p *failurePopup) render(base string, width, height int) string {
 			row(wrapped)
 		}
 	}
-	hints := " " + accentStyle.Render("Enter") + " ok " + noticeBorderStyle.Render("·") + " " + accentStyle.Render("e") + " details "
+	hints := " " + accentStyle.Render("Enter") + " ok " + noticeBorderStyle.Render("·") + " " + detailsKeyStyle.Render("!") + " details "
 	out = append(out, noticeBorderStyle.Render("╰─")+hints+noticeBorderStyle.Render(strings.Repeat("─", max(0, dw-ansi.StringWidth(hints)-3))+"╯"))
 	if len(out) > height {
 		out = append(out[:height-1], out[len(out)-1])

@@ -225,15 +225,15 @@ func TestProfileSwitchFailureStaysOnTheCurrentProfile(t *testing.T) {
 	}
 	view := a.view()
 	// The sign-in was denied: a permission notice inside the dialog.
-	for _, want := range []string{"Not permitted", "Check identity not permitted", "still on the current profile", "e: Details"} {
+	for _, want := range []string{"Not permitted", "Check identity not permitted", "still on the current profile", "╰─ ! details ─"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("missing %q:\n%s", want, view)
 		}
 	}
 	assertNoRawIdentifiers(t, strings.ReplaceAll(a.body(), "111122223333", ""))
-	a.step(key("e"))
-	if !a.app.profiles.details || !strings.Contains(a.view(), "GetCallerIdentity") {
-		t.Fatalf("e did not show details:\n%s", a.view())
+	a.step(key("!"))
+	if a.app.profiles.details == nil || !strings.Contains(a.view(), "GetCallerIdentity") {
+		t.Fatalf("! did not show details:\n%s", a.view())
 	}
 	a.step(tea.KeyMsg{Type: tea.KeyEsc})
 	a.step(tea.KeyMsg{Type: tea.KeyEsc})

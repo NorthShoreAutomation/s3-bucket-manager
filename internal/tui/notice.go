@@ -15,6 +15,8 @@ import (
 var (
 	noticeBorderStyle = lipgloss.NewStyle().Foreground(colorDanger)
 	noticeTextStyle   = lipgloss.NewStyle().Foreground(colorDanger)
+	// detailsKeyStyle is the details key in a notice or popup border.
+	detailsKeyStyle = lipgloss.NewStyle().Foreground(colorDanger).Bold(true)
 )
 
 const noticeTitle = "Not permitted"
@@ -23,6 +25,13 @@ const noticeTitle = "Not permitted"
 // wide, with title in the top border and lines wrapped (never truncated)
 // inside one column of padding. The first line is bold.
 func noticeBox(title string, lines []string, width int) string {
+	return noticeBoxHint(title, lines, width, "")
+}
+
+// noticeBoxHint is noticeBox with "<key> details" in its bottom border
+// (the key bold red) when key is set: details exist for the error behind
+// the notice.
+func noticeBoxHint(title string, lines []string, width int, key string) string {
 	width = max(12, width)
 	inner := width - 4
 	var out []string
@@ -43,13 +52,23 @@ func noticeBox(title string, lines []string, width int) string {
 			out = append(out, side+" "+style.Render(row)+strings.Repeat(" ", max(0, inner-ansi.StringWidth(row)))+" "+side)
 		}
 	}
-	out = append(out, noticeBorderStyle.Render("╰"+strings.Repeat("─", width-2)+"╯"))
+	bottom := noticeBorderStyle.Render("╰" + strings.Repeat("─", width-2) + "╯")
+	if key != "" && width >= ansi.StringWidth(key)+14 {
+		hint := " " + detailsKeyStyle.Render(key) + " " + "details" + " "
+		bottom = noticeBorderStyle.Render("╰─") + hint + noticeBorderStyle.Render(strings.Repeat("─", max(0, width-3-ansi.StringWidth(hint)))+"╯")
+	}
+	out = append(out, bottom)
 	return strings.Join(out, "\n")
 }
 
 // noticeLines is noticeBox split into lines, for panel bodies.
 func noticeLines(title string, lines []string, width int) []string {
 	return strings.Split(noticeBox(title, lines, width), "\n")
+}
+
+// noticeLinesHint is noticeBoxHint split into lines.
+func noticeLinesHint(title string, lines []string, width int, key string) []string {
+	return strings.Split(noticeBoxHint(title, lines, width, key), "\n")
 }
 
 // wrapWords wraps at word boundaries and breaks words longer than width.

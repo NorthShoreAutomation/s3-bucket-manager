@@ -74,6 +74,18 @@ var layoutScenes = []layoutScene{
 		a.buckets.browsePrefix = "clients/acme/projects/2026/quarterly-reconciliation-exports/final-deliverables/2026/"
 	}},
 	{"access-tab-location", func(a *App) { a.buckets.detailTab = 1 }},
+	{"error-details-denied", func(a *App) {
+		a.buckets.openErrorDetails(deniedWithIDs("S3", "PutObject", "s3:PutObject"))
+	}},
+	{"error-details-throttled", func(a *App) {
+		a.buckets.openErrorDetails(apiErr("PutObject", 503, "SlowDown", "Please reduce your request rate."))
+	}},
+	{"error-details-other", func(a *App) {
+		a.buckets.openErrorDetails(errors.New("upload clients/acme/notes.txt: dial tcp: lookup s3.us-west-2.amazonaws.com: no such host"))
+	}},
+	{"notice-details-hint", func(a *App) {
+		a.buckets.setError("delete", deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
+	}},
 	{"file-panel", func(a *App) { step(a, tea.KeyMsg{Type: tea.KeyEnter}) }},
 	{"upload-chooser", func(a *App) { step(a, key("u")) }},
 	{"commands-files", func(a *App) { step(a, key("?")) }},
@@ -229,7 +241,10 @@ func TestLayoutScenesFillTheTerminal(t *testing.T) {
 				if !strings.Contains(lines[len(lines)-1], "╰") {
 					t.Fatalf("last line is not a bottom border: %q", lines[len(lines)-1])
 				}
-				assertNoRawIdentifiers(t, strings.ReplaceAll(ansi.Strip(view), "000000000000", ""))
+				// Identifiers appear only in the on-request details view.
+				if !strings.HasPrefix(scene.name, "error-details-") {
+					assertNoRawIdentifiers(t, strings.ReplaceAll(ansi.Strip(view), "000000000000", ""))
+				}
 				if dir != "" {
 					name := fmt.Sprintf("%s-%dx%d.txt", scene.name, size[0], size[1])
 					if err := os.WriteFile(filepath.Join(dir, name), []byte(ansi.Strip(view)+"\n"), 0o644); err != nil {

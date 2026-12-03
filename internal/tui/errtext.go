@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"github.com/charmbracelet/x/ansi"
 	"regexp"
 	"strings"
 
@@ -117,60 +118,19 @@ func isAWSError(err error) bool {
 	return errors.As(err, &op) || errors.As(err, &api) || errors.As(err, &failure)
 }
 
-// errorDetails is the full raw error and its classification, shown on
-// request in a details dialog.
-func errorDetails(err error) string {
-	if err == nil {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("Summary\n" + errorLine(err) + "\n\nFull error\n" + clean(err.Error()) + "\n")
-	if isAWSError(err) {
-		f := awsClient.Explain(err)
-		b.WriteString("\nClassification\n")
-		for _, field := range [][2]string{
-			{"Kind", f.Kind.String()}, {"Service", f.Service}, {"Op", f.Op},
-			{"Action", f.Action}, {"Reason", f.Reason}, {"Code", f.Code},
-		} {
-			value := field[1]
-			if value == "" {
-				value = "-"
-			}
-			b.WriteString(field[0] + ": " + clean(value) + "\n")
-		}
-	}
-	b.WriteString("\nError chain\n")
-	writeChain(&b, err, 0)
-	return strings.TrimRight(b.String(), "\n")
-}
-
-func writeChain(b *strings.Builder, err error, depth int) {
-	for err != nil && depth < 32 {
-		fmt.Fprintf(b, "%s%T\n", strings.Repeat("  ", depth), err)
-		if joined, ok := err.(interface{ Unwrap() []error }); ok {
-			for _, e := range joined.Unwrap() {
-				writeChain(b, e, depth+1)
-			}
-			return
-		}
-		err = errors.Unwrap(err)
-		depth++
-	}
-}
-
 // deniedListBuckets reports whether err is a denied s3:ListAllMyBuckets.
 func deniedListBuckets(err error) bool {
 	f := awsClient.Explain(err)
 	return f != nil && f.Kind == awsClient.KindDenied && f.Op == "ListBuckets"
 }
 
-// errorStatus renders "Error: <line>  <key>: Details" in at most width
-// columns, shortening the line so the details hint stays visible.
+// errorStatus renders "Error: <line>  <key> details" in at most width
+// columns, shortening the line so the dim details hint stays visible.
 func errorStatus(err error, detailsKey string, width int) string {
-	hint := "  " + detailsKey + ": Details"
+	hint := detailsHint(detailsKey)
 	line := "Error: " + errorLine(err)
 	if width > 0 {
-		line = truncate(line, max(10, width-len(hint)))
+		line = truncate(line, max(10, width-ansi.StringWidth(hint)))
 	}
-	return errorStyle.Render(line) + helpStyle.Render(hint)
+	return errorStyle.Render(line) + hint
 }

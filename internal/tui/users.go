@@ -155,7 +155,7 @@ type usersModel struct {
 	// the details view. Each is nil when its line is not an error.
 	messageErr, detailErr, pickerErr error
 	inspectText                      string
-	inspectOffset                    int
+	errView                          *errorDetailsView // the open error details
 	// assignAfterLoad opens the add-bucket picker when the user's access loads.
 	assignAfterLoad bool
 }
@@ -227,16 +227,20 @@ func (m usersModel) visibleError() error {
 	return nil
 }
 
-// detailsKey opens error details: e where it is free, E on the users and
-// access lists where e opens or edits, and ctrl+o while a text field takes typed letters.
+// detailsKey opens error details: "!", or ctrl+o while a text field has
+// focus and takes "!" as a character.
 func (m usersModel) detailsKey() string {
 	switch {
-	case m.mode == usersDetail, m.mode == usersList:
-		return "E"
-	case m.mode == usersCreate, m.mode == usersKeyDelete, m.mode == usersRefreshPolicies, m.mode == usersShowCreds && m.creds.editingPath:
+	case m.filter.active, m.pickerFilter.active, m.detailFilter.active:
 		return "ctrl+o"
+	case m.mode == usersCreate, m.mode == usersShowCreds && m.creds.editingPath:
+		return "ctrl+o"
+	case m.mode == usersConfirmDelete, m.mode == usersRefreshPolicies, m.mode == usersKeyDelete, m.mode == usersKeyReview, m.mode == usersDetailReview, m.mode == usersDetailConfirmRemove:
+		if m.confirmSpec().tier != confirm.Review {
+			return "ctrl+o"
+		}
 	}
-	return "e"
+	return "!"
 }
 
 // errorNotice renders a message line, with the details key when err is set.
@@ -245,7 +249,7 @@ func (m usersModel) errorNotice(text string, isError bool, err error) string {
 	if text == "" || !isError || err == nil {
 		return m.notice(text, isError)
 	}
-	return errorStyle.Render(text) + helpStyle.Render("  "+m.detailsKey()+": Details") + "\n"
+	return errorStyle.Render(text) + detailsHint(m.detailsKey()) + "\n"
 }
 
 func (m *usersModel) init() tea.Cmd {
@@ -323,7 +327,7 @@ func (m usersModel) mutationStatus() string {
 }
 func (m usersModel) update(msg tea.Msg) (usersModel, tea.Cmd) {
 	previousMode := m.mode
-	if key, ok := msg.(tea.KeyMsg); ok && m.inspectText == "" && key.String() != m.detailsKey() {
+	if key, ok := msg.(tea.KeyMsg); ok && m.inspectText == "" && !isDetailsKey(key.String(), m.detailsKey()) {
 		// An action's denial notice clears on the next key; a denied list
 		// stays explained in place of the list.
 		if m.mode == usersList && m.messageError && isDenial(m.messageErr) && len(m.items) > 0 {
@@ -395,15 +399,9 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 		m.mode = usersList
 		return m.loadUsers()
 	case tea.KeyMsg:
-		if m.inspectText != "" {
-			switch msg.String() {
-			case "esc":
-				m.inspectText = ""
-				m.inspectOffset = 0
-			case "up", "pgup":
-				m.inspectOffset = max(0, m.inspectOffset-1)
-			case "down", "pgdown":
-				m.inspectOffset++
+		if m.errView != nil {
+			if m.errView.update(msg) {
+				m.errView, m.inspectText = nil, ""
 			}
 			return m, nil
 		}
@@ -416,9 +414,9 @@ func (m usersModel) updateContent(msg tea.Msg) (usersModel, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if err := m.visibleError(); err != nil && msg.String() == m.detailsKey() && !m.filter.active && !m.pickerFilter.active && !m.detailFilter.active {
+		if err := m.visibleError(); err != nil && isDetailsKey(msg.String(), m.detailsKey()) {
 			m.inspectText = errorDetails(err)
-			m.inspectOffset = 0
+			m.errView = newErrorDetails(err)
 			return m, nil
 		}
 		if m.mode != usersList && m.mode != usersDetail && m.mode != usersKeys && m.mode != usersCreateBuckets && m.mode != usersDetailPickBucket && !m.creds.editingPath {
@@ -1268,9 +1266,7 @@ func (m usersModel) userNotice(err error, isError bool, dw int) []string {
 	if !isError || !isDenial(err) {
 		return nil
 	}
-	lines := denialLines(err, "")
-	lines[len(lines)-1] += "   " + m.detailsKey() + ": Details"
-	return noticeLines(noticeTitle, lines, innerWidth(dw))
+	return noticeLinesHint(noticeTitle, denialLines(err, ""), innerWidth(dw), m.detailsKey())
 }
 
 // detailStatus is the status line of a user's access and keys screens.
@@ -1310,8 +1306,10 @@ func filterHints(f userFilter) []keyHint {
 
 func (m usersModel) view() string {
 	width, height := m.size()
-	if m.inspectText != "" {
-		return renderScrollablePanel("Error details", m.inspectText, "Up/Down: Scroll  Esc: Back", width, height, m.inspectOffset)
+	if m.errView != nil {
+		base := m
+		base.errView, base.inspectText = nil, ""
+		return m.errView.render(base.view(), width, height)
 	}
 	switch m.mode {
 	case usersShowCreds:
@@ -1408,10 +1406,8 @@ func (m usersModel) viewList() string {
 	if len(indices) == 0 {
 		switch {
 		case len(m.items) == 0 && m.messageError && isDenial(m.messageErr):
-			lines := denialLines(m.messageErr, "Managed users can't be shown.")
-			lines[len(lines)-1] += "   " + m.detailsKey() + ": Details"
 			p.lines = append(p.lines, "")
-			p.lines = append(p.lines, noticeLines(noticeTitle, lines, inner)...)
+			p.lines = append(p.lines, noticeLinesHint(noticeTitle, denialLines(m.messageErr, "Managed users can't be shown."), inner, m.detailsKey())...)
 			p.lines = append(p.lines, "", "  Press r to retry.")
 		case len(m.items) == 0 && m.messageError:
 			p.lines = append(p.lines, "", "  User list is unavailable. Press r to retry.")

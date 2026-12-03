@@ -178,6 +178,9 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if id := a.currentScreenID(); id != screenNone {
 					bucket, prefix := a.scope()
 					a.commands = newCommandsPanel(id, a.access, bucket, prefix)
+					if a.visibleError() != nil {
+						a.commands.addErrorDetails()
+					}
 				}
 				return a, nil
 			case "p":
@@ -752,4 +755,12 @@ func NewAppForBucket(ctx context.Context, client *awsClient.Client, bucket strin
 	}
 	a.users.record = a.access
 	return a
+}
+
+// visibleError is the error the current screen shows, if any.
+func (a App) visibleError() error {
+	if a.usersScreen() {
+		return a.users.visibleError()
+	}
+	return a.buckets.visibleError()
 }
