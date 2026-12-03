@@ -191,16 +191,13 @@ func (m bucketsModel) updateTransferReview(msg tea.KeyMsg) (bucketsModel, tea.Cm
 func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 	r := *m.transferReview
 	bucket := m.items[m.list.cursor]
-	snap := &atomic.Pointer[progress.Snapshot]{}
-	snap.Store(&progress.Snapshot{Total: -1})
+	snap := newProgressFeed(transferProgress{total: -1})
 	ctx, _ := m.transfer.start()
 	m.transferReview = nil
 	m.failedTransferReview = &r
 	m.transferSnap = snap
-	m.transferLastTime = time.Now()
+	m.transferMeter = newRateMeter(time.Now())
 	m.cancelAsk = false
-	m.transferLastDone = 0
-	m.transferRate = 0
 	m.errs.clear(errTransfer, errOther)
 	m.transferLabel = "Downloading " + r.name
 	if r.upload {
@@ -217,8 +214,8 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 			if err != nil {
 				return bucketErrorMsg{err: err, kind: errTransfer, bucket: bucket.name}
 			}
-			snap.Store(&progress.Snapshot{Total: info.Size()})
-			reader := progress.NewReader(f, func(done int64) { snap.Store(&progress.Snapshot{Done: done, Total: info.Size()}) })
+			snap.store(transferProgress{total: info.Size()})
+			reader := progress.NewReader(f, func(done int64) { snap.store(transferProgress{done: done, total: info.Size()}) })
 			if err := m.client.UploadStreamConditional(ctx, bucket.name, r.key, bucket.region, reader, partsize.Auto(info.Size()), 0, r.condition); err != nil {
 				return bucketErrorMsg{err: err, kind: errTransfer, bucket: bucket.name}
 			}
@@ -228,9 +225,9 @@ func (m bucketsModel) startReviewedTransfer() (bucketsModel, tea.Cmd) {
 		if err != nil {
 			size = -1
 		}
-		snap.Store(&progress.Snapshot{Total: size})
+		snap.store(transferProgress{total: size})
 		_, err = awsClient.WriteDownloadSafely(ctx, r.path.Value(), r.exists, func(w io.WriterAt) (int64, error) {
-			writer := progress.NewWriterAt(w, func(done int64) { snap.Store(&progress.Snapshot{Done: done, Total: size}) })
+			writer := progress.NewWriterAt(w, func(done int64) { snap.store(transferProgress{done: done, total: size}) })
 			return m.client.DownloadFile(ctx, bucket.name, r.key, bucket.region, writer, 0, 0)
 		})
 		if err != nil {
@@ -324,4 +321,78 @@ func reviewRow(label, value string, inner int) string {
 		value = middleTruncate(value, room)
 	}
 	return dimStyle.Render(pad(label, labelWidth)) + value + "\n"
+}
+
+// transferProgress is one reading of a transfer in flight.
+type transferProgress struct {
+	done  int64
+	total int64 // -1 when unknown
+	// URL uploads only: "resolving", "uploading" or "done", and the key
+	// once the file name is known.
+	phase, key string
+}
+
+// progressFeed carries the latest reading from a transfer's goroutine to
+// the model. Models are copied by value, so they share it by pointer.
+type progressFeed struct {
+	ptr atomic.Pointer[transferProgress]
+}
+
+func newProgressFeed(first transferProgress) *progressFeed {
+	f := &progressFeed{}
+	f.store(first)
+	return f
+}
+
+func (f *progressFeed) store(p transferProgress) { f.ptr.Store(&p) }
+func (f *progressFeed) load() *transferProgress  { return f.ptr.Load() }
+
+// progressTickInterval is how often an in-flight transfer or URL upload
+// redraws its progress. A var so tests need not wait for it.
+var progressTickInterval = 250 * time.Millisecond
+
+// transferTickMsg fires every progressTickInterval while a transfer or URL
+// upload is in flight, to read its progress and redraw.
+type transferTickMsg struct{}
+
+func transferTick() tea.Cmd {
+	return tea.Tick(progressTickInterval, func(time.Time) tea.Msg {
+		return transferTickMsg{}
+	})
+}
+
+// rateMeter measures a transfer's speed between ticks.
+type rateMeter struct {
+	lastDone int64
+	lastTime time.Time
+	rate     float64 // bytes per second; 0 until measured
+}
+
+func newRateMeter(now time.Time) rateMeter { return rateMeter{lastTime: now} }
+
+// observe records done bytes at now. The rate keeps its last value while
+// nothing moves.
+func (r *rateMeter) observe(done int64, now time.Time) {
+	elapsed := now.Sub(r.lastTime).Seconds()
+	if delta := done - r.lastDone; elapsed > 0.01 && delta > 0 {
+		r.rate = float64(delta) / elapsed
+	}
+	r.lastDone, r.lastTime = done, now
+}
+
+// status is "<done> / <total> (<pct>%) - <rate> - ETA <eta>", or
+// "<done> - <rate>" while the total is unknown. The ETA appears once a rate
+// is measured.
+func (r rateMeter) status(p transferProgress) string {
+	done, rate := formatSize(p.done), progress.FormatRate(r.rate)
+	if p.total <= 0 {
+		return fmt.Sprintf("%s - %s", done, rate)
+	}
+	pct := float64(p.done) / float64(p.total) * 100
+	eta := ""
+	if r.rate > 0 {
+		remaining := float64(p.total-p.done) / r.rate
+		eta = " - ETA " + progress.FormatDuration(time.Duration(remaining*float64(time.Second)))
+	}
+	return fmt.Sprintf("%s / %s (%.0f%%) - %s%s", done, formatSize(p.total), pct, rate, eta)
 }

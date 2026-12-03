@@ -220,7 +220,7 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Recorded by learn.
 	case recentLoadedMsg, bucketRegionMsg, bucketOpenResolvedMsg, folderFocusMsg:
 		a.buckets, cmd = a.buckets.update(msg)
-	case bucketDeleteCompleteMsg, bucketsLoadedMsg, bucketStatsMsg, deleteProgressMsg, prefixesLoadedMsg, browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg, downloadDoneMsg, uploadDoneMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg, directBucketMetadataLoadedMsg, bucketErrorMsg, operationDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, urlUploadProgressTickMsg, sharePreparedMsg, shareGeneratedMsg, shareClosedMsg, transferTickMsg, transferCheckedMsg:
+	case bucketDeleteCompleteMsg, bucketsLoadedMsg, bucketStatsMsg, deleteProgressMsg, prefixesLoadedMsg, browseLoadedMsg, browseFolderCreatedMsg, folderCountedMsg, folderDeleteProgressMsg, selectionDeleteProgressMsg, downloadDoneMsg, uploadDoneMsg, bucketUsersLoadedMsg, userPickerLoadedMsg, bucketAccessUpdatedMsg, directBucketMetadataLoadedMsg, bucketErrorMsg, operationDoneMsg, urlUploadDoneMsg, urlUploadErrMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, sharePreparedMsg, shareGeneratedMsg, shareClosedMsg, transferTickMsg, transferCheckedMsg:
 		a.buckets, cmd = a.buckets.update(msg)
 		if result, ok := msg.(bucketAccessUpdatedMsg); ok && result.bucket == a.buckets.currentBucketName() && a.users.detailUser != "" {
 			var refresh tea.Cmd

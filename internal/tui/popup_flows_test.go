@@ -13,7 +13,6 @@ import (
 	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/httpcopy"
 	"github.com/dcorbell/s3m/internal/model"
-	"github.com/dcorbell/s3m/internal/progress"
 )
 
 // assertPopupOver checks that view shows a popup titled title over the
@@ -162,7 +161,7 @@ func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 	if !strings.Contains(strings.Join(popupLines(t, view, "Uploading"), " "), "18%") {
 		t.Fatalf("progress:\n%s", ansi.Strip(view))
 	}
-	a.buckets.transferSnap.Store(&progress.Snapshot{Done: 40 * 1024 * 1024, Total: 56728371})
+	a.buckets.transferSnap.store(transferProgress{done: 40 * 1024 * 1024, total: 56728371})
 	step(&a, transferTickMsg{})
 	if text := strings.Join(popupLines(t, a.View(), "Uploading"), " "); !strings.Contains(text, "74%") {
 		t.Fatalf("progress did not update in the popup:\n%s", ansi.Strip(a.View()))

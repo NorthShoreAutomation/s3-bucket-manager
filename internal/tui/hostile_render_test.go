@@ -220,7 +220,7 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				m.resolved = httpcopy.Resolved{URL: "https://example.com/" + hostileText, Key: hostile("upload"), BytesTotal: 1024}
 				m.inputErr = reword(hostileText, hostileError())
 				m.denial = hostileText
-				m.lastSnap = &progressSnapshot{phase: "uploading", key: hostile("upload"), done: 1, total: 2}
+				m.lastSnap = &transferProgress{phase: "uploading", key: hostile("upload"), done: 1, total: 2}
 				a.buckets.urlUpload = &m
 				assertNoHostileRunes(t, a.render())
 			}

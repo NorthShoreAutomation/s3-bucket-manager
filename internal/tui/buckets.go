@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/atotto/clipboard"
@@ -19,7 +18,6 @@ import (
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/confirm"
 	"github.com/dcorbell/s3m/internal/model"
-	"github.com/dcorbell/s3m/internal/progress"
 )
 
 type bucketItem struct {
@@ -167,14 +165,12 @@ type bucketsModel struct {
 
 	// Transfer progress (upload via p, download via g).
 	// transferSnap is non-nil while a transfer is in flight.
-	transferSnap  *atomic.Pointer[progress.Snapshot]
+	transferSnap  *progressFeed
 	transferLabel string // e.g. "Uploading photo.jpg"
+	transferMeter rateMeter
 	// cancelAsk is set while the progress popup asks whether Esc should
 	// cancel the transfer.
-	cancelAsk        bool
-	transferLastDone int64
-	transferLastTime time.Time
-	transferRate     float64
+	cancelAsk bool
 
 	// filePanel is the file Enter opened, shown in a small panel.
 	filePanel     *awsClient.BrowseItem
@@ -396,7 +392,7 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		switch msg.(type) {
 		case urlUploadDoneMsg, urlUploadErrMsg:
 			// handled below - fall through
-		case tea.KeyMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, urlUploadProgressTickMsg, spinner.TickMsg, bubprogress.FrameMsg:
+		case tea.KeyMsg, urlUploadResolvedMsg, urlUploadResolveFailedMsg, transferTickMsg, spinner.TickMsg, bubprogress.FrameMsg:
 			updated, cmd := m.urlUpload.Update(msg)
 			m.urlUpload = &updated
 			return m, cmd
@@ -761,16 +757,8 @@ func (m bucketsModel) updateContent(msg tea.Msg) (bucketsModel, tea.Cmd) {
 		if m.transferSnap == nil {
 			return m, nil
 		}
-		snap := m.transferSnap.Load()
-		if snap != nil {
-			now := time.Now()
-			elapsed := now.Sub(m.transferLastTime).Seconds()
-			delta := snap.Done - m.transferLastDone
-			if elapsed > 0.01 && delta > 0 {
-				m.transferRate = float64(delta) / elapsed
-			}
-			m.transferLastDone = snap.Done
-			m.transferLastTime = now
+		if snap := m.transferSnap.load(); snap != nil {
+			m.transferMeter.observe(snap.done, time.Now())
 		}
 		return m, transferTick()
 
@@ -1525,20 +1513,6 @@ func (m *bucketsModel) loadBucketUsers() tea.Cmd {
 	}
 }
 
-// progressTickInterval is how often an in-flight transfer or URL upload
-// redraws its progress. A var so tests need not wait for it.
-var progressTickInterval = 250 * time.Millisecond
-
-// transferTickMsg fires every progressTickInterval while a transfer is in
-// flight and drives the progress bar / rate display.
-type transferTickMsg struct{}
-
-func transferTick() tea.Cmd {
-	return tea.Tick(progressTickInterval, func(time.Time) tea.Msg {
-		return transferTickMsg{}
-	})
-}
-
 // renderTransferProgress returns the multi-line progress block shown
 // during an in-flight upload or download. Returns "" when no transfer
 // is active.
@@ -1546,7 +1520,7 @@ func (m bucketsModel) renderTransferProgress() string {
 	if m.transferSnap == nil {
 		return ""
 	}
-	snap := m.transferSnap.Load()
+	snap := m.transferSnap.load()
 	if snap == nil {
 		return ""
 	}
@@ -1554,27 +1528,12 @@ func (m bucketsModel) renderTransferProgress() string {
 	label := clean(m.transferLabel)
 	// A btop-style meter; with an unknown total the meter stays empty.
 	fraction := 0.0
-	if snap.Total > 0 {
-		fraction = float64(snap.Done) / float64(snap.Total)
+	if snap.total > 0 {
+		fraction = float64(snap.done) / float64(snap.total)
 	}
 	bar := meterBar(fraction, min(48, popupInner(popupSmall, m.width)-2))
 
-	done := formatSize(snap.Done)
-	rate := progress.FormatRate(m.transferRate)
-
-	var status string
-	if snap.Total > 0 {
-		total := formatSize(snap.Total)
-		pct := float64(snap.Done) / float64(snap.Total) * 100
-		eta := ""
-		if rateVal := progress.ParseRateBytesPerSec(rate); rateVal > 0 {
-			remaining := float64(snap.Total-snap.Done) / rateVal
-			eta = " - ETA " + progress.FormatDuration(time.Duration(remaining*float64(time.Second)))
-		}
-		status = fmt.Sprintf("%s / %s (%.0f%%) - %s%s", done, total, pct, rate, eta)
-	} else {
-		status = fmt.Sprintf("%s - %s", done, rate)
-	}
+	status := m.transferMeter.status(*snap)
 
 	return fmt.Sprintf("  %s\n  %s\n  %s\n", label, bar, dimStyle.Render(status))
 }

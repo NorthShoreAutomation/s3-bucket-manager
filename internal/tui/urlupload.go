@@ -3,10 +3,8 @@ package tui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	bubprogress "github.com/charmbracelet/bubbles/progress"
@@ -17,7 +15,6 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/httpcopy"
-	"github.com/dcorbell/s3m/internal/progress"
 )
 
 // urlUploadPhase tracks which visual phase the URL upload modal is in.
@@ -63,26 +60,6 @@ type urlUploadResolveFailedMsg struct {
 	err error
 }
 
-// urlUploadProgressTickMsg is emitted by the 4Hz ticker to pull the latest
-// progress snapshot into the Bubble Tea update loop.
-type urlUploadProgressTickMsg struct{}
-
-// progressSnapshot holds the latest values written by the httpcopy goroutine
-// and read by the TUI tick.  We store it behind an atomic.Pointer so no mutex
-// is needed across the goroutine boundary.
-type progressSnapshot struct {
-	done  int64
-	total int64  // -1 when unknown
-	phase string // "resolving" | "uploading" | "done"
-	key   string // derived S3 key (set once filename is known)
-}
-
-// sharedSnap is allocated on the heap so the goroutine and the value-copied
-// model can both reference the same atomic slot.
-type sharedSnap struct {
-	ptr atomic.Pointer[progressSnapshot]
-}
-
 // urlUploadModel is a self-contained Bubble Tea sub-model for URL upload.
 // The parent (bucketsModel) delegates Update and View to it while non-nil,
 // and listens for urlUploadDoneMsg / urlUploadErrMsg to return to browsing.
@@ -114,15 +91,11 @@ type urlUploadModel struct {
 	spinner spinner.Model
 	bar     bubprogress.Model
 	cancel  context.CancelFunc
-	snap    *sharedSnap // shared with the goroutine
+	snap    *progressFeed // written by the upload goroutine
+	meter   rateMeter
 
-	// Rate tracking (updated on each tick)
-	lastDone    int64
-	lastTime    time.Time
-	currentRate float64
-
-	// Cached last-seen snapshot for View()
-	lastSnap *progressSnapshot
+	// lastSnap is the reading View shows, taken on the last tick.
+	lastSnap *transferProgress
 
 	width int
 	// discard asks before Esc drops a typed URL or key.
@@ -368,20 +341,19 @@ func (m urlUploadModel) failed(err error) urlUploadModel {
 }
 
 func (m urlUploadModel) startUpload() (urlUploadModel, tea.Cmd) {
-	shared := &sharedSnap{}
-	shared.ptr.Store(&progressSnapshot{phase: "uploading", total: m.resolved.BytesTotal, key: m.resolved.Key})
+	shared := newProgressFeed(transferProgress{phase: "uploading", total: m.resolved.BytesTotal, key: m.resolved.Key})
 	m.snap = shared
-	m.lastSnap = shared.ptr.Load()
+	m.lastSnap = shared.load()
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
 	m.phase = urlUploadPhaseProgress
-	m.lastTime = time.Now()
+	m.meter = newRateMeter(time.Now())
 	m.cancelling = false
 	uploader, bucket, region, id, resolved, condition, httpClient := m.aws, m.bucket, m.region, m.id, m.resolved, m.condition, m.httpClient
 	run := func() tea.Msg {
 		defer cancel()
 		key, err := httpcopy.Run(ctx, uploader, httpcopy.Options{URL: resolved.URL, Bucket: bucket, Key: resolved.Key, Region: region, Conditional: true, Condition: condition, HTTPClient: httpClient, Progress: func(p httpcopy.Progress) {
-			shared.ptr.Store(&progressSnapshot{done: p.BytesDone, total: p.BytesTotal, phase: p.Phase, key: p.Filename})
+			shared.store(transferProgress{done: p.BytesDone, total: p.BytesTotal, phase: p.Phase, key: p.Filename})
 		}})
 		if err != nil {
 			if errors.Is(err, context.Canceled) && !strings.Contains(err.Error(), "cleanup failed") {
@@ -389,14 +361,14 @@ func (m urlUploadModel) startUpload() (urlUploadModel, tea.Cmd) {
 			}
 			return urlUploadErrMsg{ID: id, Err: err}
 		}
-		snap := shared.ptr.Load()
+		snap := shared.load()
 		var bytes int64
 		if snap != nil {
 			bytes = snap.done
 		}
 		return urlUploadDoneMsg{ID: id, Key: key, Bytes: bytes}
 	}
-	return m, tea.Batch(m.spinner.Tick, run, tea.Tick(progressTickInterval, func(time.Time) tea.Msg { return urlUploadProgressTickMsg{} }))
+	return m, tea.Batch(m.spinner.Tick, run, transferTick())
 }
 
 func (m urlUploadModel) updateProgress(msg tea.Msg) (urlUploadModel, tea.Cmd) {
@@ -421,42 +393,22 @@ func (m urlUploadModel) updateProgress(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 		m.bar = model.(bubprogress.Model)
 		return m, cmd
 
-	case urlUploadProgressTickMsg:
+	case transferTickMsg:
 		if m.snap == nil {
 			return m, nil
 		}
-		snap := m.snap.ptr.Load()
-		if snap != nil {
-			now := time.Now()
-			elapsed := now.Sub(m.lastTime).Seconds()
-			delta := snap.done - m.lastDone
-			if elapsed > 0.01 && delta > 0 {
-				m.currentRate = float64(delta) / elapsed
-			}
-			m.lastDone = snap.done
-			m.lastTime = now
-			m.lastSnap = snap
-
-			// Advance the progress bar when total is known.
-			var barCmd tea.Cmd
-			if snap.total > 0 {
-				pct := float64(snap.done) / float64(snap.total)
-				if pct > 1.0 {
-					pct = 1.0
-				}
-				barCmd = m.bar.SetPercent(pct)
-			}
-
-			nextTick := tea.Tick(progressTickInterval, func(time.Time) tea.Msg {
-				return urlUploadProgressTickMsg{}
-			})
-			return m, tea.Batch(barCmd, nextTick)
+		snap := m.snap.load()
+		if snap == nil {
+			return m, transferTick()
 		}
-
-		nextTick := tea.Tick(progressTickInterval, func(time.Time) tea.Msg {
-			return urlUploadProgressTickMsg{}
-		})
-		return m, nextTick
+		m.meter.observe(snap.done, time.Now())
+		m.lastSnap = snap
+		// Advance the progress bar when total is known.
+		var barCmd tea.Cmd
+		if snap.total > 0 {
+			barCmd = m.bar.SetPercent(min(1.0, float64(snap.done)/float64(snap.total)))
+		}
+		return m, tea.Batch(barCmd, transferTick())
 	}
 
 	return m, nil
@@ -547,26 +499,7 @@ func (m urlUploadModel) frame(width, _ int) popupFrame {
 	return f
 }
 
-// statusLine renders a human-readable progress description.
-// Format: "<done> / <total> (<pct>%) - <rate> - ETA <eta>"
-// When total is unknown: "<done> - <rate>"
-func (m urlUploadModel) statusLine(snap *progressSnapshot) string {
-	done := formatSize(snap.done)
-	rate := progress.FormatRate(m.currentRate)
-
-	if snap.total <= 0 {
-		return dimStyle.Render(fmt.Sprintf("%s - %s", done, rate))
-	}
-
-	pct := float64(snap.done) / float64(snap.total) * 100
-	total := formatSize(snap.total)
-
-	eta := ""
-	rateVal := progress.ParseRateBytesPerSec(rate)
-	if rateVal > 0 {
-		remaining := float64(snap.total-snap.done) / rateVal
-		eta = " - ETA " + progress.FormatDuration(time.Duration(remaining*float64(time.Second)))
-	}
-
-	return dimStyle.Render(fmt.Sprintf("%s / %s (%.0f%%) - %s%s", done, total, pct, rate, eta))
+// statusLine is the dim progress line under the bar.
+func (m urlUploadModel) statusLine(snap *transferProgress) string {
+	return dimStyle.Render(m.meter.status(*snap))
 }

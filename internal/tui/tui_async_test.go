@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
@@ -14,7 +13,6 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/model"
-	"github.com/dcorbell/s3m/internal/progress"
 )
 
 // regionS3 answers GetBucketLocation with region.
@@ -78,8 +76,7 @@ func (s *regionS3) HeadBucket(ctx context.Context, params *s3.HeadBucketInput, o
 }
 
 func TestAppDoesNotRecordTransferCancelAsGlobalError(t *testing.T) {
-	snap := &atomic.Pointer[progress.Snapshot]{}
-	snap.Store(&progress.Snapshot{Done: 1, Total: 10})
+	snap := newProgressFeed(transferProgress{done: 1, total: 10})
 	m := bucketsModel{
 		mode:         bucketDetail,
 		transferSnap: snap,
@@ -96,8 +93,7 @@ func TestAppDoesNotRecordTransferCancelAsGlobalError(t *testing.T) {
 }
 
 func TestBrowseKeysIgnoredDuringTransferExceptCancel(t *testing.T) {
-	snap := &atomic.Pointer[progress.Snapshot]{}
-	snap.Store(&progress.Snapshot{Done: 1, Total: 10})
+	snap := newProgressFeed(transferProgress{done: 1, total: 10})
 	cancelled := false
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-a"}},
@@ -360,8 +356,7 @@ func TestRootFilePickerKeysRouteThroughDetail(t *testing.T) {
 }
 
 func TestRootTransferCancelRoutesThroughDetail(t *testing.T) {
-	snap := &atomic.Pointer[progress.Snapshot]{}
-	snap.Store(&progress.Snapshot{Done: 1, Total: 10})
+	snap := newProgressFeed(transferProgress{done: 1, total: 10})
 	cancelled := false
 	m := bucketsModel{
 		items:        []bucketItem{{name: "bucket-a"}},

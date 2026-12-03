@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,7 +17,6 @@ import (
 	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/httpcopy"
 	"github.com/dcorbell/s3m/internal/model"
-	"github.com/dcorbell/s3m/internal/progress"
 )
 
 // The narrative scenes every layout, golden and flow test starts from:
@@ -354,11 +352,10 @@ func transferScene(a *App, exists bool) {
 
 // progressScene shows an upload part way through.
 func progressScene(a *App, done int64) {
-	snap := &atomic.Pointer[progress.Snapshot]{}
-	snap.Store(&progress.Snapshot{Done: done, Total: 56728371})
+	snap := newProgressFeed(transferProgress{done: done, total: 56728371})
 	a.buckets.transferSnap = snap
 	a.buckets.transferLabel = "Uploading 2026-11-2_ACM_v1.zip"
-	a.buckets.transferRate = 4.2 * 1024 * 1024
+	a.buckets.transferMeter.rate = 4.2 * 1024 * 1024
 	a.buckets.transfer = task{running: true, cancel: func() {}}
 }
 
