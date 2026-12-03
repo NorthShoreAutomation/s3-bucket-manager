@@ -186,7 +186,7 @@ func TestURLUploadIgnoresStaleResolve(t *testing.T) {
 func TestTransferETAUsesTheMeasuredRate(t *testing.T) {
 	const mib = 1 << 20
 	r := rateMeter{rate: 1.04 * mib} // shown as 1.0 MiB/s
-	got := r.status(transferProgress{done: 0, total: 104 * mib}, true)
+	got := r.status(transferProgress{done: 0, total: 104 * mib})
 	if !strings.Contains(got, "1.0 MiB/s") || !strings.HasSuffix(got, "ETA 1m40s") {
 		t.Fatalf("status %q, want the rate shown rounded and ETA 1m40s", got)
 	}

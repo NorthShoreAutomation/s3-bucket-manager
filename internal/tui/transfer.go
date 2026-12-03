@@ -364,22 +364,32 @@ func (r *rateMeter) observe(done int64, now time.Time) {
 }
 
 // status is "<done> / <total> (<pct>%) - <rate> - ETA <eta>", or
-// "<done> - <rate>" while the total is unknown. The ETA appears once a rate
-// is measured. Under a meter that shows the percentage, withPct false
-// leaves it out so the line fits the small popup.
-func (r rateMeter) status(p transferProgress, withPct bool) string {
-	done, rate := formatSize(p.done), progress.FormatRate(r.rate)
+// "<done> - <rate>" while the total is unknown: amounts and pace on one
+// line, for the medium URL upload popup.
+func (r rateMeter) status(p transferProgress) string {
+	return r.amounts(p, true) + " - " + r.pace(p)
+}
+
+// amounts is "<done> / <total>", with " (<pct>%)" when withPct, or
+// "<done>" while the total is unknown.
+func (r rateMeter) amounts(p transferProgress, withPct bool) string {
+	done := formatSize(p.done)
 	if p.total <= 0 {
-		return fmt.Sprintf("%s - %s", done, rate)
+		return done
 	}
-	pct := ""
 	if withPct {
-		pct = fmt.Sprintf(" (%.0f%%)", float64(p.done)/float64(p.total)*100)
+		return fmt.Sprintf("%s / %s (%.0f%%)", done, formatSize(p.total), float64(p.done)/float64(p.total)*100)
 	}
-	eta := ""
-	if r.rate > 0 {
-		remaining := float64(p.total-p.done) / r.rate
-		eta = " - ETA " + progress.FormatDuration(time.Duration(remaining*float64(time.Second)))
+	return done + " / " + formatSize(p.total)
+}
+
+// pace is "<rate> - ETA <eta>"; the ETA appears once a rate is measured
+// and the total is known.
+func (r rateMeter) pace(p transferProgress) string {
+	rate := progress.FormatRate(r.rate)
+	if p.total <= 0 || r.rate <= 0 {
+		return rate
 	}
-	return fmt.Sprintf("%s / %s%s - %s%s", done, formatSize(p.total), pct, rate, eta)
+	remaining := float64(p.total-p.done) / r.rate
+	return rate + " - ETA " + progress.FormatDuration(time.Duration(remaining*float64(time.Second)))
 }

@@ -1558,9 +1558,11 @@ func (m bucketsModel) renderTransferProgress() string {
 	}
 	bar := meterBar(fraction, min(48, popupInner(popupSmall, m.width)-2))
 
-	status := m.transferMeter.status(*snap, false) // the meter shows the percentage
+	// Amounts and pace on two lines, so each fits the small popup at any
+	// realistic size; the meter shows the percentage.
+	amounts, pace := m.transferMeter.amounts(*snap, false), m.transferMeter.pace(*snap)
 
-	return fmt.Sprintf("  %s\n  %s\n  %s\n", label, bar, dimStyle.Render(status))
+	return fmt.Sprintf("  %s\n  %s\n  %s\n  %s\n", label, bar, dimStyle.Render(amounts), dimStyle.Render(pace))
 }
 
 // --- File Browser ---

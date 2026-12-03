@@ -10,11 +10,11 @@ s3m dev                                                          demo-uploader �
 │     ACME quarterly reconciliation export with…aries FINAL (3).xlsx     4.7 KiB  2026-10-31 13:28 │
 │     notes.txt                                                            912 B  2026-10-30 13:28 │
 │                                                                                                  │
-│                                                                                                  │
 │                        ╭─┤ Uploading ├──────────────────────────────────╮                        │
 │                        │   Uploading 2026-11-2_ACM_v1.zip               │                        │
 │                        │   ■■■■■■■■■■■■■■■■■■■■■■■■□□□□□□□□□□□□□□□  63% │                        │
-│                        │   34.0 MiB / 54.1 MiB - 4.2 MiB/s - ETA 5s     │                        │
+│                        │   34.0 MiB / 54.1 MiB                          │                        │
+│                        │   4.2 MiB/s - ETA 5s                           │                        │
 │                        ╰─ Esc cancel ───────────────────────────────────╯                        │
 │                                                                                                  │
 │                                                                                                  │

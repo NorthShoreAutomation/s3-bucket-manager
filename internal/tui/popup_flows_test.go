@@ -625,3 +625,25 @@ func TestURLReviewWrapsALongSourceUnderItsValue(t *testing.T) {
 		}
 	}
 }
+
+// The transfer popup's status fits at realistic sizes and rates: the
+// amounts, the rate and the ETA all show, none cut short.
+func TestTransferProgressFitsTheSmallPopup(t *testing.T) {
+	const gib = 1 << 30
+	for _, size := range [][2]int{{80, 24}, {100, 30}, {160, 40}} {
+		a := layoutApp(size[0], size[1])
+		a.buckets.transferSnap = newProgressFeed(transferProgress{done: gib * 1505 / 10, total: gib * 10239 / 10})
+		a.buckets.transferLabel = "Uploading 2026-11-2_ACM_v1.zip"
+		a.buckets.transferMeter.rate = 105.3 * (1 << 20)
+		a.buckets.transfer = task{running: true, cancel: func() {}}
+		text := strings.Join(popupLines(t, a.View(), "Uploading"), "\n")
+		for _, want := range []string{"150.5 GiB / 1023.9 GiB", "105.3 MiB/s", "ETA 2h21m"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%dx%d: progress lacks %q:\n%s", size[0], size[1], want, text)
+			}
+		}
+		if strings.Contains(text, "…") {
+			t.Errorf("%dx%d: progress cut short:\n%s", size[0], size[1], text)
+		}
+	}
+}
