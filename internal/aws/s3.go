@@ -962,7 +962,9 @@ func statementLabel(fields map[string]json.RawMessage, index int) string {
 	return fmt.Sprintf("statement #%d", index+1)
 }
 
-// GetPrefixAccessStatus reports explicit s3m-managed read grants, not reachability.
+// GetPrefixAccessStatus reports explicit s3m-managed read grants, not
+// reachability. A statement counts only if isManagedPublicGrant accepts it,
+// the same test SetPrefixPublic and RemovePublicGrants use.
 //
 // When the policy read is denied it returns one entry per prefix with
 // Known=false together with an error wrapping ErrPolicyUnreadable. Callers
@@ -981,12 +983,13 @@ func (c *Client) GetPrefixAccessStatus(ctx context.Context, bucket, region strin
 	if err != nil {
 		return nil, err
 	}
+	partition := c.partition()
 	accesses := make([]model.PrefixAccess, 0, len(prefixes))
 	for _, prefix := range prefixes {
 		access := model.PrefixAccess{Prefix: prefix, Known: true}
 		for _, raw := range policy.statements {
 			statement := policyStatementFields(raw)
-			if policyString(statement["Sid"]) == publicPrefixSID(prefix) && policyString(statement["Effect"]) == "Allow" && policyPublicPrincipal(statement["Principal"]) && policyContains(statement["Action"], "s3:GetObject") && policyContains(statement["Resource"], publicPrefixResource(c.partition(), bucket, prefix)) {
+			if policyString(statement["Sid"]) == publicPrefixSID(prefix) && isManagedPublicGrant(statement, partition, bucket) {
 				access.IsPublic = true
 				break
 			}
