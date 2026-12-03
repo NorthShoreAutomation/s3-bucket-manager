@@ -8,11 +8,12 @@ import (
 	"unicode"
 )
 
-// expandHome replaces a leading "~", "~/" or "~\" with the home directory.
-// Other paths, including "~name", are returned unchanged, as is everything
-// when the home directory is unknown.
+// expandHome replaces a leading "~" or "~/", and on Windows "~\", with the
+// home directory. On Unix "~\name" is a valid relative file name, so it is
+// kept. Other paths, including "~name", are returned unchanged, as is
+// everything when the home directory is unknown.
 func expandHome(p string) string {
-	if p != "~" && !strings.HasPrefix(p, "~/") && !strings.HasPrefix(p, `~\`) {
+	if p != "~" && !strings.HasPrefix(p, "~/") && (hostOS != "windows" || !strings.HasPrefix(p, `~\`)) {
 		return p
 	}
 	home, err := os.UserHomeDir()

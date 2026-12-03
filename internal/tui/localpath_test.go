@@ -19,18 +19,25 @@ func sandboxHome(t *testing.T) string {
 
 func TestExpandHome(t *testing.T) {
 	home := sandboxHome(t)
-	for _, tt := range []struct{ in, want string }{
-		{"~", home},
-		{"~/", home},
-		{"~/Downloads/file.zip", filepath.Join(home, "Downloads", "file.zip")},
-		{`~\Downloads`, filepath.Join(home, "Downloads")},
-		{"~alice/file", "~alice/file"},
-		{"/tmp/~/file", "/tmp/~/file"},
-		{"relative/file", "relative/file"},
-		{"", ""},
+	old := hostOS
+	t.Cleanup(func() { hostOS = old })
+	for _, tt := range []struct{ goos, in, want string }{
+		{"linux", "~", home},
+		{"linux", "~/", home},
+		{"linux", "~/Downloads/file.zip", filepath.Join(home, "Downloads", "file.zip")},
+		// On Unix, ~\Downloads is a valid relative file name.
+		{"linux", `~\Downloads`, `~\Downloads`},
+		{"darwin", `~\Downloads`, `~\Downloads`},
+		{"windows", `~\Downloads`, filepath.Join(home, "Downloads")},
+		{"windows", "~/Downloads", filepath.Join(home, "Downloads")},
+		{"linux", "~alice/file", "~alice/file"},
+		{"linux", "/tmp/~/file", "/tmp/~/file"},
+		{"linux", "relative/file", "relative/file"},
+		{"linux", "", ""},
 	} {
+		hostOS = tt.goos
 		if got := expandHome(tt.in); got != tt.want {
-			t.Errorf("expandHome(%q) = %q, want %q", tt.in, got, tt.want)
+			t.Errorf("%s: expandHome(%q) = %q, want %q", tt.goos, tt.in, got, tt.want)
 		}
 	}
 }
@@ -60,6 +67,9 @@ func TestFilePickerPathEntryExpandsBackslashHome(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(home, "docs"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	old := hostOS
+	t.Cleanup(func() { hostOS = old })
+	hostOS = "windows"
 	fp := newFilePicker()
 	fp, _, _ = fp.update(key("p"))
 	fp.pathInput.SetValue(`~\docs`)
