@@ -130,8 +130,8 @@ func TestFolderCountResultsAndFailuresIgnoreNewerBrowse(t *testing.T) {
 			m.browsePrefix = "other/"
 			m.loading = true
 			m, _ = m.update(result)
-			if !m.loading || m.mode != bucketDetail || m.err != nil || m.folderDeleteKey != "" {
-				t.Fatalf("obsolete folder count result changed newer browse: mode=%v loading=%v err=%v target=%s", m.mode, m.loading, m.err, m.folderDeleteKey)
+			if !m.loading || m.mode != bucketDetail || m.anyError() != nil || m.folderDeleteKey != "" {
+				t.Fatalf("obsolete folder count result changed newer browse: mode=%v loading=%v err=%v target=%s", m.mode, m.loading, m.anyError(), m.folderDeleteKey)
 			}
 		})
 	}

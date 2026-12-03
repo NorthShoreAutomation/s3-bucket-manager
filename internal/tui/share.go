@@ -60,6 +60,7 @@ type shareModel struct {
 	copyText    func(string) error
 	copyStatus  string
 	errText     string
+	err         error // the failure behind errText, when there is one
 	bodyOffset  int
 	linkOffset  int
 	request     uint64
@@ -95,12 +96,12 @@ func (m shareModel) Update(msg tea.Msg) (shareModel, tea.Cmd) {
 		}
 		m.cancel = nil
 		if typed.err != nil {
-			m.errText = typed.err.Error()
+			m.errText, m.err = errorLine(typed.err), typed.err
 			m.stage = shareReview
 			return m, nil
 		}
 		if typed.plan == nil {
-			m.errText = "Could not prepare the download link. Try again."
+			m.errText, m.err = "Could not prepare the download link. Try again.", nil
 			m.stage = shareReview
 			return m, nil
 		}
@@ -122,7 +123,7 @@ func (m shareModel) Update(msg tea.Msg) (shareModel, tea.Cmd) {
 			if errors.Is(typed.err, awsClient.ErrPresignedDurationNeedsConfirmation) {
 				return m.beginPrepare()
 			}
-			m.errText = typed.err.Error()
+			m.errText, m.err = errorLine(typed.err), typed.err
 			m.stage = shareReview
 			return m, nil
 		}
@@ -164,24 +165,24 @@ func (m shareModel) updateKey(key tea.KeyMsg) (shareModel, tea.Cmd) {
 				return m, textinput.Blink
 			}
 			m.stage = shareReview
-			m.errText = ""
+			m.errText, m.err = "", nil
 		}
 	case shareCustom:
 		switch pressed {
 		case "esc":
 			m.customInput.Blur()
 			m.stage = shareChoose
-			m.errText = ""
+			m.errText, m.err = "", nil
 		case "enter":
 			duration, err := awsClient.ParsePresignedDuration(m.customInput.Value())
 			if err != nil {
-				m.errText = err.Error()
+				m.errText, m.err = errorLine(err), nil
 				return m, nil
 			}
 			m.customInput.Blur()
 			m.duration = duration
 			m.stage = shareReview
-			m.errText = ""
+			m.errText, m.err = "", nil
 		default:
 			var cmd tea.Cmd
 			m.customInput, cmd = m.customInput.Update(key)
@@ -191,7 +192,7 @@ func (m shareModel) updateKey(key tea.KeyMsg) (shareModel, tea.Cmd) {
 		switch pressed {
 		case "esc", "left":
 			m.stage = shareChoose
-			m.errText = ""
+			m.errText, m.err = "", nil
 			m.bodyOffset = 0
 		case "enter", "g":
 			return m.beginPrepare()
@@ -219,7 +220,7 @@ func (m shareModel) updateKey(key tea.KeyMsg) (shareModel, tea.Cmd) {
 			m.copyStatus = ""
 			m.stage = shareChoose
 			m.bodyOffset = 0
-			m.errText = "A new link does not revoke the previous link."
+			m.errText, m.err = "A new link does not revoke the previous link.", nil
 		case "g":
 			m.result = awsClient.PresignedDownload{}
 			m.copyStatus = ""
@@ -268,7 +269,7 @@ func (m shareModel) beginPrepare() (shareModel, tea.Cmd) {
 	m.request = shareRequestSequence.Add(1)
 	m.stage = sharePreparing
 	m.plan = nil
-	m.errText = ""
+	m.errText, m.err = "", nil
 	m.bodyOffset = 0
 	client, bucket, key, region, duration, request := m.client, m.bucket, m.key, m.region, m.duration, m.request
 	return m, func() tea.Msg {
@@ -303,7 +304,7 @@ func (m *shareModel) copyLink() {
 		copyText = clipboard.WriteAll
 	}
 	if err := copyText(m.result.URL); err != nil {
-		m.copyStatus = "Copy failed: " + err.Error() + ". Use Show link for manual copy."
+		m.copyStatus = "Copy failed: " + sentence(errorLine(err)) + " Use Show link for manual copy."
 		return
 	}
 	m.copyStatus = "Copied to clipboard."
@@ -319,7 +320,7 @@ func (m shareModel) close() (shareModel, tea.Cmd) {
 	m.plan = nil
 	m.result = awsClient.PresignedDownload{}
 	m.copyStatus = ""
-	m.errText = ""
+	m.errText, m.err = "", nil
 	m.bodyOffset = 0
 	m.customInput.SetValue("")
 	return m, func() tea.Msg { return shareClosedMsg{} }
@@ -376,7 +377,11 @@ func (m shareModel) View(width, height int) string {
 		footer = "Up/Down/PgUp/PgDn: Scroll  c: Copy again  Esc: Back"
 	}
 	if m.errText != "" {
-		body = "Error: " + m.errText + "\n\n" + body
+		line := "Error: " + m.errText
+		if m.err != nil {
+			line += "  e: Details"
+		}
+		body = line + "\n\n" + body
 	}
 	if m.stage == shareReview || m.stage == shareShorter || m.stage == shareResult {
 		lines := strings.Split(wrapText(body, max(1, width)), "\n")

@@ -19,6 +19,7 @@ type credentialsModel struct {
 	saved       bool
 	savePath    string
 	saveError   string
+	saveErr     error // the failure behind saveError, for the details view
 	revealed    bool
 	captured    bool
 	confirmExit bool
@@ -36,7 +37,7 @@ func newCredentials(username, keyID, secret string) credentialsModel {
 	input.SetValue(path)
 	c := credentialsModel{username: username, accessKeyID: keyID, secretKey: secret, pathInput: input, savePath: path, copyText: clipboard.WriteAll}
 	if err != nil {
-		c.saveError = err.Error()
+		c.saveError = errorLine(err)
 	}
 	return c
 }

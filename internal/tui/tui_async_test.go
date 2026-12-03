@@ -87,8 +87,8 @@ func TestAppUpdateRoutesErrMsgToActiveModel(t *testing.T) {
 	next, _ := app.Update(errMsg{err: errors.New("boom")})
 	updated := next.(App)
 
-	if updated.err == nil || updated.err.Error() != "boom" {
-		t.Fatalf("expected app error to be recorded, got %#v", updated.err)
+	if updated.users.message != "boom" || !updated.users.messageError {
+		t.Fatalf("expected users model to show the error, got %q", updated.users.message)
 	}
 	if updated.users.loading {
 		t.Fatal("expected users model loading state to be cleared on errMsg")
@@ -109,8 +109,8 @@ func TestAppDoesNotRecordTransferCancelAsGlobalError(t *testing.T) {
 	next, _ := app.Update(errMsg{err: context.Canceled})
 	updated := next.(App)
 
-	if updated.err != nil {
-		t.Fatalf("expected transfer cancellation not to be recorded as app error, got %v", updated.err)
+	if updated.buckets.anyError() != nil {
+		t.Fatalf("expected transfer cancellation not to be recorded as an error, got %v", updated.buckets.anyError())
 	}
 	if updated.buckets.detailMessage != "Cancelled" {
 		t.Fatalf("expected cancellation detail message, got %q", updated.buckets.detailMessage)
@@ -335,8 +335,8 @@ func TestAppDoesNotRecordBulkDeleteCancellationAsGlobalError(t *testing.T) {
 	}}
 
 	next, _ := app.Update(errMsg{err: context.Canceled})
-	if updated := next.(App); updated.err != nil {
-		t.Fatalf("expected bulk-delete cancellation not to become a global error, got %v", updated.err)
+	if updated := next.(App); updated.buckets.anyError() != nil {
+		t.Fatalf("expected bulk-delete cancellation not to become an error, got %v", updated.buckets.anyError())
 	}
 }
 
@@ -477,7 +477,7 @@ func TestBucketDetailShowsLoadErrorInsteadOfEmptyState(t *testing.T) {
 		items: []bucketItem{{name: "bucket-a", region: "us-west-2", created: "2026-04-12"}},
 		mode:  bucketDetail,
 	}
-	m.bucketUsersError = "failed to fetch access"
+	m.setError("users", errors.New("failed to fetch access"))
 	m.detailTab = 1
 
 	view := m.viewDetail()
@@ -508,11 +508,12 @@ func TestBucketsRendersFriendlyIAMAccessDeniedMessage(t *testing.T) {
 	if updated.bucketUsersLoading {
 		t.Fatal("expected loading state to clear on error")
 	}
-	if !strings.Contains(updated.bucketUsersError, "IAM access denied") {
-		t.Fatalf("expected friendly IAM-access-denied message, got %q", updated.bucketUsersError)
+	usersError := errorLine(updated.errorFor("users"))
+	if !strings.Contains(usersError, "IAM access denied") {
+		t.Fatalf("expected friendly IAM-access-denied message, got %q", usersError)
 	}
-	if strings.Contains(updated.bucketUsersError, "ListUsers") {
-		t.Fatalf("friendly message should hide raw API call name, got %q", updated.bucketUsersError)
+	if strings.Contains(usersError, "ListUsers") {
+		t.Fatalf("friendly message should hide raw API call name, got %q", usersError)
 	}
 }
 
@@ -531,8 +532,8 @@ func TestBucketsRendersRawErrorForUnrelatedFailures(t *testing.T) {
 		err:    errors.New("throttled: rate exceeded"),
 	})
 
-	if !strings.Contains(updated.bucketUsersError, "throttled") {
-		t.Fatalf("expected raw error text to be preserved, got %q", updated.bucketUsersError)
+	if usersError := errorLine(updated.errorFor("users")); !strings.Contains(usersError, "throttled") {
+		t.Fatalf("expected raw error text to be preserved, got %q", usersError)
 	}
 }
 

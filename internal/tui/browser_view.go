@@ -6,8 +6,8 @@ import (
 )
 
 func (m bucketsModel) statusText() string {
-	if m.err != nil {
-		return errorStyle.Render("Error: " + m.err.Error() + ". Retry or Escape to return.")
+	if err := m.errorFor(m.errorScope()...); err != nil {
+		return errorStatus(err, m.detailsKey(), m.width)
 	}
 	if m.cancelling {
 		return warningStyle.Render("Cancelling. Waiting for completion...")
@@ -72,6 +72,8 @@ func (m bucketsModel) viewList() string {
 	if len(m.items) == 0 {
 		if m.filterScope != "" {
 			body += "No matching buckets. Esc clears the filter.\n"
+		} else if err := m.errorFor("buckets"); err != nil {
+			body += viewBucketsUnavailable(err) + "\n"
 		} else {
 			body += "No buckets found. Press c to create one, or r to retry.\n"
 		}
@@ -98,6 +100,14 @@ func (m bucketsModel) viewList() string {
 	return renderPanel(title, body, footer, width, m.height)
 }
 
+// viewBucketsUnavailable replaces the empty bucket list after a failed load.
+func viewBucketsUnavailable(err error) string {
+	if deniedListBuckets(err) {
+		return "These credentials can't list buckets. Open one directly: s3m --bucket <name>"
+	}
+	return "Could not load buckets. Press r to retry."
+}
+
 func (m bucketsModel) clientRegion() string {
 	if m.client == nil || m.client.Region == "" {
 		return "Unknown"
@@ -106,9 +116,6 @@ func (m bucketsModel) clientRegion() string {
 }
 
 func (m bucketsModel) viewDetail() string {
-	if m.inspectText != "" {
-		return renderScrollablePanel("File details", m.inspectText, "Up/Down: Scroll  Esc: Back", m.width, m.height, m.dialogOffset)
-	}
 	if m.cursor < 0 || m.cursor >= len(m.items) {
 		return "No bucket selected. Esc: Back"
 	}
@@ -200,6 +207,8 @@ func (m bucketsModel) viewDetail() string {
 	if len(m.browseItems) == 0 {
 		if m.filterScope != "" {
 			body += "No matches. Esc clears the filter.\n"
+		} else if m.errorFor("browse") != nil {
+			body += "This folder could not be listed. Press r to retry.\n"
 		} else {
 			body += "This folder is empty. Press p to upload or n for a folder.\n"
 		}
@@ -282,8 +291,11 @@ func (m bucketsModel) viewAccess(title string, width int) string {
 	if m.bucketUsersLoading {
 		body += "Loading assigned users...\n"
 	}
-	if m.bucketUsersError != "" {
-		body += m.bucketUsersError + "\n"
+	// The status line shows only the latest Access error; keep a failed
+	// user listing visible beside another one.
+	if kind, _ := m.latestError(m.errorScope()...); kind != "users" && m.errorFor("users") != nil {
+		err := m.errorFor("users")
+		body += truncate(errorLine(err), width) + "\n"
 	}
 	for i := offset; i < min(len(entries), offset+max(1, m.height-9)); i++ {
 		marker := "  "

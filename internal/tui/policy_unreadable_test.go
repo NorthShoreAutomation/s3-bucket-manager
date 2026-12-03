@@ -111,8 +111,8 @@ func TestUnreadablePolicyKeepsPrefixesAsUnknown(t *testing.T) {
 	if m.items[m.cursor].policyKnown {
 		t.Fatal("unreadable policy reported as known")
 	}
-	if m.err != nil {
-		t.Fatalf("unreadable policy set a sticky error: %v", m.err)
+	if m.anyError() != nil {
+		t.Fatalf("unreadable policy set a sticky error: %v", m.anyError())
 	}
 
 	view := m.viewAccess("bucket-a", 100)
@@ -128,7 +128,7 @@ func TestUnreadablePolicyKeepsPrefixesAsUnknown(t *testing.T) {
 	// The edit guard still blocks changes.
 	app.buckets.detailCursor = 1
 	updated, _ := app.buckets.toggleSelected()
-	if updated.err == nil || updated.mode == bucketDetailConfirm {
+	if updated.errorFor("access") == nil || updated.mode == bucketDetailConfirm {
 		t.Fatal("edit guard must block changes while the policy is unknown")
 	}
 	if stub.policyRW != 0 {
@@ -144,7 +144,7 @@ func TestPrefixListFailureStillReportsError(t *testing.T) {
 		t.Fatalf("expected prefixes error, got %#v", msg)
 	}
 	step(msg)
-	if app.buckets.err == nil {
+	if app.buckets.errorFor("prefixes") == nil {
 		t.Fatal("real prefix failure was hidden")
 	}
 }
@@ -205,8 +205,8 @@ func TestUnreadablePolicySelectionDeleteWarnsInsteadOfFailing(t *testing.T) {
 		t.Fatalf("missing success or warning: %q", done.message)
 	}
 	step(done)
-	if app.buckets.err != nil {
-		t.Fatalf("warning became an error: %v", app.buckets.err)
+	if app.buckets.anyError() != nil {
+		t.Fatalf("warning became an error: %v", app.buckets.anyError())
 	}
 }
 
@@ -237,8 +237,8 @@ func TestOpeningAnotherBucketNeverShowsPreviousPrefixes(t *testing.T) {
 		t.Fatalf("bucket-b shows bucket-a prefixes on open: %#v", app.buckets.prefixes)
 	}
 	step(app.buckets.loadPrefixes()())
-	if len(app.buckets.prefixes) != 0 || app.buckets.err == nil {
-		t.Fatalf("failed bucket-b load: prefixes=%#v err=%v", app.buckets.prefixes, app.buckets.err)
+	if len(app.buckets.prefixes) != 0 || app.buckets.errorFor("prefixes") == nil {
+		t.Fatalf("failed bucket-b load: prefixes=%#v err=%v", app.buckets.prefixes, app.buckets.anyError())
 	}
 	if view := app.buckets.viewAccess("bucket-b", 100); strings.Contains(view, "a-only/") {
 		t.Fatalf("bucket-a prefix shown for bucket-b:\n%s", view)

@@ -55,8 +55,10 @@ func TestBulkDeletePreservesCompletedCountAfterStop(t *testing.T) {
 				if !strings.Contains(app.View(), "1,200 objects removed") {
 					t.Fatal("completed-deletion count must remain visible after refresh")
 				}
-				if app.buckets.loading || app.buckets.err != nil {
-					t.Fatal("expected successful browse refresh to clear busy state and error")
+				// The stop reason stays visible after the refresh; only a
+				// cancellation leaves no error.
+				if app.buckets.loading || (app.buckets.errorFor("delete") == nil) != (failure == "cancel") {
+					t.Fatal("expected successful browse refresh to clear busy state and keep the delete error")
 				}
 			})
 		}
