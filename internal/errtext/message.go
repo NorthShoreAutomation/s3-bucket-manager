@@ -51,11 +51,12 @@ func message(err error, retry string, cols int) string {
 }
 
 // credentialProcessMessage words a credential_process that failed while
-// the TUI kept it off the terminal. It is not cut to a width: the profile
-// name and the way out both matter.
+// the TUI kept it off the terminal: it may have needed input, or failed for
+// another reason (not found, bad output, a timeout). It is not cut to a
+// width: the profile name and the way out both matter.
 func credentialProcessMessage(e *aws.CredentialProcessError, retry string) string {
-	return scrub(fmt.Sprintf("Profile %q: credentials need a refresh and its credential_process needs input. ", e.Profile)) +
-		"Refresh them outside s3m (for example, aws sso login) and " + retry + "."
+	return scrub(fmt.Sprintf("Profile %q: its credential_process failed while s3m was running and can't prompt here. ", e.Profile)) +
+		"Refresh the credentials outside s3m (for example, aws sso login) and " + retry + "."
 }
 
 func deniedMessage(f *aws.Failure, cols int) string {
