@@ -408,3 +408,26 @@ func TestUserActionErrorSurvivesAListReload(t *testing.T) {
 		t.Fatalf("list error kept after a good reload: %q", m.messageStatus())
 	}
 }
+
+// An access result for another user, even from the current request, does
+// not replace the open user's access.
+func TestUsersIgnoreStaleUserAccessResult(t *testing.T) {
+	m := usersModel{mode: usersDetail, detailUser: "bob", detailLoading: true}
+	m, _ = m.update(usersResultMsg{id: m.accessLoad.next(), kind: resultAccess, username: "alice",
+		access: []model.BucketAccess{{Bucket: "bucket-a", Permission: model.PermRead}}})
+	if !m.detailLoading || len(m.detailAccess) != 0 {
+		t.Fatalf("stale access result applied: loading=%v access=%#v", m.detailLoading, m.detailAccess)
+	}
+}
+
+// The new-user picker lists every bucket; only a user's add-bucket picker
+// hides the buckets they already have.
+func TestCreateBucketPickerDoesNotUseDetailAccessFilter(t *testing.T) {
+	m := usersModel{mode: usersCreateBuckets, loading: true,
+		detailAccess: []model.BucketAccess{{Bucket: "bucket-a", Permission: model.PermRead}}}
+	m, _ = m.update(usersResultMsg{id: m.pickerLoad.next(), kind: resultBuckets,
+		buckets: []bucketItem{{name: "bucket-a"}, {name: "bucket-b"}}})
+	if m.loading || len(m.availableBuckets) != 2 {
+		t.Fatalf("create picker: loading=%v buckets=%#v", m.loading, m.availableBuckets)
+	}
+}
