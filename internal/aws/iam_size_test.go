@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -240,5 +241,47 @@ func TestRefreshRetriesWithoutSelfReadOnLimitExceeded(t *testing.T) {
 	}
 	if Explain(err).Code != "LimitExceeded" {
 		t.Fatalf("err %v must stay classified", err)
+	}
+}
+
+// boundaryAccesses is 14 buckets b00..b13. The first has level first and
+// a name padded to firstLen characters; the rest are read-only.
+func boundaryAccesses(first model.PermissionLevel, firstLen int) []model.BucketAccess {
+	out := make([]model.BucketAccess, 0, 14)
+	for i := range 14 {
+		name, level := fmt.Sprintf("b%02d", i), model.PermRead
+		if i == 0 {
+			name += strings.Repeat("x", firstLen-len(name))
+			level = first
+		}
+		out = append(out, model.BucketAccess{Bucket: name, Permission: level})
+	}
+	return out
+}
+
+func TestPolicySizeBoundaryIsInclusive(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		accesses []model.BucketAccess
+		size     int
+		omitted  bool
+	}{
+		{"exactly the limit keeps self-read", boundaryAccesses(model.PermReadWrite, 6), 2048, false},
+		{"one over the limit omits it", boundaryAccesses(model.PermRead, 58), 2049, true},
+	} {
+		full, err := json.Marshal(buildBucketPolicy(tc.accesses, defaultPartition, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := iamPolicySize(string(full)); got != tc.size {
+			t.Fatalf("%s: fixture is %d characters with self-read, want exactly %d", tc.name, got, tc.size)
+		}
+		doc, omitted, err := encodeBucketPolicy(tc.accesses, defaultPartition)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if omitted != tc.omitted || strings.Contains(doc, selfReadSid) == tc.omitted {
+			t.Fatalf("%s: omitted = %v, want %v", tc.name, omitted, tc.omitted)
+		}
 	}
 }
