@@ -84,11 +84,30 @@ func profileName(client *awsClient.Client) string {
 	return client.Profile
 }
 
+// clientFactory builds the clients for a profile switch and the dialog's
+// checks. With --no-probe each one has probes off, like the first client.
 func (a App) clientFactory() clientFactory {
-	if a.newClient != nil {
-		return a.newClient
+	build := a.newClient
+	if build == nil {
+		build = awsClient.NewClient
 	}
-	return awsClient.NewClient
+	if !a.noProbe {
+		return build
+	}
+	return func(ctx context.Context, profile, region string) (*awsClient.Client, error) {
+		c, err := build(ctx, profile, region)
+		if c != nil {
+			c.DisableProbes()
+		}
+		return c, err
+	}
+}
+
+// withNoProbe sets --no-probe for every client the session builds after
+// the first (Run turns it off on that one).
+func (a App) withNoProbe(on bool) App {
+	a.noProbe = on
+	return a
 }
 
 // openProfiles opens the dialog and reads the profile names; every profile

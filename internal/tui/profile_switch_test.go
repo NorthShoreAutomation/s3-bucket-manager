@@ -376,3 +376,26 @@ func TestActiveCredentialProcessProfileIsNotRechecked(t *testing.T) {
 		t.Fatalf("active profile row:\n%s", view)
 	}
 }
+
+// --no-probe holds for the whole session: the client a profile switch
+// builds has probes off too, and the new session sends no probe.
+func TestNoProbeSurvivesAProfileSwitch(t *testing.T) {
+	a, _, other := profileApp(t)
+	a.app.client.DisableProbes()
+	a.app = a.app.withNoProbe(true)
+	a.feed(a.step(key("p")))
+	for a.app.profiles.names[a.app.profiles.cursor] != "other" {
+		a.step(key("up"))
+	}
+	a.feed(a.step(key("enter")))
+	if a.app.client != other {
+		t.Fatal("did not switch")
+	}
+	if other.ProbesEnabled() {
+		t.Fatal("the switched-to client has probes on despite --no-probe")
+	}
+	a.feed(a.app.buckets.checkFolder(bucketItem{name: "listed", region: "eu-west-1"}, "x/", true, "x/report.pdf"))
+	if heads, puts, deletes := other.S3.(*accessS3).counts(); heads+puts+deletes != 0 {
+		t.Fatalf("probes sent after the switch: %d head, %d put, %d delete", heads, puts, deletes)
+	}
+}

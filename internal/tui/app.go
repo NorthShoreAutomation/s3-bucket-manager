@@ -51,6 +51,9 @@ type App struct {
 	// homeProfile is the profile the session started on, as the dialog
 	// first named it.
 	homeProfile string
+	// noProbe is --no-probe: every client the session builds has probes
+	// off, not only the first (see clientFactory).
+	noProbe bool
 	// newClient, listProfiles and profileInfo default to the AWS
 	// implementations.
 	newClient    clientFactory
@@ -662,6 +665,7 @@ func Run(profile, region, bucket string, noProbe bool) error {
 	} else {
 		app = NewApp(client)
 	}
+	app = app.withNoProbe(noProbe)
 	p := tea.NewProgram(app, tea.WithAltScreen())
 	prog = p
 	_, err = p.Run()
