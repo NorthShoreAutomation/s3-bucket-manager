@@ -13,6 +13,7 @@ import (
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/confirm"
+	"github.com/dcorbell/s3m/internal/errtext"
 	"github.com/dcorbell/s3m/internal/model"
 	"github.com/dcorbell/s3m/internal/safetext"
 )
@@ -54,37 +55,77 @@ var accessShowCmd = &cobra.Command{
 	},
 }
 
+// prefixAccessJSON is one --json entry. IsPublic is null when the state is
+// unknown, so a script never reads unknown as private.
+type prefixAccessJSON struct {
+	Prefix     string
+	IsPublic   *bool
+	Known      bool
+	Customised bool
+}
+
 // writePrefixAccess prints prefix access. A policy read that was denied is not
-// fatal: each prefix is shown as unknown and one note goes to warnings.
-func writePrefixAccess(out, warnings io.Writer, accesses []model.PrefixAccess, err error, asJSON bool) error {
+// fatal for the output: each prefix is shown as unknown (IsPublic null in
+// JSON). The command still fails after printing whenever any prefix is
+// unknown, so automation that checks the exit status or looks for PUBLIC is
+// not told everything is private.
+func writePrefixAccess(out, _ io.Writer, accesses []model.PrefixAccess, err error, asJSON bool) error {
 	if err != nil && !errors.Is(err, awsClient.ErrPolicyUnreadable) {
 		return err
 	}
-	if err != nil {
-		fmt.Fprintln(warnings, "Note: the bucket policy is not readable with these credentials (s3:GetBucketPolicy); public grants are unknown.")
-	}
 	if asJSON {
+		entries := make([]prefixAccessJSON, 0, len(accesses))
+		for _, a := range accesses {
+			e := prefixAccessJSON{Prefix: a.Prefix, Known: a.Known, Customised: a.Customised}
+			if a.Known {
+				public := a.IsPublic
+				e.IsPublic = &public
+			}
+			entries = append(entries, e)
+		}
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
-		return enc.Encode(accesses)
-	}
-
-	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(w, "PREFIX\tACCESS\n")
-	for _, a := range accesses {
-		access := "unknown"
-		if a.Known {
-			access = "private"
-			if a.IsPublic {
-				access = "PUBLIC"
-			}
-			if a.IsPublic && a.Customised {
-				access = "PUBLIC (customised)"
-			}
+		if encErr := enc.Encode(entries); encErr != nil {
+			return encErr
 		}
-		fmt.Fprintf(w, "%s\t%s\n", safetext.Clean(a.Prefix), access)
+	} else {
+		w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+		fmt.Fprintf(w, "PREFIX\tACCESS\n")
+		for _, a := range accesses {
+			access := "unknown"
+			if a.Known {
+				access = "private"
+				if a.IsPublic {
+					access = "PUBLIC"
+				}
+				if a.IsPublic && a.Customised {
+					access = "PUBLIC (customised)"
+				}
+			}
+			fmt.Fprintf(w, "%s\t%s\n", safetext.Clean(a.Prefix), access)
+		}
+		if flushErr := w.Flush(); flushErr != nil {
+			return flushErr
+		}
 	}
-	return w.Flush()
+	unknown := 0
+	for _, a := range accesses {
+		if !a.Known {
+			unknown++
+		}
+	}
+	if unknown == 0 {
+		return nil
+	}
+	noun := "prefixes"
+	if unknown == 1 {
+		noun = "prefix"
+	}
+	reason := "s3m could not determine it"
+	if err != nil {
+		reason = errtext.PolicyUnreadable(err)
+	}
+	return &cliError{msg: fmt.Sprintf("Public access is unknown for %d %s: %s.", unknown, noun, strings.ToLower(reason[:1])+reason[1:]), err: err}
 }
 
 var (

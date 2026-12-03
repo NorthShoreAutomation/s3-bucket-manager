@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Public folders must end with `/`. Wildcards and policy variables are refused. Making a folder public is refused while the bucket policy has other public statements. Removing the last public grant turns the public access block back on.
 - Managed users can read their own inline policies (`iam:GetUserPolicy` on their own user only), so s3m can show their access. This includes any other inline policy attached to that user, not only s3m's. Policy ARNs use the account's partition, which fixes GovCloud and China.
 - `http-copy` never overwrites an existing object without `--overwrite`.
+- **`s3m access show` fails when public access is unknown.** If the bucket policy can't be read, it still prints every prefix as `unknown` (`"IsPublic": null` with `--json`), then exits 1. Scripts no longer read unknown as private.
 
 ### Fixed
 - Access status works when `s3:GetBucketPolicy` is denied (#89).
