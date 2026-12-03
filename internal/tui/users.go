@@ -283,6 +283,50 @@ func (m usersModel) detailsFor(k tea.KeyMsg) error {
 	return nil
 }
 
+// resize sets the size of the area under the top bar.
+func (m *usersModel) resize(width, height int) { m.width, m.height = width, height }
+
+// setStatus shows text on the users list line.
+func (m *usersModel) setStatus(text string) { m.setMessage(text) }
+
+// show is the users screen coming into view: the list loads the first
+// time.
+func (m *usersModel) show() tea.Cmd {
+	if len(m.list.items) > 0 {
+		return nil
+	}
+	return m.init()
+}
+
+// leavesOn reports whether k leaves the users screens for the buckets:
+// Esc, ← or h on the list with nothing open, typed or filtered.
+func (m usersModel) leavesOn(k tea.KeyMsg) bool {
+	switch k.String() {
+	case "esc", "left", "h":
+		return m.mode == usersList && !m.ownsInput() && m.list.filter.query == ""
+	}
+	return false
+}
+
+// reloadAccess reloads the open user's bucket access, after a bucket's
+// access changed; nothing when no user is open.
+func (m usersModel) reloadAccess() (usersModel, tea.Cmd) {
+	if m.detail.user == "" {
+		return m, nil
+	}
+	return m.loadAccess()
+}
+
+// blockQuit reports whether quitting now would lose new credentials not
+// yet saved, and if so asks on the screen to save them first.
+func (m *usersModel) blockQuit() bool {
+	if m.mode != usersShowCreds || m.creds.secretKey == "" {
+		return false
+	}
+	m.creds.message = "Save the new credentials before quitting."
+	return true
+}
+
 // busy reports whether a change is on its way.
 func (m usersModel) busy() bool { return m.mutation.running }
 

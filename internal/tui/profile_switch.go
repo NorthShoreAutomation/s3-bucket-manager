@@ -374,7 +374,7 @@ func (a App) updateProfiles(d *profileDialog, msg tea.Msg) (App, tea.Cmd) {
 func (a App) switchTo(client *awsClient.Client) (App, tea.Cmd) {
 	// Checks still waiting for the old client are cancelled; profile
 	// checks still on their way will be dropped, so they are forgotten.
-	a.buckets.checks.stop()
+	a.buckets.stopChecks()
 	a.profileChecks.stop()
 	a.profileChecks = nil
 	for name, o := range a.profileCache {
@@ -383,16 +383,17 @@ func (a App) switchTo(client *awsClient.Client) (App, tea.Cmd) {
 		}
 	}
 	b := newBucketsModel(client)
-	b.width, b.height = a.buckets.width, a.buckets.height
-	b.message = "Switched to profile " + profileName(client) + "."
+	b.setStatus("Switched to profile " + profileName(client) + ".")
 	u := newUsersModel(client)
-	u.width, u.height = a.users.width, a.users.height
 	u.record = b.access
 	start := tea.Batch(b.init(), loadOwnAccess(client), loadRecentBuckets(client))
 	a.client = client
 	a.buckets = b
 	a.users = u
 	a.access = b.access
+	if a.width > 0 || a.height > 0 {
+		a.resize()
+	}
 	a.screen = screenBuckets
 	a.details = nil
 	// Dialogs close; a failure popup, and details opened from it, stay to

@@ -42,6 +42,9 @@ type App struct {
 	access *sessionAccess
 	// session counts profile switches; command results carry it.
 	session uint64
+	// quitAfterCancel quits once the task the quit prompt cancelled has
+	// stopped.
+	quitAfterCancel bool
 	// started is set once this session has worked, so a later
 	// credentials failure means expiry (see failurePopup).
 	started bool
@@ -105,7 +108,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case usersResultMsg:
 		app.started = app.started || m.err == nil
 	}
-	if app.buckets.listDenied {
+	if app.buckets.listingDenied() {
 		app.started = true
 	}
 	return app, stampCmd(app.session, cmd)
@@ -115,15 +118,10 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
 		a.width = size.Width
 		a.height = size.Height
-		// The top bar takes one line; panels fill the rest.
-		a.buckets.width = size.Width
-		a.buckets.height = max(1, size.Height-1)
-		a.users.width = size.Width
-		a.users.height = max(1, size.Height-1)
-		a.buckets.fitPathField()
-		if a.screen == screenBuckets && a.buckets.mode == bucketsList {
+		a.resize()
+		if a.screen == screenBuckets {
 			// A taller list shows rows the first check did not reach.
-			return a, a.buckets.checkBucketList()
+			return a, a.buckets.checkShownList()
 		}
 		return a, nil
 	}
@@ -168,11 +166,8 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return a, cmd
 			case "U":
 				a.screen = screenUsers
-				if len(a.users.list.items) == 0 {
-					cmd := a.users.init()
-					return a, cmd
-				}
-				return a, nil
+				cmd := a.users.show()
+				return a, cmd
 			case "b":
 				a.screen = screenBuckets
 				return a, nil
@@ -203,14 +198,14 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case toBuckets:
 		a.buckets, cmd = a.buckets.update(msg)
-		if result, ok := msg.(bucketAccessUpdatedMsg); ok && result.bucket == a.buckets.currentBucketName() && a.users.detail.user != "" {
+		if result, ok := msg.(bucketAccessUpdatedMsg); ok && result.bucket == a.buckets.currentBucketName() {
 			var refresh tea.Cmd
-			a.users, refresh = a.users.loadAccess()
+			a.users, refresh = a.users.reloadAccess()
 			cmd = tea.Batch(cmd, refresh)
 		}
 	case toUsers:
 		a.users, cmd = a.users.update(msg)
-		if msg, ok := msg.(usersResultMsg); ok && msg.kind == resultPermission && msg.err == nil && a.buckets.mode == bucketDetail {
+		if msg, ok := msg.(usersResultMsg); ok && msg.kind == resultPermission && msg.err == nil {
 			cmd = tea.Batch(cmd, a.buckets.reloadBucketUsers())
 		}
 	default:
@@ -218,7 +213,7 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 			break
 		}
 		if a.usersScreen() {
-			if k, ok := msg.(tea.KeyMsg); ok && (k.String() == "esc" || k.String() == "left" || k.String() == "h") && a.users.mode == usersList && !a.users.ownsInput() && a.users.list.filter.query == "" {
+			if k, ok := msg.(tea.KeyMsg); ok && a.users.leavesOn(k) {
 				a.screen = screenBuckets
 				return a, nil
 			}
@@ -227,10 +222,9 @@ func (a App) handle(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.buckets, cmd = a.buckets.update(msg)
 		}
 	}
-	if a.buckets.quitAfterCancel && !a.operationActive() {
-		if a.users.mode == usersShowCreds && a.users.creds.secretKey != "" {
-			a.buckets.quitAfterCancel = false
-			a.users.creds.message = "Save the new credentials before quitting."
+	if a.quitAfterCancel && !a.operationActive() {
+		if a.users.blockQuit() {
+			a.quitAfterCancel = false
 			return a, cmd
 		}
 		return a, tea.Quit
@@ -286,6 +280,13 @@ func (a *App) updateDetails(k tea.KeyMsg) bool {
 	}
 	a.openDetails(err, true)
 	return true
+}
+
+// resize gives the screens the area under the one-line top bar.
+func (a *App) resize() {
+	width, height := a.width, max(1, a.height-1)
+	a.buckets.resize(width, height)
+	a.users.resize(width, height)
 }
 
 func (a App) operationActive() bool {
@@ -464,14 +465,10 @@ func (a App) scope() (bucket, prefix string) {
 // setStatus shows text on the current screen's status line.
 func (a *App) setStatus(text string) {
 	if a.usersScreen() {
-		a.users.setMessage(text)
+		a.users.setStatus(text)
 		return
 	}
-	if a.buckets.mode == bucketsList {
-		a.buckets.message = text
-		return
-	}
-	a.buckets.setDetailMessage(text)
+	a.buckets.setStatus(text)
 }
 
 // accessSummary summarises access for the open bucket and folder, or for the
@@ -482,30 +479,9 @@ func (a App) accessSummary() accessSummary {
 		bucket, prefix = a.buckets.openScope()
 	}
 	if bucket == "" {
-		return a.keySummary()
+		return a.buckets.accountSummary(a.access)
 	}
 	return a.access.summary(bucket, prefix)
-}
-
-// keySummary describes the key outside a bucket: how many buckets it can
-// see (from the list, or the fallback list while listing is denied) and
-// whether it may manage IAM users ("admin"). Empty until the list loads.
-func (a App) keySummary() accessSummary {
-	b := a.buckets
-	if b.listDenied && len(b.fullBucketsOrItems()) == 0 {
-		return accessSummary{label: "can't list buckets", tone: toneWarn}
-	}
-	if b.loading && len(b.fullBucketsOrItems()) == 0 {
-		return accessSummary{}
-	}
-	parts := []string{plural(len(b.fullBucketsOrItems()), "bucket")}
-	switch a.access.lookup("", "", capManageUsers).state {
-	case stateAllowed:
-		parts = append(parts, "admin")
-	case stateDenied:
-		parts = append(parts, "no admin")
-	}
-	return accessSummary{label: strings.Join(parts, " · "), tone: toneDim}
 }
 
 // currentScreenID is the screen whose Commands panel m opens, or
@@ -681,12 +657,6 @@ func NewAppForBucket(ctx context.Context, client *awsClient.Client, bucket strin
 		bucketRegion = client.Region
 	}
 	b := newBucketsModel(client)
-	b.items = []bucketItem{{name: bucket, region: bucketRegion}}
-	b.list.cursor = 0
-	b.mode = bucketDetail
-	b.open = openBucket{bucket: b.items[0], usersLoading: true}
-	b.loading = true
-	b.directBucket = true
 	a := App{
 		client:  client,
 		screen:  screenBucketDetail,
@@ -695,14 +665,7 @@ func NewAppForBucket(ctx context.Context, client *awsClient.Client, bucket strin
 		access:  b.access,
 	}
 	a.users.record = a.access
-	a.start = tea.Batch(
-		a.buckets.spinner.Tick,
-		a.buckets.loadDirectBucketMetadata(),
-		a.buckets.loadBrowse(),
-		a.buckets.loadPrefixes(),
-		a.buckets.loadBucketUsers(),
-		loadOwnAccess(client),
-	)
+	a.start = tea.Batch(a.buckets.openDirect(bucket, bucketRegion), loadOwnAccess(client))
 	return a
 }
 

@@ -59,7 +59,7 @@ func (a *App) learn(msg tea.Msg) {
 	if s == nil {
 		return
 	}
-	bucket, prefix := a.buckets.currentBucketName(), a.buckets.files.prefix
+	bucket, prefix := a.buckets.resultScope()
 	or := func(value, fallback string) string {
 		if value != "" {
 			return value

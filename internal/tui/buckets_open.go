@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -218,13 +219,96 @@ func (m bucketsModel) openScope() (bucket, prefix string) {
 	return m.open.bucket.name, m.files.prefix
 }
 
-// reloadBucketUsers reloads the users with access to the open bucket.
+// reloadBucketUsers reloads the users with access to the open bucket,
+// while its detail view shows.
 func (m *bucketsModel) reloadBucketUsers() tea.Cmd {
-	if m.open.bucket.name == "" {
+	if m.mode != bucketDetail || m.open.bucket.name == "" {
 		return nil
 	}
 	m.open.usersLoading = true
 	return m.loadBucketUsers()
+}
+
+// openDirect opens bucket, in region, as the only bucket: the --bucket
+// start, for credentials that may not list buckets. It returns the loads.
+func (m *bucketsModel) openDirect(bucket, region string) tea.Cmd {
+	m.items = []bucketItem{{name: bucket, region: region}}
+	m.list.cursor = 0
+	m.mode = bucketDetail
+	m.open = openBucket{bucket: m.items[0], usersLoading: true}
+	m.loading = true
+	m.directBucket = true
+	return tea.Batch(
+		m.spinner.Tick,
+		m.loadDirectBucketMetadata(),
+		m.loadBrowse(),
+		m.loadPrefixes(),
+		m.loadBucketUsers(),
+	)
+}
+
+// resize sets the size of the area under the top bar.
+func (m *bucketsModel) resize(width, height int) {
+	m.width, m.height = width, height
+	m.fitPathField()
+}
+
+// checkShownList checks the rows of the bucket list a resize brought into
+// view, when the list is the screen.
+func (m bucketsModel) checkShownList() tea.Cmd {
+	if m.mode != bucketsList {
+		return nil
+	}
+	return m.checkBucketList()
+}
+
+// setStatus shows text on the current screen's status line.
+func (m *bucketsModel) setStatus(text string) {
+	if m.mode == bucketsList {
+		m.message = text
+		return
+	}
+	m.setDetailMessage(text)
+}
+
+// resultScope is the bucket and folder a result without its own belongs
+// to: the bucket open or under the cursor, and the browsed folder.
+func (m bucketsModel) resultScope() (bucket, prefix string) {
+	return m.currentBucketName(), m.files.prefix
+}
+
+// listingDenied reports whether ListBuckets was denied, which still proves
+// the credentials work.
+func (m bucketsModel) listingDenied() bool { return m.listDenied }
+
+// failures are the errors the bucket screens hold, by kind.
+func (m bucketsModel) failures() errorSet { return m.errs }
+
+// clearError drops the error of kind.
+func (m *bucketsModel) clearError(kind errKind) { m.errs.clear(kind) }
+
+// stopChecks cancels the checks still waiting, for a profile switch.
+func (m bucketsModel) stopChecks() { m.checks.stop() }
+
+// accountSummary describes the key outside a bucket: how many buckets it
+// can see (from the list, or the fallback list while listing is denied)
+// and whether it may manage IAM users ("admin"). Empty until the list
+// loads.
+func (m bucketsModel) accountSummary(access *sessionAccess) accessSummary {
+	if m.listDenied && len(m.fullBucketsOrItems()) == 0 {
+		return accessSummary{label: "can't list buckets", tone: toneWarn}
+	}
+	if m.loading && len(m.fullBucketsOrItems()) == 0 {
+		return accessSummary{}
+	}
+	parts := []string{plural(len(m.fullBucketsOrItems()), "bucket")}
+	switch access.lookup("", "", capManageUsers).state {
+	case stateAllowed:
+		parts = append(parts, "admin")
+	case stateDenied:
+		parts = append(parts, "no admin")
+	}
+	return accessSummary{label: strings.Join(parts, " · "), tone: toneDim}
 }
 
 // screenID is the screen whose Commands panel opens, or screenNone while a

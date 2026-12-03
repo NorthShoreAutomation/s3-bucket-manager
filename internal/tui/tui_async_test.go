@@ -335,7 +335,7 @@ func TestAppConfirmsBulkDeleteCancellationAndWaitsBeforeQuitting(t *testing.T) {
 		t.Fatal("quit must offer Stay or Cancel and quit")
 	}
 	next, cmd = next.(App).Update(key("y"))
-	if !cancelled || cmd != nil || !next.(App).buckets.quitAfterCancel {
+	if !cancelled || cmd != nil || !next.(App).quitAfterCancel {
 		t.Fatal("cancel must wait for worker acknowledgement")
 	}
 }

@@ -102,9 +102,9 @@ type errorSlot struct {
 
 func (a App) errorSlots() []errorSlot {
 	var slots []errorSlot
-	for _, e := range a.buckets.errs {
+	for _, e := range a.buckets.failures() {
 		kind := e.kind
-		slots = append(slots, errorSlot{e.err, func(a *App) { a.buckets.errs.clear(kind) }})
+		slots = append(slots, errorSlot{e.err, func(a *App) { a.buckets.clearError(kind) }})
 	}
 	if err := detailsOf(a.users.messageErr()); err != nil {
 		slots = append(slots, errorSlot{err, func(a *App) { a.users.setMessage("") }})

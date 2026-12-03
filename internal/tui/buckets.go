@@ -74,8 +74,7 @@ type bucketsModel struct {
 	transfer   transferRun
 	bulkDelete bulkDelete
 	// confirm is the open confirmation of the confirm modes.
-	confirm         confirmation
-	quitAfterCancel bool
+	confirm confirmation
 	// discard asks before Esc drops a typed bucket, folder or open name.
 	discard      discardPrompt
 	dialogOffset int

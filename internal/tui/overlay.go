@@ -89,7 +89,7 @@ func (q quitPrompt) update(a *App, k tea.KeyMsg) tea.Cmd {
 	if k.String() != "y" {
 		return nil
 	}
-	a.buckets.quitAfterCancel = true
+	a.quitAfterCancel = true
 	return a.cancelOperation()
 }
 
