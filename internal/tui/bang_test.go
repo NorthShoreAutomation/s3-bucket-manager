@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/model"
 )
 
@@ -15,8 +16,8 @@ import (
 func detailsOpen(a App) bool { return strings.Contains(ansi.Strip(a.View()), "WHAT HAPPENED") }
 
 func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
-	denied := deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject")
-	iamDenied := deniedWithIDs("IAM", "DeleteUser", "iam:DeleteUser")
+	denied := awstest.Denied("S3", "DeleteObject", "s3:DeleteObject")
+	iamDenied := awstest.Denied("IAM", "DeleteUser", "iam:DeleteUser")
 	for _, tc := range []struct {
 		name  string
 		setup func(a *App)
@@ -65,7 +66,7 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 func TestBangIsTypedIntoFocusedFields(t *testing.T) {
 	// The Files filter.
 	a := layoutApp(100, 30)
-	a.buckets.setError("delete", deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
+	a.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&a, key("/"))
 	step(&a, key("!"))
 	if detailsOpen(a) || !strings.Contains(a.buckets.filterInput.Value(), "!") {
@@ -74,7 +75,7 @@ func TestBangIsTypedIntoFocusedFields(t *testing.T) {
 	// A typed confirmation, with its notice pointing at ctrl+o.
 	a = layoutApp(100, 30)
 	step(&a, key("x"))
-	a.buckets.setError("delete", deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
+	a.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&a, key("!"))
 	if detailsOpen(a) || a.buckets.confirmField.input.Value() != "!" {
 		t.Fatalf("confirmation: details %v, value %q", detailsOpen(a), a.buckets.confirmField.input.Value())
@@ -90,7 +91,7 @@ func TestBangIsTypedIntoFocusedFields(t *testing.T) {
 	u := layoutApp(100, 30)
 	layoutSceneNamed(t, "users-list").setup(&u)
 	u.users.items = append(u.users.items, userItem{name: "x"})
-	u.users.setMessageError("", deniedWithIDs("IAM", "DeleteUser", "iam:DeleteUser"))
+	u.users.setMessageError("", awstest.Denied("IAM", "DeleteUser", "iam:DeleteUser"))
 	step(&u, key("/"))
 	step(&u, key("!"))
 	if detailsOpen(u) || !strings.Contains(u.users.filter.query, "!") {
@@ -101,7 +102,7 @@ func TestBangIsTypedIntoFocusedFields(t *testing.T) {
 func TestEStillEditsOnAccessAndUsers(t *testing.T) {
 	a := layoutApp(100, 30)
 	layoutSceneNamed(t, "user-access").setup(&a)
-	a.users.detailError, a.users.detailErr = true, deniedWithIDs("IAM", "GetUserPolicy", "iam:GetUserPolicy")
+	a.users.detailError, a.users.detailErr = true, awstest.Denied("IAM", "GetUserPolicy", "iam:GetUserPolicy")
 	a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}}
 	step(&a, key("e"))
 	if detailsOpen(a) || a.users.mode != usersDetailPickPerm {
@@ -110,7 +111,7 @@ func TestEStillEditsOnAccessAndUsers(t *testing.T) {
 	b := layoutApp(100, 30)
 	b.buckets.detailTab = 1
 	b.buckets.items[0].policyKnown = true
-	b.buckets.setError("delete", deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
+	b.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&b, key("e"))
 	if detailsOpen(b) || b.buckets.mode != bucketDetailConfirm {
 		t.Fatalf("e on Access: mode %v, details %v", b.buckets.mode, detailsOpen(b))
@@ -140,7 +141,7 @@ func TestNoticeBorderCarriesTheDetailsKey(t *testing.T) {
 	}
 	// At 60 columns the notice in Files still fits with its hint.
 	a := layoutApp(60, 20)
-	a.buckets.setError("delete", deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
+	a.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	view := a.View()
 	assertFixtureBounds(t, view, 60, 20)
 	if !strings.Contains(ansi.Strip(view), "╰─ ! details ─") || strings.Contains(ansi.Strip(view), "Details") && strings.Contains(ansi.Strip(view), ": Details") {
@@ -164,7 +165,7 @@ func TestCommandsListDetailsOnlyWithAnError(t *testing.T) {
 		t.Fatal("Commands lists details with no error")
 	}
 	a = layoutApp(100, 30)
-	a.buckets.setError("delete", deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
+	a.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&a, key("?"))
 	if !strings.Contains(ansi.Strip(a.View()), "Error details") {
 		t.Fatalf("Commands lacks ! Error details:\n%s", ansi.Strip(a.View()))

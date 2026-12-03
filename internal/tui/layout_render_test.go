@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/model"
 )
 
@@ -26,7 +27,7 @@ func layoutApp(width, height int) App {
 	b := &a.buckets
 	b.loading = false
 	b.items = []bucketItem{{name: "demo-media-archive", region: "us-west-2", created: "2026-06-30", accessKnown: true, statsChecked: true,
-		statsErr: deniedWithIDs("CloudWatch", "GetMetricStatistics", "cloudwatch:GetMetricStatistics")}}
+		statsErr: awstest.Denied("CloudWatch", "GetMetricStatistics", "cloudwatch:GetMetricStatistics")}}
 	b.fullBuckets = append([]bucketItem(nil), b.items...)
 	b.mode = bucketDetail
 	b.browsePrefix = "clients/acme/"
@@ -40,9 +41,9 @@ func layoutApp(width, height int) App {
 	b.fullBrowse = append([]awsClient.BrowseItem(nil), b.browseItems...)
 	b.browseCursor = 1
 	b.prefixes = []prefixItem{{prefix: "clients/"}, {prefix: "public/"}}
-	b.policyNote = policyUnreadableNote(deniedWithIDs("S3", "GetBucketPolicy", "s3:GetBucketPolicy"))
+	b.policyNote = policyUnreadableNote(awstest.Denied("S3", "GetBucketPolicy", "s3:GetBucketPolicy"))
 	b.bucketUsersLoading = false
-	b.setError("users", deniedWithIDs("IAM", "ListUsers", "iam:ListUsers"))
+	b.setError("users", awstest.Denied("IAM", "ListUsers", "iam:ListUsers"))
 	a.screen = screenBucketDetail
 	return a
 }
@@ -65,7 +66,7 @@ var layoutScenes = []layoutScene{
 	{"empty-folder", func(a *App) { a.buckets.browseItems, a.buckets.fullBrowse = nil, nil; a.buckets.browseCursor = 0 }},
 	{"files-list-denied", func(a *App) {
 		a.buckets.browseItems = nil
-		a.buckets.setError("browse", deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket"))
+		a.buckets.setError("browse", awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"))
 	}},
 	{"files-marked", func(a *App) {
 		a.buckets.browseSelected = map[string]bool{"clients/acme/archive/": true, "clients/acme/2026-11-2_ACM_v1.zip": true, "clients/acme/notes.txt": true}
@@ -75,16 +76,16 @@ var layoutScenes = []layoutScene{
 	}},
 	{"access-tab-location", func(a *App) { a.buckets.detailTab = 1 }},
 	{"error-details-denied", func(a *App) {
-		a.buckets.openErrorDetails(deniedWithIDs("S3", "PutObject", "s3:PutObject"))
+		a.buckets.openErrorDetails(awstest.Denied("S3", "PutObject", "s3:PutObject"))
 	}},
 	{"error-details-throttled", func(a *App) {
-		a.buckets.openErrorDetails(apiErr("PutObject", 503, "SlowDown", "Please reduce your request rate."))
+		a.buckets.openErrorDetails(awstest.Err("S3", "PutObject", 503, "SlowDown", "Please reduce your request rate.", awstest.WithRequestID(awstest.RequestID)))
 	}},
 	{"error-details-other", func(a *App) {
 		a.buckets.openErrorDetails(errors.New("upload clients/acme/notes.txt: dial tcp: lookup s3.us-west-2.amazonaws.com: no such host"))
 	}},
 	{"notice-details-hint", func(a *App) {
-		a.buckets.setError("delete", deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
+		a.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	}},
 	{"checking-bucket-list", func(a *App) {
 		setupBucketsList(a)
@@ -178,7 +179,7 @@ var layoutScenes = []layoutScene{
 		a.buckets.items, a.buckets.fullBuckets = nil, nil
 		a.buckets.clearError(bucketErrorKinds...)
 		a.buckets.listDenied = true
-		a.buckets.listDeniedErr = deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets")
+		a.buckets.listDeniedErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
 		a.buckets.refreshFallbackList()
 	}},
 	{"buckets-denied-fallback-empty", func(a *App) {
@@ -189,7 +190,7 @@ var layoutScenes = []layoutScene{
 		a.buckets.clearError(bucketErrorKinds...)
 		a.buckets.listDenied = true
 		a.buckets.ownBuckets, a.buckets.recent = nil, nil
-		a.buckets.listDeniedErr = deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets")
+		a.buckets.listDeniedErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
 		a.buckets.refreshFallbackList()
 	}},
 	{"buckets-from-policy", func(a *App) {
@@ -227,7 +228,7 @@ var layoutScenes = []layoutScene{
 		step(a, tea.KeyMsg{Type: tea.KeyTab})
 	}},
 	{"action-denied", func(a *App) {
-		a.buckets.setError("delete", deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
+		a.buckets.setError("delete", awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	}},
 	{"files-record", func(a *App) { populateRecord(a) }},
 	{"commands-denied", func(a *App) { populateRecord(a); step(a, key("?")) }},
@@ -237,7 +238,7 @@ var layoutScenes = []layoutScene{
 				"default":     {resolving: true},
 				"dev-profile": {identity: "demo-uploader", info: awsClient.ProfileInfo{Kind: awsClient.ProfileIAMUser, Region: "us-east-1"}, lists: -1},
 				"review-ro":   {identity: "reviewer", info: awsClient.ProfileInfo{Kind: awsClient.ProfileIAMUser, Region: "us-west-2"}, lists: 1},
-				"expired":     {err: deniedWithIDs("STS", "GetCallerIdentity", "sts:GetCallerIdentity"), info: awsClient.ProfileInfo{Kind: awsClient.ProfileIAMUser, Region: "us-west-2"}},
+				"expired":     {err: awstest.Denied("STS", "GetCallerIdentity", "sts:GetCallerIdentity"), info: awsClient.ProfileInfo{Kind: awsClient.ProfileIAMUser, Region: "us-west-2"}},
 				"sso-dev":     {err: &annotatedError{prefix: "", err: errors.New("the SSO session has expired or is invalid")}, info: awsClient.ProfileInfo{Kind: awsClient.ProfileSSO, Region: "us-west-2"}},
 				"vault":       {deferred: true, info: awsClient.ProfileInfo{Kind: awsClient.ProfileProcess, Region: "us-east-1", CredentialProcess: true}},
 			}}
@@ -245,12 +246,12 @@ var layoutScenes = []layoutScene{
 	{"popup-partial-delete", func(a *App) {
 		a.buckets.bulkDeleting = true
 		step(a, folderDeleteProgressMsg{deleted: 1200})
-		step(a, bucketErrorMsg{err: deniedWithIDs("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
+		step(a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
 	}},
 	{"popup-credentials-expired", func(a *App) {
 		a.started = true
 		a.buckets.loading = true
-		step(a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load(), err: expiredErr()})
+		step(a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
 	}},
 	{"users-list", usersListScene},
 	{"user-access", userAccessScene},
@@ -357,8 +358,8 @@ func populateRecord(a *App) {
 	bucket, prefix := a.buckets.currentBucketName(), a.buckets.browsePrefix
 	a.access.ObserveSuccess(bucket, prefix, capListFiles)
 	a.access.ObserveSuccess(bucket, prefix, capDownload)
-	a.access.ObserveError(bucket, prefix, deniedWithIDs("S3", "PutObject", "s3:PutObject"))
-	a.access.ObserveError(bucket, prefix, deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"))
+	a.access.ObserveError(bucket, prefix, awstest.Denied("S3", "PutObject", "s3:PutObject"))
+	a.access.ObserveError(bucket, prefix, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 }
 
 // The coloured renders, for reviewing styles: written only with

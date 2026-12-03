@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/model"
 )
 
@@ -41,7 +42,7 @@ func profileApp(t *testing.T) (*accessApp, *fakeProfiles, *awsClient.Client) {
 	other := &awsClient.Client{S3: newAccessS3(), IAM: selfReadIAM{}, CloudWatch: deniedCloudWatch{}, Region: "eu-west-1",
 		Account: "444455556666", Profile: "other", CallerARN: "arn:aws:iam::444455556666:user/bob"}
 	fake := &fakeProfiles{clients: map[string]*awsClient.Client{"other": other}, errs: map[string]error{
-		"broken": deniedWithIDs("STS", "GetCallerIdentity", "sts:GetCallerIdentity"),
+		"broken": awstest.Denied("STS", "GetCallerIdentity", "sts:GetCallerIdentity"),
 	}}
 	a.app.newClient = fake.newClient
 	a.app.listProfiles = func() ([]string, error) { return []string{"default", "broken", "other", "work"}, nil }
@@ -51,7 +52,7 @@ func profileApp(t *testing.T) (*accessApp, *fakeProfiles, *awsClient.Client) {
 func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 	a, fake, _ := profileApp(t)
 	noList := newAccessS3()
-	noList.listBucketsErr = deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets")
+	noList.listBucketsErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
 	fake.clients["default"] = &awsClient.Client{S3: noList, Region: "us-east-1", Account: "777788889999", CallerARN: "arn:aws:sts::777788889999:assumed-role/AWSReservedSSO_Dev_abc/carol"}
 	fake.clients["proc"] = &awsClient.Client{S3: newAccessS3(), Region: "us-east-1", Account: "777788889999", CallerARN: "arn:aws:iam::777788889999:user/proc-user"}
 	a.app.listProfiles = func() ([]string, error) { return []string{"default", "broken", "mfa", "other", "proc", "work"}, nil }

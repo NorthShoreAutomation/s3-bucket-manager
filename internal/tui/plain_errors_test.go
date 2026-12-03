@@ -4,35 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"regexp"
 	"strings"
 	"testing"
 
-	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/smithy-go"
-	smithyhttp "github.com/aws/smithy-go/transport/http"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/model"
 )
-
-// deniedWithIDs is a denial shaped like a real SDK error: its text carries a
-// request ID, a host ID, ARNs and an account number.
-func deniedWithIDs(service, op, action string) error {
-	message := fmt.Sprintf("User: arn:aws:iam::123456789012:user/restricted is not authorized to perform: %s on resource: \"arn:aws:s3:::example-bucket\" because no identity-based policy allows the %s action (HostID: Zm9vYmFyHostIDvalue=)", action, action)
-	return &smithy.OperationError{ServiceID: service, OperationName: op, Err: &awshttp.ResponseError{
-		RequestID: "REQ1234567890ABCD",
-		ResponseError: &smithyhttp.ResponseError{
-			Response: &smithyhttp.Response{Response: &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{}}},
-			Err:      &smithy.GenericAPIError{Code: "AccessDenied", Message: message},
-		},
-	}}
-}
 
 var accountNumber = regexp.MustCompile(`\b\d{12}\b`)
 
@@ -50,7 +34,7 @@ func assertNoRawIdentifiers(t *testing.T, view string) {
 }
 
 func TestRawErrorFixtureIsRealistic(t *testing.T) {
-	raw := deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket").Error()
+	raw := awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket").Error()
 	for _, want := range []string{"RequestID", "HostID", "arn:aws", "123456789012"} {
 		if !strings.Contains(raw, want) {
 			t.Fatalf("fixture error lacks %q: %s", want, raw)
@@ -61,8 +45,8 @@ func TestRawErrorFixtureIsRealistic(t *testing.T) {
 // Every screen and dialog, with every error slot holding a denial carrying
 // IDs and ARNs, shows only plain error lines.
 func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
-	denied := func(op, action string) error { return deniedWithIDs("S3", op, action) }
-	iamDenied := deniedWithIDs("IAM", "DeleteUserPolicy", "iam:DeleteUserPolicy")
+	denied := func(op, action string) error { return awstest.Denied("S3", op, action) }
+	iamDenied := awstest.Denied("IAM", "DeleteUserPolicy", "iam:DeleteUserPolicy")
 	withErrors := func(a App) App {
 		for _, kind := range []string{"buckets", "delete-bucket", "create", "browse", "folder", "folder-count", "delete", "transfer", "prefix", "prefixes", "users", "picker", "access", "metadata", "open", "other"} {
 			a.buckets.setError(kind, denied("ListObjectsV2", "s3:ListBucket"))
@@ -154,7 +138,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		})
 		t.Run(fmt.Sprintf("%dx%d/profile-dialog", size[0], size[1]), func(t *testing.T) {
 			a := withErrors(screenFixture(size[0], size[1]))
-			signIn := deniedWithIDs("STS", "GetCallerIdentity", "sts:GetCallerIdentity")
+			signIn := awstest.Denied("STS", "GetCallerIdentity", "sts:GetCallerIdentity")
 			a.profiles = &profileDialog{names: []string{"default", "broken", "other"}, current: "default", cursor: 1,
 				ident: map[string]profileOutcome{"broken": {err: signIn}, "other": {err: errors.New("operation error STS: GetCallerIdentity, RequestID: abc, arn:aws:iam::123456789012:user/x")}},
 				err:   signIn, loadErr: errors.New("open /home/x/.aws/config: arn:aws:iam::123456789012:root")}
@@ -218,18 +202,18 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 type browseDeniedS3 struct{ awsClient.S3API }
 
 func (browseDeniedS3) ListObjectsV2(context.Context, *s3.ListObjectsV2Input, ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
-	return nil, deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket")
+	return nil, awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket")
 }
 
 func (browseDeniedS3) ListBuckets(context.Context, *s3.ListBucketsInput, ...func(*s3.Options)) (*s3.ListBucketsOutput, error) {
-	return nil, deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets")
+	return nil, awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
 }
 
 // usersDeniedIAM denies every user listing.
 type usersDeniedIAM struct{ awsClient.IAMAPI }
 
 func (usersDeniedIAM) ListUsers(context.Context, *iam.ListUsersInput, ...func(*iam.Options)) (*iam.ListUsersOutput, error) {
-	return nil, deniedWithIDs("IAM", "ListUsers", "iam:ListUsers")
+	return nil, awstest.Denied("IAM", "ListUsers", "iam:ListUsers")
 }
 
 func deniedApp(t *testing.T) (*App, func(tea.Msg) tea.Cmd) {
@@ -317,7 +301,7 @@ func TestErrorDetailsOpenWithBangAndCloseWithEsc(t *testing.T) {
 func TestAccessTabUsesBangForDetails(t *testing.T) {
 	app, step := deniedApp(t)
 	app.buckets.detailTab = 1
-	step(bucketErrorMsg{err: deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "bucket-a"})
+	step(bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "bucket-a"})
 	if plain := ansi.Strip(app.View()); !strings.Contains(plain, "─ ! details ─") || strings.Contains(plain, "Details\n") && strings.Contains(plain, "E: Details") {
 		t.Fatalf("Access notice lacks ! details:\n%s", plain)
 	}
@@ -326,7 +310,7 @@ func TestAccessTabUsesBangForDetails(t *testing.T) {
 		t.Fatal("E still opens details")
 	}
 	step(key("!"))
-	if !strings.Contains(app.buckets.inspectText, "REQ1234567890ABCD") {
+	if !strings.Contains(app.buckets.inspectText, awstest.RequestID) {
 		t.Fatal("! did not open details on Access")
 	}
 }
@@ -334,7 +318,7 @@ func TestAccessTabUsesBangForDetails(t *testing.T) {
 func TestAccessErrorStaysOnAccessTabAndClearsOnLoad(t *testing.T) {
 	app, step := deniedApp(t)
 	request := nextRequest(app.buckets.prefixRequests)
-	step(bucketErrorMsg{err: deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "bucket-a", request: request})
+	step(bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: "prefixes", bucket: "bucket-a", request: request})
 	if plain := ansi.Strip(app.View()); strings.Contains(plain[strings.Index(plain, "\n"):], "not permitted") {
 		t.Fatalf("Access error shown on Files:\n%s", plain)
 	}
@@ -393,7 +377,7 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 		Username:  "sample-user",
 		Step:      "deleting access key \"AKIAEXAMPLE\"",
 		Completed: []string{"removed policy \"s3m-bucket-access\""},
-		Err:       deniedWithIDs("IAM", "DeleteAccessKey", "iam:DeleteAccessKey"),
+		Err:       awstest.Denied("IAM", "DeleteAccessKey", "iam:DeleteAccessKey"),
 	}
 	app, step := deniedApp(t)
 	app.screen = screenUsers
@@ -418,7 +402,7 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 	}
 	assertNoRawIdentifiers(t, view)
 	step(key("!"))
-	if !strings.Contains(ansi.Strip(app.View()), "REQ1234567890ABCD") {
+	if !strings.Contains(ansi.Strip(app.View()), awstest.RequestID) {
 		t.Fatal("! did not open user deletion details")
 	}
 	step(tea.KeyMsg{Type: tea.KeyEsc})
@@ -434,7 +418,7 @@ func TestUsersAccessListUsesBangForDetails(t *testing.T) {
 	app.users.mode = usersDetail
 	app.users.detailUser = "sample-user"
 	app.users.detailRequest = 3
-	step(usersResultMsg{id: 3, kind: "access", username: "sample-user", err: deniedWithIDs("IAM", "GetUserPolicy", "iam:GetUserPolicy")})
+	step(usersResultMsg{id: 3, kind: "access", username: "sample-user", err: awstest.Denied("IAM", "GetUserPolicy", "iam:GetUserPolicy")})
 	if plain := ansi.Strip(app.View()); !strings.Contains(plain, "! details") || strings.Contains(plain, "Details") || !strings.Contains(plain, "Read user access not permitted") {
 		t.Fatalf("user access error line:\n%s", plain)
 	}
@@ -453,7 +437,7 @@ func TestUsersAccessListUsesBangForDetails(t *testing.T) {
 }
 
 func TestErrorLineKeepsS3mContext(t *testing.T) {
-	denied := deniedWithIDs("S3", "DeleteObjects", "s3:DeleteObject")
+	denied := awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject")
 	cases := []struct {
 		err  error
 		want []string
@@ -461,8 +445,8 @@ func TestErrorLineKeepsS3mContext(t *testing.T) {
 		{&annotatedError{prefix: "Deleting folder... 1,200 objects removed; ", err: denied}, []string{"1,200 objects removed", "Delete not permitted"}},
 		{&awsClient.PartialUserCreationError{Username: "u", Step: "creating access key", Err: denied}, []string{"\"u\" was created", "creating access key failed", "Delete not permitted"}},
 		{&awsClient.PartialBucketCreationError{Bucket: "b", Err: denied}, []string{"\"b\" was created", "Delete not permitted"}},
-		{fmt.Errorf("could not read bucket policy: %w: %w", awsClient.ErrPolicyUnreadable, deniedWithIDs("S3", "GetBucketPolicy", "s3:GetBucketPolicy")), []string{"Bucket policy not readable", "s3:GetBucketPolicy"}},
-		{fmt.Errorf("cannot check destination: %w: %w", awsClient.ErrDestinationUnverifiable, deniedWithIDs("S3", "HeadObject", "s3:GetObject")), []string{"Can't check the destination", "s3:GetObject"}},
+		{fmt.Errorf("could not read bucket policy: %w: %w", awsClient.ErrPolicyUnreadable, awstest.Denied("S3", "GetBucketPolicy", "s3:GetBucketPolicy")), []string{"Bucket policy not readable", "s3:GetBucketPolicy"}},
+		{fmt.Errorf("cannot check destination: %w: %w", awsClient.ErrDestinationUnverifiable, awstest.Denied("S3", "HeadObject", "s3:GetObject")), []string{"Can't check the destination", "s3:GetObject"}},
 		{errors.Join(denied, errors.New("local cleanup failed")), []string{"Delete not permitted", "local cleanup failed"}},
 		{errors.New("plain local\nfailure"), []string{"plain local failure"}},
 	}

@@ -17,11 +17,11 @@ s3m dev                                                          demo-uploader �
 │         │   Operation   PutObject                                                      │         │
 │         │   Action      s3:PutObject                                                   │         │
 │         │   Code        SlowDown   (HTTP 503)                                          │         │
-│         │   Request ID  0EXAMPLE0REQ0ID0                                               │         │
+│         │   Request ID  REQ1234567890ABCD                                              │         │
 │         │                                                                              │         │
 │         │ FULL MESSAGE                                                                 │         │
 │         │   operation error S3: PutObject, https response error StatusCode: 503,       │         │
-│         │   RequestID: 0EXAMPLE0REQ0ID0, api error SlowDown: Please reduce your        │         │
+│         │   RequestID: REQ1234567890ABCD, api error SlowDown: Please reduce your       │         │
 │         │   request rate.                                                              │         │
 │         ╰─ c copy ─ Esc close ─────────────────────────────────────────────────────────╯         │
 │                                                                                                  │

@@ -11,11 +11,13 @@ import (
 	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/dcorbell/s3m/internal/awstest"
 )
 
 func TestBucketListChecksListAccessOncePerBucket(t *testing.T) {
 	s := newAccessS3()
-	s.listErr["denied-bucket"] = deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket")
+	s.listErr["denied-bucket"] = awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket")
 	a := newAccessApp(t, s, nil)
 	a.app.buckets.loading = false
 	loaded := bucketsLoadedMsg{request: a.app.buckets.listRequests.Load(), buckets: []bucketItem{
@@ -152,7 +154,7 @@ func TestFocusCheckOfADeniedFolderSendsNoProbes(t *testing.T) {
 	s := newAccessS3()
 	a := focusApp(t, s)
 	heads, puts, deletes := s.counts()
-	s.listErr["bucket-a"] = deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket")
+	s.listErr["bucket-a"] = awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket")
 	a.feed(a.app.buckets.checkFolder(a.app.buckets.currentItem(), "sub/", false, ""))
 	if h, p, d := s.counts(); h != heads || p != puts || d != deletes {
 		t.Fatal("probes ran after a denied listing")
@@ -180,8 +182,8 @@ func TestImpossibleChecksSayWhy(t *testing.T) {
 	}
 	// Download denied: Delete can't be tested without writing.
 	s2 := newAccessS3()
-	s2.headErr = statusErr("HeadObject", 403, "Forbidden")
-	s2.deleteErr = deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject")
+	s2.headErr = awstest.Err("S3", "HeadObject", 403, "Forbidden", "Forbidden")
+	s2.deleteErr = awstest.Denied("S3", "DeleteObject", "s3:DeleteObject")
 	b := newAccessApp(t, s2, nil)
 	b.openBucket("bucket-a")
 	if v := b.app.access.View("bucket-a", "", capDelete); v.note != noteNeedsWriting {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,17 +11,16 @@ import (
 	"testing"
 
 	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
-	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
-	smithyhttp "github.com/aws/smithy-go/transport/http"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/model"
 )
 
@@ -50,21 +48,11 @@ type accessS3 struct {
 
 func newAccessS3() *accessS3 {
 	return &accessS3{
-		putErr:    statusErr("PutObject", 404, "NoSuchKey"),
-		deleteErr: statusErr("DeleteObject", 404, "NoSuchKey"),
+		putErr:    awstest.Err("S3", "PutObject", 404, "NoSuchKey", "NoSuchKey"),
+		deleteErr: awstest.Err("S3", "DeleteObject", 404, "NoSuchKey", "NoSuchKey"),
 		listErr:   map[string]error{},
 		regions:   map[string]string{},
 	}
-}
-
-// statusErr is an S3 failure with an HTTP status and an API error code.
-func statusErr(op string, status int, code string) error {
-	return &smithy.OperationError{ServiceID: "S3", OperationName: op, Err: &awshttp.ResponseError{
-		ResponseError: &smithyhttp.ResponseError{
-			Response: &smithyhttp.Response{Response: &http.Response{StatusCode: status, Header: http.Header{}}},
-			Err:      &smithy.GenericAPIError{Code: code, Message: code},
-		},
-	}}
 }
 
 func (s *accessS3) ListBuckets(context.Context, *s3.ListBucketsInput, ...func(*s3.Options)) (*s3.ListBucketsOutput, error) {
@@ -139,7 +127,7 @@ func (s *accessS3) GetBucketPolicy(context.Context, *s3.GetBucketPolicyInput, ..
 	if s.policyErr != nil {
 		return nil, s.policyErr
 	}
-	return nil, deniedWithIDs("S3", "GetBucketPolicy", "s3:GetBucketPolicy")
+	return nil, awstest.Denied("S3", "GetBucketPolicy", "s3:GetBucketPolicy")
 }
 
 func (s *accessS3) GetPublicAccessBlock(context.Context, *s3.GetPublicAccessBlockInput, ...func(*s3.Options)) (*s3.GetPublicAccessBlockOutput, error) {
@@ -160,7 +148,7 @@ func (s *accessS3) counts() (heads, puts, deletes int) {
 type deniedCloudWatch struct{ awsClient.CloudWatchAPI }
 
 func (deniedCloudWatch) GetMetricStatistics(context.Context, *cloudwatch.GetMetricStatisticsInput, ...func(*cloudwatch.Options)) (*cloudwatch.GetMetricStatisticsOutput, error) {
-	return nil, deniedWithIDs("CloudWatch", "GetMetricStatistics", "cloudwatch:GetMetricStatistics")
+	return nil, awstest.Denied("CloudWatch", "GetMetricStatistics", "cloudwatch:GetMetricStatistics")
 }
 
 // selfReadIAM returns an s3m policy for the caller and denies user listing.
@@ -171,13 +159,13 @@ type selfReadIAM struct {
 
 func (s selfReadIAM) GetUserPolicy(context.Context, *iam.GetUserPolicyInput, ...func(*iam.Options)) (*iam.GetUserPolicyOutput, error) {
 	if s.policy == "" {
-		return nil, deniedWithIDs("IAM", "GetUserPolicy", "iam:GetUserPolicy")
+		return nil, awstest.Denied("IAM", "GetUserPolicy", "iam:GetUserPolicy")
 	}
 	return &iam.GetUserPolicyOutput{PolicyDocument: sdkaws.String(s.policy)}, nil
 }
 
 func (selfReadIAM) ListUsers(context.Context, *iam.ListUsersInput, ...func(*iam.Options)) (*iam.ListUsersOutput, error) {
-	return nil, deniedWithIDs("IAM", "ListUsers", "iam:ListUsers")
+	return nil, awstest.Denied("IAM", "ListUsers", "iam:ListUsers")
 }
 
 // drain runs cmd and every command it batches, and returns the messages.
@@ -265,7 +253,7 @@ func (a *accessApp) openBucket(name string) {
 
 func TestProbesRunOnceAfterAListingAndAgainOnR(t *testing.T) {
 	s := newAccessS3()
-	s.policyErr = statusErr("GetBucketPolicy", 404, "NoSuchBucketPolicy")
+	s.policyErr = awstest.Err("S3", "GetBucketPolicy", 404, "NoSuchBucketPolicy", "NoSuchBucketPolicy")
 	a := newAccessApp(t, s, nil)
 	a.openBucket("bucket-a")
 	heads, puts, deletes := s.counts()
@@ -314,7 +302,7 @@ func TestProbesRunOnceAfterAListingAndAgainOnR(t *testing.T) {
 
 func TestProbesNeverRunAfterAFailedListingOrOnTheBucketList(t *testing.T) {
 	s := newAccessS3()
-	s.listErr["bucket-a"] = deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket")
+	s.listErr["bucket-a"] = awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket")
 	a := newAccessApp(t, s, nil)
 	a.feed(a.app.buckets.init())
 	if h, p, d := s.counts(); h+p+d != 0 {
@@ -329,8 +317,8 @@ func TestProbesNeverRunAfterAFailedListingOrOnTheBucketList(t *testing.T) {
 
 func TestProbeDenialsAndDeleteUnknownWhenDownloadDenied(t *testing.T) {
 	s := newAccessS3()
-	s.headErr = statusErr("HeadObject", 403, "Forbidden")
-	s.deleteErr = deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject")
+	s.headErr = awstest.Err("S3", "HeadObject", 403, "Forbidden", "Forbidden")
+	s.deleteErr = awstest.Denied("S3", "DeleteObject", "s3:DeleteObject")
 	a := newAccessApp(t, s, nil)
 	a.openBucket("bucket-a")
 	assertState(t, a.app.access, "bucket-a", "", capDownload, stateDenied, sourceProbe)
@@ -346,8 +334,8 @@ func TestProbeDenialsAndDeleteUnknownWhenDownloadDenied(t *testing.T) {
 
 	// With Download allowed, denied upload and delete probes are denials.
 	s2 := newAccessS3()
-	s2.putErr = deniedWithIDs("S3", "PutObject", "s3:PutObject")
-	s2.deleteErr = deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject")
+	s2.putErr = awstest.Denied("S3", "PutObject", "s3:PutObject")
+	s2.deleteErr = awstest.Denied("S3", "DeleteObject", "s3:DeleteObject")
 	b := newAccessApp(t, s2, nil)
 	b.openBucket("bucket-a")
 	if h, p, _ := s2.counts(); h != 1 || p != 1 {
@@ -364,7 +352,7 @@ func TestProbeDenialsAndDeleteUnknownWhenDownloadDenied(t *testing.T) {
 func TestUploadProbeWaitsForDownload(t *testing.T) {
 	// Download inconclusive (404 on the listed file): Upload stays unknown.
 	s := newAccessS3()
-	s.headErr = statusErr("HeadObject", 404, "NotFound")
+	s.headErr = awstest.Err("S3", "HeadObject", 404, "NotFound", "NotFound")
 	a := newAccessApp(t, s, nil)
 	a.openBucket("bucket-a")
 	if h, p, _ := s.counts(); h != 1 || p != 0 {
@@ -409,7 +397,7 @@ const rwPolicy = `{"Version":"2012-10-17","Statement":[{"Sid":"s3m0","Effect":"A
 func TestOwnPolicyFeedsHeaderAndDetails(t *testing.T) {
 	isolateConfig(t)
 	s := newAccessS3()
-	s.listBucketsErr = deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets")
+	s.listBucketsErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
 	a := newAccessApp(t, s, selfReadIAM{policy: rwPolicy})
 	a.feed(a.app.Init())
 
@@ -449,7 +437,7 @@ func TestOwnPolicyFeedsHeaderAndDetails(t *testing.T) {
 
 func TestOwnAccessUnavailableMakesNoClaims(t *testing.T) {
 	a := newAccessApp(t, newAccessS3(), selfReadIAM{}) // GetUserPolicy denied
-	a.step(ownAccessMsg{err: &awsClient.OwnAccessUnavailableError{Reason: "could not read own s3m policy", Err: deniedWithIDs("IAM", "GetUserPolicy", "iam:GetUserPolicy")}})
+	a.step(ownAccessMsg{err: &awsClient.OwnAccessUnavailableError{Reason: "could not read own s3m policy", Err: awstest.Denied("IAM", "GetUserPolicy", "iam:GetUserPolicy")}})
 	a.step(ownAccessMsg{err: &awsClient.OwnAccessUnavailableError{Reason: "credentials belong to an assumed role, not an IAM user"}})
 	a.step(ownAccessMsg{access: awsClient.OwnAccess{Username: "plain", Managed: false}})
 	for key, entry := range a.app.access.entries {
@@ -489,7 +477,7 @@ func TestBucketListWithoutListAllMyBuckets(t *testing.T) {
 	config, home := isolateConfig(t)
 	writeRecent(t, config, recentBucket{"recent-one", "eu-west-1"}, recentBucket{"managed-bucket", "us-west-2"})
 	s := newAccessS3()
-	s.listBucketsErr = deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets")
+	s.listBucketsErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
 	s.regions["read-bucket"] = "ap-southeast-2"
 	a := newAccessApp(t, s, selfReadIAM{policy: rwPolicy})
 	a.feed(a.app.Init())
@@ -538,7 +526,7 @@ func TestBucketListSourceNotes(t *testing.T) {
 				writeRecent(t, config, tc.recent...)
 			}
 			s := newAccessS3()
-			s.listBucketsErr = deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets")
+			s.listBucketsErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
 			a := newAccessApp(t, s, selfReadIAM{policy: tc.policy})
 			a.feed(a.app.Init())
 			view := a.view()
@@ -562,7 +550,7 @@ func TestBucketListSourceNotes(t *testing.T) {
 func TestOpenByNameOpensAndRemembers(t *testing.T) {
 	config, home := isolateConfig(t)
 	s := newAccessS3()
-	s.listBucketsErr = deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets")
+	s.listBucketsErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
 	s.regions["typed-bucket"] = "eu-central-1"
 	a := newAccessApp(t, s, nil)
 	a.feed(a.app.Init())
@@ -619,14 +607,14 @@ func TestOpenByNameIsAvailableWhenListingWorks(t *testing.T) {
 
 func TestDeniedOrMissingBucketIsForgotten(t *testing.T) {
 	for name, err := range map[string]error{
-		"denied":  deniedWithIDs("S3", "ListObjectsV2", "s3:ListBucket"),
-		"missing": statusErr("ListObjectsV2", 404, "NoSuchBucket"),
+		"denied":  awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"),
+		"missing": awstest.Err("S3", "ListObjectsV2", 404, "NoSuchBucket", "NoSuchBucket"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			config, _ := isolateConfig(t)
 			writeRecent(t, config, recentBucket{"gone", "us-west-2"}, recentBucket{"kept", "us-west-2"})
 			s := newAccessS3()
-			s.listBucketsErr = deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets")
+			s.listBucketsErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
 			s.listErr["gone"] = err
 			a := newAccessApp(t, s, nil)
 			a.feed(a.app.Init())
@@ -661,8 +649,8 @@ func TestDirectBucketIsRemembered(t *testing.T) {
 func TestMetadataErrorsAreRecorded(t *testing.T) {
 	isolateConfig(t)
 	s := newAccessS3()
-	s.listBucketsErr = deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets")
-	s.publicBlockErr = deniedWithIDs("S3", "GetPublicAccessBlock", "s3:GetBucketPublicAccessBlock")
+	s.listBucketsErr = awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")
+	s.publicBlockErr = awstest.Denied("S3", "GetPublicAccessBlock", "s3:GetBucketPublicAccessBlock")
 	client := &awsClient.Client{S3: s, IAM: selfReadIAM{}, CloudWatch: deniedCloudWatch{}, Region: "us-east-1", Account: "111122223333", Profile: "work"}
 	a := &accessApp{t: t, app: NewAppForBucket(context.Background(), client, "direct-bucket")}
 	a.step(tea.WindowSizeMsg{Width: 100, Height: 40})
@@ -693,28 +681,28 @@ func TestActionResultsUpdateTheRecord(t *testing.T) {
 	a.app.buckets.browsePrefix = "docs/"
 	access := a.app.access
 
-	a.step(bucketErrorMsg{err: deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject"), kind: "delete"})
+	a.step(bucketErrorMsg{err: awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"), kind: "delete"})
 	assertState(t, access, "bucket-a", "docs/", capDelete, stateDenied, sourceObserved)
 	a.step(uploadDoneMsg{filename: "docs/new.txt"})
 	assertState(t, access, "bucket-a", "docs/", capUpload, stateAllowed, sourceObserved)
 	a.step(downloadDoneMsg{filename: "a", path: "/tmp/a"})
 	assertState(t, access, "bucket-a", "docs/", capDownload, stateAllowed, sourceObserved)
-	a.step(urlUploadErrMsg{Err: deniedWithIDs("S3", "PutObject", "s3:PutObject")})
+	a.step(urlUploadErrMsg{Err: awstest.Denied("S3", "PutObject", "s3:PutObject")})
 	assertState(t, access, "bucket-a", "docs/", capUpload, stateDenied, sourceObserved)
-	a.step(bucketErrorMsg{err: deniedWithIDs("S3", "PutObject", "s3:PutObject"), kind: "folder", bucket: "bucket-a"})
+	a.step(bucketErrorMsg{err: awstest.Denied("S3", "PutObject", "s3:PutObject"), kind: "folder", bucket: "bucket-a"})
 	assertState(t, access, "bucket-a", "docs/", capNewFolder, stateDenied, sourceObserved)
 	a.step(operationDoneMsg{message: "x", bucket: "bucket-a", caps: []capability{capChangePublic}})
 	assertState(t, access, "bucket-a", "", capChangePublic, stateAllowed, sourceObserved)
-	a.step(bucketErrorMsg{err: deniedWithIDs("S3", "CreateBucket", "s3:CreateBucket"), kind: "create"})
+	a.step(bucketErrorMsg{err: awstest.Denied("S3", "CreateBucket", "s3:CreateBucket"), kind: "create"})
 	assertState(t, access, "", "", capCreateBucket, stateDenied, sourceObserved)
 	a.step(usersResultMsg{kind: "new-key", username: "u"})
 	assertState(t, access, "", "", capManageKeys, stateAllowed, sourceObserved)
-	a.step(usersResultMsg{kind: "delete", username: "u", err: deniedWithIDs("IAM", "DeleteUser", "iam:DeleteUser")})
+	a.step(usersResultMsg{kind: "delete", username: "u", err: awstest.Denied("IAM", "DeleteUser", "iam:DeleteUser")})
 	assertState(t, access, "", "", capManageUsers, stateDenied, sourceObserved)
 	// Non-denials make no claim.
 	a.step(bucketErrorMsg{err: &smithy.GenericAPIError{Code: "InternalError"}, kind: "transfer"})
 	assertState(t, access, "bucket-a", "docs/", capDownload, stateAllowed, sourceObserved)
-	a.step(sharePreparedMsg{err: deniedWithIDs("S3", "GetObject", "s3:GetObject")})
+	a.step(sharePreparedMsg{err: awstest.Denied("S3", "GetObject", "s3:GetObject")})
 	assertState(t, access, "bucket-a", "docs/", capShare, stateDenied, sourceObserved)
 	assertState(t, access, "bucket-a", "docs/", capDownload, stateDenied, sourceObserved)
 }

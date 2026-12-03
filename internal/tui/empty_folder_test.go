@@ -6,6 +6,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/dcorbell/s3m/internal/awstest"
 )
 
 func TestEmptyFolderShowsOnlyTheMessageAndFolderActions(t *testing.T) {
@@ -91,7 +93,7 @@ func TestNoScreenSuggestsCLIFlags(t *testing.T) {
 			}
 		}
 	}
-	if got := viewBucketsUnavailable(deniedWithIDs("S3", "ListBuckets", "s3:ListAllMyBuckets")); strings.Contains(got, "--") {
+	if got := viewBucketsUnavailable(awstest.Denied("S3", "ListBuckets", "s3:ListAllMyBuckets")); strings.Contains(got, "--") {
 		t.Fatalf("users bucket picker suggests a flag: %q", got)
 	}
 }

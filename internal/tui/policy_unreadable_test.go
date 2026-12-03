@@ -10,11 +10,11 @@ import (
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
-	"github.com/aws/smithy-go"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
 )
 
 // unreadablePolicyS3 lists and deletes objects but is denied s3:GetBucketPolicy.
@@ -25,10 +25,6 @@ type unreadablePolicyS3 struct {
 	objects  []string            // keys under any folder prefix
 	deleted  []string
 	policyRW int // policy writes; must stay 0
-}
-
-func deniedPolicyRead() error {
-	return &smithy.OperationError{ServiceID: "S3", OperationName: "GetBucketPolicy", Err: &smithy.GenericAPIError{Code: "AccessDenied", Message: "Access Denied"}}
 }
 
 func (s *unreadablePolicyS3) ListObjectsV2(_ context.Context, in *s3.ListObjectsV2Input, _ ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
@@ -54,7 +50,7 @@ func (s *unreadablePolicyS3) ListObjectsV2(_ context.Context, in *s3.ListObjects
 }
 
 func (s *unreadablePolicyS3) GetBucketPolicy(context.Context, *s3.GetBucketPolicyInput, ...func(*s3.Options)) (*s3.GetBucketPolicyOutput, error) {
-	return nil, deniedPolicyRead()
+	return nil, awstest.APIErr("S3", "GetBucketPolicy", "AccessDenied", "Access Denied")
 }
 
 func (s *unreadablePolicyS3) PutBucketPolicy(context.Context, *s3.PutBucketPolicyInput, ...func(*s3.Options)) (*s3.PutBucketPolicyOutput, error) {

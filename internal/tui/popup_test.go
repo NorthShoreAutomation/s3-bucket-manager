@@ -5,16 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aws/smithy-go"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
 )
-
-func expiredErr() error {
-	return &smithy.OperationError{ServiceID: "S3", OperationName: "ListObjectsV2", Err: &smithy.GenericAPIError{Code: "ExpiredToken", Message: "The provided token has expired."}}
-}
 
 // partialCases deliver each half-done failure the way the app receives it.
 var partialCases = []struct {
@@ -28,7 +24,7 @@ var partialCases = []struct {
 		a.users.loading = false
 		a.users.mode = usersCreateReview
 		a.users.mutationRequest = 9
-		step(a, usersResultMsg{id: 9, kind: "create", username: "new-user", err: &awsClient.PartialUserCreationError{Username: "new-user", Step: "attaching access", Err: deniedWithIDs("IAM", "PutUserPolicy", "iam:PutUserPolicy")}})
+		step(a, usersResultMsg{id: 9, kind: "create", username: "new-user", err: &awsClient.PartialUserCreationError{Username: "new-user", Step: "attaching access", Err: awstest.Denied("IAM", "PutUserPolicy", "iam:PutUserPolicy")}})
 	}},
 	{"user deletion", "Deletion stopped partway", `"old-user" still exists`, func(a *App) {
 		a.screen = screenUsers
@@ -36,24 +32,24 @@ var partialCases = []struct {
 		a.users.mode = usersConfirmDelete
 		a.users.deleteUser = "old-user"
 		a.users.mutationRequest = 9
-		step(a, usersResultMsg{id: 9, kind: "delete", username: "old-user", err: &awsClient.PartialUserDeletionError{Username: "old-user", Step: "deleting keys", Completed: []string{"removed policy"}, Err: deniedWithIDs("IAM", "DeleteAccessKey", "iam:DeleteAccessKey")}})
+		step(a, usersResultMsg{id: 9, kind: "delete", username: "old-user", err: &awsClient.PartialUserDeletionError{Username: "old-user", Step: "deleting keys", Completed: []string{"removed policy"}, Err: awstest.Denied("IAM", "DeleteAccessKey", "iam:DeleteAccessKey")}})
 	}},
 	{"bucket creation", "Bucket created partway", `bucket "new-bucket" was created`, func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsCreate
-		step(a, bucketErrorMsg{kind: "create", err: &awsClient.PartialBucketCreationError{Bucket: "new-bucket", Err: deniedWithIDs("S3", "PutPublicAccessBlock", "s3:PutBucketPublicAccessBlock")}})
+		step(a, bucketErrorMsg{kind: "create", err: &awsClient.PartialBucketCreationError{Bucket: "new-bucket", Err: awstest.Denied("S3", "PutPublicAccessBlock", "s3:PutBucketPublicAccessBlock")}})
 	}},
 	{"folder delete", "Deletion stopped partway", "1,200 objects were removed", func(a *App) {
 		a.buckets.bulkDeleting = true
 		step(a, folderDeleteProgressMsg{deleted: 1200})
-		step(a, bucketErrorMsg{err: deniedWithIDs("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
+		step(a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
 	}},
 	{"emptied bucket", "Bucket deletion stopped partway", "40 objects were removed", func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
 		a.buckets.bulkDeleting = true
 		step(a, deleteProgressMsg{deleted: 40})
-		step(a, bucketErrorMsg{kind: "delete-bucket", err: deniedWithIDs("S3", "DeleteBucket", "s3:DeleteBucket")})
+		step(a, bucketErrorMsg{kind: "delete-bucket", err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket")})
 	}},
 	{"public rollback", "Public settings left changed", `grant for "public/" was not applied`, func(a *App) {
 		a.buckets.items[0].policyKnown, a.buckets.policyNote = true, ""
@@ -64,7 +60,7 @@ var partialCases = []struct {
 	{"credentials expired", "Credentials stopped working", "AWS now rejects them", func(a *App) {
 		a.started = true
 		a.buckets.loading = true
-		step(a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load(), err: expiredErr()})
+		step(a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
 	}},
 }
 
@@ -122,7 +118,7 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 
 func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
 	a := layoutApp(100, 30)
-	step(&a, bucketErrorMsg{kind: "delete", err: deniedWithIDs("S3", "DeleteObject", "s3:DeleteObject")})
+	step(&a, bucketErrorMsg{kind: "delete", err: awstest.Denied("S3", "DeleteObject", "s3:DeleteObject")})
 	if a.popup != nil {
 		t.Fatal("a plain denial opened a popup")
 	}
@@ -133,7 +129,7 @@ func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
 	// A folder delete stopped before removing anything is not partial.
 	a = layoutApp(100, 30)
 	a.buckets.bulkDeleting = true
-	step(&a, bucketErrorMsg{err: deniedWithIDs("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
+	step(&a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive"})
 	if a.popup != nil {
 		t.Fatal("a delete that removed nothing opened a popup")
 	}
@@ -142,7 +138,7 @@ func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
 	a = layoutApp(100, 30)
 	a.started = false
 	a.buckets.loading = true
-	step(&a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load(), err: expiredErr()})
+	step(&a, bucketErrorMsg{kind: "browse", bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseRequests.Load(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
 	if a.popup != nil {
 		t.Fatal("credentials failing at startup opened the expiry popup")
 	}

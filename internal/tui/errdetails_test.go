@@ -2,26 +2,14 @@ package tui
 
 import (
 	"errors"
-	"net/http"
 	"strings"
 	"testing"
 
-	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
-	"github.com/aws/smithy-go"
-	smithyhttp "github.com/aws/smithy-go/transport/http"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
-)
 
-func apiErr(op string, status int, code, message string) error {
-	return &smithy.OperationError{ServiceID: "S3", OperationName: op, Err: &awshttp.ResponseError{
-		RequestID: "0EXAMPLE0REQ0ID0",
-		ResponseError: &smithyhttp.ResponseError{
-			Response: &smithyhttp.Response{Response: &http.Response{StatusCode: status, Header: http.Header{}}},
-			Err:      &smithy.GenericAPIError{Code: code, Message: message},
-		},
-	}}
-}
+	"github.com/dcorbell/s3m/internal/awstest"
+)
 
 func TestErrorDetailsSaysWhatToDoPerKind(t *testing.T) {
 	for _, tc := range []struct {
@@ -29,11 +17,11 @@ func TestErrorDetailsSaysWhatToDoPerKind(t *testing.T) {
 		err  error
 		want []string
 	}{
-		{"denied", deniedWithIDs("S3", "PutObject", "s3:PutObject"), []string{"WHAT HAPPENED", "WHY", "No identity-based policy allows s3:PutObject", "WHAT YOU CAN DO", "Ask an admin to allow s3:PutObject (Read + Write) on example-bucket.", "switch to a profile that can (p)"}},
-		{"credentials", expiredErr(), []string{"WHAT YOU CAN DO", "Switch to another profile (p)", "renew the SSO session"}},
-		{"wrong region", apiErr("ListObjectsV2", 301, "PermanentRedirect", "moved"), []string{"WHAT YOU CAN DO", "different region"}},
-		{"throttled", apiErr("PutObject", 503, "SlowDown", "Please reduce your request rate."), []string{"Wait a moment, then press r."}},
-		{"precondition", apiErr("PutObject", 412, "PreconditionFailed", "At least one of the pre-conditions you specified did not hold"), []string{"changed since you looked", "press r to refresh"}},
+		{"denied", awstest.Denied("S3", "PutObject", "s3:PutObject"), []string{"WHAT HAPPENED", "WHY", "No identity-based policy allows s3:PutObject", "WHAT YOU CAN DO", "Ask an admin to allow s3:PutObject (Read + Write) on example-bucket.", "switch to a profile that can (p)"}},
+		{"credentials", awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired."), []string{"WHAT YOU CAN DO", "Switch to another profile (p)", "renew the SSO session"}},
+		{"wrong region", awstest.Err("S3", "ListObjectsV2", 301, "PermanentRedirect", "moved"), []string{"WHAT YOU CAN DO", "different region"}},
+		{"throttled", awstest.Err("S3", "PutObject", 503, "SlowDown", "Please reduce your request rate."), []string{"Wait a moment, then press r."}},
+		{"precondition", awstest.Err("S3", "PutObject", 412, "PreconditionFailed", "At least one of the pre-conditions you specified did not hold"), []string{"changed since you looked", "press r to refresh"}},
 		{"other", errors.New("dial tcp: lookup s3.amazonaws.com: no such host"), []string{"Check your network connection, then press r."}},
 	} {
 		text := errorDetails(tc.err)
@@ -50,7 +38,7 @@ func TestErrorDetailsSaysWhatToDoPerKind(t *testing.T) {
 }
 
 func TestErrorDetailsTechnicalRowsOmitEmptyValues(t *testing.T) {
-	text := strings.Join(strings.Fields(errorDetails(deniedWithIDs("S3", "PutObject", "s3:PutObject"))), " ")
+	text := strings.Join(strings.Fields(errorDetails(awstest.Denied("S3", "PutObject", "s3:PutObject"))), " ")
 	for _, want := range []string{"TECHNICAL", "Service", "S3", "Operation", "PutObject", "Action", "Resource", "arn:aws:s3:::example-bucket", "AccessDenied (HTTP 403)", "Request ID REQ1234567890ABCD", "FULL MESSAGE"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
@@ -65,18 +53,18 @@ func TestErrorDetailsTechnicalRowsOmitEmptyValues(t *testing.T) {
 }
 
 func TestErrorDetailsCleansHostileText(t *testing.T) {
-	text := errorDetails(apiErr("GetObject", 500, "Internal\x1b[2JError", "bad \x1b]0;title\x07 message"))
+	text := errorDetails(awstest.Err("S3", "GetObject", 500, "Internal\x1b[2JError", "bad \x1b]0;title\x07 message"))
 	if strings.ContainsAny(text, "\x1b\x07") {
 		t.Fatalf("raw control bytes: %q", text)
 	}
-	view := newErrorDetails(apiErr("GetObject", 500, "Internal\x1b[2JError", "bad \x1b]0;title\x07 message")).render("", 100, 30)
+	view := newErrorDetails(awstest.Err("S3", "GetObject", 500, "Internal\x1b[2JError", "bad \x1b]0;title\x07 message")).render("", 100, 30)
 	if strings.Contains(view, "\x1b[2J") || strings.Contains(view, "\x07") {
 		t.Fatalf("raw control bytes in view: %q", view)
 	}
 }
 
 func TestErrorDetailsViewFitsAndScrolls(t *testing.T) {
-	err := deniedWithIDs("S3", "PutObject", "s3:PutObject")
+	err := awstest.Denied("S3", "PutObject", "s3:PutObject")
 	for _, size := range [][2]int{{60, 12}, {100, 30}, {160, 45}} {
 		v := newErrorDetails(err)
 		view := v.render(strings.Repeat("\n", size[1]-1), size[0], size[1])
@@ -119,9 +107,9 @@ func TestErrorDetailsCopiesPlainText(t *testing.T) {
 	copyDetails = func(s string) error { copied = s; return nil }
 	defer func() { copyDetails = old }()
 	forceColour(t)
-	v := newErrorDetails(deniedWithIDs("S3", "PutObject", "s3:PutObject"))
+	v := newErrorDetails(awstest.Denied("S3", "PutObject", "s3:PutObject"))
 	v.update(key("c"))
-	if copied == "" || strings.Contains(copied, "\x1b") || !strings.Contains(copied, "WHAT YOU CAN DO") || !strings.Contains(copied, "REQ1234567890ABCD") {
+	if copied == "" || strings.Contains(copied, "\x1b") || !strings.Contains(copied, "WHAT YOU CAN DO") || !strings.Contains(copied, awstest.RequestID) {
 		t.Fatalf("copied %q", copied)
 	}
 	if !strings.Contains(ansi.Strip(v.render("", 100, 30)), "Copied error details.") {
@@ -131,8 +119,8 @@ func TestErrorDetailsCopiesPlainText(t *testing.T) {
 
 func TestErrorDetailsBorderColourFollowsKind(t *testing.T) {
 	forceColour(t)
-	red := newErrorDetails(deniedWithIDs("S3", "PutObject", "s3:PutObject")).render("", 100, 30)
-	amber := newErrorDetails(apiErr("PutObject", 503, "SlowDown", "slow down")).render("", 100, 30)
+	red := newErrorDetails(awstest.Denied("S3", "PutObject", "s3:PutObject")).render("", 100, 30)
+	amber := newErrorDetails(awstest.Err("S3", "PutObject", 503, "SlowDown", "slow down")).render("", 100, 30)
 	if !strings.Contains(red, noticeBorderStyle.Render("╭─")) || !strings.Contains(amber, warnBorderStyle.Render("╭─")) {
 		t.Fatal("border colours")
 	}

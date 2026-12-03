@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/httpcopy"
 	"github.com/dcorbell/s3m/internal/model"
 	"github.com/dcorbell/s3m/internal/progress"
@@ -688,7 +689,7 @@ func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
 func TestErrorDetailsOpenOverAPopupAndReturnToIt(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("s"))
-	denied := deniedWithIDs("S3", "GetObject", "s3:GetObject")
+	denied := awstest.Denied("S3", "GetObject", "s3:GetObject")
 	a.buckets.share.err, a.buckets.share.errText = denied, errorLine(denied)
 	view := ansi.Strip(a.View())
 	if !strings.Contains(view, "Not permitted") || !strings.Contains(view, "! details") {

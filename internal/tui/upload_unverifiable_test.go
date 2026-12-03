@@ -14,10 +14,10 @@ import (
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/smithy-go"
 	tea "github.com/charmbracelet/bubbletea"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/httpcopy"
 )
 
@@ -36,7 +36,7 @@ func (s *writeOnlyS3) HeadObject(_ context.Context, _ *s3.HeadObjectInput, _ ...
 	if s.etag != nil {
 		return &s3.HeadObjectOutput{ETag: s.etag}, nil
 	}
-	return nil, &smithy.OperationError{ServiceID: "S3", OperationName: "HeadObject", Err: &smithy.GenericAPIError{Code: "Forbidden", Message: "Forbidden"}}
+	return nil, awstest.APIErr("S3", "HeadObject", "Forbidden", "Forbidden")
 }
 
 func (s *writeOnlyS3) PutObject(_ context.Context, in *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
@@ -55,8 +55,6 @@ func (s *writeOnlyS3) lastPut() *s3.PutObjectInput {
 	defer s.mu.Unlock()
 	return s.put
 }
-
-var errPreconditionFailed = &smithy.OperationError{ServiceID: "S3", OperationName: "PutObject", Err: &smithy.GenericAPIError{Code: "PreconditionFailed", Message: "At least one of the pre-conditions you specified did not hold"}}
 
 // runUntil executes cmd, expanding batches, and returns the first message
 // accepted by want. Unwanted messages (ticks) are discarded.
@@ -140,7 +138,7 @@ func TestUploadReviewUnverifiableDestinationUploadsWithoutOverwrite(t *testing.T
 }
 
 func TestUploadReviewUnverifiableDestinationExistsFailsWithoutOverwrite(t *testing.T) {
-	stub := &writeOnlyS3{putErr: errPreconditionFailed}
+	stub := &writeOnlyS3{putErr: awstest.APIErr("S3", "PutObject", "PreconditionFailed", "At least one of the pre-conditions you specified did not hold")}
 	m := uploadReviewModel(t, stub)
 	m, cmd := m.updateTransferReview(tea.KeyMsg{Type: tea.KeyEnter})
 	msg := runTransfer(t, cmd)
@@ -253,7 +251,7 @@ func TestURLUploadUnverifiableDestinationUploadsWithoutOverwrite(t *testing.T) {
 }
 
 func TestURLUploadUnverifiableDestinationExistsFailsWithoutOverwrite(t *testing.T) {
-	stub := &writeOnlyS3{putErr: errPreconditionFailed}
+	stub := &writeOnlyS3{putErr: awstest.APIErr("S3", "PutObject", "PreconditionFailed", "At least one of the pre-conditions you specified did not hold")}
 	m := urlUploadToReview(t, stub)
 	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	failure, ok := runURLUpload(t, cmd).(urlUploadErrMsg)
