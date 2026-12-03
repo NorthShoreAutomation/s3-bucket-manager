@@ -56,12 +56,15 @@ func TestValidRegion(t *testing.T) {
 }
 
 func TestValidateExistingBucketName(t *testing.T) {
-	for _, name := range []string{"example-bucket", "Legacy_Bucket", "xn--example-bucket"} {
+	// The legacy http-copy charset: letters, digits, '.', '_' and '-', up to
+	// 255 characters.
+	for _, name := range []string{"example-bucket", "Legacy_Bucket", "xn--example-bucket", "logs.example.com", strings.Repeat("a", 255)} {
 		if err := ValidateExistingBucketName(name); err != nil {
 			t.Errorf("%q: %v", name, err)
 		}
 	}
-	for _, name := range []string{"", "a/b", "a*", "a?", "a b", "a\tb", "a\x1bb", "a b"} {
+	for _, name := range []string{"", "a/b", "a*", "a?", "a b", "a\tb", "a\x1bb", "a b",
+		"a#b", "a%20b", "a:b", "a@b", `a"b`, "a'b", "bücket", strings.Repeat("a", 256)} {
 		if ValidateExistingBucketName(name) == nil {
 			t.Errorf("%q accepted", name)
 		}

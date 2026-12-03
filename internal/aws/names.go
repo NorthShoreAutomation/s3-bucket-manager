@@ -5,7 +5,6 @@ import (
 	"net"
 	"regexp"
 	"strings"
-	"unicode"
 )
 
 var (
@@ -35,19 +34,21 @@ func ValidateBucketName(name string) error {
 	return nil
 }
 
+// existingBucketPattern is the charset legacy bucket names can use, and the
+// one http-copy accepted before ValidateExistingBucketName existed.
+var existingBucketPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,255}$`)
+
 // ValidateExistingBucketName checks only that name can refer to an existing
-// bucket: it is not empty and has no slash, wildcard, whitespace or control
-// character. Use it for buckets s3m does not create, which may predate the
-// current naming rules (uppercase, underscores, reserved prefixes).
-// ValidateBucketName is for names s3m creates.
+// bucket: 1 to 255 letters, digits, '.', '_' or '-'. Use it for buckets s3m
+// does not create, which may predate the current naming rules (uppercase,
+// underscores, reserved prefixes, longer names). ValidateBucketName is for
+// names s3m creates.
 func ValidateExistingBucketName(name string) error {
 	if name == "" {
 		return errors.New("bucket name is empty")
 	}
-	for _, r := range name {
-		if r == '/' || r == '*' || r == '?' || unicode.IsSpace(r) || unicode.IsControl(r) {
-			return errors.New("bucket name has a slash, wildcard, space or control character")
-		}
+	if !existingBucketPattern.MatchString(name) {
+		return errors.New("bucket name must be 1 to 255 letters, digits, '.', '_' or '-'")
 	}
 	return nil
 }
