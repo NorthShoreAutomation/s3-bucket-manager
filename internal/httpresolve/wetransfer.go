@@ -116,10 +116,23 @@ func IsWeTransferHost(host string) bool {
 
 // IsWeTransferLink reports whether host serves WeTransfer links whose path
 // is secret: the share host (IsWeTransferHost) and the we.tl shortener.
-// RedactURL hides the path of exactly these hosts, and a key is never
-// derived from their path.
 func IsWeTransferLink(host string) bool {
 	return isWeTransferHost(host) || isWeTransferShortHost(host)
+}
+
+// PathIsSecret reports whether a URL on host may carry a secret in its
+// path: a WeTransfer link, or any host with a non-ASCII character. Go's
+// HTTP client maps such a host to ASCII before dialling (fullwidth
+// "ｗｅ.ｔｌ" reaches we.tl), and s3m has no IDNA mapping of its own, so it
+// cannot tell which host that is. RedactURL hides the path of exactly
+// these hosts, and a key is never derived from their path.
+func PathIsSecret(host string) bool {
+	for i := 0; i < len(host); i++ {
+		if host[i] >= 0x80 {
+			return true
+		}
+	}
+	return IsWeTransferLink(host)
 }
 
 func isWeTransferHost(host string) bool {

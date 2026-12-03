@@ -31,11 +31,28 @@ func TestRedactURL(t *testing.T) {
 // TestRedactURLAgreesWithIsWeTransferLink checks that every host treated as
 // WeTransfer for key derivation has its path redacted, and no other.
 func TestRedactURLAgreesWithIsWeTransferLink(t *testing.T) {
-	for _, host := range []string{"we.tl", "WE.TL", "we.tl.", "we.tl:443", "wetransfer.com", "WETRANSFER.COM", "x.wetransfer.com.",
+	for _, host := range []string{"ｗｅ.ｔｌ", "ｗｅｔｒａｎｓｆｅｒ.com", "we.tl。", "we.tl", "WE.TL", "we.tl.", "we.tl:443", "wetransfer.com", "WETRANSFER.COM", "x.wetransfer.com.",
 		"wetransfer.com:8443", "notwe.tl", "we.tl.example.com", "evilwetransfer.com", "example.com"} {
 		redacted := !strings.Contains(RedactURL("https://"+host+"/downloads/a/SECRET"), "SECRET")
-		if redacted != IsWeTransferLink(host) {
-			t.Errorf("%s: path redacted = %v, IsWeTransferLink = %v", host, redacted, IsWeTransferLink(host))
+		if redacted != PathIsSecret(host) {
+			t.Errorf("%s: path redacted = %v, PathIsSecret = %v", host, redacted, PathIsSecret(host))
+		}
+	}
+}
+
+// A host with non-ASCII characters may be a disguised WeTransfer host:
+// Go's dialer maps fullwidth "ｗｅ.ｔｌ" to "we.tl". Its path and query are
+// hidden whole.
+func TestRedactURLHidesPathOfNonASCIIHosts(t *testing.T) {
+	cases := map[string]string{
+		"https://ｗｅ.ｔｌ/t-Secret":                             "https://ｗｅ.ｔｌ/…",
+		"https://ｗｅｔｒａｎｓｆｅｒ.com/downloads/ID/HASH":           "https://ｗｅｔｒａｎｓｆｅｒ.com/…",
+		"https://we.tl%E3%80%82/t-Secret?x=QUERY":            "https://we.tl。/…?…",
+		"https://b\u00fccher.example/file.zip?sig=SIGNATURE": "https://b\u00fccher.example/…?…",
+	}
+	for in, want := range cases {
+		if got := RedactURL(in); got != want {
+			t.Errorf("RedactURL(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

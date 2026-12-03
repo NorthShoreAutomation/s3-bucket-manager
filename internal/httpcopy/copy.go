@@ -101,8 +101,9 @@ func defaultClient(opt Options) *http.Client {
 // Key derivation (in precedence order when opt.Key is empty or ends with "/"):
 //  1. Content-Disposition filename parameter from the direct HTTP response.
 //  2. Fallback filename returned by the WeTransfer resolver (<transfer_id>.zip).
-//  3. Last path segment of the direct URL, unless it is a WeTransfer link
-//     (we.tl or an unresolved wetransfer.com URL), whose path is a secret.
+//  3. Last path segment of the direct URL, unless its path may be a secret:
+//     a WeTransfer link (we.tl or an unresolved wetransfer.com URL) or a
+//     non-ASCII host (httpresolve.PathIsSecret).
 //
 // The resolved key is always sanitized by stripping any leading "/".
 // If the upload itself fails, the resolved key is returned with the error.
@@ -284,8 +285,9 @@ func unsafeName(name string) bool {
 // Precedence when opt.Key is empty or ends with "/":
 //  1. Content-Disposition filename (authoritative source on the actual file).
 //  2. WeTransfer resolver fallback (<transfer_id>.zip).
-//  3. Last path segment of the direct URL, unless it is a WeTransfer link
-//     (we.tl or an unresolved wetransfer.com URL), whose path is a secret.
+//  3. Last path segment of the direct URL, unless its path may be a secret:
+//     a WeTransfer link (we.tl or an unresolved wetransfer.com URL) or a
+//     non-ASCII host (httpresolve.PathIsSecret).
 //
 // The base is then appended to the opt.Key prefix and the result is sanitized
 // by stripping any leading "/". A derived name that safetext.Clean would
@@ -300,7 +302,7 @@ func deriveKey(optKey, contentDisposition, resolverFilename, directURL string) (
 	if base == "" {
 		base = resolverFilename
 	}
-	if base == "" && !weTransferLink(directURL) {
+	if base == "" && !secretPath(directURL) {
 		base = lastPathSegment(directURL)
 	}
 
@@ -336,11 +338,11 @@ func filenameFromContentDisposition(header string) string {
 	return base
 }
 
-// weTransferLink reports whether rawURL is on a host whose path is a
-// WeTransfer secret (httpresolve.IsWeTransferLink).
-func weTransferLink(rawURL string) bool {
+// secretPath reports whether rawURL's path may be a secret
+// (httpresolve.PathIsSecret): a WeTransfer link or a non-ASCII host.
+func secretPath(rawURL string) bool {
 	u, err := url.Parse(rawURL)
-	return err != nil || httpresolve.IsWeTransferLink(u.Host)
+	return err != nil || httpresolve.PathIsSecret(u.Host)
 }
 
 // lastPathSegment returns the final non-empty path segment of rawURL, or

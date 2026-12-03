@@ -534,7 +534,10 @@ func TestRun_keepsPersianNameWithZWNJ(t *testing.T) {
 // link's token, which is the whole secret, never becomes the object key.
 // The name must come from the response or from the user.
 func TestRun_weTransferShortLinkTokenIsNotAKey(t *testing.T) {
-	for _, src := range []string{"https://we.tl/t-SecretToken", "https://WE.TL/t-SecretToken", "https://we.tl./t-SecretToken"} {
+	for _, src := range []string{"https://we.tl/t-SecretToken", "https://WE.TL/t-SecretToken", "https://we.tl./t-SecretToken",
+		// Go dials fullwidth hosts as their ASCII form; any non-ASCII host
+		// is treated as one whose path may be secret.
+		"https://ｗｅ.ｔｌ/t-SecretToken", "https://ｗｅｔｒａｎｓｆｅｒ.com/downloads/ID/SecretToken"} {
 		for _, key := range []string{"", "in/"} {
 			t.Run(src+" key="+key, func(t *testing.T) {
 				up := &fakeUploader{}
