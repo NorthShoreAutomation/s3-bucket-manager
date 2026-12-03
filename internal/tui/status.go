@@ -219,7 +219,11 @@ func (m downloadDoneMsg) stamped(id uint64) tea.Msg         { m.task = id; retur
 func (m bucketDeleteCompleteMsg) stamped(id uint64) tea.Msg { m.task = id; return m }
 
 // withTask stamps the result of run with task id, so the result can only
-// end that task.
+// end that task. A panic in run is recorded for Run to report (see
+// panicGuard).
 func withTask(id uint64, run func() taskResult) tea.Cmd {
-	return func() tea.Msg { return run().stamped(id) }
+	return func() tea.Msg {
+		defer recordCommandPanic()
+		return run().stamped(id)
+	}
 }
