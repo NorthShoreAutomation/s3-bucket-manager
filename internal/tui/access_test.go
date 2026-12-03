@@ -307,3 +307,29 @@ func TestExtraGrantBeyondTheS3mPolicyIsAllowed(t *testing.T) {
 		}
 	}
 }
+
+// A prefix-scoped extra grant: the bucket-root Upload probe is denied, then
+// an upload into x/ works. The folder's observed success is shown there,
+// not hidden by the bucket-level denial. Review: #97 comment 4785342417
+// (follow-up).
+func TestObservedSuccessInAFolderBeatsABucketDenial(t *testing.T) {
+	s := fixedAccess()
+	s.recordPolicy([]model.BucketAccess{{Bucket: "b", Permission: model.PermRead}})
+	s.record("b", "", capUpload, stateDenied, sourceProbe, "")
+	s.observeSuccess("b", "x/", capUpload)
+	assertState(t, s, "b", "x/", capUpload, stateAllowed, sourceObserved)
+	assertState(t, s, "b", "", capUpload, stateDenied, sourceProbe)
+	assertState(t, s, "b", "y/", capUpload, stateDenied, sourceProbe)
+	if got := s.summary("b", "x/").label; got != "Read + Write" {
+		t.Fatalf("summary in x/ = %q", got)
+	}
+	if hints := fmt.Sprint(screenHints(screenIDFiles, s, "b", "x/", "u")); !strings.Contains(hints, "upload") {
+		t.Fatalf("upload hint hidden in x/: %s", hints)
+	}
+	c := newCommandsPanel(screenIDFiles, anyRow, s, "b", "x/")
+	for i, a := range c.items {
+		if a.need == capUpload && c.statusAt(i).state != stateAllowed {
+			t.Fatalf("Commands lists %q as %v in x/", a.label, c.statusAt(i).state)
+		}
+	}
+}

@@ -243,7 +243,8 @@ func (s *sessionAccess) record(bucket, prefix string, c capability, state access
 
 // lookup returns the result for c in bucket/prefix, falling back from the
 // exact prefix to the bucket, then to unknown. A bucket-level result from a
-// stronger source wins over a weaker folder result.
+// stronger source wins over a weaker folder result, except a success
+// observed in the folder itself.
 func (s *sessionAccess) lookup(bucket, prefix string, c capability) accessEntry {
 	if s == nil {
 		return accessEntry{}
@@ -251,6 +252,11 @@ func (s *sessionAccess) lookup(bucket, prefix string, c capability) accessEntry 
 	key := normalize(bucket, prefix, c)
 	exact := s.entries[key]
 	if key.prefix == "" {
+		return exact
+	}
+	// The action just worked in this folder: a prefix-scoped grant can
+	// allow here what the bucket root denies.
+	if exact.source == sourceObserved && exact.state == stateAllowed {
 		return exact
 	}
 	key.prefix = ""
