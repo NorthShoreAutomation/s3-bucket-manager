@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/dcorbell/s3m/internal/awstest"
 )
 
 func TestUserCreateRejectsBucketPatterns(t *testing.T) {
@@ -74,7 +76,7 @@ func TestCLISaveCredentialsRefusesWithoutHome(t *testing.T) {
 
 func TestCreateBucketHintHasNoAccountID(t *testing.T) {
 	for _, code := range []string{"BucketAlreadyExists", "BucketAlreadyOwnedByYou"} {
-		_, _, stderr := runCmd(t, cliRun{s3: &cliS3{createErr: apiFailure("CreateBucket", code, "taken")}}, "bucket", "create", "photos")
+		_, _, stderr := runCmd(t, cliRun{s3: &cliS3{createErr: awstest.APIErr("S3", "CreateBucket", code, "taken")}}, "bucket", "create", "photos")
 		if regexp.MustCompile(`\d{12}`).MatchString(stderr) {
 			t.Fatalf("%s: account ID in output:\n%s", code, stderr)
 		}

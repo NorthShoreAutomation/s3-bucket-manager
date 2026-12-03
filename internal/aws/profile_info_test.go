@@ -9,7 +9,8 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/credentials/ssocreds"
-	"github.com/aws/smithy-go"
+
+	"github.com/dcorbell/s3m/internal/awstest"
 )
 
 func TestLoadProfileInfoReadsTypeAndRegionOnly(t *testing.T) {
@@ -91,7 +92,7 @@ aws_secret_access_key = `+secretValue+`
 
 func TestProfileFailureReasonIsPlain(t *testing.T) {
 	api := func(code string) error {
-		return &smithy.OperationError{ServiceID: "STS", OperationName: "GetCallerIdentity", Err: &smithy.GenericAPIError{Code: code, Message: "arn:aws:iam::111122223333:user/x"}}
+		return awstest.APIErr("STS", "GetCallerIdentity", code, "arn:aws:iam::111122223333:user/x")
 	}
 	for want, err := range map[string]error{
 		"SSO session expired": &ssocreds.InvalidTokenError{Err: errors.New("the SSO session has expired or is invalid")},

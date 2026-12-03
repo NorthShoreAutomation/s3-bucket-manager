@@ -45,7 +45,7 @@ func TestTopBarDoesNotRepeatTheBucket(t *testing.T) {
 	if !strings.Contains(ansi.Strip(wide.View()), "us-west-2") {
 		t.Fatal("the Info panel lost the region")
 	}
-	wide.buckets.detailTab = 2
+	goToTab(&wide.buckets, 2)
 	if !strings.Contains(ansi.Strip(wide.View()), "us-west-2") {
 		t.Fatal("Details lost the region")
 	}
@@ -109,11 +109,11 @@ func TestCallerIdentityName(t *testing.T) {
 func TestQuestionMarkOpensCommandsAndEnterRunsTheAction(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("m"))
-	if a.commands != nil {
+	if commandsOf(a) != nil {
 		t.Fatal("m must do nothing")
 	}
 	step(&a, key("?"))
-	if a.commands == nil || a.commands.screen != screenIDFiles {
+	if commandsOf(a) == nil || commandsOf(a).screen != screenIDFiles {
 		t.Fatal("? did not open the Files commands")
 	}
 	plain := ansi.Strip(a.View())
@@ -122,17 +122,17 @@ func TestQuestionMarkOpensCommandsAndEnterRunsTheAction(t *testing.T) {
 			t.Fatalf("commands panel lacks %q:\n%s", want, plain)
 		}
 	}
-	for a.commands.items[a.commands.cursor].key != "u" {
+	for commandsOf(a).items[commandsOf(a).cursor].key != "u" {
 		step(&a, key("down"))
 	}
 	step(&a, key("enter"))
-	if a.commands != nil || !a.buckets.uploadChooser {
+	if commandsOf(a) != nil || !uploadChooserOpen(a.buckets) {
 		t.Fatal("Enter did not run the highlighted upload action")
 	}
 	step(&a, key("esc"))
 	step(&a, key("?"))
 	step(&a, key("esc"))
-	if a.commands != nil {
+	if commandsOf(a) != nil {
 		t.Fatal("Esc did not close the commands panel")
 	}
 }
@@ -140,7 +140,7 @@ func TestQuestionMarkOpensCommandsAndEnterRunsTheAction(t *testing.T) {
 func TestEnterOnAFileOpensTheFilePanel(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("enter"))
-	if a.buckets.filePanel == nil || a.buckets.filePanel.Name != "2026-11-2_ACM_v1.zip" {
+	if filePanelItem(a.buckets) == nil || filePanelItem(a.buckets).Name != "2026-11-2_ACM_v1.zip" {
 		t.Fatal("Enter on a file did not open its panel")
 	}
 	plain := ansi.Strip(a.View())
@@ -156,12 +156,12 @@ func TestEnterOnAFileOpensTheFilePanel(t *testing.T) {
 		t.Fatalf("i copied %q", copied)
 	}
 	step(&a, key("q"))
-	if a.buckets.filePanel != nil {
+	if filePanelItem(a.buckets) != nil {
 		t.Fatal("q closes the file panel without quitting")
 	}
 	step(&a, key("enter"))
 	step(&a, key("x"))
-	if a.buckets.filePanel != nil || a.buckets.mode != bucketDetailConfirm {
+	if filePanelItem(a.buckets) != nil || a.buckets.mode != bucketDetailConfirm {
 		t.Fatalf("x in the file panel did not reach the delete confirmation: mode=%v", a.buckets.mode)
 	}
 }
@@ -171,25 +171,25 @@ func TestFilesKeymap(t *testing.T) {
 	step(&a, key("g"))
 	a.listProfiles = func() ([]string, error) { return nil, nil }
 	step(&a, key("p"))
-	if a.buckets.transferReview != nil || a.buckets.showFilePicker || a.buckets.uploadChooser {
+	if reviewPopup(a.buckets) != nil || pickerOpen(a.buckets) || uploadChooserOpen(a.buckets) {
 		t.Fatal("old download and upload keys must not transfer")
 	}
-	if a.profiles == nil {
+	if profilesOf(a) == nil {
 		t.Fatal("p is Switch profile now")
 	}
 	step(&a, key("esc"))
 	step(&a, key("d"))
-	if a.buckets.transferReview == nil || a.buckets.transferReview.upload {
+	if reviewPopup(a.buckets) == nil || reviewPopup(a.buckets).upload {
 		t.Fatal("d did not start a download")
 	}
 	a = layoutApp(100, 30)
 	step(&a, key("u"))
 	step(&a, key("tab"))
-	if !a.buckets.uploadChooser || a.buckets.uploadChoice != 1 {
+	if !uploadChooserOpen(a.buckets) || uploadChoice(a.buckets) != 1 {
 		t.Fatal("u did not open the upload chooser or Tab did not switch")
 	}
 	step(&a, key("enter"))
-	if a.buckets.uploadChooser || a.buckets.urlUpload == nil {
+	if uploadChooserOpen(a.buckets) || urlUploadPopup(a.buckets) == nil {
 		t.Fatal("choosing From a URL did not open the URL upload")
 	}
 	a = layoutApp(100, 30)
@@ -239,9 +239,9 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 			t.Fatalf("Access offers %q with an unreadable policy and IAM denied: %q", hidden, last)
 		}
 	}
-	a.buckets.items[0].policyKnown = true
+	openItem(&a.buckets).policyKnown = true
 	a.buckets.errs.clear(errUsers)
-	a.buckets.bucketUsers = []bucketUserItem{{"demo-uploader", model.PermRead}}
+	a.buckets.open.users = []bucketUserItem{{"demo-uploader", model.PermRead}}
 	last = lastLine(a.View())
 	for _, want := range []string{"Enter edit", "a add user", "? commands"} {
 		if !strings.Contains(last, want) {
@@ -253,7 +253,7 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 		t.Fatalf("Access offers x remove on the bucket row: %q", last)
 	}
 	// The cursor moves through the bucket, the folders, then the users.
-	a.buckets.prefixes = []prefixItem{{prefix: "clients/"}}
+	a.buckets.open.prefixes = []prefixItem{{prefix: "clients/"}}
 	step(&a, key("down"))
 	if a.buckets.cursorSection() != sectionPrefixes {
 		t.Fatalf("down from Bucket went to %s", a.buckets.cursorSection())
@@ -289,53 +289,53 @@ func TestAccessHintsFollowWhatIsReadable(t *testing.T) {
 
 func TestUsersKeymap(t *testing.T) {
 	m := newUsersModel(nil)
-	m.loading = false
-	m.items = []userItem{{name: "alice"}, {name: "bob"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "alice"}, {name: "bob"}}
 	m, _ = m.update(key("k"))
-	if m.mode != usersList || m.list.cursor != 1 {
+	if usersModeOf(m) != usersList || m.list.cursor != 1 {
 		t.Fatal("k must move up (wrapping), not open access keys")
 	}
 	m.list.cursor = 0
 	m, _ = m.update(key("K"))
-	if m.mode != usersKeys || m.detailUser != "alice" {
+	if usersModeOf(m) != usersKeys || m.detail.user != "alice" {
 		t.Fatal("K did not open access keys")
 	}
-	m.keyLoading = false
-	m.keyListKnown = true
-	m.keys = []model.AccessKey{{AccessKeyID: "key-1", Status: "Active"}}
+	m.keys.loading = false
+	m.keys.known = true
+	m.keys.items = []model.AccessKey{{AccessKeyID: "key-1", Status: "Active"}}
 	m, _ = m.update(key("t"))
-	if m.mode != usersKeyReview || m.keyAction != "deactivate" {
-		t.Fatalf("t on an active key: mode=%v action=%q", m.mode, m.keyAction)
+	if usersModeOf(m) != usersKeyReview || keyChangeOf(m).action != keyDeactivate {
+		t.Fatalf("t on an active key: mode=%v action=%q", usersModeOf(m), keyChangeOf(m).action)
 	}
-	m.mode = usersKeys
-	m.keys[0].Status = "Inactive"
+	setUsersMode(&m, usersKeys)
+	m.keys.items[0].Status = "Inactive"
 	m, _ = m.update(key("t"))
-	if m.keyAction != "activate" {
-		t.Fatalf("t on an inactive key: action=%q", m.keyAction)
+	if keyChangeOf(m).action != keyActivate {
+		t.Fatalf("t on an inactive key: action=%q", keyChangeOf(m).action)
 	}
 	m = newUsersModel(nil)
-	m.loading = false
-	m.items = []userItem{{name: "alice"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "alice"}}
 	m, _ = m.update(key("d"))
-	if m.mode != usersList {
+	if usersModeOf(m) != usersList {
 		t.Fatal("d must no longer delete a user")
 	}
 	m, _ = m.update(key("x"))
-	if m.mode != usersConfirmDelete {
+	if usersModeOf(m) != usersConfirmDelete {
 		t.Fatal("x did not start deleting the user")
 	}
 }
 
 func TestUsersAssignOpensPickerAfterAccessLoads(t *testing.T) {
 	m := newUsersModel(nil)
-	m.loading = false
-	m.items = []userItem{{name: "alice"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "alice"}}
 	m, cmd := m.update(key("a"))
-	if cmd == nil || m.mode != usersDetail || !m.assignAfterLoad {
+	if cmd == nil || usersModeOf(m) != usersDetail || !m.detail.assignAfterLoad {
 		t.Fatal("a did not load the user's access first")
 	}
-	m, _ = m.update(usersResultMsg{id: uint64(m.accessLoad), kind: "access", username: "alice", access: []model.BucketAccess{{Bucket: "b", Permission: model.PermRead}}})
-	if m.mode != usersDetailPickBucket || m.pendingAction != "add" {
-		t.Fatalf("picker did not open after access loaded: mode=%v", m.mode)
+	m, _ = m.update(usersResultMsg{id: uint64(m.detail.load), kind: "access", username: "alice", access: []model.BucketAccess{{Bucket: "b", Permission: model.PermRead}}})
+	if usersModeOf(m) != usersDetailPickBucket || draftOf(m).action != editAdd {
+		t.Fatalf("picker did not open after access loaded: mode=%v", usersModeOf(m))
 	}
 }

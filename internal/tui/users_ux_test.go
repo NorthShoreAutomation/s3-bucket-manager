@@ -22,47 +22,46 @@ import (
 func TestUserRefreshDoesNotCreateKey(t *testing.T) {
 	service := &fakeIAM{}
 	m := newUsersModel(&awsClient.Client{IAM: service})
-	m.loading = false
-	m.items = []userItem{{name: "alice"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "alice"}}
 	updated, cmd := m.update(key("r"))
-	if cmd == nil || !updated.loading {
+	if cmd == nil || !updated.list.loading {
 		t.Fatal("refresh must load users")
 	}
 	if strings.Contains(updated.view(), "Rotate") {
 		t.Fatal("refresh must not advertise key creation")
 	}
 	updated, _ = updated.update(cmd())
-	if created, _ := service.counts(); updated.loading || created != 0 {
+	if created, _ := service.counts(); updated.list.loading || created != 0 {
 		t.Fatal("refresh created a credential or failed to complete")
 	}
 }
 
 func TestUserSlashFilterKeepsShortcutCharactersAndClears(t *testing.T) {
 	m := newUsersModel(nil)
-	m.loading = false
-	m.items = []userItem{{name: "s3m-alice"}, {name: "UPPER-qr"}, {name: "other"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "s3m-alice"}, {name: "UPPER-qr"}, {name: "other"}}
 	m, _ = m.update(key("/"))
 	m, _ = m.update(key("q"))
 	m, _ = m.update(key("r"))
-	if !m.ownsInput() || len(m.userIndices()) != 1 || m.items[m.userIndices()[0]].name != "UPPER-qr" {
+	if !m.ownsInput() || len(m.list.indices()) != 1 || m.list.items[m.list.indices()[0]].name != "UPPER-qr" {
 		t.Fatal("filter must apply each character without taking shortcuts")
 	}
 	m, _ = m.update(key("esc"))
-	if m.filter.active || m.filter.query != "" || len(m.userIndices()) != 3 {
+	if m.list.filter.active || m.list.filter.query != "" || len(m.list.indices()) != 3 {
 		t.Fatal("Escape must clear and restore the list")
 	}
 }
 
 func TestUserFilterMatchesBucketPickerNames(t *testing.T) {
 	m := newUsersModel(nil)
-	m.mode = usersCreateBuckets
-	m.loading = false
-	m.availableBuckets = []bucketItem{{name: "one"}, {name: "MEDIA-assets"}}
+	setUsersMode(&m, usersCreateBuckets)
+	setPickerBuckets(&m, []bucketItem{{name: "one"}, {name: "MEDIA-assets"}}...)
 	m, _ = m.update(key("/"))
 	m, _ = m.update(key("media"))
 	m, _ = m.update(key("enter"))
 	m, _ = m.update(key("enter"))
-	if m.mode != usersCreatePerm || m.pendingBucket != "MEDIA-assets" {
+	if usersModeOf(m) != usersCreatePerm || draftOf(m).bucket != "MEDIA-assets" {
 		t.Fatal("filtered picker must select the original matching bucket")
 	}
 }
@@ -70,12 +69,12 @@ func TestUserFilterMatchesBucketPickerNames(t *testing.T) {
 func TestPermissionFailureKeepsConfirmedStateAndRetry(t *testing.T) {
 	service := &fakeIAM{putErr: errors.New("denied")}
 	m := newUsersModel(&awsClient.Client{IAM: service})
-	m.mode = usersDetail
-	m.detailUser = "alice"
-	m.detailAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}
+	setUsersMode(&m, usersDetail)
+	m.detail.user = "alice"
+	m.detail.items = []model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}
 	m, _ = m.update(key("enter"))
 	m, _ = m.update(key("3"))
-	if len(service.putUsers()) != 0 || m.detailAccess[0].Permission != model.PermRead {
+	if len(service.putUsers()) != 0 || m.detail.items[0].Permission != model.PermRead {
 		t.Fatal("permission choice mutated service or confirmed state")
 	}
 	// Changing an existing grant needs "yes".
@@ -85,7 +84,7 @@ func TestPermissionFailureKeepsConfirmedStateAndRetry(t *testing.T) {
 	m.confirmField.input.SetValue("yes")
 	m, cmd := m.update(key("enter"))
 	m, _ = m.update(cmd())
-	if len(service.putUsers()) != 1 || m.detailAccess[0].Permission != model.PermRead || m.detailErr() == nil || m.mutation.running {
+	if len(service.putUsers()) != 1 || m.detail.items[0].Permission != model.PermRead || m.detailErr() == nil || m.mutation.running {
 		t.Fatal("failed apply must retain old access and allow retry")
 	}
 	if _, cmd = m.update(key("enter")); cmd == nil {
@@ -95,11 +94,11 @@ func TestPermissionFailureKeepsConfirmedStateAndRetry(t *testing.T) {
 
 func TestUserListScrollsToLastEntry(t *testing.T) {
 	m := newUsersModel(nil)
-	m.loading = false
+	m.list.loading = false
 	m.height = 15
 	m.width = 60
 	for i := 0; i < 50; i++ {
-		m.items = append(m.items, userItem{name: fmt.Sprintf("user-%02d", i)})
+		m.list.items = append(m.list.items, userItem{name: fmt.Sprintf("user-%02d", i)})
 	}
 	m.list.cursor = 49
 	view := m.view()
@@ -113,7 +112,7 @@ func TestUserListScrollsToLastEntry(t *testing.T) {
 
 func TestCredentialCopyFailureKeepsSecretForRetry(t *testing.T) {
 	m := newUsersModel(nil)
-	m.mode = usersShowCreds
+	setUsersMode(&m, usersShowCreds)
 	m.creds = newCredentials("alice", "key", "secret")
 	calls := 0
 	m.creds.copyText = func(string) error {
@@ -135,34 +134,34 @@ func TestCredentialCopyFailureKeepsSecretForRetry(t *testing.T) {
 
 func TestCredentialDoneClearsSecretAfterAcknowledgement(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{IAM: &fakeIAM{}})
-	m.mode = usersShowCreds
+	setUsersMode(&m, usersShowCreds)
 	m.creds = newCredentials("alice", "key", "secret")
 	m, _ = m.update(key("enter"))
 	if !m.creds.confirmExit {
 		t.Fatal("unsaved exit must require acknowledgement")
 	}
 	m, _ = m.update(key("a"))
-	if m.mode != usersList || m.creds.secretKey != "" || m.creds.accessKeyID != "" {
+	if usersModeOf(m) != usersList || m.creds.secretKey != "" || m.creds.accessKeyID != "" {
 		t.Fatal("leaving credentials must clear display data")
 	}
 }
 
 func TestKeyCreationDisabledWhenMetadataUnknown(t *testing.T) {
 	m := newUsersModel(nil)
-	m.mode = usersKeys
-	m.detailUser = "alice"
-	m.keyLoading = false
+	setUsersMode(&m, usersKeys)
+	m.detail.user = "alice"
+	m.keys.loading = false
 	m, _ = m.update(key("c"))
-	if m.mode != usersKeys {
+	if usersModeOf(m) != usersKeys {
 		t.Fatal("unknown key count must not present creation as available")
 	}
 }
 
 func TestUserKeyReviewKeepsActionsVisibleAndScrolls(t *testing.T) {
 	m := newUsersModel(nil)
-	m.mode = usersKeyReview
-	m.detailUser = "alice"
-	m.keyAction = "create"
+	setUsersMode(&m, usersKeyReview)
+	m.detail.user = "alice"
+	editKeyChange(&m, func(c *keyChange) { c.action = keyCreate })
 	m.width = 60
 	m.height = 12
 	view := m.view()
@@ -177,35 +176,35 @@ func TestUserKeyReviewKeepsActionsVisibleAndScrolls(t *testing.T) {
 
 func TestUserResultIgnoresOlderRequestAndOtherUsername(t *testing.T) {
 	m := newUsersModel(nil)
-	m.mode = usersDetail
-	m.detailUser = "alice"
-	m.accessLoad = 2
-	m.detailLoading = true
-	m.detailAccess = []model.BucketAccess{{Bucket: "confirmed", Permission: model.PermRead}}
+	setUsersMode(&m, usersDetail)
+	m.detail.user = "alice"
+	m.detail.load = 2
+	m.detail.loading = true
+	m.detail.items = []model.BucketAccess{{Bucket: "confirmed", Permission: model.PermRead}}
 	for _, result := range []usersResultMsg{
 		{id: 1, kind: "access", username: "alice", access: []model.BucketAccess{{Bucket: "stale"}}},
 		{id: 2, kind: "access", username: "bob", access: []model.BucketAccess{{Bucket: "wrong"}}},
 	} {
 		m, _ = m.update(result)
 	}
-	if !m.detailLoading || len(m.detailAccess) != 1 || m.detailAccess[0].Bucket != "confirmed" {
+	if !m.detail.loading || len(m.detail.items) != 1 || m.detail.items[0].Bucket != "confirmed" {
 		t.Fatal("stale results must not clear a newer load or replace its data")
 	}
 }
 
 func TestKeyDeletionRequiresInactiveKeyAndTypedID(t *testing.T) {
 	m := newUsersModel(nil)
-	m.mode = usersKeys
-	m.detailUser = "alice"
-	m.keyListKnown = true
-	m.keys = []model.AccessKey{{AccessKeyID: "active", Status: "Active"}}
+	setUsersMode(&m, usersKeys)
+	m.detail.user = "alice"
+	m.keys.known = true
+	m.keys.items = []model.AccessKey{{AccessKeyID: "active", Status: "Active"}}
 	m, cmd := m.update(key("x"))
-	if cmd != nil || m.mode != usersKeys {
+	if cmd != nil || usersModeOf(m) != usersKeys {
 		t.Fatal("active key deletion must be rejected")
 	}
-	m.keys[0].Status = "Inactive"
+	m.keys.items[0].Status = "Inactive"
 	m, _ = m.update(key("x"))
-	if m.mode != usersKeyDelete {
+	if usersModeOf(m) != usersKeyDelete {
 		t.Fatal("inactive key requires a separate confirmation")
 	}
 	m, cmd = m.update(key("enter"))
@@ -231,12 +230,12 @@ func TestKeyDeletionRequiresInactiveKeyAndTypedID(t *testing.T) {
 
 func TestUnavailableUserPolicyCannotBeOverwritten(t *testing.T) {
 	m := newUsersModel(nil)
-	m.mode = usersDetail
-	m.detailUser = "alice"
-	m.accessLoad = 1
+	setUsersMode(&m, usersDetail)
+	m.detail.user = "alice"
+	m.detail.load = 1
 	m, _ = m.update(usersResultMsg{id: 1, kind: "access", username: "alice", err: errors.New("denied")})
 	m, cmd := m.update(key("a"))
-	if cmd != nil || m.mode != usersDetail {
+	if cmd != nil || usersModeOf(m) != usersDetail {
 		t.Fatal("unknown existing permissions must not be replaced through Add")
 	}
 	if strings.Contains(m.view(), "No matching bucket access") {
@@ -247,16 +246,18 @@ func TestUnavailableUserPolicyCannotBeOverwritten(t *testing.T) {
 func TestUserMutationCancellationWaitsForResult(t *testing.T) {
 	service := &fakeIAM{putFunc: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }}
 	m := newUsersModel(&awsClient.Client{IAM: service})
-	m.mode = usersDetailReview
-	m.detailUser = "alice"
-	m.detailAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}
-	m.pendingAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermReadWrite}}
+	setUsersMode(&m, usersDetailReview)
+	m.detail.user = "alice"
+	m.detail.items = []model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}
+	editUsersDraft(&m, func(d *usersDraft) {
+		d.access = []model.BucketAccess{{Bucket: "files", Permission: model.PermReadWrite}}
+	})
 	m.confirmField.input.SetValue("yes") // changing a grant needs yes
 	m, cmd := m.update(key("enter"))
 	result := make(chan tea.Msg, 1)
 	go func() { result <- cmd() }()
 	m, _ = m.update(key("esc"))
-	if !m.mutation.running || m.mode != usersDetailReview || !strings.Contains(m.view(), "Cancelling") {
+	if !m.mutation.running || usersModeOf(m) != usersDetailReview || !strings.Contains(m.view(), "Cancelling") {
 		t.Fatal("cancel must wait for the worker without leaving its review")
 	}
 	select {
@@ -265,19 +266,19 @@ func TestUserMutationCancellationWaitsForResult(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("worker context was not cancelled")
 	}
-	if m.mutation.running || m.detailAccess[0].Permission != model.PermRead {
+	if m.mutation.running || m.detail.items[0].Permission != model.PermRead {
 		t.Fatal("cancelled apply must keep the confirmed permission")
 	}
 }
 
 func TestUserCancellationRetainsSecretProducedBeforeCompletion(t *testing.T) {
 	m := newUsersModel(nil)
-	m.mode = usersKeyReview
+	setUsersMode(&m, usersKeyReview)
 	m.mutation.running = true
 	m.mutation.id = 1
 	m, _ = m.update(key("ctrl+c"))
 	m, _ = m.update(usersResultMsg{id: 1, kind: "new-key", username: "alice", key: &model.AccessKey{AccessKeyID: "example", SecretAccessKey: "preserve-this-secret"}, err: context.Canceled})
-	if m.mode != usersShowCreds || m.creds.secretKey != "preserve-this-secret" {
+	if usersModeOf(m) != usersShowCreds || m.creds.secretKey != "preserve-this-secret" {
 		t.Fatal("cancellation must not discard a key that was created")
 	}
 }
@@ -285,10 +286,11 @@ func TestUserCancellationRetainsSecretProducedBeforeCompletion(t *testing.T) {
 func TestKeyDeletionRechecksInactiveStatusBeforeDelete(t *testing.T) {
 	service := &fakeIAM{keys: []iamtypes.AccessKeyMetadata{{AccessKeyId: awssdk.String("selected"), Status: iamtypes.StatusTypeActive}}}
 	m := newUsersModel(&awsClient.Client{IAM: service})
-	m.mode = usersKeyDelete
-	m.detailUser = "alice"
-	m.keyAction = "delete"
-	m.keyTarget = model.AccessKey{AccessKeyID: "selected", Status: "Inactive"}
+	setUsersMode(&m, usersKeyDelete)
+	m.detail.user = "alice"
+	editKeyChange(&m, func(c *keyChange) {
+		c.action, c.target = keyDelete, model.AccessKey{AccessKeyID: "selected", Status: "Inactive"}
+	})
 	m.confirmField.input.SetValue("cted")
 	m, cmd := m.update(key("enter"))
 	m, _ = m.update(cmd())
@@ -299,23 +301,22 @@ func TestKeyDeletionRechecksInactiveStatusBeforeDelete(t *testing.T) {
 
 func TestPermissionEnterDoesNotMutateConfirmedAccess(t *testing.T) {
 	m := newUsersModel(nil)
-	m.mode = usersDetail
-	m.detailUser = "alice"
-	m.detailAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}
+	setUsersMode(&m, usersDetail)
+	m.detail.user = "alice"
+	m.detail.items = []model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}
 	updated, cmd := m.update(key("enter"))
 	if cmd != nil {
 		t.Fatal("opening permission choices must not submit a service mutation")
 	}
-	if updated.detailAccess[0].Permission != model.PermRead {
+	if updated.detail.items[0].Permission != model.PermRead {
 		t.Fatal("confirmed permission changed before apply")
 	}
 }
 
 func TestCreateUserPermissionRequiresReview(t *testing.T) {
 	m := newUsersModel(nil)
-	m.mode = usersCreatePerm
-	m.pendingBucket = "files"
-	m.nameInput.SetValue("alice")
+	setUsersMode(&m, usersCreatePerm)
+	editUsersDraft(&m, func(d *usersDraft) { d.bucket, d.name = "files", "alice" })
 	updated, cmd := m.update(key("2"))
 	if cmd != nil {
 		t.Fatal("choosing permission must review before creating user")
@@ -327,13 +328,13 @@ func TestCreateUserPermissionRequiresReview(t *testing.T) {
 
 func TestCredentialsMaskedUntilReveal(t *testing.T) {
 	m := newUsersModel(nil)
-	m.mode = usersShowCreds
+	setUsersMode(&m, usersShowCreds)
 	m.creds = credentialsModel{username: "alice", accessKeyID: "AKIA123", secretKey: "never-show-by-default"}
 	if strings.Contains(m.viewCredentials(), m.creds.secretKey) {
 		t.Fatal("secret shown without reveal")
 	}
 	updated, _ := m.update(key("esc"))
-	if updated.mode != usersShowCreds {
+	if usersModeOf(updated) != usersShowCreds {
 		t.Fatal("unsaved secret must require acknowledgement before leaving")
 	}
 }
@@ -367,18 +368,16 @@ func TestCredentialSaveNeverOverwrites(t *testing.T) {
 // key shows it in full.
 func TestCredentialSaveAndCopyFailuresHaveDetails(t *testing.T) {
 	m := newUsersModel(nil)
-	m.mode = usersShowCreds
+	setUsersMode(&m, usersShowCreds)
 	m.creds = newCredentials("alice", "key", "secret")
 	m.creds.copyText = func(string) error { return errors.New("no clipboard available") }
 	m, _ = m.update(key("c"))
 	if m.visibleError() == nil {
 		t.Fatal("copy failure has no details")
 	}
-	m, _ = m.update(key("!"))
-	if m.errView == nil {
-		t.Fatal("! did not open the copy failure's details")
+	if m.detailsFor(key("!")) == nil {
+		t.Fatal("! does not open the copy failure's details")
 	}
-	m, _ = m.update(key("esc"))
 
 	existing := t.TempDir() + "/taken.json"
 	if err := os.WriteFile(existing, []byte("{}"), 0o600); err != nil {
@@ -390,9 +389,8 @@ func TestCredentialSaveAndCopyFailuresHaveDetails(t *testing.T) {
 	if m.creds.saved || m.visibleError() == nil {
 		t.Fatalf("save failure has no details (saved %v)", m.creds.saved)
 	}
-	m, _ = m.update(key("ctrl+o"))
-	if m.errView == nil {
-		t.Fatal("ctrl+o did not open the save failure's details")
+	if m.detailsFor(key("ctrl+o")) == nil {
+		t.Fatal("ctrl+o does not open the save failure's details")
 	}
 }
 
@@ -400,12 +398,12 @@ func TestCredentialSaveAndCopyFailuresHaveDetails(t *testing.T) {
 func TestUserActionErrorSurvivesAListReload(t *testing.T) {
 	m := newUsersModel(nil)
 	m.setMessageError("", errors.New("delete refused"))
-	m, _ = m.update(usersResultMsg{id: m.listLoad.next(), kind: resultList, items: []userItem{{name: "alice"}}})
+	m, _ = m.update(usersResultMsg{id: m.list.load.next(), kind: resultList, items: []userItem{{name: "alice"}}})
 	if m.visibleError() == nil || !strings.Contains(m.messageStatus(), "delete refused") {
 		t.Fatalf("action error lost on reload: %q", m.messageStatus())
 	}
 	m.setListLineError(errUserList, "Could not load users: ", errors.New("throttled"))
-	m, _ = m.update(usersResultMsg{id: m.listLoad.next(), kind: resultList, items: []userItem{{name: "alice"}}})
+	m, _ = m.update(usersResultMsg{id: m.list.load.next(), kind: resultList, items: []userItem{{name: "alice"}}})
 	if m.visibleError() != nil || m.messageStatus() != "" {
 		t.Fatalf("list error kept after a good reload: %q", m.messageStatus())
 	}
@@ -414,23 +412,26 @@ func TestUserActionErrorSurvivesAListReload(t *testing.T) {
 // An access result for another user, even from the current request, does
 // not replace the open user's access.
 func TestUsersIgnoreStaleUserAccessResult(t *testing.T) {
-	m := usersModel{mode: usersDetail, detailUser: "bob", detailLoading: true}
-	m, _ = m.update(usersResultMsg{id: m.accessLoad.next(), kind: resultAccess, username: "alice",
+	m := usersModel{detail: userAccess{user: "bob", loading: true}}
+	setUsersMode(&m, usersDetail)
+	m, _ = m.update(usersResultMsg{id: m.detail.load.next(), kind: resultAccess, username: "alice",
 		access: []model.BucketAccess{{Bucket: "bucket-a", Permission: model.PermRead}}})
-	if !m.detailLoading || len(m.detailAccess) != 0 {
-		t.Fatalf("stale access result applied: loading=%v access=%#v", m.detailLoading, m.detailAccess)
+	if !m.detail.loading || len(m.detail.items) != 0 {
+		t.Fatalf("stale access result applied: loading=%v access=%#v", m.detail.loading, m.detail.items)
 	}
 }
 
 // The new-user picker lists every bucket; only a user's add-bucket picker
 // hides the buckets they already have.
 func TestCreateBucketPickerDoesNotUseDetailAccessFilter(t *testing.T) {
-	m := usersModel{mode: usersCreateBuckets, loading: true,
-		detailAccess: []model.BucketAccess{{Bucket: "bucket-a", Permission: model.PermRead}}}
-	m, _ = m.update(usersResultMsg{id: m.pickerLoad.next(), kind: resultBuckets,
+	m := usersModel{detail: userAccess{items: []model.BucketAccess{{Bucket: "bucket-a", Permission: model.PermRead}}}}
+	setUsersMode(&m, usersCreateBuckets)
+	id := newRequestID()
+	setPickerRequest(&m, id)
+	m, _ = m.update(usersResultMsg{id: id, kind: resultBuckets,
 		buckets: []bucketItem{{name: "bucket-a"}, {name: "bucket-b"}}})
-	if m.loading || len(m.availableBuckets) != 2 {
-		t.Fatalf("create picker: loading=%v buckets=%#v", m.loading, m.availableBuckets)
+	if pickerBusy(m) || len(pickerBuckets(m)) != 2 {
+		t.Fatalf("create picker: loading=%v buckets=%#v", pickerBusy(m), pickerBuckets(m))
 	}
 }
 

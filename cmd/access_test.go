@@ -14,6 +14,7 @@ import (
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 
 	awsClient "github.com/dcorbell/s3m/internal/aws"
+	"github.com/dcorbell/s3m/internal/awstest"
 	"github.com/dcorbell/s3m/internal/model"
 )
 
@@ -117,7 +118,7 @@ func TestAskYesNoReadsTheCommandInput(t *testing.T) {
 
 func TestUserListWarningIsPlain(t *testing.T) {
 	var out, warnings bytes.Buffer
-	denied := apiFailure("ListUserTags", "AccessDenied", "User: arn:aws:iam::123456789012:user/alice is not authorized")
+	denied := awstest.APIErr("IAM", "ListUserTags", "AccessDenied", "User: arn:aws:iam::123456789012:user/alice is not authorized")
 	if err := writeUserList(&out, &warnings, []model.User{{Name: "alice"}}, denied, false); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +147,7 @@ func (f *unreadablePolicyS3) ListObjectsV2(context.Context, *s3.ListObjectsV2Inp
 }
 
 func (f *unreadablePolicyS3) GetBucketPolicy(context.Context, *s3.GetBucketPolicyInput, ...func(*s3.Options)) (*s3.GetBucketPolicyOutput, error) {
-	return nil, apiFailure("GetBucketPolicy", "AccessDenied", "Access Denied")
+	return nil, awstest.APIErr("S3", "GetBucketPolicy", "AccessDenied", "Access Denied")
 }
 
 func TestCLIAccessShowJSONWithNoPrefixesIsAnEmptyList(t *testing.T) {

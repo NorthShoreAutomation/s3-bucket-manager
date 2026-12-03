@@ -66,11 +66,11 @@ func TestCommandsShowThreeStatesAndEnterOnDeniedDoesNotRun(t *testing.T) {
 	if hasRow(plain, "Download", "not") {
 		t.Fatalf("allowed Download carries a note:\n%s", plain)
 	}
-	for a.commands.items[a.commands.cursor].label != "Delete focused or selected" {
+	for commandsOf(a).items[commandsOf(a).cursor].label != "Delete focused or selected" {
 		step(&a, key("down"))
 	}
 	step(&a, key("enter"))
-	if a.commands != nil || a.buckets.mode != bucketDetail {
+	if commandsOf(a) != nil || a.buckets.mode != bucketDetail {
 		t.Fatalf("denied action ran: mode %v", a.buckets.mode)
 	}
 	if !strings.Contains(a.buckets.detailMessage, "Delete focused or selected is not permitted") || !strings.Contains(ansi.Strip(a.View()), "not permitted") {
@@ -81,8 +81,8 @@ func TestCommandsShowThreeStatesAndEnterOnDeniedDoesNotRun(t *testing.T) {
 func TestUsersScreensHideDeniedHints(t *testing.T) {
 	a := layoutApp(160, 30)
 	a.screen = screenUsers
-	a.users.loading = false
-	a.users.items = []userItem{{name: "alice"}}
+	a.users.list.loading = false
+	a.users.list.items = []userItem{{name: "alice"}}
 	for _, want := range []string{"c create", "K keys", "x delete", "R refresh policies"} {
 		if !strings.Contains(lastLine(a.View()), want) {
 			t.Fatalf("missing %q: %q", want, lastLine(a.View()))
@@ -95,9 +95,9 @@ func TestUsersScreensHideDeniedHints(t *testing.T) {
 			t.Fatalf("%q still hinted: %q", banned, lastLine(a.View()))
 		}
 	}
-	a.users.mode = usersKeys
-	a.users.detailUser = "alice"
-	a.users.keyListKnown = true
+	setUsersMode(&a.users, usersKeys)
+	a.users.detail.user = "alice"
+	a.users.keys.known = true
 	if hints := lastLine(a.View()); strings.Contains(hints, "c create key") || strings.Contains(hints, "x delete") {
 		t.Fatalf("keys hints = %q", hints)
 	}
@@ -109,14 +109,14 @@ func TestShareWarnsWhenDownloadIsDenied(t *testing.T) {
 	if strings.Contains(ansi.Strip(a.View()), shareDeniedWarning[:30]) {
 		t.Fatal("warning shown without a known denial")
 	}
-	a.buckets.share = nil
+	a.buckets.popup = nil
 	a.access.record("demo-media-archive", "clients/acme/", capDownload, stateDenied, sourceProbe, "")
 	step(&a, key("s"))
-	if a.buckets.share == nil {
+	if sharePopup(a.buckets) == nil {
 		t.Fatal("share did not open")
 	}
 	// The warning is inside the share popup.
-	if plain := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(a.buckets.share.View(100, 29)), "│", "")), " "); !strings.Contains(plain, "These credentials can't download here, so a link they sign won't work.") {
+	if plain := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(sharePopup(a.buckets).View(100, 29)), "│", "")), " "); !strings.Contains(plain, "These credentials can't download here, so a link they sign won't work.") {
 		t.Fatalf("share dialog has no warning:\n%s", ansi.Strip(a.View()))
 	}
 }
@@ -124,11 +124,11 @@ func TestShareWarnsWhenDownloadIsDenied(t *testing.T) {
 func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
 	fake := &fakeIAM{users: []string{"alice", "bob"}, policy: rwPolicy}
 	m := newUsersModel(&awsClient.Client{IAM: fake})
-	m.loading = false
-	m.items = []userItem{{name: "alice"}, {name: "bob"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "alice"}, {name: "bob"}}
 	m.width, m.height = 100, 30
 	m, _ = m.update(key("R"))
-	if m.mode != usersRefreshPolicies {
+	if usersModeOf(m) != usersRefreshPolicies {
 		t.Fatal("R did not open the review")
 	}
 	if view := strings.Join(strings.Fields(ansi.Strip(m.view())), " "); !strings.Contains(view, "Re-apply current access for 2 managed users") || !strings.Contains(view, "(adds self-read).") || !strings.Contains(view, "Type REFRESH to confirm") {
@@ -148,8 +148,8 @@ func TestRefreshPoliciesNeedsREFRESHAndReportsTheCount(t *testing.T) {
 		t.Fatal("REFRESH did not start the refresh")
 	}
 	m, _ = m.update(cmd())
-	if len(fake.putUsers()) != 2 || m.mode != usersList || m.message != "Refreshed s3m policies for 2 managed users." {
-		t.Fatalf("put %v, mode %v, message %q", fake.putUsers(), m.mode, m.message)
+	if len(fake.putUsers()) != 2 || usersModeOf(m) != usersList || m.message != "Refreshed s3m policies for 2 managed users." {
+		t.Fatalf("put %v, mode %v, message %q", fake.putUsers(), usersModeOf(m), m.message)
 	}
 }
 
@@ -186,16 +186,16 @@ func TestAccessEnterHintFollowsTheRowsAction(t *testing.T) {
 			// The ? panel lists the same edit for this row, permitted the
 			// same way.
 			step(&a, key("?"))
-			if a.commands == nil {
+			if commandsOf(a) == nil {
 				t.Fatal("? did not open the commands")
 			}
 			edits := 0
-			for i, act := range a.commands.items {
+			for i, act := range commandsOf(a).items {
 				if act.press != "e" {
 					continue
 				}
 				edits++
-				if allowed := a.commands.statusAt(i).state != stateDenied; allowed != c.wantEnter {
+				if allowed := commandsOf(a).statusAt(i).state != stateDenied; allowed != c.wantEnter {
 					t.Errorf("? lists %q allowed = %v, want %v", act.label, allowed, c.wantEnter)
 				}
 			}
@@ -223,14 +223,14 @@ func TestAccessUserRowEditRunsWhenPublicChangesAreDenied(t *testing.T) {
 		}
 		if viaPanel {
 			step(&a, key("?"))
-			if a.commands == nil {
+			if commandsOf(a) == nil {
 				t.Fatal("? did not open the commands")
 			}
 			found := false
-			for i, act := range a.commands.items {
+			for i, act := range commandsOf(a).items {
 				if act.press == "e" {
-					found = act.label == "Edit user access" && a.commands.statusAt(i).state == stateAllowed
-					a.commands.cursor = i
+					found = act.label == "Edit user access" && commandsOf(a).statusAt(i).state == stateAllowed
+					commandsOf(a).cursor = i
 				}
 			}
 			if !found {
@@ -238,8 +238,8 @@ func TestAccessUserRowEditRunsWhenPublicChangesAreDenied(t *testing.T) {
 			}
 		}
 		step(&a, key("enter"))
-		if a.commands != nil || a.buckets.mode != bucketDetailPickPerm || a.buckets.pendingUser != "demo-uploader" {
-			t.Fatalf("via panel %v: mode %d, user %q, panel open %v", viaPanel, a.buckets.mode, a.buckets.pendingUser, a.commands != nil)
+		if commandsOf(a) != nil || a.buckets.mode != bucketDetailPickPerm || a.buckets.assign.user != "demo-uploader" {
+			t.Fatalf("via panel %v: mode %d, user %q, panel open %v", viaPanel, a.buckets.mode, a.buckets.assign.user, commandsOf(a) != nil)
 		}
 	}
 }
@@ -271,8 +271,8 @@ func runRefresh(t *testing.T, fake *fakeIAM) usersModel {
 func runRefreshAt(t *testing.T, fake *fakeIAM, width, height int) usersModel {
 	t.Helper()
 	m := newUsersModel(&awsClient.Client{IAM: fake})
-	m.loading = false
-	m.items = []userItem{{name: "alice"}, {name: "bob"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "alice"}, {name: "bob"}}
 	m.width, m.height = width, height
 	m, _ = m.update(key("R"))
 	m.confirmField.input.SetValue("REFRESH")
@@ -346,7 +346,7 @@ func assertNoteShown(t *testing.T, view, want string) {
 // Integration item A.
 func TestCancelledRefreshSaysHowManyWereUpdated(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{IAM: &fakeIAM{}})
-	m.loading = false
+	m.list.loading = false
 	m.width, m.height = 160, 30
 	_, id := m.mutation.start()
 	m.mutation.cancelling = true
@@ -382,12 +382,92 @@ func TestRefreshDenialNoticeKeepsTheSelfReadNote(t *testing.T) {
 // A cancelled refresh also names the users it skipped before the cancel.
 func TestCancelledRefreshNamesSkippedUsers(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{IAM: &fakeIAM{}})
-	m.loading = false
+	m.list.loading = false
 	m.width, m.height = 160, 30
 	_, id := m.mutation.start()
 	m.mutation.cancelling = true
 	m, _ = m.update(usersResultMsg{id: id, kind: resultRefresh, count: 3, skipped: []string{"bob"}, err: fmt.Errorf("refresh cancelled after 3 updated, with 1 user skipped (\"bob\"): %w", context.Canceled)})
 	if line := shownLine(m.errs.get(errUserAction)); !strings.Contains(line, `Refresh cancelled after updating 3 users, with 1 skipped ("bob").`) {
 		t.Fatalf("cancel line: %q", line)
+	}
+}
+
+// Before the policy is known, the Access border offers Enter to edit public
+// access, as the ? panel does with the access unknown; Enter then asks for
+// a refresh. Once the policy is known unreadable, or the change denied,
+// neither offers it as runnable.
+func TestPublicAccessEditOfferedWhilePolicyUnknown(t *testing.T) {
+	editRow := func(a App) (actionStatus, bool) {
+		step(&a, key("?"))
+		c := commandsOf(a)
+		if c == nil {
+			t.Fatal("? did not open the commands")
+		}
+		for i, act := range c.items {
+			if act.press == "e" {
+				return c.statusAt(i), true
+			}
+		}
+		return actionStatus{}, false
+	}
+
+	a := layoutApp(100, 30)
+	a.buckets.open.policyNote = "" // the policy read has not come back
+	step(&a, key("tab"))
+	if a.buckets.cursorRowKind() != policyRow || openItem(&a.buckets).policyKnown {
+		t.Fatal("not on the bucket row with the policy unknown")
+	}
+	if hints := lastLine(a.View()); !strings.Contains(hints, "Enter edit") {
+		t.Fatalf("border hides the edit while the policy is unknown: %q", hints)
+	}
+	if st, ok := editRow(a); !ok || st.state != stateUnknown {
+		t.Fatalf("? lists the edit as %+v (listed %v), want unknown", st, ok)
+	}
+	step(&a, key("e"))
+	if view := ansi.Strip(a.View()); !strings.Contains(view, "refresh Access before editing") {
+		t.Fatalf("Enter on an unknown policy did not ask for a refresh:\n%s", view)
+	}
+
+	// The policy is known unreadable.
+	a = layoutApp(100, 30)
+	step(&a, key("tab"))
+	if hints := lastLine(a.View()); strings.Contains(hints, "Enter edit") {
+		t.Fatalf("border offers the edit with the policy unreadable: %q", hints)
+	}
+
+	// The change is known denied.
+	a = layoutApp(100, 30)
+	a.buckets.open.policyNote = ""
+	a.access.record("demo-media-archive", "", capChangePublic, stateDenied, sourceDeduced, "bucket policy not readable")
+	step(&a, key("tab"))
+	if hints := lastLine(a.View()); strings.Contains(hints, "Enter edit") {
+		t.Fatalf("border offers a denied edit: %q", hints)
+	}
+	if st, _ := editRow(a); st.state != stateDenied {
+		t.Fatalf("? lists the denied edit as %+v", st)
+	}
+}
+
+// A denied folder listing on Access hides the public-access edit, as the
+// screen explains the denial in its place; and where the policy is known
+// unreadable, Enter says so instead of asking for a refresh that can't
+// help.
+func TestPublicAccessEditWhenAccessIsUnreadable(t *testing.T) {
+	a := layoutApp(100, 30)
+	step(&a, key("tab"))
+	step(&a, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: errPrefixes, bucket: "demo-media-archive", request: a.buckets.open.prefixLoad.next()})
+	if a.buckets.open.policyNote != "" || !isDenial(a.buckets.errs.get(errPrefixes)) {
+		t.Fatal("not in the denied-listing state")
+	}
+	if hints := lastLine(a.View()); strings.Contains(hints, "Enter edit") {
+		t.Fatalf("border offers the edit beside a denied listing: %q", hints)
+	}
+
+	a = layoutApp(100, 30)
+	step(&a, key("tab"))
+	step(&a, key("e"))
+	view := ansi.Strip(a.View())
+	if strings.Contains(view, "refresh Access") || !strings.Contains(view, "isn't readable with these credentials") {
+		t.Fatalf("Enter on an unreadable policy:\n%s", view)
 	}
 }

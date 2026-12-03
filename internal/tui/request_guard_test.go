@@ -18,12 +18,13 @@ import (
 func usersInFlight(mode usersMode) usersModel {
 	m := newUsersModel(&awsClient.Client{IAM: &fakeIAM{}})
 	m.width, m.height = 100, 30
-	m.mode = mode
-	m.listLoad, m.accessLoad, m.pickerLoad, m.mutation.id, m.keyLoad = current, current, current, current, current
-	m.detailUser = "alice"
-	m.loading, m.detailLoading, m.keyLoading, m.mutation.running = true, true, true, true
-	m.items = []userItem{{name: "alice"}}
-	m.detailAccess = []model.BucketAccess{{Bucket: "old-bucket", Permission: model.PermRead}}
+	m.detail.user = "alice"
+	m.list.items = []userItem{{name: "alice"}}
+	m.detail.items = []model.BucketAccess{{Bucket: "old-bucket", Permission: model.PermRead}}
+	setUsersMode(&m, mode)
+	m.list.load, m.detail.load, m.mutation.id, m.keys.load = current, current, current, current
+	setPickerRequest(&m, current)
+	m.list.loading, m.detail.loading, m.keys.loading, m.mutation.running = true, true, true, true
 	return m
 }
 
@@ -33,8 +34,8 @@ const current, stale = 5, 4
 // usersState is what a result may change; a dropped result changes none
 // of it.
 func usersState(m usersModel) string {
-	return fmt.Sprintf("mode=%d loading=%v/%v/%v mutating=%v items=%v access=%v buckets=%v keys=%v picker=%v msg=%q detail=%q creds=%v",
-		m.mode, m.loading, m.detailLoading, m.keyLoading, m.mutation.running, m.items, m.detailAccess, m.availableBuckets, m.keys,
+	return fmt.Sprintf("mode=%d loading=%v/%v/%v/%v mutating=%v items=%v access=%v buckets=%v keys=%v picker=%v msg=%q detail=%q creds=%v",
+		usersModeOf(m), m.list.loading, m.detail.loading, m.keys.loading, pickerBusy(m), m.mutation.running, m.list.items, m.detail.items, pickerBuckets(m), m.keys.items,
 		m.errs.get(errUserPicker), m.message, m.detailMessage, m.creds.username)
 }
 
@@ -51,19 +52,19 @@ func TestUsersResultsFromOldRequestsOrOtherUsersAreDropped(t *testing.T) {
 		applies func(m usersModel) bool
 	}{
 		{resultList, usersList, usersResultMsg{items: []userItem{{name: "new"}}}, false,
-			func(m usersModel) bool { return !m.loading && m.items[0].name == "new" }},
+			func(m usersModel) bool { return !m.list.loading && m.list.items[0].name == "new" }},
 		{resultAccess, usersDetail, usersResultMsg{access: []model.BucketAccess{{Bucket: "new-bucket", Permission: model.PermRead}}}, true,
-			func(m usersModel) bool { return !m.detailLoading && m.detailAccess[0].Bucket == "new-bucket" }},
+			func(m usersModel) bool { return !m.detail.loading && m.detail.items[0].Bucket == "new-bucket" }},
 		{resultBuckets, usersDetailPickBucket, usersResultMsg{buckets: []bucketItem{{name: "new-bucket"}}}, true,
-			func(m usersModel) bool { return len(m.availableBuckets) == 1 }},
+			func(m usersModel) bool { return len(pickerBuckets(m)) == 1 }},
 		{resultPermission, usersDetailReview, usersResultMsg{access: []model.BucketAccess{{Bucket: "new-bucket", Permission: model.PermRead}}, message: "changed"}, true,
 			func(m usersModel) bool { return !m.mutation.running && m.detailMessage == "changed" }},
 		{resultCreate, usersCreateReview, usersResultMsg{err: failed}, false,
 			func(m usersModel) bool { return !m.mutation.running && m.messageErr() == failed }},
 		{resultNewKey, usersKeyReview, usersResultMsg{key: &model.AccessKey{AccessKeyID: "EXAMPLEKEYID0001", SecretAccessKey: "sample"}}, false,
-			func(m usersModel) bool { return m.mode == usersShowCreds }},
+			func(m usersModel) bool { return usersModeOf(m) == usersShowCreds }},
 		{resultKeys, usersKeys, usersResultMsg{keys: []model.AccessKey{{AccessKeyID: "EXAMPLEKEYID0001"}}}, true,
-			func(m usersModel) bool { return !m.keyLoading && len(m.keys) == 1 }},
+			func(m usersModel) bool { return !m.keys.loading && len(m.keys.items) == 1 }},
 		{resultKeyChange, usersKeyReview, usersResultMsg{message: "deactivated"}, true,
 			func(m usersModel) bool { return !m.mutation.running && m.detailMessage == "deactivated" }},
 		{resultRefresh, usersRefreshPolicies, usersResultMsg{message: "refreshed"}, false,

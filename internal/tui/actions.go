@@ -63,10 +63,9 @@ const (
 func on(screens ...screenID) []screenID { return screens }
 
 var (
-	allScreens    = on(screenIDBuckets, screenIDFiles, screenIDAccess, screenIDDetails, screenIDUsers, screenIDUserAccess, screenIDUserKeys)
-	listScreens   = on(screenIDBuckets, screenIDFiles, screenIDAccess, screenIDUsers, screenIDUserAccess, screenIDUserKeys)
-	pagedScreens  = on(screenIDBuckets, screenIDFiles, screenIDUsers, screenIDUserAccess)
-	bucketScreens = on(screenIDFiles, screenIDAccess, screenIDDetails)
+	allScreens   = on(screenIDBuckets, screenIDFiles, screenIDAccess, screenIDDetails, screenIDUsers, screenIDUserAccess, screenIDUserKeys)
+	listScreens  = on(screenIDBuckets, screenIDFiles, screenIDAccess, screenIDUsers, screenIDUserAccess, screenIDUserKeys)
+	pagedScreens = on(screenIDBuckets, screenIDFiles, screenIDUsers, screenIDUserAccess)
 )
 
 // actionTable is every command, in priority order within its group.
@@ -311,10 +310,10 @@ func (c commandsPanel) statusAt(i int) actionStatus {
 	return actionStatus{state: stateAllowed}
 }
 
-// update handles a key while the panel is open. It returns the action to
+// choose handles a key while the panel is open. It returns the action to
 // run, if any, whether the panel stays open, and the reason when the chosen
 // action is not permitted (it is then not run).
-func (c *commandsPanel) update(msg tea.KeyMsg) (run *action, open bool, denied string) {
+func (c *commandsPanel) choose(msg tea.KeyMsg) (run *action, open bool, denied string) {
 	_, rows := c.selectable()
 	pos := 0
 	for i, r := range rows {

@@ -31,12 +31,12 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 		{"files", func(a *App) { a.buckets.errs.set(errDelete, denied) }, "Delete not permitted", "DeleteObject"},
 		{"files listing denied", func(a *App) { layoutSceneNamed(t, "files-list-denied").setup(a) }, "List files not permitted", "ListObjectsV2"},
 		{"bucket list denied", func(a *App) { layoutSceneNamed(t, "buckets-denied").setup(a) }, "List buckets not permitted", "ListBuckets"},
-		{"access users denied", func(a *App) { a.buckets.detailTab = 1 }, "List users not permitted", "ListUsers"},
-		{"details stats denied", func(a *App) { a.buckets.detailTab = 2 }, "Read bucket statistics not permitted", "GetMetricStatistics"},
-		{"access", func(a *App) { a.buckets.detailTab = 1; a.buckets.errs.set(errPrefixes, denied) }, "", "DeleteObject"},
+		{"access users denied", func(a *App) { goToTab(&a.buckets, 1) }, "List users not permitted", "ListUsers"},
+		{"details stats denied", func(a *App) { goToTab(&a.buckets, 2) }, "Read bucket statistics not permitted", "GetMetricStatistics"},
+		{"access", func(a *App) { goToTab(&a.buckets, 1); a.buckets.errs.set(errPrefixes, denied) }, "", "DeleteObject"},
 		{"access listing denied", func(a *App) {
-			a.buckets.detailTab = 1
-			step(a, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: errPrefixes, bucket: "demo-media-archive", request: a.buckets.prefixLoad.next()})
+			goToTab(&a.buckets, 1)
+			step(a, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: errPrefixes, bucket: "demo-media-archive", request: a.buckets.open.prefixLoad.next()})
 		}, "List files not permitted", "ListObjectsV2"},
 		{"users", func(a *App) {
 			layoutSceneNamed(t, "users-list").setup(a)
@@ -44,7 +44,7 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 		}, "", "DeleteUser"},
 		{"user access", func(a *App) {
 			layoutSceneNamed(t, "user-access").setup(a)
-			a.users.accessLoad = 3
+			a.users.detail.load = 3
 			step(a, usersResultMsg{id: 3, kind: "access", username: "demo-uploader", err: awstest.Denied("IAM", "GetUserPolicy", "iam:GetUserPolicy")})
 		}, "Read user access not permitted", "GetUserPolicy"},
 		{"keys", func(a *App) {
@@ -52,10 +52,10 @@ func TestBangOpensDetailsOnEveryScreen(t *testing.T) {
 			a.users.setDetailError(iamDenied)
 		}, "", "DeleteUser"},
 		{"popup", func(a *App) {
-			a.popup = &failurePopup{title: "Deletion stopped partway", err: denied, lines: []string{"x"}}
+			openFailure(a, &failurePopup{title: "Deletion stopped partway", err: denied, lines: []string{"x"}})
 		}, "", "DeleteObject"},
 		{"profile dialog", func(a *App) {
-			a.profiles = &profileDialog{names: []string{"dev-profile"}, current: "dev-profile", err: denied, ident: map[string]profileOutcome{}}
+			openProfileDialog(a, &profileDialog{names: []string{"dev-profile"}, current: "dev-profile", err: denied, ident: map[string]profileOutcome{}})
 		}, "", "DeleteObject"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -105,8 +105,8 @@ func TestBangIsTypedIntoFocusedFields(t *testing.T) {
 	step(&a, key("x"))
 	a.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&a, key("!"))
-	if detailsOpen(a) || a.buckets.confirmField.input.Value() != "!" {
-		t.Fatalf("confirmation: details %v, value %q", detailsOpen(a), a.buckets.confirmField.input.Value())
+	if detailsOpen(a) || a.buckets.confirm.field.input.Value() != "!" {
+		t.Fatalf("confirmation: details %v, value %q", detailsOpen(a), a.buckets.confirm.field.input.Value())
 	}
 	if view := ansi.Strip(a.View()); !strings.Contains(view, "ctrl+o details") {
 		t.Fatalf("dialog does not say ctrl+o:\n%s", view)
@@ -117,11 +117,11 @@ func TestBangIsTypedIntoFocusedFields(t *testing.T) {
 	}
 	// The users filter.
 	u := sceneApp(t, "users-list", 100, 30)
-	u.users.items = append(u.users.items, userItem{name: "x"})
+	u.users.list.items = append(u.users.list.items, userItem{name: "x"})
 	u.users.setMessageError("", awstest.Denied("IAM", "DeleteUser", "iam:DeleteUser"))
 	step(&u, key("/"))
 	step(&u, key("!"))
-	if detailsOpen(u) || !strings.Contains(u.users.filter.query, "!") {
+	if detailsOpen(u) || !strings.Contains(u.users.list.filter.query, "!") {
 		t.Fatalf("users filter: details %v", detailsOpen(u))
 	}
 }
@@ -129,14 +129,14 @@ func TestBangIsTypedIntoFocusedFields(t *testing.T) {
 func TestEStillEditsOnAccessAndUsers(t *testing.T) {
 	a := sceneApp(t, "user-access", 100, 30)
 	a.users.setDetailError(awstest.Denied("IAM", "GetUserPolicy", "iam:GetUserPolicy"))
-	a.users.detailAccess = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}}
+	a.users.detail.items = []model.BucketAccess{{Bucket: "demo-media-archive", Permission: model.PermReadWrite}}
 	step(&a, key("e"))
-	if detailsOpen(a) || a.users.mode != usersDetailPickPerm {
-		t.Fatalf("e on user access: mode %v, details %v", a.users.mode, detailsOpen(a))
+	if detailsOpen(a) || usersModeOf(a.users) != usersDetailPickPerm {
+		t.Fatalf("e on user access: mode %v, details %v", usersModeOf(a.users), detailsOpen(a))
 	}
 	b := layoutApp(100, 30)
-	b.buckets.detailTab = 1
-	b.buckets.items[0].policyKnown = true
+	goToTab(&b.buckets, 1)
+	openItem(&b.buckets).policyKnown = true
 	b.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&b, key("e"))
 	if detailsOpen(b) || b.buckets.mode != bucketDetailConfirm {

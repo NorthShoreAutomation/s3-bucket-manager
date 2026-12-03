@@ -34,8 +34,8 @@ func TestBucketFilterUpdatesWhileTypingAndProtectsShortcuts(t *testing.T) {
 func TestFileFilterSearchesWholeListingAndActionsUseFullKeys(t *testing.T) {
 	m := newBucketsModel(nil)
 	m.loading = false
-	m.mode = bucketDetail
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
+	openListed(&m)
 	var files []awsClient.BrowseItem
 	for i := 0; i < 1500; i++ {
 		files = append(files, awsClient.BrowseItem{Name: fmt.Sprintf("file-%04d", i), Key: fmt.Sprintf("dir/file-%04d", i)})
@@ -45,17 +45,17 @@ func TestFileFilterSearchesWholeListingAndActionsUseFullKeys(t *testing.T) {
 	for _, r := range "1499" {
 		m, _ = m.update(key(string(r)))
 	}
-	if len(m.browseItems) != 1 || m.browseItems[0].Key != "dir/file-1499" {
+	if len(m.files.items) != 1 || m.files.items[0].Key != "dir/file-1499" {
 		t.Fatal("filter did not search full listing")
 	}
 	m, _ = m.update(key("enter"))
 	m, _ = m.updateBrowse(key("a"))
-	if len(m.browseSelected) != 1 || !m.browseSelected["dir/file-1499"] {
+	if len(m.files.selected) != 1 || !m.files.selected["dir/file-1499"] {
 		t.Fatal("selection did not use displayed full key")
 	}
 	m, _ = m.update(key("/"))
 	m, _ = m.update(key("esc"))
-	if len(m.browseItems) != 1500 || len(m.browseSelected) != 0 {
+	if len(m.files.items) != 1500 || len(m.files.selected) != 0 {
 		t.Fatal("clear did not restore list and reset selection")
 	}
 }
@@ -63,15 +63,15 @@ func TestFileFilterSearchesWholeListingAndActionsUseFullKeys(t *testing.T) {
 func TestObsoleteBrowseAndPrefixResultsCannotReplaceCurrentResource(t *testing.T) {
 	m := newBucketsModel(nil)
 	setBuckets(&m, []bucketItem{{name: "new"}}...)
-	m.mode = bucketDetail
-	m.browsePrefix = "current/"
+	openListed(&m)
+	m.files.prefix = "current/"
 	m.loading = true
 	m, _ = m.update(browseLoadedMsg{bucket: "old", prefix: "other/", items: []awsClient.BrowseItem{{Name: "wrong"}}})
-	if len(m.browseItems) != 0 || !m.loading {
+	if len(m.files.items) != 0 || !m.loading {
 		t.Fatal("obsolete browse response changed state")
 	}
 	m, _ = m.update(prefixesLoadedMsg{bucket: "old", prefixes: []prefixItem{{prefix: "wrong/"}}})
-	if len(m.prefixes) != 0 || !m.loading {
+	if len(m.open.prefixes) != 0 || !m.loading {
 		t.Fatal("obsolete prefix response changed state")
 	}
 }
@@ -104,16 +104,16 @@ func TestBucketFilesAndDialogsFitSupportedTerminalSizes(t *testing.T) {
 		m.width = size[0]
 		m.height = size[1]
 		m.loading = false
-		m.mode = bucketDetail
 		setBuckets(&m, []bucketItem{{name: strings.Repeat("long", 15)}}...)
+		openListed(&m)
 		var files []awsClient.BrowseItem
 		for i := 0; i < 100; i++ {
 			files = append(files, awsClient.BrowseItem{Name: strings.Repeat("資料", 30), Key: fmt.Sprint(i)})
 		}
 		setBrowse(&m, files...)
+		m.files.prefix = strings.Repeat("long path/", 30)
 		for _, mode := range []bucketsMode{bucketDetail, bucketDetailAddFolder, bucketDetailConfirm, bucketDetailDeleteSelection} {
-			m.mode = mode
-			m.confirmAction = strings.Repeat("long path ", 30)
+			enterMode(&m, mode)
 			v := m.view()
 			width := 0
 			for _, line := range strings.Split(v, "\n") {
@@ -130,8 +130,8 @@ func TestFileBrowserShowsLocationListingAndPinnedHints(t *testing.T) {
 	for _, size := range [][2]int{{60, 12}, {60, 15}, {80, 24}, {120, 40}} {
 		for _, status := range []string{"", "Upload complete."} {
 			a := screenFixture(size[0], size[1])
-			a.buckets.mode = bucketDetail
-			a.buckets.browse.cursor = 49
+			openListed(&a.buckets)
+			a.buckets.files.list.cursor = 49
 			a.buckets.detailMessage = status
 			view := a.View()
 			assertFixtureBounds(t, view, size[0], size[1])
@@ -190,7 +190,7 @@ func TestBucketUserPickerFiltersAndDoesNotTreatLettersAsCommands(t *testing.T) {
 	m.loading = false
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.mode = bucketDetailPickUser
-	m.availableUsers = []userItem{{name: "alice"}, {name: "quarterly"}, {name: "bob"}}
+	m.assign.users = []userItem{{name: "alice"}, {name: "quarterly"}, {name: "bob"}}
 	m, _ = m.update(key("/"))
 	m, _ = m.update(key("q"))
 	if strings.Contains(m.viewPickUser(), "alice") || !strings.Contains(m.viewPickUser(), "quarterly") {
@@ -201,8 +201,8 @@ func TestBucketUserPickerFiltersAndDoesNotTreatLettersAsCommands(t *testing.T) {
 func TestAccessChangesAlwaysRequireReview(t *testing.T) {
 	m := newBucketsModel(nil)
 	setBuckets(&m, []bucketItem{{name: "bucket", isPublic: true, accessKnown: true, policyKnown: true, managedPublic: true}}...)
-	m.mode = bucketDetail
-	m.detailTab = 1
+	openListed(&m)
+	goToTab(&m, 1)
 	m.loading = false
 	m, cmd := m.update(key("enter"))
 	if m.mode != bucketDetailConfirm || cmd == nil || m.loading {
@@ -217,9 +217,9 @@ func TestAccessChangesAlwaysRequireReview(t *testing.T) {
 func TestOldBrowseFailureDoesNotClearNewerRequest(t *testing.T) {
 	m := newBucketsModel(nil)
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
-	m.browsePrefix = "folder/"
+	m.files.prefix = "folder/"
 	m.loading = true
-	m.browseLoad = 2
+	m.files.load = 2
 	m, _ = m.update(bucketErrorMsg{err: errors.New("old failure"), kind: errBrowse, bucket: "bucket", prefix: "folder/", request: 1})
 	if m.errs.last() != nil || !m.loading {
 		t.Fatal("old failure replaced newer operation")
@@ -231,7 +231,7 @@ func TestNewFolderChecksFilteredOutEntries(t *testing.T) {
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
 	m.mode = bucketDetailAddFolder
 	m.loading = false
-	m.fullBrowse = []awsClient.BrowseItem{{Name: "existing/", Key: "existing/", IsFolder: true}}
+	m.files.full = []awsClient.BrowseItem{{Name: "existing/", Key: "existing/", IsFolder: true}}
 	m.prefixInput.SetValue("existing")
 	m, cmd := m.updateBrowseAddFolder(key("enter"))
 	if cmd != nil || m.loading {
@@ -242,7 +242,7 @@ func TestNewFolderChecksFilteredOutEntries(t *testing.T) {
 func TestFolderFailurePreservesInputAndMatchingError(t *testing.T) {
 	m := newBucketsModel(nil)
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
-	m.mode = bucketDetail
+	openListed(&m)
 	m.prefixInput.SetValue("draft")
 	_, id := m.mutation.start()
 	m, _ = m.update(bucketErrorMsg{kind: errFolder, err: errors.New("permission denied"), task: id})
@@ -258,12 +258,12 @@ func TestFolderFailurePreservesInputAndMatchingError(t *testing.T) {
 func TestLeavingBucketInvalidatesDelayedBrowseResults(t *testing.T) {
 	m := newBucketsModel(nil)
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
-	m.mode = bucketDetail
-	m.browseLoad = 4
+	openListed(&m)
+	m.files.load = 4
 	m, _ = m.leaveBucket()
 	m.loading = true
 	m, _ = m.update(browseLoadedMsg{bucket: "bucket", request: 4, items: []awsClient.BrowseItem{{Name: "old"}}})
-	if len(m.browseItems) != 0 || !m.loading {
+	if len(m.files.items) != 0 || !m.loading {
 		t.Fatal("abandoned bucket read changed the home screen")
 	}
 }
@@ -271,17 +271,17 @@ func TestLeavingBucketInvalidatesDelayedBrowseResults(t *testing.T) {
 func TestInspectShowsFullObjectPathAndReturnsToSelection(t *testing.T) {
 	m := newBucketsModel(nil)
 	m.loading = false
-	m.mode = bucketDetail
 	m.width = 80
 	m.height = 24
 	setBuckets(&m, []bucketItem{{name: "bucket"}}...)
+	openListed(&m)
 	setBrowse(&m, []awsClient.BrowseItem{{Name: "report.txt", Key: "archive/report.txt"}}...)
 	m, _ = m.update(key("i"))
 	if !strings.Contains(m.view(), "Full object path") || !strings.Contains(m.view(), "s3://bucket/archive/report.txt") {
 		t.Fatal("full object path is unavailable")
 	}
 	m, _ = m.update(key("esc"))
-	if m.mode != bucketDetail || m.browse.cursor != 0 || strings.Contains(m.view(), "Full object path") {
+	if m.mode != bucketDetail || m.files.list.cursor != 0 || strings.Contains(m.view(), "Full object path") {
 		t.Fatal("inspection did not return to focused file")
 	}
 }

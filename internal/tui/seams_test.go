@@ -12,7 +12,7 @@ func (m bucketsModel) viewAccess() string {
 
 func (m bucketsModel) viewTransferReview() string {
 	width, height := m.size()
-	return m.transferReviewFrame().box(width, height)
+	return reviewPopup(m).frame(width, height).box(width, height)
 }
 
 func (m shareModel) View(width, height int) string {

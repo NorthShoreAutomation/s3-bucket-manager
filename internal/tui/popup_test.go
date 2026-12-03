@@ -21,16 +21,16 @@ var partialCases = []struct {
 }{
 	{"user creation", "User creation stopped partway", `user "new-user" was created`, func(a *App) {
 		a.screen = screenUsers
-		a.users.loading = false
-		a.users.mode = usersCreateReview
+		a.users.list.loading = false
+		setUsersMode(&a.users, usersCreateReview)
 		a.users.mutation.id = 9
 		step(a, usersResultMsg{id: 9, kind: "create", username: "new-user", err: &awsClient.PartialUserCreationError{Username: "new-user", Step: "attaching access", Err: awstest.Denied("IAM", "PutUserPolicy", "iam:PutUserPolicy")}})
 	}},
 	{"user deletion", "Deletion stopped partway", `"old-user" still exists`, func(a *App) {
 		a.screen = screenUsers
-		a.users.loading = false
-		a.users.mode = usersConfirmDelete
-		a.users.deleteUser = "old-user"
+		a.users.list.loading = false
+		setUsersMode(&a.users, usersConfirmDelete)
+		editUsersDraft(&a.users, func(d *usersDraft) { d.deleteUser = "old-user" })
 		a.users.mutation.id = 9
 		step(a, usersResultMsg{id: 9, kind: "delete", username: "old-user", err: &awsClient.PartialUserDeletionError{Username: "old-user", Step: "deleting keys", Completed: []string{"removed policy"}, Err: awstest.Denied("IAM", "DeleteAccessKey", "iam:DeleteAccessKey")}})
 	}},
@@ -40,20 +40,20 @@ var partialCases = []struct {
 		step(a, bucketErrorMsg{kind: errCreate, err: &awsClient.PartialBucketCreationError{Bucket: "new-bucket", Err: awstest.Denied("S3", "PutPublicAccessBlock", "s3:PutBucketPublicAccessBlock")}})
 	}},
 	{"folder delete", "Deletion stopped partway", "1,200 objects were removed", func(a *App) {
-		a.buckets.bulkDelete = task{running: true, id: 9}
+		a.buckets.bulkDelete.task = task{running: true, id: 9}
 		step(a, folderDeleteProgressMsg{deleted: 1200})
 		step(a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive", task: 9})
 	}},
 	{"emptied bucket", "Bucket deletion stopped partway", "40 objects were removed", func(a *App) {
 		a.screen = screenBuckets
 		a.buckets.mode = bucketsList
-		a.buckets.deleteBucket = a.buckets.items[0] // captured at x
-		a.buckets.bulkDelete = task{running: true, id: 9}
+		a.buckets.bulkDelete.bucket = a.buckets.items[0] // captured at x
+		a.buckets.bulkDelete.task = task{running: true, id: 9}
 		step(a, deleteProgressMsg{deleted: 40})
 		step(a, bucketErrorMsg{kind: errDeleteBucket, err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket"), task: 9})
 	}},
 	{"public rollback", "Public settings left changed", `grant for "public/" was not applied`, func(a *App) {
-		a.buckets.items[0].policyKnown, a.buckets.policyNote = true, ""
+		openItem(&a.buckets).policyKnown, a.buckets.open.policyNote = true, ""
 		a.buckets.errs.clear(errUsers)
 		step(a, key("tab"))
 		step(a, bucketErrorMsg{kind: errAccess, bucket: "demo-media-archive", err: &awsClient.PublicSettingsLoosenedError{Prefix: "public/", Err: errors.New("restore failed")}})
@@ -61,7 +61,7 @@ var partialCases = []struct {
 	{"credentials expired", "Credentials stopped working", "AWS now rejects them", func(a *App) {
 		a.started = true
 		a.buckets.loading = true
-		step(a, bucketErrorMsg{kind: errBrowse, bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
+		step(a, bucketErrorMsg{kind: errBrowse, bucket: "demo-media-archive", prefix: a.buckets.files.prefix, request: a.buckets.files.load.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
 	}},
 }
 
@@ -70,7 +70,7 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a := layoutApp(100, 30)
 			tc.setup(&a)
-			if a.popup == nil {
+			if failureOf(a) == nil {
 				t.Fatalf("no popup:\n%s", ansi.Strip(a.View()))
 			}
 			view := a.View()
@@ -88,11 +88,11 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 			assertFixtureBounds(t, view, 100, 30)
 			assertNoRawIdentifiers(t, view)
 
-			screen, mode, users := a.screen, a.buckets.mode, a.users.mode
+			screen, mode, users := a.screen, a.buckets.mode, usersModeOf(a.users)
 			for _, k := range []tea.KeyMsg{key("q"), key("x"), key("?"), key("p"), key("esc"), key("down"), key("U"), key("e"), key("E")} {
 				step(&a, k)
 			}
-			if a.popup == nil || a.screen != screen || a.buckets.mode != mode || a.users.mode != users || a.commands != nil || a.profiles != nil || a.quitPrompt {
+			if failureOf(a) == nil || a.screen != screen || a.buckets.mode != mode || usersModeOf(a.users) != users || commandsOf(a) != nil || profilesOf(a) != nil || quitPromptOpen(a) {
 				t.Fatal("a key other than Enter or ! acted while the popup was open")
 			}
 			if strings.Contains(ansi.Strip(a.View()), "WHAT HAPPENED") {
@@ -103,11 +103,11 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 				t.Fatal("! did not show details")
 			}
 			step(&a, key("esc"))
-			if a.popup == nil || a.popup.details != nil {
+			if failureOf(a) == nil || detailsOpen(a) {
 				t.Fatal("Esc from details should return to the popup")
 			}
 			step(&a, key("enter"))
-			if a.popup != nil {
+			if failureOf(a) != nil {
 				t.Fatal("Enter did not dismiss the popup")
 			}
 			if strings.Contains(ansi.Strip(a.View()), tc.title) {
@@ -120,7 +120,7 @@ func TestPartialFailuresOpenAPopupThatBlocksOtherKeys(t *testing.T) {
 func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, bucketErrorMsg{kind: errDelete, err: awstest.Denied("S3", "DeleteObject", "s3:DeleteObject")})
-	if a.popup != nil {
+	if failureOf(a) != nil {
 		t.Fatal("a plain denial opened a popup")
 	}
 	if noticeCount(a.View()) != 1 {
@@ -129,9 +129,9 @@ func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
 
 	// A folder delete stopped before removing anything is not partial.
 	a = layoutApp(100, 30)
-	a.buckets.bulkDelete = task{running: true, id: 9}
+	a.buckets.bulkDelete.task = task{running: true, id: 9}
 	step(&a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive", task: 9})
-	if a.popup != nil {
+	if failureOf(a) != nil {
 		t.Fatal("a delete that removed nothing opened a popup")
 	}
 
@@ -139,8 +139,8 @@ func TestPlainDenialsAndStartupCredentialFailuresOpenNoPopup(t *testing.T) {
 	a = layoutApp(100, 30)
 	a.started = false
 	a.buckets.loading = true
-	step(&a, bucketErrorMsg{kind: errBrowse, bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
-	if a.popup != nil {
+	step(&a, bucketErrorMsg{kind: errBrowse, bucket: "demo-media-archive", prefix: a.buckets.files.prefix, request: a.buckets.files.load.next(), err: awstest.APIErr("S3", "ListObjectsV2", "ExpiredToken", "The provided token has expired.")})
+	if failureOf(a) != nil {
 		t.Fatal("credentials failing at startup opened the expiry popup")
 	}
 }
@@ -149,7 +149,7 @@ func TestSuccessfulLoadMarksTheSessionStarted(t *testing.T) {
 	a := layoutApp(100, 30)
 	a.started = false
 	a.buckets.loading = true
-	step(&a, browseLoadedMsg{bucket: "demo-media-archive", prefix: a.buckets.browsePrefix, request: a.buckets.browseLoad.next()})
+	step(&a, browseLoadedMsg{bucket: "demo-media-archive", prefix: a.buckets.files.prefix, request: a.buckets.files.load.next()})
 	if !a.started {
 		t.Fatal("a successful listing did not mark the session started")
 	}
@@ -160,29 +160,29 @@ func TestSuccessfulLoadMarksTheSessionStarted(t *testing.T) {
 // hidden prompt.
 func TestPopupOverQuitPromptTakesTheKeys(t *testing.T) {
 	a := layoutApp(100, 30)
-	a.buckets.bulkDelete = task{running: true, id: 9}
+	a.buckets.bulkDelete.task = task{running: true, id: 9}
 	step(&a, folderDeleteProgressMsg{deleted: 1200})
 	step(&a, key("q"))
-	if !a.quitPrompt {
+	if !quitPromptOpen(a) {
 		t.Fatal("q during a delete did not ask to quit")
 	}
 	step(&a, bucketErrorMsg{err: awstest.Denied("S3", "DeleteObjects", "s3:DeleteObject"), bucket: "demo-media-archive", task: 9})
-	if a.popup == nil {
+	if failureOf(a) == nil {
 		t.Fatal("no popup for the stopped delete")
 	}
 	if !strings.Contains(ansi.Strip(a.View()), "Deletion stopped partway") {
 		t.Fatalf("popup not drawn:\n%s", ansi.Strip(a.View()))
 	}
 	step(&a, key("!"))
-	if a.popup == nil || a.popup.details == nil {
-		t.Fatalf("! did not open the drawn popup's details (popup %v, quit prompt %v)", a.popup != nil, a.quitPrompt)
+	if failureOf(a) == nil || !detailsOpen(a) {
+		t.Fatalf("! did not open the drawn popup's details (popup %v, quit prompt %v)", failureOf(a) != nil, quitPromptOpen(a))
 	}
 	step(&a, key("esc"))
 	step(&a, key("enter"))
-	if a.popup != nil {
+	if failureOf(a) != nil {
 		t.Fatal("Enter did not close the popup")
 	}
-	if !a.quitPrompt {
+	if !quitPromptOpen(a) {
 		t.Fatal("the quit prompt was lost behind the popup")
 	}
 	if !strings.Contains(ansi.Strip(a.View()), "Cancel task and quit?") {
@@ -195,9 +195,9 @@ func TestPopupOverQuitPromptTakesTheKeys(t *testing.T) {
 func TestQuitPromptShowsBothKeysWhenNarrow(t *testing.T) {
 	for _, width := range []int{60, 80, 100} {
 		a := layoutApp(width, 24)
-		a.buckets.bulkDelete = task{running: true, id: 9}
+		a.buckets.bulkDelete.task = task{running: true, id: 9}
 		step(&a, key("q"))
-		if !a.quitPrompt {
+		if !quitPromptOpen(a) {
 			t.Fatal("q during a delete did not ask to quit")
 		}
 		var border string
@@ -228,14 +228,14 @@ func TestBucketDeletionPopupNamesTheDeletedBucket(t *testing.T) {
 	}
 	// The confirmed delete is running; the list is usable again.
 	a.buckets.mode = bucketsList
-	a.buckets.bulkDelete = task{running: true, id: 9}
+	a.buckets.bulkDelete.task = task{running: true, id: 9}
 	step(&a, key("j"))
 	if got := a.buckets.currentBucketName(); got != "beta" {
 		t.Fatalf("cursor on %q, want beta", got)
 	}
 	step(&a, deleteProgressMsg{deleted: 5})
 	step(&a, bucketErrorMsg{kind: errDeleteBucket, err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket"), task: 9})
-	if a.popup == nil {
+	if failureOf(a) == nil {
 		t.Fatalf("no popup:\n%s", ansi.Strip(a.View()))
 	}
 	flat := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(a.View()), "│", " ")), " ")
@@ -256,20 +256,20 @@ func TestSecondDeleteWhileOneRunsIsRefused(t *testing.T) {
 	a.buckets.list.cursor = 0
 	step(&a, key("x"))
 	a.buckets.mode = bucketsList
-	a.buckets.bulkDelete = task{running: true, id: 9}
+	a.buckets.bulkDelete.task = task{running: true, id: 9}
 	step(&a, key("j"))
 	step(&a, key("x"))
-	if a.buckets.mode == bucketsConfirmDeleteNonEmpty || a.buckets.deleteBucket.name != "alpha" {
-		t.Fatalf("x during a delete opened a confirm: mode %d, deleting %q", a.buckets.mode, a.buckets.deleteBucket.name)
+	if a.buckets.mode == bucketsConfirmDeleteNonEmpty || a.buckets.bulkDelete.bucket.name != "alpha" {
+		t.Fatalf("x during a delete opened a confirm: mode %d, deleting %q", a.buckets.mode, a.buckets.bulkDelete.bucket.name)
 	}
 	if !strings.Contains(ansi.Strip(a.View()), "A bucket deletion is still running") {
 		t.Fatalf("no status line:\n%s", ansi.Strip(a.View()))
 	}
 	// Even with deleteBucket changed, the error names its own bucket.
-	a.buckets.deleteBucket = bucketItem{name: "beta"}
+	a.buckets.bulkDelete.bucket = bucketItem{name: "beta"}
 	step(&a, deleteProgressMsg{deleted: 5})
 	step(&a, bucketErrorMsg{kind: errDeleteBucket, bucket: "alpha", err: awstest.Denied("S3", "DeleteBucket", "s3:DeleteBucket"), task: 9})
-	if a.popup == nil {
+	if failureOf(a) == nil {
 		t.Fatalf("no popup:\n%s", ansi.Strip(a.View()))
 	}
 	flat := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(a.View()), "│", " ")), " ")

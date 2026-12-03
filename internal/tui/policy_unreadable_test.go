@@ -82,7 +82,7 @@ func unreadablePolicyApp(stub *unreadablePolicyS3, buckets ...string) *App {
 		items = append(items, bucketItem{name: b, region: "us-west-2"})
 	}
 	setBuckets(&app.buckets, items...)
-	app.buckets.mode = bucketDetail
+	openListed(&app.buckets)
 	app.buckets.loading = false
 	app.buckets.width = 100
 	app.buckets.height = 30
@@ -99,8 +99,8 @@ func TestUnreadablePolicyKeepsPrefixesAsUnknown(t *testing.T) {
 	}
 	step(app, msg)
 	m := app.buckets
-	if len(m.prefixes) != 2 || m.prefixes[0].prefix != "docs/" || m.prefixes[1].prefix != "images/" {
-		t.Fatalf("prefix list dropped: %#v", m.prefixes)
+	if len(m.open.prefixes) != 2 || m.open.prefixes[0].prefix != "docs/" || m.open.prefixes[1].prefix != "images/" {
+		t.Fatalf("prefix list dropped: %#v", m.open.prefixes)
 	}
 	if m.items[m.list.cursor].policyKnown {
 		t.Fatal("unreadable policy reported as known")
@@ -121,7 +121,7 @@ func TestUnreadablePolicyKeepsPrefixesAsUnknown(t *testing.T) {
 	}
 
 	// The edit guard still blocks changes.
-	app.buckets.detailCursor = 1
+	app.buckets.open.accessCursor = 1
 	updated, _ := app.buckets.toggleSelected()
 	if updated.errs.get(errAccess) == nil || updated.mode == bucketDetailConfirm {
 		t.Fatal("edit guard must block changes while the policy is unknown")
@@ -158,14 +158,14 @@ func TestUnreadablePolicyFolderDeleteReachesConfirm(t *testing.T) {
 		t.Fatalf("unreadable policy blocked folder delete: %#v", counted)
 	}
 	step(app, counted)
-	if app.buckets.mode != bucketDetailDeleteFolder || app.buckets.folderDeleteCnt != 2 {
-		t.Fatalf("confirm dialog not shown: mode=%v count=%d", app.buckets.mode, app.buckets.folderDeleteCnt)
+	if app.buckets.mode != bucketDetailDeleteFolder || app.buckets.bulkDelete.folder.count != 2 {
+		t.Fatalf("confirm dialog not shown: mode=%v count=%d", app.buckets.mode, app.buckets.bulkDelete.folder.count)
 	}
 	if view := app.buckets.view(); !strings.Contains(view, "Public grant status unknown") {
 		t.Fatalf("confirm dialog does not say public status is unknown:\n%s", view)
 	}
 
-	app.buckets.confirmField.input.SetValue("folder")
+	app.buckets.confirm.field.input.SetValue("folder")
 	cmd := step(app, key("enter"))
 	done, ok := unstamp(cmd()).(operationDoneMsg)
 	if !ok {
@@ -182,10 +182,10 @@ func TestUnreadablePolicyFolderDeleteReachesConfirm(t *testing.T) {
 func TestUnreadablePolicySelectionDeleteWarnsInsteadOfFailing(t *testing.T) {
 	stub := &unreadablePolicyS3{objects: []string{"folder/a.txt", "folder/b.txt"}}
 	app := unreadablePolicyApp(stub, "bucket-a")
-	app.buckets.mode = bucketDetailDeleteSelection
 	setBrowse(&app.buckets, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}, {Name: "file.txt", Key: "file.txt"}}...)
-	app.buckets.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
-	app.buckets.confirmField.input.SetValue("delete 2 items")
+	app.buckets.files.selected = map[string]bool{"folder/": true, "file.txt": true}
+	enterMode(&app.buckets, bucketDetailDeleteSelection)
+	app.buckets.confirm.field.input.SetValue("delete 2 items")
 
 	cmd := step(app, key("enter"))
 	if cmd == nil {
@@ -212,15 +212,15 @@ func TestOpeningAnotherBucketNeverShowsPreviousPrefixes(t *testing.T) {
 	}
 	app := unreadablePolicyApp(stub, "bucket-a", "bucket-b")
 	step(app, app.buckets.loadPrefixes()())
-	if len(app.buckets.prefixes) != 1 {
-		t.Fatalf("bucket-a prefixes not loaded: %#v", app.buckets.prefixes)
+	if len(app.buckets.open.prefixes) != 1 {
+		t.Fatalf("bucket-a prefixes not loaded: %#v", app.buckets.open.prefixes)
 	}
 
 	step(app, key("esc"))
 	if app.buckets.mode != bucketsList {
 		t.Fatalf("Escape did not leave the bucket: %v", app.buckets.mode)
 	}
-	if len(app.buckets.prefixes) != 0 {
+	if len(app.buckets.open.prefixes) != 0 {
 		t.Fatal("leaving the bucket kept its prefixes")
 	}
 	step(app, key("down"))
@@ -228,12 +228,12 @@ func TestOpeningAnotherBucketNeverShowsPreviousPrefixes(t *testing.T) {
 	if app.buckets.currentBucketName() != "bucket-b" {
 		t.Fatalf("expected bucket-b open, got %q", app.buckets.currentBucketName())
 	}
-	if len(app.buckets.prefixes) != 0 {
-		t.Fatalf("bucket-b shows bucket-a prefixes on open: %#v", app.buckets.prefixes)
+	if len(app.buckets.open.prefixes) != 0 {
+		t.Fatalf("bucket-b shows bucket-a prefixes on open: %#v", app.buckets.open.prefixes)
 	}
 	step(app, app.buckets.loadPrefixes()())
-	if len(app.buckets.prefixes) != 0 || app.buckets.errs.get(errPrefixes) == nil {
-		t.Fatalf("failed bucket-b load: prefixes=%#v err=%v", app.buckets.prefixes, app.buckets.errs.last())
+	if len(app.buckets.open.prefixes) != 0 || app.buckets.errs.get(errPrefixes) == nil {
+		t.Fatalf("failed bucket-b load: prefixes=%#v err=%v", app.buckets.open.prefixes, app.buckets.errs.last())
 	}
 	if view := app.buckets.viewAccess(); strings.Contains(view, "a-only/") {
 		t.Fatalf("bucket-a prefix shown for bucket-b:\n%s", view)

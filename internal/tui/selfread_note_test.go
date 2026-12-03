@@ -53,10 +53,9 @@ func (k keyMakingIAM) CreateAccessKey(_ context.Context, in *iam.CreateAccessKey
 func TestCreateUserShowsTheSelfReadNote(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{IAM: keyMakingIAM{tooBigOnce()}})
 	m.width, m.height = 100, 40
-	m.loading = false
-	m.mode = usersCreateReview
-	m.nameInput.SetValue("new-user")
-	m.pendingBucket, m.pendingPermission = "demo-media-archive", model.PermRead
+	m.list.loading = false
+	setUsersMode(&m, usersCreateReview)
+	editUsersDraft(&m, func(d *usersDraft) { d.name, d.bucket, d.permission = "new-user", "demo-media-archive", model.PermRead })
 	m, cmd := m.update(key("enter"))
 	if cmd == nil {
 		t.Fatal("Enter did not create the user")
@@ -72,11 +71,14 @@ func TestUserPermissionEditShowsTheSelfReadNote(t *testing.T) {
 	fake := tooBigOnce()
 	m := newUsersModel(&awsClient.Client{IAM: fake})
 	m.width, m.height = 100, 30
-	m.mode = usersDetailReview
-	m.detailUser = "demo-uploader"
-	m.detailKnown = true
-	m.detailAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}
-	m.pendingAccess = []model.BucketAccess{{Bucket: "files", Permission: model.PermReadWrite}}
+	setUsersMode(&m, usersDetailReview)
+	m.detail.user = "demo-uploader"
+	m.detail.known = true
+	m.detail.items = []model.BucketAccess{{Bucket: "files", Permission: model.PermRead}}
+	editUsersDraft(&m, func(d *usersDraft) {
+		d.action, d.bucket, d.old, d.permission = editChange, "files", model.PermRead, model.PermReadWrite
+		d.access = []model.BucketAccess{{Bucket: "files", Permission: model.PermReadWrite}}
+	})
 	m.confirmField.input.SetValue("yes")
 	m, cmd := m.update(key("enter"))
 	if cmd == nil {
@@ -117,7 +119,7 @@ func TestBucketAccessRemovalShowsTheSelfReadNote(t *testing.T) {
 	if a.buckets.mode != bucketDetailConfirmRemoveUser {
 		t.Fatalf("mode %d", a.buckets.mode)
 	}
-	a.buckets.confirmField.input.SetValue("yes")
+	a.buckets.confirm.field.input.SetValue("yes")
 	runApp(&a, step(&a, key("enter")))
 	if a.buckets.mode != bucketDetail || a.buckets.loading {
 		t.Fatalf("removal did not finish: mode %d", a.buckets.mode)
@@ -212,5 +214,37 @@ func TestSelfReadNoteShowsOnceInTheReloadDenial(t *testing.T) {
 	view := ansi.Strip(a.View())
 	if n := strings.Count(view, "Self-read left out"); n != 1 {
 		t.Fatalf("self-read note shown %d times:\n%s", n, view)
+	}
+}
+
+// When the reload after the save is denied, the note goes inside that
+// denial's notice, below its permission line, and not in a Note box of
+// its own above it. Review: round 3, item 2.
+func TestSelfReadNoteRendersInsideTheReloadDenial(t *testing.T) {
+	a := layoutApp(100, 40)
+	a.buckets.client.IAM = listFailingIAM{tooBigOnce(), awstest.Denied("IAM", "ListUsers", "iam:ListUsers")}
+	assignScene(&a)
+	step(&a, key("j"))
+	step(&a, key("enter"))
+	step(&a, key("1"))
+	runApp(&a, step(&a, key("enter")))
+	view := ansi.Strip(a.View())
+	denied, self := -1, -1
+	for i, line := range strings.Split(view, "\n") {
+		if denied < 0 && strings.Contains(line, "iam:ListUsers") {
+			denied = i
+		}
+		if self < 0 && strings.Contains(line, "Self-read left out") {
+			self = i
+		}
+		if strings.Contains(line, "Note") && strings.Contains(line, "─") {
+			t.Fatalf("the note has its own box:\n%s", view)
+		}
+	}
+	if denied < 0 || self < 0 {
+		t.Fatalf("denial or note missing:\n%s", view)
+	}
+	if self < denied {
+		t.Fatalf("the note is above the reload denial, not inside it:\n%s", view)
 	}
 }

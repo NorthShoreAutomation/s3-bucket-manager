@@ -51,8 +51,8 @@ func (m bucketsModel) errorScope() []errKind {
 	case bucketDetailPickUser:
 		kinds = []errKind{errPicker}
 	default:
-		switch m.detailTab {
-		case 1:
+		switch m.open.tab {
+		case tabAccess:
 			kinds = accessErrorKinds
 			// A denied user listing is explained in the Managed users
 			// section, so the status line does not repeat it.
@@ -74,8 +74,8 @@ func (m bucketsModel) errorScope() []errKind {
 func (m bucketsModel) noticeScope() []errKind {
 	kinds := m.errorScope()
 	if m.mode == bucketDetail {
-		switch m.detailTab {
-		case 0:
+		switch m.open.tab {
+		case tabFiles:
 			if isDenial(m.errs.get(errBrowse)) {
 				kinds = withoutKind(kinds, errBrowse)
 			}
@@ -90,18 +90,10 @@ func (m bucketsModel) noticeScope() []errKind {
 
 // visibleError is the error the current screen or dialog shows, if any.
 func (m bucketsModel) visibleError() error {
-	switch {
-	case m.inspecting(), m.showFilePicker:
-		return nil
-	case m.transferReview != nil:
-		return m.transferReview.err
-	case m.share != nil:
-		return detailsOf(m.share.err)
-	case m.urlUpload != nil:
-		if m.urlUpload.phase == urlUploadPhaseInput {
-			return detailsOf(m.urlUpload.inputErr)
+	if m.popup != nil {
+		if err, owns := m.popup.details(); owns {
+			return err
 		}
-		return nil
 	}
 	if err := m.errs.get(m.errorScope()...); err != nil {
 		return err
@@ -111,8 +103,8 @@ func (m bucketsModel) visibleError() error {
 	}
 	// Denials explained in a section's own notice, with its details key.
 	if m.mode == bucketDetail {
-		switch b := m.currentItem(); m.detailTab {
-		case 1:
+		switch b := m.currentItem(); m.open.tab {
+		case tabAccess:
 			if err := m.errs.get(errUsers); isDenial(err) {
 				return err
 			}
@@ -138,19 +130,16 @@ func (m bucketsModel) detailsKey() string {
 // textFocused reports whether a text field has focus and takes typed keys.
 func (m bucketsModel) textFocused() bool {
 	switch {
-	case m.filterActive, m.userPickerFilter.active, m.urlUpload != nil:
+	case m.filterActive, m.assign.filter.active:
 		return true
-	case m.transferReview != nil:
-		r := m.transferReview
-		return r.editing || r.checked && r.err == nil && r.exists
-	case m.share != nil:
-		return m.share.typing()
+	case m.popup != nil && m.popup.textFocused():
+		return true
 	}
 	switch m.mode {
 	case bucketsCreate, bucketsOpenByName, bucketDetailAddFolder:
 		return true
 	case bucketsConfirmDeleteNonEmpty, bucketDetailConfirm, bucketDetailDeleteFolder, bucketDetailDeleteSelection, bucketDetailConfirmRemoveUser:
-		return m.confirmSpec().tier != confirm.Review
+		return m.confirm.spec.tier != confirm.Review
 	}
 	return false
 }
@@ -159,10 +148,30 @@ func (m bucketsModel) textFocused() bool {
 // the screen's details key; ctrl+o is an alias everywhere.
 func isDetailsKey(key, detailsKey string) bool { return key == detailsKey || key == "ctrl+o" }
 
-// openErrorDetails shows the raw error behind the visible error line.
-func (m *bucketsModel) openErrorDetails(err error) {
-	m.errView = newErrorDetails(err)
+// detailsFor is the error key k opens the details of, or nil: the error
+// of a popup that owns its error, or else the screen's visible error, when
+// k is the details key and no change is running. A text field without a
+// details key (a filter, open by name) types k instead. The dialog under
+// the details scrolls back to its top.
+func (m *bucketsModel) detailsFor(k tea.KeyMsg) error {
+	var err error
+	switch {
+	case m.mutation.running:
+		return nil
+	case m.popup != nil:
+		if e, owns := m.popup.details(); owns {
+			err = e
+		}
+	case m.mode == bucketsOpenByName, m.filterActive, m.assign.filter.active:
+		return nil
+	default:
+		err = m.visibleError()
+	}
+	if err == nil || !isDetailsKey(k.String(), m.detailsKey()) {
+		return nil
+	}
 	m.dialogOffset = 0
+	return err
 }
 
 func (m bucketsModel) matchesError(msg bucketErrorMsg) bool {
@@ -176,11 +185,11 @@ func (m bucketsModel) matchesError(msg bucketErrorMsg) bool {
 	}
 	switch msg.kind {
 	case errFolderCount:
-		return m.mode == bucketDetail && msg.prefix == m.browsePrefix && m.browseLoad.current(msg.request)
+		return m.mode == bucketDetail && msg.prefix == m.files.prefix && m.files.load.current(msg.request)
 	case errBrowse:
-		return msg.prefix == m.browsePrefix && m.browseLoad.current(msg.request)
+		return msg.prefix == m.files.prefix && m.files.load.current(msg.request)
 	case errPrefixes:
-		return m.prefixLoad.current(msg.request)
+		return m.open.prefixLoad.current(msg.request)
 	case errBuckets:
 		return m.listLoad.current(msg.request)
 	}

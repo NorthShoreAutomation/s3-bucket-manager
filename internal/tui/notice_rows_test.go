@@ -32,9 +32,9 @@ func TestCursorStaysAboveAPinnedNotice(t *testing.T) {
 	}{
 		{"users", func(a *App) string {
 			usersListScene(a)
-			a.users.items = nil
+			a.users.list.items = nil
 			for i := range 40 {
-				a.users.items = append(a.users.items, userItem{name: fmt.Sprintf("user-%02d", i), keyCountKnown: true})
+				a.users.list.items = append(a.users.list.items, userItem{name: fmt.Sprintf("user-%02d", i), keyCountKnown: true})
 			}
 			step(a, key("end"))
 			a.users.errs.set(errUserAction, denied)
@@ -42,9 +42,9 @@ func TestCursorStaysAboveAPinnedNotice(t *testing.T) {
 		}},
 		{"bucket access", func(a *App) string {
 			userAccessScene(a)
-			a.users.detailAccess = nil
+			a.users.detail.items = nil
 			for i := range 40 {
-				a.users.detailAccess = append(a.users.detailAccess, model.BucketAccess{Bucket: fmt.Sprintf("bucket-%02d", i), Permission: model.PermRead})
+				a.users.detail.items = append(a.users.detail.items, model.BucketAccess{Bucket: fmt.Sprintf("bucket-%02d", i), Permission: model.PermRead})
 			}
 			step(a, key("end"))
 			a.users.errs.set(errUserDetail, denied)
@@ -52,12 +52,12 @@ func TestCursorStaysAboveAPinnedNotice(t *testing.T) {
 		}},
 		{"access keys", func(a *App) string {
 			setupUserKeys(a)
-			keys := a.users.keys
-			a.users.keys = nil
+			keys := a.users.keys.items
+			a.users.keys.items = nil
 			for i := range 40 {
 				k := keys[i%2]
 				k.AccessKeyID = fmt.Sprintf("EXAMPLEKEYID%04d", i)
-				a.users.keys = append(a.users.keys, k)
+				a.users.keys.items = append(a.users.keys.items, k)
 			}
 			step(a, key("end"))
 			a.users.errs.set(errUserDetail, denied)
@@ -65,9 +65,9 @@ func TestCursorStaysAboveAPinnedNotice(t *testing.T) {
 		}},
 		{"access tab", func(a *App) string {
 			accessReadableScene(a)
-			a.buckets.bucketUsers = nil
+			a.buckets.open.users = nil
 			for i := range 40 {
-				a.buckets.bucketUsers = append(a.buckets.bucketUsers, bucketUserItem{fmt.Sprintf("user-%02d", i), model.PermRead})
+				a.buckets.open.users = append(a.buckets.open.users, bucketUserItem{fmt.Sprintf("user-%02d", i), model.PermRead})
 			}
 			step(a, key("end"))
 			a.buckets.errs.set(errAccess, denied)

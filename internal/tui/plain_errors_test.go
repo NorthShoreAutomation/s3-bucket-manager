@@ -52,7 +52,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 			denied("DeleteObject", "s3:DeleteObject"), denied("PutObject", "s3:PutObject"),
 			denied("GetBucketPolicy", "s3:GetBucketPolicy"), denied("ListBuckets", "s3:ListAllMyBuckets"), iamDenied,
 		} {
-			a.access.observeError("example-bucket", a.buckets.browsePrefix, err)
+			a.access.observeError("example-bucket", a.buckets.files.prefix, err)
 		}
 		a.access.recordPolicy([]model.BucketAccess{{Bucket: "example-bucket", Permission: model.PermReadWrite}})
 		return a
@@ -63,7 +63,7 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 				t.Run(fmt.Sprintf("%dx%d/bucket-mode-%d/tab-%d", size[0], size[1], mode, tab), func(t *testing.T) {
 					a := withErrors(screenFixture(size[0], size[1]))
 					a.buckets.mode = mode
-					a.buckets.detailTab = tab
+					goToTab(&a.buckets, tab)
 					view := a.View()
 					assertFixtureBounds(t, view, size[0], size[1])
 					assertNoRawIdentifiers(t, view)
@@ -87,8 +87,8 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		})
 		t.Run(fmt.Sprintf("%dx%d/details-your-access", size[0], size[1]), func(t *testing.T) {
 			a := withErrors(screenFixture(size[0], size[1]))
-			a.buckets.mode = bucketDetail
-			a.buckets.detailTab = 2
+			openListed(&a.buckets)
+			goToTab(&a.buckets, 2)
 			for offset := 0; offset < 30; offset += 3 {
 				a.buckets.dialogOffset = offset
 				view := a.View()
@@ -99,11 +99,11 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d/commands-with-denied-rows", size[0], size[1]), func(t *testing.T) {
 			for _, tab := range []int{0, 1, 2} {
 				a := withErrors(screenFixture(size[0], size[1]))
-				a.buckets.mode = bucketDetail
-				a.buckets.detailTab = tab
+				openListed(&a.buckets)
+				goToTab(&a.buckets, tab)
 				a.buckets.errs.clear(bucketErrorKinds...)
 				step(&a, key("?"))
-				if a.commands == nil {
+				if commandsOf(a) == nil {
 					t.Fatal("? did not open Commands")
 				}
 				view := a.View()
@@ -117,13 +117,16 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d/profile-dialog", size[0], size[1]), func(t *testing.T) {
 			a := withErrors(screenFixture(size[0], size[1]))
 			signIn := awstest.Denied("STS", "GetCallerIdentity", "sts:GetCallerIdentity")
-			a.profiles = &profileDialog{names: []string{"default", "broken", "other"}, current: "default", cursor: 1,
-				ident: map[string]profileOutcome{"broken": {err: signIn}, "other": {err: errors.New("operation error STS: GetCallerIdentity, RequestID: abc, arn:aws:iam::123456789012:user/x")}},
-				err:   signIn, loadErr: errors.New("open /home/x/.aws/config: arn:aws:iam::123456789012:root")}
+			dialog := func() *profileDialog {
+				return &profileDialog{names: []string{"default", "broken", "other"}, current: "default", cursor: 1,
+					ident: map[string]profileOutcome{"broken": {err: signIn}, "other": {err: errors.New("operation error STS: GetCallerIdentity, RequestID: abc, arn:aws:iam::123456789012:user/x")}},
+					err:   signIn, loadErr: errors.New("open /home/x/.aws/config: arn:aws:iam::123456789012:root")}
+			}
 			for _, details := range []bool{false, true} {
-				a.profiles.details = nil
+				a := a
+				openProfileDialog(&a, dialog())
 				if details {
-					a.profiles.details = newErrorDetails(signIn)
+					showErrorDetails(&a, signIn)
 				}
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
@@ -137,15 +140,14 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 			setBuckets(&a.buckets)
 			assertNoRawIdentifiers(t, a.View())
 			setBuckets(&a.buckets, []bucketItem{{name: "example-bucket"}}...)
-			a.buckets.mode = bucketDetail
+			openListed(&a.buckets)
 			setBrowse(&a.buckets)
 			assertNoRawIdentifiers(t, a.View())
 		})
 		for _, mode := range allUsersModes() {
 			t.Run(fmt.Sprintf("%dx%d/user-mode-%d", size[0], size[1], mode), func(t *testing.T) {
 				a := withErrors(screenFixture(size[0], size[1]))
-				a.screen = screenUsers
-				a.users.mode = mode
+				setFixtureUsersMode(&a, mode)
 				view := a.View()
 				assertFixtureBounds(t, view, size[0], size[1])
 				assertNoRawIdentifiers(t, view)
@@ -153,24 +155,24 @@ func TestNoScreenShowsRawErrorIdentifiers(t *testing.T) {
 		}
 		t.Run(fmt.Sprintf("%dx%d/dialogs", size[0], size[1]), func(t *testing.T) {
 			a := withErrors(screenFixture(size[0], size[1]))
-			a.buckets.mode = bucketDetail
+			openListed(&a.buckets)
 			review := &transferReview{upload: true, source: "/tmp/example.txt", key: "example.txt", err: denied("PutObject", "s3:PutObject")}
-			a.buckets.transferReview = review
+			a.buckets.popup = review
 			assertNoRawIdentifiers(t, a.View())
-			a.buckets.transferReview = nil
+			a.buckets.popup = nil
 
 			share := newShare(nil, "example-bucket", "example.txt", "us-west-2")
 			share.stage = shareReview
 			share, _ = share.Update(sharePreparedMsg{request: share.request.id, err: denied("GetObject", "s3:GetObject")})
 			share.stage = shareReview
-			a.buckets.share = &share
+			a.buckets.popup = &share
 			assertNoRawIdentifiers(t, a.View())
-			a.buckets.share = nil
+			a.buckets.popup = nil
 
 			upload := newURLUpload(nil, "example-bucket", "us-west-2", "")
 			upload.width = size[0]
 			upload, _ = upload.Update(urlUploadResolveFailedMsg{ID: upload.id, err: denied("HeadObject", "s3:GetObject")})
-			a.buckets.urlUpload = &upload
+			a.buckets.popup = &upload
 			assertNoRawIdentifiers(t, a.View())
 		})
 	}
@@ -192,9 +194,9 @@ func deniedApp(t *testing.T) *App {
 	app := NewApp(&awsClient.Client{S3: browseDeniedS3{}, IAM: selfReadIAM{}})
 	step(&app, tea.WindowSizeMsg{Width: 100, Height: 30})
 	setBuckets(&app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
-	app.buckets.mode = bucketDetail
+	openListed(&app.buckets)
 	app.buckets.loading = false
-	app.buckets.bucketUsersLoading = false
+	app.buckets.open.usersLoading = false
 	return &app
 }
 
@@ -252,7 +254,7 @@ func TestErrorDetailsShowTheCallAndCloseToThePlainLine(t *testing.T) {
 		}
 	}
 	step(app, key("esc"))
-	if app.buckets.errView != nil || app.buckets.mode != bucketDetail {
+	if shownDetails(*app) != nil || app.buckets.mode != bucketDetail {
 		t.Fatal("Esc did not close the details")
 	}
 	if plain := ansi.Strip(app.View()); strings.Contains(plain, "RequestID") || !strings.Contains(plain, "List files not permitted") {
@@ -262,7 +264,7 @@ func TestErrorDetailsShowTheCallAndCloseToThePlainLine(t *testing.T) {
 
 func TestAccessErrorStaysOnAccessTabAndClearsOnLoad(t *testing.T) {
 	app := deniedApp(t)
-	request := app.buckets.prefixLoad.next()
+	request := app.buckets.open.prefixLoad.next()
 	step(app, bucketErrorMsg{err: awstest.Denied("S3", "ListObjectsV2", "s3:ListBucket"), kind: errPrefixes, bucket: "bucket-a", request: request})
 	if plain := ansi.Strip(app.View()); strings.Contains(plain[strings.Index(plain, "\n"):], "not permitted") {
 		t.Fatalf("Access error shown on Files:\n%s", plain)
@@ -279,7 +281,7 @@ func TestAccessErrorStaysOnAccessTabAndClearsOnLoad(t *testing.T) {
 
 func TestAddUserPickerShowsItsDenial(t *testing.T) {
 	app := deniedApp(t)
-	app.buckets.detailTab = 1
+	goToTab(&app.buckets, 1)
 	cmd := step(app, key("a"))
 	if app.buckets.mode != bucketDetailPickUser || cmd == nil {
 		t.Fatalf("picker did not open: mode=%v", app.buckets.mode)
@@ -297,11 +299,11 @@ func TestAddUserPickerShowsItsDenial(t *testing.T) {
 func TestUsersBucketPickerShowsDeniedListBuckets(t *testing.T) {
 	app := deniedApp(t)
 	app.screen = screenUsers
-	app.users.mode = usersCreate
-	app.users.nameInput.SetValue("new-user")
+	setUsersMode(&app.users, usersCreate)
+	editUsersDraft(&app.users, func(d *usersDraft) { d.name = "new-user" })
 	cmd := step(app, key("enter"))
-	if app.users.mode != usersCreateBuckets || cmd == nil {
-		t.Fatalf("bucket picker did not open: mode=%v", app.users.mode)
+	if usersModeOf(app.users) != usersCreateBuckets || cmd == nil {
+		t.Fatalf("bucket picker did not open: mode=%v", usersModeOf(app.users))
 	}
 	step(app, cmd())
 	plain := ansi.Strip(app.View())
@@ -312,7 +314,7 @@ func TestUsersBucketPickerShowsDeniedListBuckets(t *testing.T) {
 	}
 	assertNoRawIdentifiers(t, plain)
 	step(app, key("!"))
-	if !strings.Contains(usersDetails(app.users), "ListBuckets") {
+	if err := shownDetails(*app); err == nil || !strings.Contains(errorDetails(err), "ListBuckets") {
 		t.Fatal("! did not open picker error details")
 	}
 }
@@ -326,16 +328,16 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 	}
 	app := deniedApp(t)
 	app.screen = screenUsers
-	app.users.mode = usersConfirmDelete
-	app.users.loading = false
-	app.users.deleteUser = "sample-user"
+	setUsersMode(&app.users, usersConfirmDelete)
+	app.users.list.loading = false
+	editUsersDraft(&app.users, func(d *usersDraft) { d.deleteUser = "sample-user" })
 	app.users.mutation.id = 7
 	step(app, usersResultMsg{id: 7, kind: "delete", username: "sample-user", err: err})
 	// A partial deletion opens the partial-failure popup.
-	if app.popup == nil {
+	if failureOf(*app) == nil {
 		t.Fatalf("no popup:\n%s", ansi.Strip(app.View()))
 	}
-	plain := strings.Join(app.popup.lines, " ")
+	plain := strings.Join(failureOf(*app).lines, " ")
 	for _, want := range []string{"sample-user", "stopped at deleting access key", "Delete access key not permitted", "Done: removed policy", "still exists"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q:\n%s", want, plain)
@@ -352,7 +354,7 @@ func TestPartialUserDeletionShowsStepAndCompletedParts(t *testing.T) {
 	}
 	step(app, key("esc"))
 	step(app, key("enter"))
-	if app.popup != nil || app.users.mode != usersConfirmDelete {
+	if failureOf(*app) != nil || usersModeOf(app.users) != usersConfirmDelete {
 		t.Fatal("Esc then Enter did not close details and the popup")
 	}
 }
@@ -383,14 +385,6 @@ func TestErrorLineKeepsS3mContext(t *testing.T) {
 		}
 		assertNoRawIdentifiers(t, line)
 	}
-}
-
-// usersDetails is the text of the users screens' open error details.
-func usersDetails(m usersModel) string {
-	if m.errView == nil {
-		return ""
-	}
-	return errorDetails(m.errView.err)
 }
 
 // An invalid bucket name is a validation message with nothing behind it,

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -60,7 +61,6 @@ type profileDialog struct {
 	ident     map[string]profileOutcome // the App's session cache
 	switching string                    // profile being signed in to
 	err       error                     // the last switch failure
-	details   *errorDetailsView         // ! shows the failure in full
 }
 
 type profilesLoadedMsg struct {
@@ -126,7 +126,7 @@ func (a *App) openProfiles() tea.Cmd {
 	if a.homeProfile == "" {
 		a.homeProfile = current
 	}
-	a.profiles = &profileDialog{loading: true, current: current, home: a.homeProfile, names: []string{current}, ident: a.profileCache}
+	a.open(&profileDialog{loading: true, current: current, home: a.homeProfile, names: []string{current}, ident: a.profileCache})
 	list := a.listProfiles
 	if list == nil {
 		list = awsClient.ListProfiles
@@ -141,8 +141,8 @@ func (a *App) openProfiles() tea.Cmd {
 // with force, for r), at most checkConcurrency at a time. credential_process
 // profiles are not signed in to; they run only when switched to.
 func (a *App) resolveAll(force bool) tea.Cmd {
-	d := a.profiles
-	if d == nil {
+	d, open := overlayOf[*profileDialog](*a)
+	if !open {
 		return nil
 	}
 	if a.profileChecks == nil {
@@ -153,7 +153,7 @@ func (a *App) resolveAll(force bool) tea.Cmd {
 		if o, known := d.ident[name]; known && !force && (o.lists != 0 || o.err != nil || o.resolving || o.deferred) {
 			continue
 		}
-		cmds = append(cmds, a.resolveProfile(name))
+		cmds = append(cmds, a.resolveProfile(d, name))
 	}
 	return tea.Batch(cmds...)
 }
@@ -164,8 +164,7 @@ func (a *App) resolveAll(force bool) tea.Cmd {
 // when that succeeds, asks for one bucket with ListBuckets. Both are
 // read-only. The current profile reuses its client. The account ID is never
 // kept.
-func (a *App) resolveProfile(profile string) tea.Cmd {
-	d := a.profiles
+func (a *App) resolveProfile(d *profileDialog, profile string) tea.Cmd {
 	prev := d.ident[profile]
 	d.ident[profile] = profileOutcome{resolving: true, identity: prev.identity, info: prev.info}
 	factory, loadInfo, sdkProfile := a.clientFactory(), a.profileInfo, d.sdkProfile(profile)
@@ -284,9 +283,21 @@ func profileReason(err error) string {
 	return "can't sign in — " + errorLine(err)
 }
 
-// updateProfiles handles a message while the dialog is open.
-func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd) {
-	d := a.profiles
+// profileResult handles a profile dialog result: for the open dialog, or
+// an identity check kept for the next time it opens.
+func (a App) profileResult(msg tea.Msg) (App, tea.Cmd) {
+	d, open := overlayOf[*profileDialog](a)
+	if open {
+		return a.updateProfiles(d, msg)
+	}
+	if id, ok := msg.(profileIdentityMsg); ok && a.profileCache != nil {
+		a.profileCache[id.profile] = id.outcome
+	}
+	return a, nil
+}
+
+// updateProfiles handles a message while dialog d is open.
+func (a App) updateProfiles(d *profileDialog, msg tea.Msg) (App, tea.Cmd) {
 	switch msg := msg.(type) {
 	case profilesLoadedMsg:
 		d.loading = false
@@ -333,12 +344,6 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd) {
 			}
 			return a, nil
 		}
-		if d.details != nil {
-			if d.details.update(msg) {
-				d.details = nil
-			}
-			return a, nil
-		}
 		if next, ok := listMove(msg.String(), d.cursor, len(d.names), 10, true); ok {
 			// Focus never signs in: see profileOutcome.deferred.
 			d.cursor = next
@@ -346,21 +351,17 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd) {
 		}
 		switch msg.String() {
 		case "esc", "q", "p", "left", "h":
-			a.profiles = nil
+			a.close(d)
 		case "r":
 			// Check every profile again.
 			return a, a.resolveAll(true)
-		case "!", "ctrl+o":
-			if d.err != nil {
-				d.details = newErrorDetails(d.err)
-			}
 		case "enter", "right", "l":
 			if d.loading || d.cursor < 0 || d.cursor >= len(d.names) {
 				return a, nil
 			}
 			profile := d.names[d.cursor]
 			if profile == d.current {
-				a.profiles = nil
+				a.close(d)
 				return a, nil
 			}
 			d.err = nil
@@ -386,7 +387,7 @@ func (a App) updateProfiles(msg tea.Msg) (App, tea.Cmd) {
 func (a App) switchTo(client *awsClient.Client) (App, tea.Cmd) {
 	// Checks still waiting for the old client are cancelled; profile
 	// checks still on their way will be dropped, so they are forgotten.
-	a.buckets.checks.stop()
+	a.buckets.stopChecks()
 	a.profileChecks.stop()
 	a.profileChecks = nil
 	for name, o := range a.profileCache {
@@ -394,22 +395,25 @@ func (a App) switchTo(client *awsClient.Client) (App, tea.Cmd) {
 			delete(a.profileCache, name)
 		}
 	}
-	b := newBucketsModel(client)
-	b.width, b.height = a.buckets.width, a.buckets.height
-	b.filePicker.width, b.filePicker.height = a.buckets.filePicker.width, a.buckets.filePicker.height
-	b.message = "Switched to profile " + profileName(client) + "."
-	u := newUsersModel(client)
-	u.width, u.height = a.users.width, a.users.height
-	u.record = b.access
-	start := tea.Batch(b.init(), loadOwnAccess(client), loadRecentBuckets(client))
-	a.client = client
-	a.buckets = b
-	a.users = u
-	a.access = b.access
+	a.newSession(client)
+	a.buckets.setStatus("Switched to profile " + profileName(client) + ".")
+	start := tea.Batch(a.buckets.init(), loadOwnAccess(client), loadRecentBuckets(client))
+	if a.width > 0 || a.height > 0 {
+		a.resize()
+	}
 	a.screen = screenBuckets
-	a.commands = nil
-	a.profiles = nil
-	a.quitPrompt = false
+	a.details = nil
+	// Dialogs close; a failure popup, and details opened from it, stay to
+	// be read. Nothing opens over a dialog but the popup.
+	keep := slices.IndexFunc(a.overlays, func(o overlay) bool {
+		_, failure := o.(*failurePopup)
+		return failure
+	})
+	if keep < 0 {
+		a.overlays = nil
+	} else {
+		a.overlays = slices.Clone(a.overlays[keep:])
+	}
 	a.session++
 	return a, start
 }
@@ -454,9 +458,6 @@ func profileDetail(o profileOutcome, known bool) (plain, styled string) {
 func (d profileDialog) render(base string, width, height int) string {
 	inner := popupInner(popupLarge, width)
 	f := popupFrame{title: "Switch profile", size: popupLarge, hints: []keyHint{{"Enter", "switch"}, {"r", "check again"}, {"Esc", "cancel"}}, keepLast: true, cursor: -1, fit: true}
-	if d.details != nil {
-		return d.details.render(base, width, height)
-	}
 	nameWidth := 8
 	for _, n := range d.names {
 		nameWidth = max(nameWidth, ansi.StringWidth(clean(n)))

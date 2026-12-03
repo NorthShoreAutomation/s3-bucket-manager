@@ -69,21 +69,24 @@ func hostilize(a *App) {
 		b.items[i].access = hostile("level")
 	}
 	setBuckets(b, b.items...)
-	b.browsePrefix = hostile("folder") + "/" + hostile("sub") + "/"
-	for i := range b.browseItems {
-		name := hostile(b.browseItems[i].Name)
-		b.browseItems[i].Name = name
-		b.browseItems[i].Key = b.browsePrefix + name
+	if o := openItem(b); o.name != "" {
+		o.name, o.region, o.access = hostile(o.name), hostile("region"), hostile("level")
 	}
-	setBrowse(b, b.browseItems...)
-	for i := range b.prefixes {
-		b.prefixes[i].prefix = hostile(b.prefixes[i].prefix) + "/"
+	b.files.prefix = hostile("folder") + "/" + hostile("sub") + "/"
+	for i := range b.files.items {
+		name := hostile(b.files.items[i].Name)
+		b.files.items[i].Name = name
+		b.files.items[i].Key = b.files.prefix + name
 	}
-	for i := range b.bucketUsers {
-		b.bucketUsers[i].username = hostile(b.bucketUsers[i].username)
+	setBrowse(b, b.files.items...)
+	for i := range b.open.prefixes {
+		b.open.prefixes[i].prefix = hostile(b.open.prefixes[i].prefix) + "/"
 	}
-	for i := range b.availableUsers {
-		b.availableUsers[i].name = hostile(b.availableUsers[i].name)
+	for i := range b.open.users {
+		b.open.users[i].username = hostile(b.open.users[i].username)
+	}
+	for i := range b.assign.users {
+		b.assign.users[i].name = hostile(b.assign.users[i].name)
 	}
 	for i := range b.ownBuckets {
 		b.ownBuckets[i].Bucket = hostile(b.ownBuckets[i].Bucket)
@@ -91,51 +94,48 @@ func hostilize(a *App) {
 	for i := range b.recent {
 		b.recent[i].Name = hostile(b.recent[i].Name)
 	}
-	b.folderDeleteKey = b.browsePrefix + hostile("old") + "/"
-	b.pendingUser = hostile("pending")
-	b.confirmAction = "Review changes to " + hostileText
+	b.bulkDelete.folder.key = b.files.prefix + hostile("old") + "/"
+	b.assign.user = hostile("pending")
 	b.message = hostile("message")
 	b.detailMessage = hostile("detail message")
-	b.deleteProgress = hostile("progress")
+	b.bulkDelete.progress = hostile("progress")
 	b.listNote = hostile("note")
-	b.policyNote = hostile("policy note")
-	b.filePanelNote = hostile("file note")
-	b.transferLabel = hostile("Uploading")
+	b.open.policyNote = hostile("policy note")
+	b.transfer.label = hostile("Uploading")
 	b.errs.set(errOther, hostileError())
 	u := &a.users
-	for i := range u.items {
-		u.items[i].name = hostile(u.items[i].name)
+	for i := range u.list.items {
+		u.list.items[i].name = hostile(u.list.items[i].name)
 	}
-	u.detailUser = hostile("user")
-	u.deleteUser = hostile("user")
-	u.pendingBucket = hostile("bucket")
-	for i := range u.detailAccess {
-		u.detailAccess[i].Bucket = hostile(u.detailAccess[i].Bucket)
+	u.detail.user = hostile("user")
+	editUsersDraft(u, func(d *usersDraft) { d.deleteUser, d.bucket = hostile("user"), hostile("bucket") })
+	for i := range u.detail.items {
+		u.detail.items[i].Bucket = hostile(u.detail.items[i].Bucket)
 	}
-	for i := range u.availableBuckets {
-		u.availableBuckets[i].name = hostile(u.availableBuckets[i].name)
+	for i, b := range pickerBuckets(*u) {
+		pickerBuckets(*u)[i].name = hostile(b.name)
 	}
-	for i := range u.keys {
-		u.keys[i].AccessKeyID = hostile(u.keys[i].AccessKeyID)
-		u.keys[i].UserName = hostile("user")
-		u.keys[i].Status = hostile("Active")
+	for i := range u.keys.items {
+		u.keys.items[i].AccessKeyID = hostile(u.keys.items[i].AccessKeyID)
+		u.keys.items[i].UserName = hostile("user")
+		u.keys.items[i].Status = hostile("Active")
 	}
-	u.keyTarget.AccessKeyID = hostile("key")
+	editKeyChange(u, func(c *keyChange) { c.target.AccessKeyID = hostile("key") })
 	u.message = hostile("users message")
 	u.detailMessage = hostile("users detail")
-	if a.profiles != nil {
-		for i, n := range a.profiles.names {
+	if profilesOf(*a) != nil {
+		for i, n := range profilesOf(*a).names {
 			h := hostile(n)
-			a.profiles.names[i] = h
-			if o, ok := a.profiles.ident[n]; ok {
+			profilesOf(*a).names[i] = h
+			if o, ok := profilesOf(*a).ident[n]; ok {
 				o.identity = hostile(o.identity)
-				a.profiles.ident[h] = o
+				profilesOf(*a).ident[h] = o
 			}
-			if a.profiles.current == n {
-				a.profiles.current = h
+			if profilesOf(*a).current == n {
+				profilesOf(*a).current = h
 			}
 		}
-		a.profiles.switching = hostile("switching")
+		profilesOf(*a).switching = hostile("switching")
 	}
 }
 
@@ -151,17 +151,16 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 				scene.setup(&a)
 				hostilize(&a)
 				assertNoHostileRunes(t, a.render())
-				a.buckets.detailTab = 1
+				goToTab(&a.buckets, 1)
 				assertNoHostileRunes(t, a.render())
-				a.buckets.detailTab = 2
+				goToTab(&a.buckets, 2)
 				assertNoHostileRunes(t, a.render())
 			})
 		}
 		for _, mode := range allUsersModes() {
 			t.Run(fmt.Sprintf("%dx%d/users-%d", size[0], size[1], mode), func(t *testing.T) {
 				a := screenFixture(size[0], size[1])
-				a.screen = screenUsers
-				a.users.mode = mode
+				setFixtureUsersMode(&a, mode)
 				a.users.creds = newCredentials(hostile("user"), hostile("KEY"), "sample-secret-not-a-credential")
 				hostilize(&a)
 				assertNoHostileRunes(t, a.render())
@@ -171,9 +170,10 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 			for tab := 0; tab < 3; tab++ {
 				t.Run(fmt.Sprintf("%dx%d/buckets-%d-%d", size[0], size[1], mode, tab), func(t *testing.T) {
 					a := screenFixture(size[0], size[1])
-					a.buckets.mode = mode
-					a.buckets.detailTab = tab
+					goToTab(&a.buckets, tab)
 					hostilize(&a)
+					// Confirmations are built from the hostile names.
+					enterMode(&a.buckets, mode)
 					a.buckets.errs.set(errOpen, hostileError())
 					assertNoHostileRunes(t, a.render())
 				})
@@ -182,76 +182,75 @@ func TestHostileNamesNeverReachTheTerminal(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d/overlays", size[0], size[1]), func(t *testing.T) {
 			base := func() App {
 				a := screenFixture(size[0], size[1])
-				a.buckets.mode = bucketDetail
+				openListed(&a.buckets)
 				hostilize(&a)
 				return a
 			}
 			a := base()
-			item := a.buckets.browseItems[0]
-			a.buckets.filePanel = &item
+			a.buckets.popup = &filePanel{item: a.buckets.files.items[0], bucket: a.buckets.currentBucketName(), prefix: a.buckets.files.prefix, access: a.buckets.access, note: hostile("file note")}
 			assertNoHostileRunes(t, a.render())
 
 			a = base()
-			a.buckets.uploadChooser = true
+			step(&a, key("u"))
 			assertNoHostileRunes(t, a.render())
 
 			a = base()
-			a.buckets.browse.cursor = 0
+			a.buckets.files.list.cursor = 0
 			step(&a, key("i"))
 			assertNoHostileRunes(t, a.render())
 
 			a = base()
-			a.buckets.openErrorDetails(hostileError())
+			showErrorDetails(&a, hostileError())
 			assertNoHostileRunes(t, a.render())
 
 			a = base()
-			a.popup = &failurePopup{title: "Deletion stopped partway", err: hostileError(), lines: []string{"Not done: " + errorLine(hostileError())}}
+			openFailure(&a, &failurePopup{title: "Deletion stopped partway", err: hostileError(), lines: []string{"Not done: " + errorLine(hostileError())}})
 			assertNoHostileRunes(t, a.render())
-			a.popup = popupFor(&aws.PartialUserDeletionError{Username: hostileText, Step: "x", Err: hostileError()}, true)
+			a = base()
+			openFailure(&a, popupFor(&aws.PartialUserDeletionError{Username: hostileText, Step: "x", Err: hostileError()}, true))
 			assertNoHostileRunes(t, a.render())
-			a.popup.details = newErrorDetails(hostileError())
+			showErrorDetails(&a, hostileError())
 			assertNoHostileRunes(t, a.render())
 
 			for _, phase := range []urlUploadPhase{urlUploadPhaseInput, urlUploadPhaseResolve, urlUploadPhaseReview, urlUploadPhaseProgress} {
 				a = base()
-				m := newURLUpload(nil, a.buckets.currentBucketName(), "us-west-2", a.buckets.browsePrefix)
+				m := newURLUpload(nil, a.buckets.currentBucketName(), "us-west-2", a.buckets.files.prefix)
 				m.width = size[0]
 				m.phase = phase
 				m.resolved = httpcopy.Resolved{URL: "https://example.com/" + hostileText, Key: hostile("upload"), BytesTotal: 1024}
 				m.inputErr = reword(hostileText, hostileError())
 				m.denial = hostileText
 				m.lastSnap = &transferProgress{phase: "uploading", key: hostile("upload"), done: 1, total: 2}
-				a.buckets.urlUpload = &m
+				a.buckets.popup = &m
 				assertNoHostileRunes(t, a.render())
 			}
 
 			for _, stage := range []shareStage{shareChoose, shareCustom, shareReview, sharePreparing, shareShorter, shareGenerating, shareResult, shareLink} {
 				a = base()
-				m := newShare(nil, a.buckets.currentBucketName(), a.buckets.browsePrefix+hostile("share"), "us-west-2")
+				m := newShare(nil, a.buckets.currentBucketName(), a.buckets.files.prefix+hostile("share"), "us-west-2")
 				m.stage = stage
 				m.plan = &aws.PresignedDownloadPlan{AvailableDuration: 30 * time.Minute}
 				m.result = aws.PresignedDownload{URL: "https://example.com/x", EffectiveDuration: time.Hour}
 				m.err = hostileError()
-				a.buckets.share = &m
+				a.buckets.popup = &m
 				assertNoHostileRunes(t, a.render())
 			}
 
 			for _, upload := range []bool{true, false} {
 				a = base()
-				r := &transferReview{upload: upload, source: "/tmp/" + hostileText, key: a.buckets.browsePrefix + hostile("file"), name: hostile("file"), checked: true, err: hostileError()}
+				r := &transferReview{bucket: a.buckets.open.bucket, upload: upload, source: "/tmp/" + hostileText, key: a.buckets.files.prefix + hostile("file"), name: hostile("file"), checked: true, err: hostileError()}
 				if !upload {
 					// A download suggests a local name from the key.
-					next, _ := a.buckets.prepareDownload(aws.BrowseItem{Name: hostile("file"), Key: a.buckets.browsePrefix + hostile("file")})
-					r.path = next.transferReview.path
+					next, _ := a.buckets.prepareDownload(aws.BrowseItem{Name: hostile("file"), Key: a.buckets.files.prefix + hostile("file")})
+					r.path = reviewPopup(next).path
 				}
-				a.buckets.transferReview = r
+				a.buckets.popup = r
 				assertNoHostileRunes(t, a.render())
 			}
 
 			a = base()
-			a.buckets.showFilePicker = true
-			a.buckets.filePicker = filePickerModel{path: "/example/" + hostileText, width: size[0], height: size[1] - 7,
-				items: []localFileItem{{name: hostile("local")}}, allItems: []localFileItem{{name: hostile("local")}}}
+			openPicker(&a.buckets, filePickerModel{path: "/example/" + hostileText, width: size[0], height: size[1] - 7,
+				items: []localFileItem{{name: hostile("local")}}, allItems: []localFileItem{{name: hostile("local")}}})
 			assertNoHostileRunes(t, a.render())
 		})
 	}

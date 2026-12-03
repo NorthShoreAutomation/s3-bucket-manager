@@ -78,8 +78,8 @@ func (s *regionS3) HeadBucket(ctx context.Context, params *s3.HeadBucketInput, o
 func TestAppDoesNotRecordTransferCancelAsGlobalError(t *testing.T) {
 	snap := newProgressFeed(transferProgress{done: 1, total: 10})
 	m := bucketsModel{
-		mode:         bucketDetail,
-		transferSnap: snap,
+		mode:     bucketDetail,
+		transfer: transferRun{snap: snap},
 	}
 	_, id := m.transfer.start()
 
@@ -99,27 +99,27 @@ func TestBrowseKeysIgnoredDuringTransferExceptCancel(t *testing.T) {
 	cancelled := false
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-a"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a"}},
 		mode:  bucketDetail,
-		browseItems: []awsClient.BrowseItem{
+		files: fileBrowser{items: []awsClient.BrowseItem{
 			{Name: "file.txt", Key: "file.txt"},
-		},
-		transferSnap: snap,
-		transfer: task{running: true, cancel: func() {
-			cancelled = true
 		}},
+		transfer: transferRun{snap: snap, task: task{running: true, cancel: func() {
+			cancelled = true
+		}}},
 	}
 
 	updated, cmd := m.updateBrowse(key("u"))
 	if cmd != nil {
 		t.Fatal("expected no command for non-cancel key during transfer")
 	}
-	if updated.showFilePicker {
+	if pickerOpen(updated) {
 		t.Fatal("expected upload picker not to open during transfer")
 	}
 
 	// Esc asks first; y cancels.
 	updated, _ = updated.updateBrowse(key("esc"))
-	if cancelled || !updated.cancelAsk {
+	if cancelled || !updated.transfer.cancelAsk {
 		t.Fatal("expected esc to ask before cancelling")
 	}
 	updated, cmd = updated.updateBrowse(key("y"))
@@ -135,65 +135,64 @@ func TestBrowseSpaceTogglesSelectionAndKeepsItWhileScrolling(t *testing.T) {
 	m := bucketsModel{
 		mode:   bucketDetail,
 		height: 8,
-		browseItems: []awsClient.BrowseItem{
+		files: fileBrowser{items: []awsClient.BrowseItem{
 			{Name: "one.txt", Key: "one.txt"},
 			{Name: "two.txt", Key: "two.txt"},
 			{Name: "three.txt", Key: "three.txt"},
-		},
+		}},
 	}
 
 	updated, _ := m.updateBrowse(key("space"))
-	if !updated.browseSelected["one.txt"] {
+	if !updated.files.selected["one.txt"] {
 		t.Fatal("expected space to select the highlighted item")
 	}
 
 	updated, _ = updated.updateBrowse(key("down"))
 	updated, _ = updated.updateBrowse(key("space"))
-	if !updated.browseSelected["one.txt"] || !updated.browseSelected["two.txt"] {
-		t.Fatalf("expected selections to survive scrolling, got %#v", updated.browseSelected)
+	if !updated.files.selected["one.txt"] || !updated.files.selected["two.txt"] {
+		t.Fatalf("expected selections to survive scrolling, got %#v", updated.files.selected)
 	}
 
 	updated, _ = updated.updateBrowse(key("up"))
 	updated, _ = updated.updateBrowse(key("space"))
-	if updated.browseSelected["one.txt"] {
+	if updated.files.selected["one.txt"] {
 		t.Fatal("expected space to deselect an already selected item")
 	}
 }
 
 func TestBrowseSelectAllTogglesCurrentListing(t *testing.T) {
-	m := bucketsModel{browseItems: []awsClient.BrowseItem{
+	m := bucketsModel{files: fileBrowser{items: []awsClient.BrowseItem{
 		{Name: "folder/", Key: "folder/", IsFolder: true},
 		{Name: "file.txt", Key: "file.txt"},
-	}}
+	}}}
 
 	updated, _ := m.updateBrowse(key("a"))
-	if len(updated.browseSelected) != 2 {
-		t.Fatalf("expected all items selected, got %#v", updated.browseSelected)
+	if len(updated.files.selected) != 2 {
+		t.Fatalf("expected all items selected, got %#v", updated.files.selected)
 	}
 
 	updated, _ = updated.updateBrowse(key("a"))
-	if len(updated.browseSelected) != 0 {
-		t.Fatalf("expected select-all to clear a fully selected listing, got %#v", updated.browseSelected)
+	if len(updated.files.selected) != 0 {
+		t.Fatalf("expected select-all to clear a fully selected listing, got %#v", updated.files.selected)
 	}
 
-	m.browseSelected = map[string]bool{"file.txt": true}
+	m.files.selected = map[string]bool{"file.txt": true}
 	updated, _ = m.updateBrowse(key("a"))
-	if len(updated.browseSelected) != 0 {
-		t.Fatalf("expected select-all to clear a partial selection, got %#v", updated.browseSelected)
+	if len(updated.files.selected) != 0 {
+		t.Fatalf("expected select-all to clear a partial selection, got %#v", updated.files.selected)
 	}
 }
 
 func TestBrowseNavigationClearsSelection(t *testing.T) {
 	m := bucketsModel{
-		items:          []bucketItem{{name: "bucket-a"}},
-		browsePrefix:   "parent/",
-		browseItems:    []awsClient.BrowseItem{{Name: "child/", Key: "parent/child/", IsFolder: true}},
-		browseSelected: map[string]bool{"parent/child/": true},
+		items: []bucketItem{{name: "bucket-a"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a"}},
+		files: fileBrowser{prefix: "parent/", items: []awsClient.BrowseItem{{Name: "child/", Key: "parent/child/", IsFolder: true}}, selected: map[string]bool{"parent/child/": true}},
 	}
 
 	updated, _ := m.updateBrowse(key("right"))
-	if len(updated.browseSelected) != 0 {
-		t.Fatalf("expected entering a folder to clear selections, got %#v", updated.browseSelected)
+	if len(updated.files.selected) != 0 {
+		t.Fatalf("expected entering a folder to clear selections, got %#v", updated.files.selected)
 	}
 }
 
@@ -204,24 +203,24 @@ func TestBrowseDeleteUsesOneBulkConfirmationForSelection(t *testing.T) {
 		{Name: "folder/", Key: "folder/", IsFolder: true},
 		{Name: "file.txt", Key: "file.txt"},
 	}...)
-	m.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
+	m.files.selected = map[string]bool{"folder/": true, "file.txt": true}
 
 	updated, _ := m.updateBrowse(key("x"))
 	if updated.mode != bucketDetailDeleteSelection {
 		t.Fatalf("expected one bulk-delete confirmation mode, got %v", updated.mode)
 	}
-	if !strings.Contains(updated.confirmAction, "1 file and 1 folder") {
-		t.Fatalf("expected confirmation to summarize selection, got %q", updated.confirmAction)
+	if !strings.Contains(strings.Join(updated.confirm.spec.lines, "\n"), "1 file and 1 folder") {
+		t.Fatalf("expected confirmation to summarize selection, got %q", updated.confirm.spec.lines)
 	}
 }
 
 func TestBrowseViewMarksSelectedRows(t *testing.T) {
 	m := bucketsModel{
-		items:          []bucketItem{{name: "bucket-a"}},
-		mode:           bucketDetail,
-		height:         20,
-		browseItems:    []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
-		browseSelected: map[string]bool{"file.txt": true},
+		items:  []bucketItem{{name: "bucket-a"}},
+		open:   openBucket{bucket: bucketItem{name: "bucket-a"}},
+		mode:   bucketDetail,
+		height: 20,
+		files:  fileBrowser{items: []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}}, selected: map[string]bool{"file.txt": true}},
 	}
 
 	view := m.viewDetail()
@@ -234,13 +233,14 @@ func TestBrowseBulkDeleteRunsFilesAndFoldersAfterOneConfirmation(t *testing.T) {
 	s3Client := &publicFolderS3{}
 	m := newBucketsModel(&awsClient.Client{S3: s3Client})
 	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
-	m.mode = bucketDetailDeleteSelection
+	openListed(&m)
 	setBrowse(&m, []awsClient.BrowseItem{
 		{Name: "folder/", Key: "folder/", IsFolder: true},
 		{Name: "file.txt", Key: "file.txt"},
 	}...)
-	m.browseSelected = map[string]bool{"folder/": true, "file.txt": true}
-	m.confirmField.input.SetValue("delete 2 items")
+	m.files.selected = map[string]bool{"folder/": true, "file.txt": true}
+	enterMode(&m, bucketDetailDeleteSelection)
+	m.confirm.field.input.SetValue("delete 2 items")
 
 	updated, cmd := m.updateDeleteSelection(key("enter"))
 	if cmd == nil {
@@ -267,33 +267,33 @@ func TestBrowseBulkDeleteRunsFilesAndFoldersAfterOneConfirmation(t *testing.T) {
 
 func TestBulkDeleteProgressUpdatesAndClears(t *testing.T) {
 	m := bucketsModel{
-		items:          []bucketItem{{name: "bucket-a"}},
-		mode:           bucketDetail,
-		browseItems:    []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
-		deleteProgress: "Deleting selected items...",
-		bulkDelete:     task{running: true, id: 5},
+		items:      []bucketItem{{name: "bucket-a"}},
+		open:       openBucket{bucket: bucketItem{name: "bucket-a"}},
+		mode:       bucketDetail,
+		files:      fileBrowser{items: []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}}},
+		bulkDelete: bulkDelete{task: task{running: true, id: 5}, progress: "Deleting selected items..."},
 	}
 
 	updated, _ := m.update(selectionDeleteProgressMsg{deleted: 1200})
-	if updated.deleteProgress != "Deleting selected items... 1,200 objects removed" {
-		t.Fatalf("expected live bulk-delete progress, got %q", updated.deleteProgress)
+	if updated.bulkDelete.progress != "Deleting selected items... 1,200 objects removed" {
+		t.Fatalf("expected live bulk-delete progress, got %q", updated.bulkDelete.progress)
 	}
 
 	updated, _ = updated.update(operationDoneMsg{message: "Deleted 1,200 objects", task: 5})
-	if updated.deleteProgress != "" {
-		t.Fatalf("expected completed operation to clear deletion progress, got %q", updated.deleteProgress)
+	if updated.bulkDelete.progress != "" {
+		t.Fatalf("expected completed operation to clear deletion progress, got %q", updated.bulkDelete.progress)
 	}
 }
 
 func TestBulkDeleteCanBeCancelledAndRefreshesAfterFailure(t *testing.T) {
 	cancelled := false
 	m := bucketsModel{
-		client:         &awsClient.Client{},
-		items:          []bucketItem{{name: "bucket-a"}},
-		mode:           bucketDetail,
-		browseItems:    []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
-		browseSelected: map[string]bool{"file.txt": true},
-		bulkDelete:     task{running: true, cancel: func() { cancelled = true }},
+		client:     &awsClient.Client{},
+		items:      []bucketItem{{name: "bucket-a"}},
+		open:       openBucket{bucket: bucketItem{name: "bucket-a"}},
+		mode:       bucketDetail,
+		files:      fileBrowser{items: []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}}, selected: map[string]bool{"file.txt": true}},
+		bulkDelete: bulkDelete{task: task{running: true, cancel: func() { cancelled = true }}},
 	}
 
 	updated, cmd := m.updateBrowse(key("esc"))
@@ -304,17 +304,18 @@ func TestBulkDeleteCanBeCancelledAndRefreshesAfterFailure(t *testing.T) {
 	updated.bulkDelete.id = 7
 	next, cmd := App{screen: screenBucketDetail, buckets: updated}.Update(bucketErrorMsg{err: errors.New("delete failed"), kind: errDelete, task: 7})
 	updated = next.(App).buckets
-	if cmd == nil || !updated.loading || updated.bulkDelete.running || len(updated.browseSelected) != 0 {
+	if cmd == nil || !updated.loading || updated.bulkDelete.running || len(updated.files.selected) != 0 {
 		t.Fatalf("expected failed bulk delete to clear selection and refresh, got %#v", updated)
 	}
 }
 
 func TestAppDoesNotRecordBulkDeleteCancellationAsGlobalError(t *testing.T) {
 	m := bucketsModel{
-		client:      &awsClient.Client{},
-		items:       []bucketItem{{name: "bucket-a"}},
-		browseItems: []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}},
-		bulkDelete:  task{running: true, id: 7},
+		client:     &awsClient.Client{},
+		items:      []bucketItem{{name: "bucket-a"}},
+		open:       openBucket{bucket: bucketItem{name: "bucket-a"}},
+		files:      fileBrowser{items: []awsClient.BrowseItem{{Name: "file.txt", Key: "file.txt"}}},
+		bulkDelete: bulkDelete{task: task{running: true, id: 7}},
 	}
 
 	next, _ := App{screen: screenBucketDetail, buckets: m}.Update(bucketErrorMsg{err: context.Canceled, kind: errDelete, task: 7})
@@ -326,34 +327,32 @@ func TestAppDoesNotRecordBulkDeleteCancellationAsGlobalError(t *testing.T) {
 func TestAppConfirmsBulkDeleteCancellationAndWaitsBeforeQuitting(t *testing.T) {
 	cancelled := false
 	app := App{screen: screenBuckets, buckets: bucketsModel{
-		bulkDelete: task{running: true, cancel: func() { cancelled = true }},
+		bulkDelete: bulkDelete{task: task{running: true, cancel: func() { cancelled = true }}},
 	}}
 
 	next, cmd := app.Update(key("q"))
-	if cancelled || cmd != nil || !next.(App).quitPrompt {
+	if cancelled || cmd != nil || !quitPromptOpen(next.(App)) {
 		t.Fatal("quit must offer Stay or Cancel and quit")
 	}
 	next, cmd = next.(App).Update(key("y"))
-	if !cancelled || cmd != nil || !next.(App).buckets.quitAfterCancel {
+	if !cancelled || cmd != nil || !next.(App).quitAfterCancel {
 		t.Fatal("cancel must wait for worker acknowledgement")
 	}
 }
 
 func TestRootFilePickerKeysRouteThroughDetail(t *testing.T) {
 	m := bucketsModel{
-		items:          []bucketItem{{name: "bucket-a"}},
-		mode:           bucketDetail,
-		showFilePicker: true,
-		filePicker: filePickerModel{
-			items: []localFileItem{{name: "file.txt"}},
-		},
+		items: []bucketItem{{name: "bucket-a"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a"}},
+		mode:  bucketDetail,
+		popup: &localPicker{picker: filePickerModel{items: []localFileItem{{name: "file.txt"}}}},
 	}
 
-	updated, cmd := m.updateDetail(key("esc"))
+	updated, cmd := m.updateContent(key("esc"))
 	if cmd != nil {
 		t.Fatal("expected root picker escape not to start a command")
 	}
-	if updated.showFilePicker {
+	if pickerOpen(updated) {
 		t.Fatal("expected escape to close the root file picker")
 	}
 	if updated.mode != bucketDetail {
@@ -365,12 +364,12 @@ func TestRootTransferCancelRoutesThroughDetail(t *testing.T) {
 	snap := newProgressFeed(transferProgress{done: 1, total: 10})
 	cancelled := false
 	m := bucketsModel{
-		items:        []bucketItem{{name: "bucket-a"}},
-		mode:         bucketDetail,
-		transferSnap: snap,
-		transfer: task{running: true, cancel: func() {
+		items: []bucketItem{{name: "bucket-a"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a"}},
+		mode:  bucketDetail,
+		transfer: transferRun{snap: snap, task: task{running: true, cancel: func() {
 			cancelled = true
-		}},
+		}}},
 	}
 
 	updated, _ := m.updateDetail(key("esc"))
@@ -389,33 +388,35 @@ func TestRootTransferCancelRoutesThroughDetail(t *testing.T) {
 func TestBucketsIgnoreStaleBucketUsersLoadedMsg(t *testing.T) {
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-b"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-b"}},
 		mode:  bucketDetail,
 	}
-	m.bucketUsersLoading = true
+	m.open.usersLoading = true
 
 	updated, _ := m.update(bucketUsersLoadedMsg{
 		bucket:  "bucket-a",
-		request: m.usersLoad.next(),
+		request: m.open.usersLoad.next(),
 		users: []model.UserPermission{
 			{Username: "alice", Permission: model.PermRead},
 		},
 	})
 
-	if !updated.bucketUsersLoading {
+	if !updated.open.usersLoading {
 		t.Fatal("expected stale bucket response to be ignored")
 	}
-	if len(updated.bucketUsers) != 0 {
-		t.Fatalf("expected stale bucket users not to be applied, got %#v", updated.bucketUsers)
+	if len(updated.open.users) != 0 {
+		t.Fatalf("expected stale bucket users not to be applied, got %#v", updated.open.users)
 	}
 }
 
 func TestBucketDetailShowsLoadErrorInsteadOfEmptyState(t *testing.T) {
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-a", region: "us-west-2", created: "2026-04-12"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a", region: "us-west-2", created: "2026-04-12"}},
 		mode:  bucketDetail,
 	}
 	m.errs.set(errUsers, errors.New("failed to fetch access"))
-	m.detailTab = 1
+	goToTab(&m, 1)
 
 	view := m.viewDetail()
 
@@ -433,17 +434,18 @@ func TestBucketsRendersFriendlyIAMAccessDeniedMessage(t *testing.T) {
 	// detail view stays usable.
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-a", region: "us-west-2"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a", region: "us-west-2"}},
 		mode:  bucketDetail,
 	}
-	m.bucketUsersLoading = true
+	m.open.usersLoading = true
 
 	updated, _ := m.update(bucketUsersLoadedMsg{
 		bucket:  "bucket-a",
-		request: m.usersLoad.next(),
+		request: m.open.usersLoad.next(),
 		err:     awsClient.ErrIAMAccessDenied,
 	})
 
-	if updated.bucketUsersLoading {
+	if updated.open.usersLoading {
 		t.Fatal("expected loading state to clear on error")
 	}
 	usersError := errorLine(updated.errs.get(errUsers))
@@ -461,13 +463,14 @@ func TestBucketsRendersRawErrorForUnrelatedFailures(t *testing.T) {
 	// gets the friendly substitution.
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-a", region: "us-west-2"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a", region: "us-west-2"}},
 		mode:  bucketDetail,
 	}
-	m.bucketUsersLoading = true
+	m.open.usersLoading = true
 
 	updated, _ := m.update(bucketUsersLoadedMsg{
 		bucket:  "bucket-a",
-		request: m.usersLoad.next(),
+		request: m.open.usersLoad.next(),
 		err:     errors.New("throttled: rate exceeded"),
 	})
 
@@ -482,7 +485,7 @@ func TestNewAppForBucketStartsUserAccessLoading(t *testing.T) {
 		S3:     &regionS3{region: "us-west-2"},
 	}, "bucket-a")
 
-	if !app.buckets.bucketUsersLoading {
+	if !app.buckets.open.usersLoading {
 		t.Fatal("expected direct bucket mode to mark user access as loading")
 	}
 }
@@ -499,7 +502,7 @@ func TestDirectBucketDetailKeepsLoadingStateUntilUsersArrive(t *testing.T) {
 			{prefix: "installers/"},
 		},
 	})
-	updated.detailTab = 1
+	goToTab(&updated, 1)
 	view := updated.viewDetail()
 
 	if !strings.Contains(view, "Loading assigned users...") {
@@ -513,9 +516,10 @@ func TestDirectBucketDetailKeepsLoadingStateUntilUsersArrive(t *testing.T) {
 func TestBucketDetailOmitsCreatedWhenUnknown(t *testing.T) {
 	m := bucketsModel{
 		items: []bucketItem{{name: "bucket-a", region: "us-west-2"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a", region: "us-west-2"}},
 		mode:  bucketDetail,
 	}
-	m.detailTab = 2
+	goToTab(&m, 2)
 
 	view := m.viewDetail()
 
@@ -536,12 +540,12 @@ func TestAddFolderModeIsTextInputActive(t *testing.T) {
 
 func TestBrowseAddFolderKeepsCurrentPrefixUntilCreateSucceeds(t *testing.T) {
 	m := bucketsModel{
-		items:        []bucketItem{{name: "bucket-a", region: "us-west-2"}},
-		mode:         bucketDetailAddFolder,
-		browsePrefix: "parent/",
-		browseItems: []awsClient.BrowseItem{
+		items: []bucketItem{{name: "bucket-a", region: "us-west-2"}},
+		open:  openBucket{bucket: bucketItem{name: "bucket-a", region: "us-west-2"}},
+		mode:  bucketDetailAddFolder,
+		files: fileBrowser{prefix: "parent/", items: []awsClient.BrowseItem{
 			{Name: "existing/", Key: "parent/existing/", IsFolder: true},
-		},
+		}},
 	}
 	m.prefixInput.SetValue("new-folder")
 
@@ -550,10 +554,10 @@ func TestBrowseAddFolderKeepsCurrentPrefixUntilCreateSucceeds(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("expected create-folder command")
 	}
-	if updated.browsePrefix != "parent/" {
-		t.Fatalf("expected current prefix to remain until create succeeds, got %q", updated.browsePrefix)
+	if updated.files.prefix != "parent/" {
+		t.Fatalf("expected current prefix to remain until create succeeds, got %q", updated.files.prefix)
 	}
-	if len(updated.browseItems) != 1 {
-		t.Fatalf("expected current browse items to remain until create succeeds, got %#v", updated.browseItems)
+	if len(updated.files.items) != 1 {
+		t.Fatalf("expected current browse items to remain until create succeeds, got %#v", updated.files.items)
 	}
 }

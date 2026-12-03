@@ -3,45 +3,21 @@ package aws
 import (
 	"errors"
 	"fmt"
-	"net/http"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws/retry"
-	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
-	smithyhttp "github.com/aws/smithy-go/transport/http"
+
+	"github.com/dcorbell/s3m/internal/awstest"
 )
 
-// sdkErr builds the error shape the AWS SDK returns for a failed call:
-// OperationError -> awshttp.ResponseError -> smithyhttp.ResponseError -> API error.
-// An empty code yields a body-less response with no API error.
-func sdkErr(service, op string, status int, code, message string) error {
-	var inner error
-	if code != "" || message != "" {
-		inner = &smithy.GenericAPIError{Code: code, Message: message}
-	} else {
-		inner = errors.New("http response body was empty")
-	}
-	return &smithy.OperationError{
-		ServiceID:     service,
-		OperationName: op,
-		Err: &awshttp.ResponseError{
-			RequestID: "4442587FB7D0A2F9",
-			ResponseError: &smithyhttp.ResponseError{
-				Response: &smithyhttp.Response{Response: &http.Response{StatusCode: status, Header: http.Header{}}},
-				Err:      inner,
-			},
-		},
-	}
-}
-
-func withRegionHeader(err error, region string) error {
-	var re *smithyhttp.ResponseError
-	if errors.As(err, &re) {
-		re.Response.Header.Set("X-Amz-Bucket-Region", region)
-	}
-	return err
+// sdkErr builds the error shape the AWS SDK returns for a failed call, with
+// a fixed request ID. An empty code and message yield a body-less response
+// with no API error.
+func sdkErr(service, op string, status int, code, message string, opts ...awstest.Opt) error {
+	opts = append([]awstest.Opt{awstest.WithRequestID("4442587FB7D0A2F9")}, opts...)
+	return awstest.Err(service, op, status, code, message, opts...)
 }
 
 const (
@@ -98,7 +74,7 @@ func explainCases() []explainCase {
 			kind: KindOther, service: "S3", op: "GetObject", action: "s3:GetObject", code: "InvalidObjectState"},
 		{name: "permanent redirect", err: sdkErr("S3", "ListObjectsV2", 301, "PermanentRedirect", "The bucket you are attempting to access must be addressed using the specified endpoint."),
 			kind: KindWrongRegion, service: "S3", op: "ListObjectsV2", action: "s3:ListBucket", code: "PermanentRedirect"},
-		{name: "301 without code", err: withRegionHeader(sdkErr("S3", "HeadObject", 301, "", ""), "eu-west-1"),
+		{name: "301 without code", err: sdkErr("S3", "HeadObject", 301, "", "", awstest.WithRegionHeader("eu-west-1")),
 			kind: KindWrongRegion, service: "S3", op: "HeadObject", action: "s3:GetObject"},
 		{name: "moved permanently on head", err: sdkErr("S3", "HeadObject", 301, "MovedPermanently", "Moved Permanently"),
 			kind: KindWrongRegion, service: "S3", op: "HeadObject", action: "s3:GetObject", code: "MovedPermanently"},

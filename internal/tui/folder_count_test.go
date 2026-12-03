@@ -50,7 +50,7 @@ func TestStaleFolderCountCannotOpenDeleteInAnotherBucket(t *testing.T) {
 	stub := &folderCountReviewS3{t: t}
 	app := NewApp(&awsClient.Client{S3: stub})
 	setBuckets(&app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}, {name: "bucket-b", region: "us-west-2"}}...)
-	app.buckets.mode = bucketDetail
+	openListed(&app.buckets)
 	app.buckets.loading = false
 	app.buckets.width = 100
 	app.buckets.height = 25
@@ -95,12 +95,12 @@ func TestStaleFolderCountCannotOpenDeleteInAnotherBucket(t *testing.T) {
 	if app.buckets.currentBucketName() != "bucket-b" || app.buckets.mode != bucketDetail {
 		t.Fatal("Down then Enter must open B")
 	}
-	step(&app, browseLoadedMsg{bucket: "bucket-b", request: uint64(app.buckets.browseLoad), items: []awsClient.BrowseItem{{Name: "other.txt", Key: "other.txt"}}})
+	step(&app, browseLoadedMsg{bucket: "bucket-b", request: uint64(app.buckets.files.load), items: []awsClient.BrowseItem{{Name: "other.txt", Key: "other.txt"}}})
 	t.Log("4. Down then Enter opens bucket-b; current browseLoadedMsg finishes B listing")
 
 	step(&app, lateCount)
-	if app.buckets.mode != bucketDetail || app.buckets.currentBucketName() != "bucket-b" || app.buckets.folderDeleteKey != "" {
-		t.Fatalf("obsolete folder count changed current bucket state: mode=%v bucket=%s target=%s", app.buckets.mode, app.buckets.currentBucketName(), app.buckets.folderDeleteKey)
+	if app.buckets.mode != bucketDetail || app.buckets.currentBucketName() != "bucket-b" || app.buckets.bulkDelete.folder.key != "" {
+		t.Fatalf("obsolete folder count changed current bucket state: mode=%v bucket=%s target=%s", app.buckets.mode, app.buckets.currentBucketName(), app.buckets.bulkDelete.folder.key)
 	}
 }
 
@@ -110,8 +110,8 @@ func TestFolderCountResultsAndFailuresIgnoreNewerBrowse(t *testing.T) {
 			stub := &folderCountReviewS3{t: t}
 			m := newBucketsModel(&awsClient.Client{S3: stub})
 			m.loading = false
-			m.mode = bucketDetail
 			setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
+			openListed(&m)
 			setBrowse(&m, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}...)
 			m, cmd := m.updateBrowse(key("x"))
 			batch := cmd().(tea.BatchMsg)
@@ -119,12 +119,12 @@ func TestFolderCountResultsAndFailuresIgnoreNewerBrowse(t *testing.T) {
 				stub.readErr = errFolderReviewStop
 			}
 			result := batch[1]()
-			m.browseLoad.next()
-			m.browsePrefix = "other/"
+			m.files.load.next()
+			m.files.prefix = "other/"
 			m.loading = true
 			m, _ = m.update(result)
-			if !m.loading || m.mode != bucketDetail || m.errs.last() != nil || m.folderDeleteKey != "" {
-				t.Fatalf("obsolete folder count result changed newer browse: mode=%v loading=%v err=%v target=%s", m.mode, m.loading, m.errs.last(), m.folderDeleteKey)
+			if !m.loading || m.mode != bucketDetail || m.errs.last() != nil || m.bulkDelete.folder.key != "" {
+				t.Fatalf("obsolete folder count result changed newer browse: mode=%v loading=%v err=%v target=%s", m.mode, m.loading, m.errs.last(), m.bulkDelete.folder.key)
 			}
 		})
 	}
@@ -134,16 +134,16 @@ func TestFolderCountKeepsCurrentDeletionWorking(t *testing.T) {
 	stub := &folderCountReviewS3{t: t}
 	m := newBucketsModel(&awsClient.Client{S3: stub})
 	m.loading = false
-	m.mode = bucketDetail
 	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
+	openListed(&m)
 	setBrowse(&m, []awsClient.BrowseItem{{Name: "folder/", Key: "folder/", IsFolder: true}}...)
 	m, cmd := m.updateBrowse(key("x"))
 	batch := cmd().(tea.BatchMsg)
 	m, _ = m.update(batch[1]())
-	if m.mode != bucketDetailDeleteFolder || m.folderDeleteKey != "folder/" || m.folderDeleteCnt != 3 {
+	if m.mode != bucketDetailDeleteFolder || m.bulkDelete.folder.key != "folder/" || m.bulkDelete.folder.count != 3 {
 		t.Fatal("current count should open the correct delete review")
 	}
-	m.confirmField.input.SetValue("folder")
+	m.confirm.field.input.SetValue("folder")
 	m, cmd = m.updateDeleteFolder(key("enter"))
 	if cmd == nil || !m.bulkDelete.running {
 		t.Fatal("confirmed current folder should queue deletion")

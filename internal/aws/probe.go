@@ -176,11 +176,10 @@ func (c *Client) ProbeDelete(ctx context.Context, bucket, prefix, region string)
 // allowed, 403 means denied, anything else is inconclusive. A success is an
 // anomaly, handled by the callers.
 func classifyMissingKeyProbe(err error) (allowed, known bool, _ error) {
-	f := Explain(err)
-	switch {
-	case f.Kind == KindDenied:
+	switch Explain(err).Kind {
+	case KindDenied:
 		return false, true, nil
-	case f.Kind == KindPrecondition, f.Kind == KindNotFound:
+	case KindPrecondition, KindNotFound:
 		return true, true, nil
 	}
 	return false, false, err

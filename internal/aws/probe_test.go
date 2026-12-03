@@ -2,15 +2,13 @@ package aws
 
 import (
 	"context"
-	"net/http"
 	"regexp"
 	"testing"
 
 	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
-	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/smithy-go"
-	smithyhttp "github.com/aws/smithy-go/transport/http"
+
+	"github.com/dcorbell/s3m/internal/awstest"
 )
 
 // probeS3 records every probe request and answers with a fixed error.
@@ -50,17 +48,6 @@ func (m *probeS3) DeleteObject(_ context.Context, p *s3.DeleteObjectInput, o ...
 	return &s3.DeleteObjectOutput{}, nil
 }
 
-// statusError is an S3 failure shaped like the SDK's: an operation error
-// around an HTTP response error with a status code and an API error code.
-func statusError(op string, status int, code string) error {
-	return &smithy.OperationError{ServiceID: "S3", OperationName: op, Err: &awshttp.ResponseError{
-		ResponseError: &smithyhttp.ResponseError{
-			Response: &smithyhttp.Response{Response: &http.Response{StatusCode: status, Header: http.Header{}}},
-			Err:      &smithy.GenericAPIError{Code: code, Message: code},
-		},
-	}}
-}
-
 // assertNoRetries checks that the probe options pin the region and disable retries.
 func assertProbeOptions(t *testing.T, opts []func(*s3.Options)) {
 	t.Helper()
@@ -96,7 +83,7 @@ func TestProbeDownloadSendsOneHeadObject(t *testing.T) {
 }
 
 func TestProbeUploadTargetsARandomKeyWithAnImpossibleETag(t *testing.T) {
-	m := &probeS3{err: statusError("PutObject", 404, "NoSuchKey")}
+	m := &probeS3{err: awstest.Err("S3", "PutObject", 404, "NoSuchKey", "NoSuchKey")}
 	c := &Client{S3: m}
 	allowed, known, err := c.ProbeUpload(context.Background(), "bucket", "docs/", "eu-west-1")
 	if err != nil || !allowed || !known {
@@ -136,7 +123,7 @@ func TestProbeUploadTargetsARandomKeyWithAnImpossibleETag(t *testing.T) {
 var probeKey = regexp.MustCompile(`^docs/\.s3m-probe-[0-9a-f]{16}$`)
 
 func TestProbeDeleteTargetsARandomKeyWithAnImpossibleETag(t *testing.T) {
-	m := &probeS3{err: statusError("DeleteObject", 404, "NoSuchKey")}
+	m := &probeS3{err: awstest.Err("S3", "DeleteObject", 404, "NoSuchKey", "NoSuchKey")}
 	c := &Client{S3: m}
 	allowed, known, err := c.ProbeDelete(context.Background(), "bucket", "docs/", "eu-west-1")
 	if err != nil || !allowed || !known {
@@ -165,9 +152,9 @@ func TestProbeDeleteTargetsARandomKeyWithAnImpossibleETag(t *testing.T) {
 }
 
 func TestProbeClassification(t *testing.T) {
-	denied := statusError("X", 403, "AccessDenied")
-	forbidden := statusError("X", 403, "Forbidden")
-	expired := statusError("X", 403, "ExpiredToken")
+	denied := awstest.Err("S3", "X", 403, "AccessDenied", "AccessDenied")
+	forbidden := awstest.Err("S3", "X", 403, "Forbidden", "Forbidden")
+	expired := awstest.Err("S3", "X", 403, "ExpiredToken", "ExpiredToken")
 	cases := []struct {
 		name           string
 		probe          string
@@ -177,22 +164,22 @@ func TestProbeClassification(t *testing.T) {
 		{"download 200", "download", nil, true, true},
 		{"download 403", "download", forbidden, false, true},
 		{"download denied", "download", denied, false, true},
-		{"download 404", "download", statusError("HeadObject", 404, "NotFound"), false, false},
+		{"download 404", "download", awstest.Err("S3", "HeadObject", 404, "NotFound", "NotFound"), false, false},
 		{"download expired", "download", expired, false, false},
-		{"upload 412", "upload", statusError("PutObject", 412, "PreconditionFailed"), true, true},
-		{"upload NoSuchKey", "upload", statusError("PutObject", 404, "NoSuchKey"), true, true},
-		{"upload 404", "upload", statusError("PutObject", 404, ""), true, true},
+		{"upload 412", "upload", awstest.Err("S3", "PutObject", 412, "PreconditionFailed", "PreconditionFailed"), true, true},
+		{"upload NoSuchKey", "upload", awstest.Err("S3", "PutObject", 404, "NoSuchKey", "NoSuchKey"), true, true},
+		{"upload 404", "upload", awstest.Err("S3", "PutObject", 404, "", ""), true, true},
 		{"upload 403", "upload", denied, false, true},
 		{"upload Forbidden", "upload", forbidden, false, true},
-		{"upload NoSuchBucket", "upload", statusError("PutObject", 404, "NoSuchBucket"), false, false},
-		{"upload 500", "upload", statusError("PutObject", 500, "InternalError"), false, false},
+		{"upload NoSuchBucket", "upload", awstest.Err("S3", "PutObject", 404, "NoSuchBucket", "NoSuchBucket"), false, false},
+		{"upload 500", "upload", awstest.Err("S3", "PutObject", 500, "InternalError", "InternalError"), false, false},
 		{"upload expired", "upload", expired, false, false},
-		{"delete NoSuchKey", "delete", statusError("DeleteObject", 404, "NoSuchKey"), true, true},
-		{"delete 404", "delete", statusError("DeleteObject", 404, ""), true, true},
-		{"delete 412", "delete", statusError("DeleteObject", 412, "PreconditionFailed"), true, true},
+		{"delete NoSuchKey", "delete", awstest.Err("S3", "DeleteObject", 404, "NoSuchKey", "NoSuchKey"), true, true},
+		{"delete 404", "delete", awstest.Err("S3", "DeleteObject", 404, "", ""), true, true},
+		{"delete 412", "delete", awstest.Err("S3", "DeleteObject", 412, "PreconditionFailed", "PreconditionFailed"), true, true},
 		{"delete 204 is an anomaly", "delete", nil, false, false},
 		{"delete 403", "delete", denied, false, true},
-		{"delete NoSuchBucket", "delete", statusError("DeleteObject", 404, "NoSuchBucket"), false, false},
+		{"delete NoSuchBucket", "delete", awstest.Err("S3", "DeleteObject", 404, "NoSuchBucket", "NoSuchBucket"), false, false},
 		{"delete expired", "delete", expired, false, false},
 	}
 	for _, tc := range cases {
@@ -223,7 +210,7 @@ func TestProbeClassification(t *testing.T) {
 }
 
 func TestProbeUploadNeverUsesTheUploader(t *testing.T) {
-	m := &probeS3{err: statusError("PutObject", 404, "NoSuchKey")}
+	m := &probeS3{err: awstest.Err("S3", "PutObject", 404, "NoSuchKey", "NoSuchKey")}
 	c := &Client{S3: m}
 	if _, _, err := c.ProbeUpload(context.Background(), "b", "", ""); err != nil {
 		t.Fatal(err)

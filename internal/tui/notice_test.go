@@ -53,7 +53,7 @@ func TestDenialsRenderAsNoticesAndOtherErrorsAsALine(t *testing.T) {
 		{"files action", func(a *App, err error) { a.buckets.errs.set(errDelete, err) }},
 		{"access action", func(a *App, err error) {
 			a.buckets.errs.clear(errUsers)
-			a.buckets.items[0].policyKnown, a.buckets.policyNote = true, ""
+			a.buckets.items[0].policyKnown, a.buckets.open.policyNote = true, ""
 			step(a, key("tab"))
 			a.buckets.errs.set(errAccess, err)
 		}},
@@ -64,15 +64,15 @@ func TestDenialsRenderAsNoticesAndOtherErrorsAsALine(t *testing.T) {
 		}},
 		{"users list action", func(a *App, err error) {
 			a.screen = screenUsers
-			a.users.loading = false
-			a.users.items = []userItem{{name: "demo-uploader"}}
+			a.users.list.loading = false
+			a.users.list.items = []userItem{{name: "demo-uploader"}}
 			a.users.setMessageError("", err)
 		}},
 		{"user keys action", func(a *App, err error) {
 			a.screen = screenUsers
-			a.users.mode = usersKeys
-			a.users.detailUser = "demo-uploader"
-			a.users.keyListKnown = true
+			setUsersMode(&a.users, usersKeys)
+			a.users.detail.user = "demo-uploader"
+			a.users.keys.known = true
 			a.users.setDetailError(err)
 		}},
 	} {
@@ -113,11 +113,11 @@ func TestInlineNoticesReplaceTheMissingContent(t *testing.T) {
 		}, []string{"List files not permitted", "Press r to retry."}},
 		{"access policy and users", func(a *App) { step(a, key("tab")) },
 			[]string{"bucket policy isn't readable", "Needs s3:GetBucketPolicy", "Managed users can't be listed", "lack iam:ListUsers"}},
-		{"details stats", func(a *App) { a.buckets.detailTab = 2 },
+		{"details stats", func(a *App) { goToTab(&a.buckets, 2) },
 			[]string{"Read bucket statistics not permitted: needs cloudwatch:GetMetricStatistics.", "Object count and size are unknown."}},
 		{"users list", func(a *App) {
 			a.screen = screenUsers
-			a.users.loading = false
+			a.users.list.loading = false
 			a.users.setMessageError("", awstest.Denied("IAM", "ListUsers", "iam:ListUsers"))
 		}, []string{"List users not permitted", "Press r to retry."}},
 		{"bucket list", func(a *App) {
@@ -168,16 +168,16 @@ func TestDialogsShowDenialsAsNotices(t *testing.T) {
 
 	a = layoutApp(100, 30)
 	step(&a, key("s"))
-	if a.buckets.share == nil {
+	if sharePopup(a.buckets) == nil {
 		t.Fatal("s did not open share")
 	}
-	a.buckets.share.err = awstest.Denied("S3", "GetObject", "s3:GetObject")
+	sharePopup(a.buckets).err = awstest.Denied("S3", "GetObject", "s3:GetObject")
 	if view := a.View(); noticeCount(view) != 1 || strings.Contains(ansi.Strip(view), "Error:") {
 		t.Fatalf("share:\n%s", ansi.Strip(view))
 	}
 
 	a = layoutApp(100, 30)
-	a.buckets.transferReview = &transferReview{upload: true, source: "/tmp/x", key: "x", name: "x", path: a.buckets.openInput, checked: true,
+	a.buckets.popup = &transferReview{upload: true, source: "/tmp/x", key: "x", name: "x", path: a.buckets.openInput, checked: true,
 		err: awstest.Denied("S3", "PutObject", "s3:PutObject")}
 	if view := a.View(); noticeCount(view) != 1 || strings.Contains(ansi.Strip(view), "Error:") {
 		t.Fatalf("upload review:\n%s", ansi.Strip(view))
@@ -188,7 +188,7 @@ func TestActionDenialClearsOnTheNextKey(t *testing.T) {
 	a := layoutApp(100, 30)
 	a.buckets.errs.set(errDelete, awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"))
 	step(&a, key("!"))
-	if a.buckets.errView == nil || !strings.Contains(errorDetails(a.buckets.errView.err), "s3:DeleteObject") {
+	if err := shownDetails(a); err == nil || !strings.Contains(errorDetails(err), "s3:DeleteObject") {
 		t.Fatal("! did not open the details of the denial")
 	}
 	step(&a, key("esc"))
@@ -211,7 +211,7 @@ func TestSectionNoticeOffersDetailsOnlyForItsOwnError(t *testing.T) {
 	}{{"managed users", 1}, {"statistics", 2}} {
 		t.Run(c.name, func(t *testing.T) {
 			a := layoutApp(100, 30)
-			a.buckets.detailTab = c.tab
+			goToTab(&a.buckets, c.tab)
 			if view := ansi.Strip(a.View()); !strings.Contains(view, "╰─ ! details") {
 				t.Fatalf("the notice does not offer its details:\n%s", view)
 			}

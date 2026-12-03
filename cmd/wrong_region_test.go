@@ -1,23 +1,19 @@
 package cmd
 
 import (
-	"errors"
-	"net/http"
 	"testing"
 
-	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
-	"github.com/aws/smithy-go"
-	smithyhttp "github.com/aws/smithy-go/transport/http"
+	"github.com/dcorbell/s3m/internal/awstest"
 )
 
+// wrongRegionErr is a body-less 301 from HeadObject, with the bucket's
+// region header when region is set.
 func wrongRegionErr(region string) error {
-	h := http.Header{}
+	var opts []awstest.Opt
 	if region != "" {
-		h.Set("X-Amz-Bucket-Region", region)
+		opts = append(opts, awstest.WithRegionHeader(region))
 	}
-	return &smithy.OperationError{ServiceID: "S3", OperationName: "HeadObject", Err: &awshttp.ResponseError{
-		ResponseError: &smithyhttp.ResponseError{Response: &smithyhttp.Response{Response: &http.Response{StatusCode: 301, Header: h}},
-			Err: errors.New("http response body was empty")}}}
+	return awstest.Err("S3", "HeadObject", 301, "", "", opts...)
 }
 
 // The shared message has no CLI flags (the TUI uses it); the CLI adds them.

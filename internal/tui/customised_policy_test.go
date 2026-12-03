@@ -15,9 +15,9 @@ import (
 
 func TestCustomisedPolicyShowsGrantsWithNote(t *testing.T) {
 	m := newUsersModel(nil)
-	m.mode = usersDetail
-	m.detailUser = "s3m-a"
-	m.accessLoad = 7
+	setUsersMode(&m, usersDetail)
+	m.detail.user = "s3m-a"
+	m.detail.load = 7
 	m.width, m.height = 100, 30
 	err := &awsClient.CustomisedPolicyError{Username: "s3m-a", Reasons: []string{`statement "Extra" was not written by s3m`}}
 	m, _ = m.update(usersResultMsg{id: 7, kind: "access", username: "s3m-a",
@@ -36,8 +36,8 @@ func TestCustomisedPolicyShowsGrantsWithNote(t *testing.T) {
 	}
 	for _, k := range []tea.KeyMsg{key("e"), key("a"), key("x"), key("enter")} {
 		next, cmd := m.update(k)
-		if next.mode != usersDetail || cmd != nil {
-			t.Fatalf("%q must not start an edit of a customised policy (mode %v)", k.String(), next.mode)
+		if usersModeOf(next) != usersDetail || cmd != nil {
+			t.Fatalf("%q must not start an edit of a customised policy (mode %v)", k.String(), usersModeOf(next))
 		}
 	}
 	assertFixtureBounds(t, view, 100, 30)
@@ -57,13 +57,14 @@ func TestPrivateToggleWithoutGrantSaysNothingChanged(t *testing.T) {
 	stub := &noGrantS3{}
 	m := newBucketsModel(&awsClient.Client{S3: stub})
 	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-east-1", policyKnown: true}}...)
-	m.prefixes = []prefixItem{{prefix: "docs/", isPublic: true}} // stale: the grant is already gone
-	m.detailCursor = 1
+	openListed(&m)
+	m.open.prefixes = []prefixItem{{prefix: "docs/", isPublic: true}} // stale: the grant is already gone
+	m.open.accessCursor = 1
 	m, _ = m.toggleSelected()
-	if m.confirmFunc == nil {
+	if m.confirm.run == nil {
 		t.Fatal("toggle did not reach its confirmation")
 	}
-	done, ok := m.confirmFunc(context.Background()).(operationDoneMsg)
+	done, ok := m.confirm.run(context.Background()).(operationDoneMsg)
 	if !ok || !strings.Contains(done.message, "nothing changed") || len(done.caps) != 0 {
 		t.Fatalf("message must say nothing changed, got %#v", done)
 	}

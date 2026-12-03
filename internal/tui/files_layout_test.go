@@ -66,7 +66,7 @@ func TestFilesLocationLineIsPaddedAboveTheTable(t *testing.T) {
 func TestDeepPathsKeepTheBucketAndLastSegment(t *testing.T) {
 	for _, width := range []int{60, 100, 160} {
 		a := layoutApp(width, 30)
-		a.buckets.browsePrefix = "clients/acme/projects/2026/quarterly-reconciliation-exports/final-deliverables/2026/"
+		a.buckets.files.prefix = "clients/acme/projects/2026/quarterly-reconciliation-exports/final-deliverables/2026/"
 		var path string
 		for _, line := range panelBody(a.View()) {
 			if strings.Contains(line, "s3://") {
@@ -141,7 +141,7 @@ func TestTheLastRowIsReachableAtSmallHeights(t *testing.T) {
 			items[i] = awsClient.BrowseItem{Name: fmt.Sprintf("file-%02d.txt", i), Key: fmt.Sprintf("clients/acme/file-%02d.txt", i), Size: 1}
 		}
 		setBrowse(&a.buckets, items...)
-		a.buckets.browse.cursor = 0
+		a.buckets.files.list.cursor = 0
 		for i := 0; i < 29; i++ { // down wraps at the end
 			step(&a, key("j"))
 		}
@@ -152,9 +152,9 @@ func TestTheLastRowIsReachableAtSmallHeights(t *testing.T) {
 	// Users, at the smallest height.
 	a := layoutApp(60, 12)
 	a.screen = screenUsers
-	a.users.loading = false
+	a.users.list.loading = false
 	for i := 0; i < 20; i++ {
-		a.users.items = append(a.users.items, userItem{name: fmt.Sprintf("user-%02d", i)})
+		a.users.list.items = append(a.users.list.items, userItem{name: fmt.Sprintf("user-%02d", i)})
 	}
 	for i := 0; i < 19; i++ {
 		step(&a, key("j"))
@@ -168,7 +168,7 @@ func TestMarkedRowsKeepTheColumnsAligned(t *testing.T) {
 	for _, width := range []int{60, 100, 160} {
 		for cursor := 0; cursor < 4; cursor++ {
 			a := sceneApp(t, "files-marked", width, 30)
-			a.buckets.browse.cursor = cursor
+			a.buckets.files.list.cursor = cursor
 			view := a.View()
 			for _, line := range strings.Split(view, "\n") {
 				if ansi.StringWidth(line) > width {
@@ -219,7 +219,7 @@ func TestMarkedRowsHaveTheirOwnTint(t *testing.T) {
 		t.Fatal("marked and cursor rows share a background")
 	}
 	a := sceneApp(t, "files-marked", 100, 30)
-	a.buckets.browse.cursor = 1 // the zip: marked and under the cursor
+	a.buckets.files.list.cursor = 1 // the zip: marked and under the cursor
 	view := a.View()
 	var cursorRow, markedRow string
 	for _, line := range strings.Split(view, "\n") {
@@ -257,7 +257,7 @@ func TestMarkedRowsInAscii(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.Ascii)
 	defer lipgloss.SetColorProfile(old)
 	a := sceneApp(t, "files-marked", 100, 30)
-	a.buckets.browse.cursor = 2
+	a.buckets.files.list.cursor = 2
 	view := a.View()
 	if strings.Count(view, "✓") != 3 || strings.Contains(ansi.Strip(view), "●") {
 		t.Fatalf("Ascii marks:\n%s", view)
@@ -270,7 +270,7 @@ func TestMarkedRowsInAscii(t *testing.T) {
 func TestEscClearsTheSelectionFirst(t *testing.T) {
 	a := sceneApp(t, "files-marked", 100, 30)
 	step(&a, key("esc"))
-	if len(a.buckets.browseSelected) != 0 || a.buckets.browsePrefix != "clients/acme/" {
-		t.Fatalf("Esc: selection %d, prefix %q", len(a.buckets.browseSelected), a.buckets.browsePrefix)
+	if len(a.buckets.files.selected) != 0 || a.buckets.files.prefix != "clients/acme/" {
+		t.Fatalf("Esc: selection %d, prefix %q", len(a.buckets.files.selected), a.buckets.files.prefix)
 	}
 }

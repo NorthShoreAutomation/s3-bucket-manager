@@ -26,8 +26,8 @@ func filesModel(file string) bucketsModel {
 	m := newBucketsModel(&awsClient.Client{})
 	m.loading = false
 	setBuckets(&m, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
-	m.mode = bucketDetail
-	m.browsePrefix = "docs/"
+	openListed(&m)
+	m.files.prefix = "docs/"
 	setBrowse(&m, []awsClient.BrowseItem{{Name: file, Key: "docs/" + file}, {Name: "old/", Key: "docs/old/", IsFolder: true}}...)
 	return m
 }
@@ -48,7 +48,7 @@ func TestDeletingAFileNeedsItsExactName(t *testing.T) {
 	}
 	for _, typed := range []string{"", "y", "yes", "report.pdf", "Report"} {
 		attempt := m
-		attempt.confirmField.input.SetValue(typed)
+		attempt.confirm.field.input.SetValue(typed)
 		attempt, cmd := attempt.update(key("enter"))
 		if cmd != nil || attempt.mode != bucketDetailConfirm || attempt.mutation.running {
 			t.Fatalf("%q deleted the file", typed)
@@ -73,7 +73,7 @@ func TestAHostileNameCanBeTypedAsShown(t *testing.T) {
 	if !strings.Contains(ansi.Strip(m.view()), "Type "+shown) {
 		t.Fatalf("the name to type is not shown escaped:\n%s", ansi.Strip(m.view()))
 	}
-	m.confirmField.input.SetValue(shown)
+	m.confirm.field.input.SetValue(shown)
 	if _, cmd := m.update(key("enter")); cmd == nil {
 		t.Fatal("the name as shown did not confirm")
 	}
@@ -81,12 +81,9 @@ func TestAHostileNameCanBeTypedAsShown(t *testing.T) {
 
 func TestDeletingAFolderOrSelectionNeedsItsName(t *testing.T) {
 	m := filesModel("a.txt")
-	m.mode = bucketDetailDeleteFolder
-	m.folderDeleteBucket = m.items[0]
-	m.folderDeleteKey = "docs/old/"
-	m.confirmField.start()
+	m.askDeleteFolder(folderDeletePlan{bucket: m.items[0], key: "docs/old/"})
 	for _, typed := range []string{"delete", "y", "Old", "old/"} {
-		m.confirmField.input.SetValue(typed)
+		m.confirm.field.input.SetValue(typed)
 		if _, cmd := m.update(key("enter")); cmd != nil {
 			t.Fatalf("%q deleted the folder", typed)
 		}
@@ -94,24 +91,24 @@ func TestDeletingAFolderOrSelectionNeedsItsName(t *testing.T) {
 	if view := ansi.Strip(m.view()); !strings.Contains(view, "Type old to confirm:") || !strings.Contains(view, "Enter delete folder") {
 		t.Fatalf("folder dialog:\n%s", view)
 	}
-	m.confirmField.input.SetValue("old")
+	m.confirm.field.input.SetValue("old")
 	if _, cmd := m.update(key("enter")); cmd == nil {
 		t.Fatal("the folder name did not delete")
 	}
 
 	s := filesModel("a.txt")
-	s.browseSelected = map[string]bool{"docs/a.txt": true, "docs/old/": true}
+	s.files.selected = map[string]bool{"docs/a.txt": true, "docs/old/": true}
 	s, _ = s.update(key("x"))
 	if s.mode != bucketDetailDeleteSelection || !strings.Contains(ansi.Strip(s.view()), "Type delete 2 items to confirm:") {
 		t.Fatalf("selection dialog:\n%s", ansi.Strip(s.view()))
 	}
 	for _, typed := range []string{"delete", "Delete 2 items", "delete 1 items"} {
-		s.confirmField.input.SetValue(typed)
+		s.confirm.field.input.SetValue(typed)
 		if _, cmd := s.update(key("enter")); cmd != nil {
 			t.Fatalf("%q deleted the selection", typed)
 		}
 	}
-	s.confirmField.input.SetValue("delete 2 items")
+	s.confirm.field.input.SetValue("delete 2 items")
 	if _, cmd := s.update(key("enter")); cmd == nil {
 		t.Fatal("delete 2 items did not delete")
 	}
@@ -121,17 +118,17 @@ func TestDeletingAFolderOrSelectionNeedsItsName(t *testing.T) {
 // be typed. Review: #101 comment 4785344383.
 func TestDeletingOneSelectedItemUsesTheSingular(t *testing.T) {
 	s := filesModel("a.txt")
-	s.browseSelected = map[string]bool{"docs/a.txt": true}
+	s.files.selected = map[string]bool{"docs/a.txt": true}
 	s, _ = s.update(key("x"))
 	view := ansi.Strip(s.view())
 	if s.mode != bucketDetailDeleteSelection || !strings.Contains(view, "Type delete 1 item to confirm:") {
 		t.Fatalf("selection dialog:\n%s", view)
 	}
-	s.confirmField.input.SetValue("delete 1 items")
+	s.confirm.field.input.SetValue("delete 1 items")
 	if _, cmd := s.update(key("enter")); cmd != nil {
 		t.Fatal("delete 1 items deleted the selection")
 	}
-	s.confirmField.input.SetValue("delete 1 item")
+	s.confirm.field.input.SetValue("delete 1 item")
 	if _, cmd := s.update(key("enter")); cmd == nil {
 		t.Fatal("delete 1 item did not delete")
 	}
@@ -143,7 +140,7 @@ func TestDeletingABucketNeedsItsName(t *testing.T) {
 	setBuckets(&m, []bucketItem{{name: "media-archive", region: "us-west-2"}}...)
 	m, _ = m.update(key("x"))
 	for _, typed := range []string{"y", "yes", "Media-Archive"} {
-		m.confirmField.input.SetValue(typed)
+		m.confirm.field.input.SetValue(typed)
 		if next, cmd := m.update(key("enter")); cmd != nil || next.mode != bucketsConfirmDeleteNonEmpty {
 			t.Fatalf("%q deleted the bucket", typed)
 		}
@@ -151,7 +148,7 @@ func TestDeletingABucketNeedsItsName(t *testing.T) {
 	if view := ansi.Strip(m.view()); !strings.Contains(view, "Enter delete bucket") {
 		t.Fatalf("bucket dialog:\n%s", view)
 	}
-	m.confirmField.input.SetValue("media-archive")
+	m.confirm.field.input.SetValue("media-archive")
 	if _, cmd := m.update(key("enter")); cmd == nil {
 		t.Fatal("the bucket name did not delete")
 	}
@@ -160,9 +157,9 @@ func TestDeletingABucketNeedsItsName(t *testing.T) {
 func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 	// Remove a user's access from the bucket Access tab: y used to do it.
 	m := filesModel("a.txt")
-	m.detailTab = 1
-	m.bucketUsers = []bucketUserItem{{"alice", model.PermRead}}
-	m.detailCursor = 1
+	goToTab(&m, 1)
+	m.open.users = []bucketUserItem{{"alice", model.PermRead}}
+	m.open.accessCursor = 1
 	m, _ = m.update(key("x"))
 	if m.mode != bucketDetailConfirmRemoveUser {
 		t.Fatalf("x did not open the confirmation: %v", m.mode)
@@ -173,15 +170,15 @@ func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 	if view := ansi.Strip(m.view()); !strings.Contains(view, "Type yes to confirm:") || !strings.Contains(view, "Enter remove access") {
 		t.Fatalf("remove dialog:\n%s", view)
 	}
-	m.confirmField.input.SetValue("YES")
+	m.confirm.field.input.SetValue("YES")
 	if next, cmd := m.update(key("enter")); cmd == nil || !next.mutation.running {
 		t.Fatal("YES did not remove access")
 	}
 
 	// Make public.
 	p := filesModel("a.txt")
-	p.detailTab = 1
-	p.items[0].policyKnown = true
+	goToTab(&p, 1)
+	openItem(&p).policyKnown = true
 	p, _ = p.update(key("enter"))
 	if p.mode != bucketDetailConfirm || !strings.Contains(ansi.Strip(p.view()), "Enter make public") {
 		t.Fatalf("public dialog:\n%s", ansi.Strip(p.view()))
@@ -189,7 +186,7 @@ func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 	if _, cmd := p.update(key("enter")); cmd != nil {
 		t.Fatal("Enter alone made the bucket public")
 	}
-	p.confirmField.input.SetValue(" yes ")
+	p.confirm.field.input.SetValue(" yes ")
 	if _, cmd := p.update(key("enter")); cmd == nil {
 		t.Fatal("yes did not confirm")
 	}
@@ -198,10 +195,10 @@ func TestRemovingAccessAndPublicChangesNeedYes(t *testing.T) {
 func TestUserConfirmationTiers(t *testing.T) {
 	// Delete a user: the name, not y.
 	m := newUsersModel(&awsClient.Client{})
-	m.loading = false
-	m.items = []userItem{{name: "alice"}}
+	m.list.loading = false
+	m.list.items = []userItem{{name: "alice"}}
 	m, _ = m.update(key("x"))
-	if next, _ := m.update(key("y")); next.mutation.running || next.mode != usersConfirmDelete {
+	if next, _ := m.update(key("y")); next.mutation.running || usersModeOf(next) != usersConfirmDelete {
 		t.Fatal("y deleted the user")
 	}
 	m.confirmField.input.SetValue("Alice")
@@ -218,10 +215,10 @@ func TestUserConfirmationTiers(t *testing.T) {
 
 	keys := func(status string) usersModel {
 		k := newUsersModel(&awsClient.Client{})
-		k.mode = usersKeys
-		k.detailUser = "alice"
-		k.keyListKnown = true
-		k.keys = []model.AccessKey{{AccessKeyID: "AKIAEXAMPLE0001", Status: status}}
+		setUsersMode(&k, usersKeys)
+		k.detail.user = "alice"
+		k.keys.known = true
+		k.keys.items = []model.AccessKey{{AccessKeyID: "AKIAEXAMPLE0001", Status: status}}
 		k, _ = k.update(key("t"))
 		return k
 	}
@@ -249,19 +246,16 @@ func TestUserConfirmationTiers(t *testing.T) {
 
 func TestGrantingIsAReviewAndChangingNeedsYes(t *testing.T) {
 	m := newUsersModel(&awsClient.Client{})
-	m.mode = usersDetailReview
-	m.detailUser = "alice"
-	m.pendingAction = "add"
-	m.pendingBucket = "files"
-	m.pendingPermission = model.PermRead
+	setUsersMode(&m, usersDetailReview)
+	m.detail.user = "alice"
+	editUsersDraft(&m, func(d *usersDraft) { d.action, d.bucket, d.permission = editAdd, "files", model.PermRead })
 	if !strings.Contains(ansi.Strip(m.view()), "Enter grant access") {
 		t.Fatalf("grant dialog:\n%s", ansi.Strip(m.view()))
 	}
 	if _, cmd := m.update(key("enter")); cmd == nil {
 		t.Fatal("Enter did not grant")
 	}
-	m.pendingAction = "edit"
-	m.pendingOld = model.PermReadWrite
+	editUsersDraft(&m, func(d *usersDraft) { d.action, d.old = editChange, model.PermReadWrite })
 	if _, cmd := m.update(key("enter")); cmd != nil {
 		t.Fatal("Enter alone changed a grant")
 	}

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -105,6 +106,33 @@ func (c confirmSpec) frame(f confirmField, size popupSize, offset int, extra str
 // render draws the confirmation over base.
 func (c confirmSpec) render(f confirmField, base string, width, height int, size popupSize, offset int, extra string) string {
 	return c.frame(f, size, offset, extra).render(base, width, height)
+}
+
+// confirmation is the open confirmation of a bucket screen: what it asks,
+// what was typed, and the change Enter runs. run is nil where the mode
+// starts its own work, as the bulk deletes do.
+type confirmation struct {
+	spec  confirmSpec
+	field confirmField
+	run   func(context.Context) taskResult
+}
+
+// handle applies a key to the confirmation (see confirmSpec.handle).
+func (c *confirmation) handle(msg tea.KeyMsg) (confirmResult, tea.Cmd) {
+	return c.spec.handle(&c.field, msg)
+}
+
+// render draws the confirmation over base.
+func (c confirmation) render(base string, width, height int, size popupSize, offset int, extra string) string {
+	return c.spec.render(c.field, base, width, height, size, offset, extra)
+}
+
+// ask opens a confirmation in mode: spec says what it asks, and run, if
+// set, is the change Enter starts.
+func (m *bucketsModel) ask(mode bucketsMode, spec confirmSpec, run func(context.Context) taskResult) tea.Cmd {
+	m.mode = mode
+	m.confirm.spec, m.confirm.run = spec, run
+	return m.confirm.field.start()
 }
 
 // lastFour is the end of an access key ID that deleting it asks for.

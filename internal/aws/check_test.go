@@ -8,6 +8,8 @@ import (
 	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+
+	"github.com/dcorbell/s3m/internal/awstest"
 )
 
 // checkS3 answers ListObjectsV2 and ListBuckets with fixed results.
@@ -61,12 +63,12 @@ func TestCheckListSendsOneURLEncodedListWithMaxKeys(t *testing.T) {
 }
 
 func TestCheckListClassifiesDenialAndFailure(t *testing.T) {
-	c := &Client{S3: &checkS3{err: statusError("ListObjectsV2", 403, "AccessDenied")}}
+	c := &Client{S3: &checkS3{err: awstest.Err("S3", "ListObjectsV2", 403, "AccessDenied", "AccessDenied")}}
 	allowed, known, _, err := c.CheckList(context.Background(), "bucket", "", "eu-west-1", 1)
 	if allowed || !known || err != nil {
 		t.Fatalf("denied: got %v %v %v", allowed, known, err)
 	}
-	c = &Client{S3: &checkS3{err: statusError("ListObjectsV2", 500, "InternalError")}}
+	c = &Client{S3: &checkS3{err: awstest.Err("S3", "ListObjectsV2", 500, "InternalError", "InternalError")}}
 	_, known, _, err = c.CheckList(context.Background(), "bucket", "", "eu-west-1", 1)
 	if known || err == nil {
 		t.Fatalf("failure must be inconclusive, got known=%v err=%v", known, err)
@@ -95,7 +97,7 @@ func TestCheckListBucketsAsksForOneBucket(t *testing.T) {
 	if len(s3m.buckets) != 1 || sdkaws.ToInt32(s3m.buckets[0].MaxBuckets) != 1 {
 		t.Fatalf("ListBuckets inputs = %+v", s3m.buckets)
 	}
-	c = &Client{S3: &checkS3{err: statusError("ListBuckets", 403, "AccessDenied")}}
+	c = &Client{S3: &checkS3{err: awstest.Err("S3", "ListBuckets", 403, "AccessDenied", "AccessDenied")}}
 	if allowed, known, err := c.CheckListBuckets(context.Background()); allowed || !known || err != nil {
 		t.Fatalf("denied: got %v %v %v", allowed, known, err)
 	}

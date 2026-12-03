@@ -339,8 +339,8 @@ func TestEmptyFolderProbesUploadOnlyWhenDownloadIsKnown(t *testing.T) {
 		a := newAccessApp(t, s, nil)
 		a.app.buckets.loading = false
 		setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
-		a.app.buckets.mode = bucketDetail
-		empty.request = a.app.buckets.browseLoad.next()
+		openListed(&a.app.buckets)
+		empty.request = a.app.buckets.files.load.next()
 		return a
 	}
 	// Nothing known: Download cannot be probed without a file, so neither is Upload.
@@ -668,8 +668,8 @@ func TestActionResultsUpdateTheRecord(t *testing.T) {
 	a := newAccessApp(t, newAccessS3(), nil)
 	a.app.buckets.loading = false
 	setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
-	a.app.buckets.mode = bucketDetail
-	a.app.buckets.browsePrefix = "docs/"
+	openListed(&a.app.buckets)
+	a.app.buckets.files.prefix = "docs/"
 	access := a.app.access
 
 	a.step(bucketErrorMsg{err: awstest.Denied("S3", "DeleteObject", "s3:DeleteObject"), kind: errDelete})
@@ -740,8 +740,8 @@ func TestSubfolderUploadProbeIgnoresBucketLevelDownload(t *testing.T) {
 	a := newAccessApp(t, s, nil)
 	a.app.buckets.loading = false
 	setBuckets(&a.app.buckets, []bucketItem{{name: "bucket-a", region: "us-west-2"}}...)
-	a.app.buckets.mode = bucketDetail
-	a.app.buckets.browsePrefix = "sub/"
+	openListed(&a.app.buckets)
+	a.app.buckets.files.prefix = "sub/"
 	a.app.access.observeSuccess("bucket-a", "", capDownload)
 	a.feed(a.step(browseLoadedMsg{bucket: "bucket-a", prefix: "sub/", items: []awsClient.BrowseItem{{Name: "deeper", Key: "sub/deeper/", IsFolder: true}}}))
 	if _, p, _ := s.counts(); p != 0 {
@@ -769,8 +769,8 @@ func selectedAccessRow(t *testing.T, a App) string {
 func TestAccessUpdateKeepsTheCursorOnItsFolderRow(t *testing.T) {
 	a := layoutApp(120, 35)
 	a.buckets.errs.clear(errUsers)
-	a.buckets.items[0].policyKnown = true
-	a.buckets.bucketUsers = []bucketUserItem{{username: "alice", permission: model.PermRead}}
+	openItem(&a.buckets).policyKnown = true
+	a.buckets.open.users = []bucketUserItem{{username: "alice", permission: model.PermRead}}
 	step(&a, key("tab"))
 	step(&a, key("j"))
 	step(&a, key("j"))

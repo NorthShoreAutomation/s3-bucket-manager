@@ -10,12 +10,13 @@ import (
 
 // readFailure is a failed prefix listing for the open bucket, current for m.
 func readFailure(m *bucketsModel) bucketErrorMsg {
-	return bucketErrorMsg{err: errors.New("network"), kind: errPrefixes, bucket: "example-bucket", request: m.prefixLoad.next()}
+	return bucketErrorMsg{err: errors.New("network"), kind: errPrefixes, bucket: "example-bucket", request: m.open.prefixLoad.next()}
 }
 
 func taskTestModel() bucketsModel {
-	m := bucketsModel{client: &awsClient.Client{}, mode: bucketDetail, detailTab: 1}
-	setBuckets(&m, bucketItem{name: "example-bucket"})
+	m := bucketsModel{client: &awsClient.Client{}}
+	openTestBucket(&m, bucketItem{name: "example-bucket"})
+	goToTab(&m, tabAccess)
 	return m
 }
 
@@ -33,18 +34,18 @@ func TestReadFailureLeavesRunningTasksAlone(t *testing.T) {
 	t.Run("bulk delete", func(t *testing.T) {
 		m := taskTestModel()
 		ctx, _ := m.bulkDelete.start()
-		m.deleteProgress = "Deleting selected items..."
+		m.bulkDelete.progress = "Deleting selected items..."
 		m, _ = m.update(readFailure(&m))
-		if ctx.Err() != nil || !m.bulkDelete.running || m.deleteProgress == "" {
+		if ctx.Err() != nil || !m.bulkDelete.running || m.bulkDelete.progress == "" {
 			t.Fatalf("read failure ended the bulk delete: running=%v ctx=%v", m.bulkDelete.running, ctx.Err())
 		}
 	})
 	t.Run("transfer", func(t *testing.T) {
 		m := taskTestModel()
 		ctx, _ := m.transfer.start()
-		m.transferSnap = newProgressFeed(transferProgress{total: -1})
+		m.transfer.snap = newProgressFeed(transferProgress{total: -1})
 		m, _ = m.update(readFailure(&m))
-		if ctx.Err() != nil || !m.transfer.running || m.transferSnap == nil {
+		if ctx.Err() != nil || !m.transfer.running || m.transfer.snap == nil {
 			t.Fatalf("read failure ended the transfer: running=%v ctx=%v", m.transfer.running, ctx.Err())
 		}
 	})

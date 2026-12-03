@@ -79,12 +79,12 @@ func popupJoined(t *testing.T, view, title string) string {
 func TestSharePopupOpensOverFiles(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("s"))
-	if a.buckets.share == nil {
+	if sharePopup(a.buckets) == nil {
 		t.Fatal("share did not open")
 	}
 	assertPopupOver(t, a.View(), "Share link", "Files")
 	step(&a, key("esc"))
-	if a.buckets.share != nil && a.buckets.share.active {
+	if sharePopup(a.buckets) != nil && sharePopup(a.buckets).active {
 		t.Fatal("Esc on the expiry choice closes the popup")
 	}
 }
@@ -104,7 +104,7 @@ func TestPathPopupShowsAndCopiesThePath(t *testing.T) {
 		t.Fatalf("copied %q:\n%s", copied, ansi.Strip(a.View()))
 	}
 	step(&a, key("esc"))
-	if a.buckets.inspectPath != "" || strings.Contains(ansi.Strip(a.View()), "Full path") {
+	if _, open := a.buckets.popup.(*pathPopup); open || strings.Contains(ansi.Strip(a.View()), "Full path") {
 		t.Fatal("Esc closes the path popup")
 	}
 }
@@ -136,11 +136,11 @@ func TestTransferReviewOpensOverFilesAndOverwriteNeedsYes(t *testing.T) {
 		t.Fatalf("From and To are not aligned rows (columns %d and %d):\n%s", fromCol, toCol, ansi.Strip(view))
 	}
 	step(&a, key("enter"))
-	if a.buckets.transferSnap != nil {
+	if a.buckets.transfer.snap != nil {
 		t.Fatal("overwrite started without yes")
 	}
 	step(&a, key("esc"))
-	if a.buckets.transferReview != nil {
+	if reviewPopup(a.buckets) != nil {
 		t.Fatal("Esc closes the review")
 	}
 }
@@ -148,7 +148,7 @@ func TestTransferReviewOpensOverFilesAndOverwriteNeedsYes(t *testing.T) {
 func TestDownloadReviewOpensOverFilesWithThePathField(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("d"))
-	if a.buckets.transferReview == nil || !a.buckets.transferReview.editing {
+	if reviewPopup(a.buckets) == nil || !reviewPopup(a.buckets).editing {
 		t.Fatal("d opens the download review with the path field")
 	}
 	assertPopupOver(t, a.View(), "Download file", "Files")
@@ -160,7 +160,7 @@ func TestDownloadReviewOpensOverFilesWithThePathField(t *testing.T) {
 func TestDownloadPathFieldScrollsWhileEditing(t *testing.T) {
 	a := layoutApp(80, 24)
 	step(&a, key("d"))
-	r := a.buckets.transferReview
+	r := reviewPopup(a.buckets)
 	if r == nil || !r.editing {
 		t.Fatal("d opens the download review with the path field")
 	}
@@ -201,7 +201,7 @@ func TestDownloadPathFieldFollowsTheCursor(t *testing.T) {
 	} {
 		a := layoutApp(80, 24)
 		step(&a, key("d"))
-		a.buckets.transferReview.path.SetValue(long)
+		reviewPopup(a.buckets).path.SetValue(long)
 		c.place(&a)
 		found := false
 		for _, line := range strings.Split(ansi.Strip(a.View()), "\n") {
@@ -229,7 +229,7 @@ func TestTransferReviewShowsALongLocalErrorWhole(t *testing.T) {
 	a := layoutApp(80, 24)
 	step(&a, key("d"))
 	long := "/home/alice/exports/clients/example/quarterly/2026/final/reports/report.pdf"
-	a.buckets.transferReview.err = &os.PathError{Op: "write", Path: long, Err: syscall.ENOSPC}
+	reviewPopup(a.buckets).err = &os.PathError{Op: "write", Path: long, Err: syscall.ENOSPC}
 	view := ansi.Strip(a.View())
 	for _, want := range []string{"Error: write", "device"} {
 		if !strings.Contains(view, want) {
@@ -243,7 +243,7 @@ func TestDownloadPathFieldRefitsOnResize(t *testing.T) {
 	long := "/home/alice/exports/clients/acme/report-HERE.pdf"
 	a := layoutApp(80, 24)
 	step(&a, key("d"))
-	a.buckets.transferReview.path.SetValue(long)
+	reviewPopup(a.buckets).path.SetValue(long)
 	step(&a, key("home"))
 	for range 25 {
 		step(&a, key("right"))
@@ -265,13 +265,13 @@ func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 	a := layoutApp(100, 30)
 	cancelled := false
 	progressScene(&a, 10*1024*1024)
-	a.buckets.transfer = task{running: true, cancel: func() { cancelled = true }}
+	a.buckets.transfer.task = task{running: true, cancel: func() { cancelled = true }}
 	view := a.View()
 	assertPopupOver(t, view, "Uploading", "Files")
 	if !strings.Contains(strings.Join(popupLines(t, view, "Uploading"), " "), "18%") {
 		t.Fatalf("progress:\n%s", ansi.Strip(view))
 	}
-	a.buckets.transferSnap.store(transferProgress{done: 40 * 1024 * 1024, total: 56728371})
+	a.buckets.transfer.snap.store(transferProgress{done: 40 * 1024 * 1024, total: 56728371})
 	step(&a, transferTickMsg{})
 	if text := strings.Join(popupLines(t, a.View(), "Uploading"), " "); !strings.Contains(text, "74%") {
 		t.Fatalf("progress did not update in the popup:\n%s", ansi.Strip(a.View()))
@@ -281,7 +281,7 @@ func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 		t.Fatalf("Esc must ask first:\n%s", ansi.Strip(a.View()))
 	}
 	step(&a, key("n"))
-	if cancelled || a.buckets.cancelAsk {
+	if cancelled || a.buckets.transfer.cancelAsk {
 		t.Fatal("n keeps the transfer going")
 	}
 	step(&a, key("esc"))
@@ -294,13 +294,13 @@ func TestTransferProgressUpdatesInsideItsPopup(t *testing.T) {
 func TestURLUploadIsOnePopupFromURLToReview(t *testing.T) {
 	a := layoutApp(100, 30)
 	urlScene(&a, "https://media.example.com/a.zip")
-	if a.buckets.urlUpload == nil {
+	if urlUploadPopup(a.buckets) == nil {
 		t.Fatal("upload from URL did not open")
 	}
 	assertPopupOver(t, a.View(), "Upload from URL · 1/2", "Files")
 	// The review arrives later and shows in the same popup.
 	tag := "\"etag\""
-	step(&a, urlUploadResolvedMsg{ID: a.buckets.urlUpload.id, resolved: httpcopy.Resolved{URL: "https://media.example.com/a.zip", Key: "clients/acme/a.zip", BytesTotal: 10}, condition: &tag})
+	step(&a, urlUploadResolvedMsg{ID: urlUploadPopup(a.buckets).id, resolved: httpcopy.Resolved{URL: "https://media.example.com/a.zip", Key: "clients/acme/a.zip", BytesTotal: 10}, condition: &tag})
 	view := a.View()
 	assertPopupOver(t, view, "Upload from URL · 2/2", "Files")
 	if text := strings.Join(popupLines(t, view, "Upload from URL"), " "); !strings.Contains(text, "Destination exists") || !strings.Contains(text, "s3://demo-media-archive/clients/acme/a.zip") {
@@ -308,7 +308,7 @@ func TestURLUploadIsOnePopupFromURLToReview(t *testing.T) {
 	}
 	// Esc steps back to the URL as typed.
 	step(&a, key("esc"))
-	if a.buckets.urlUpload == nil || a.buckets.urlUpload.phase != urlUploadPhaseInput || a.buckets.urlUpload.urlInput.Value() != "https://media.example.com/a.zip" {
+	if urlUploadPopup(a.buckets) == nil || urlUploadPopup(a.buckets).phase != urlUploadPhaseInput || urlUploadPopup(a.buckets).urlInput.Value() != "https://media.example.com/a.zip" {
 		t.Fatal("Esc on the review steps back to the URL")
 	}
 }
@@ -338,14 +338,14 @@ func TestAssignUserIsAListThenPermissionInOnePopup(t *testing.T) {
 	// Filter, typing j and k as letters.
 	step(&a, key("/"))
 	typeText(&a, "rjk")
-	if a.buckets.userPickerFilter.query != "rjk" {
-		t.Fatalf("filter took %q", a.buckets.userPickerFilter.query)
+	if a.buckets.assign.filter.query != "rjk" {
+		t.Fatalf("filter took %q", a.buckets.assign.filter.query)
 	}
 	step(&a, key("esc"))
 	step(&a, key("j"))
 	step(&a, key("enter"))
-	if a.buckets.mode != bucketDetailPickPerm || a.buckets.pendingUser != "reviewer" {
-		t.Fatalf("Enter did not choose reviewer: mode %d user %q", a.buckets.mode, a.buckets.pendingUser)
+	if a.buckets.mode != bucketDetailPickPerm || a.buckets.assign.user != "reviewer" {
+		t.Fatalf("Enter did not choose reviewer: mode %d user %q", a.buckets.mode, a.buckets.assign.user)
 	}
 	view := a.View()
 	assertPopupOver(t, view, "Assign user · 2/2", "Access")
@@ -354,8 +354,8 @@ func TestAssignUserIsAListThenPermissionInOnePopup(t *testing.T) {
 	}
 	// Esc steps back to the list, cursor kept.
 	step(&a, key("esc"))
-	if a.buckets.mode != bucketDetailPickUser || a.buckets.userPicker.cursor != 1 {
-		t.Fatalf("Esc on step 2 goes back to the list: mode %d cursor %d", a.buckets.mode, a.buckets.userPicker.cursor)
+	if a.buckets.mode != bucketDetailPickUser || a.buckets.assign.list.cursor != 1 {
+		t.Fatalf("Esc on step 2 goes back to the list: mode %d cursor %d", a.buckets.mode, a.buckets.assign.list.cursor)
 	}
 	step(&a, key("enter"))
 	step(&a, key("1"))
@@ -378,23 +378,23 @@ func TestAddBucketAccessIsAListThenPermissionInOnePopup(t *testing.T) {
 	assertPopupOver(t, a.View(), "Add bucket access · 1/2", "Bucket access · demo-uploader")
 	step(&a, key("j"))
 	step(&a, key("enter"))
-	if a.users.mode != usersDetailPickPerm || a.users.pendingBucket != "app-review-drop" {
-		t.Fatalf("Enter: mode %d bucket %q", a.users.mode, a.users.pendingBucket)
+	if usersModeOf(a.users) != usersDetailPickPerm || draftOf(a.users).bucket != "app-review-drop" {
+		t.Fatalf("Enter: mode %d bucket %q", usersModeOf(a.users), draftOf(a.users).bucket)
 	}
 	assertPopupOver(t, a.View(), "Add bucket access · 2/2", "Bucket access · demo-uploader")
 	step(&a, key("esc"))
-	if a.users.mode != usersDetailPickBucket || a.users.picker.cursor != 1 {
+	if usersModeOf(a.users) != usersDetailPickBucket || pickerCursor(a.users) != 1 {
 		t.Fatal("Esc on step 2 goes back to the list with the cursor kept")
 	}
 	step(&a, key("enter"))
 	step(&a, key("2"))
-	if a.users.mode != usersDetailReview || a.users.pendingPermission != model.PermReadWrite {
+	if usersModeOf(a.users) != usersDetailReview || draftOf(a.users).permission != model.PermReadWrite {
 		t.Fatal("choosing a permission goes on to the review")
 	}
 	step(&a, key("esc"))
 	step(&a, key("a"))
 	step(&a, key("esc"))
-	if a.users.mode != usersDetail {
+	if usersModeOf(a.users) != usersDetail {
 		t.Fatal("Esc on step 1 closes the popup")
 	}
 }
@@ -407,8 +407,8 @@ func TestNewUserIsOnePopupOfFourSteps(t *testing.T) {
 		}
 		a = layoutApp(100, 30)
 		newUserScene(&a, n)
-		if a.users.mode != want {
-			t.Fatalf("step %d: mode %d", n, a.users.mode)
+		if usersModeOf(a.users) != want {
+			t.Fatalf("step %d: mode %d", n, usersModeOf(a.users))
 		}
 		assertPopupOver(t, a.View(), fmt.Sprintf("New user · %d/4", n), "Managed users")
 	}
@@ -429,29 +429,29 @@ func TestNewUserBackKeepsEarlierAnswers(t *testing.T) {
 	a := layoutApp(100, 30)
 	newUserScene(&a, 4)
 	step(&a, key("esc")) // to the permission
-	if a.users.mode != usersCreatePerm || a.users.pendingPermission != model.PermReadWrite {
+	if usersModeOf(a.users) != usersCreatePerm || draftOf(a.users).permission != model.PermReadWrite {
 		t.Fatal("back to step 3 keeps the permission")
 	}
 	if text := strings.Join(popupLines(t, a.View(), "New user"), "\n"); !strings.Contains(text, "▸ [2] Read and upload") {
 		t.Fatalf("the chosen permission is not marked:\n%s", ansi.Strip(a.View()))
 	}
 	step(&a, key("esc")) // to the bucket
-	if a.users.mode != usersCreateBuckets || a.users.pendingBucket != "app-logs" || a.users.picker.cursor != 1 {
-		t.Fatalf("back to step 2 keeps the bucket: cursor %d", a.users.picker.cursor)
+	if usersModeOf(a.users) != usersCreateBuckets || draftOf(a.users).bucket != "app-logs" || pickerCursor(a.users) != 1 {
+		t.Fatalf("back to step 2 keeps the bucket: cursor %d", pickerCursor(a.users))
 	}
 	step(&a, key("esc")) // to the name
-	if a.users.mode != usersCreate || a.users.nameInput.Value() != "editor-jo" {
+	if usersModeOf(a.users) != usersCreate || draftOf(a.users).name != "editor-jo" {
 		t.Fatal("back to step 1 keeps the name")
 	}
 	// Forward again: the bucket list reloads with the same bucket chosen.
 	step(&a, key("enter"))
-	step(&a, usersResultMsg{id: uint64(a.users.pickerLoad), kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive"}, {name: "app-logs"}, {name: "app-review-drop"}}})
-	if a.users.picker.cursor != 1 {
-		t.Fatalf("the reloaded list lost the chosen bucket: cursor %d", a.users.picker.cursor)
+	step(&a, usersResultMsg{id: pickerRequest(a.users), kind: "buckets", buckets: []bucketItem{{name: "demo-media-archive"}, {name: "app-logs"}, {name: "app-review-drop"}}})
+	if pickerCursor(a.users) != 1 {
+		t.Fatalf("the reloaded list lost the chosen bucket: cursor %d", pickerCursor(a.users))
 	}
 	step(&a, key("enter"))
 	step(&a, key("3"))
-	if a.users.mode != usersCreateReview || a.users.pendingBucket != "app-logs" || a.users.pendingPermission != model.PermReadWriteDelete {
+	if usersModeOf(a.users) != usersCreateReview || draftOf(a.users).bucket != "app-logs" || draftOf(a.users).permission != model.PermReadWriteDelete {
 		t.Fatal("forward again keeps the bucket and takes the new permission")
 	}
 }
@@ -470,7 +470,7 @@ func TestCredentialsPopupClosesOnlyWithEnter(t *testing.T) {
 	}
 	for _, k := range []tea.KeyMsg{key("esc"), key("q")} {
 		step(&a, k)
-		if a.users.mode != usersShowCreds || a.users.creds.secretKey == "" {
+		if usersModeOf(a.users) != usersShowCreds || a.users.creds.secretKey == "" {
 			t.Fatalf("%s closed the credentials", k)
 		}
 		if !strings.Contains(ansi.Strip(a.View()), "You won't see this secret again. Press Enter to close.") {
@@ -482,12 +482,12 @@ func TestCredentialsPopupClosesOnlyWithEnter(t *testing.T) {
 		t.Fatalf("Enter on an unsaved secret asks:\n%s", ansi.Strip(a.View()))
 	}
 	step(&a, key("esc"))
-	if a.users.creds.confirmExit || a.users.mode != usersShowCreds {
+	if a.users.creds.confirmExit || usersModeOf(a.users) != usersShowCreds {
 		t.Fatal("Esc on the question stays")
 	}
 	step(&a, key("enter"))
 	step(&a, key("a"))
-	if a.users.mode != usersList || a.users.creds.secretKey != "" || a.users.creds.accessKeyID != "" || a.users.creds.username != "" {
+	if usersModeOf(a.users) != usersList || a.users.creds.secretKey != "" || a.users.creds.accessKeyID != "" || a.users.creds.username != "" {
 		t.Fatal("closing clears the credentials")
 	}
 }
@@ -524,7 +524,7 @@ func TestCredentialsPopupRevealCopyAndSave(t *testing.T) {
 		t.Fatalf("save failed: %q", shownLine(a.users.creds.saveErr))
 	}
 	step(&a, key("enter"))
-	if a.users.mode != usersList || a.users.creds.secretKey != "" {
+	if usersModeOf(a.users) != usersList || a.users.creds.secretKey != "" {
 		t.Fatal("Enter closes a saved secret and clears it")
 	}
 }
@@ -534,7 +534,7 @@ func TestNewKeyCredentialsShowOverTheKeys(t *testing.T) {
 	setupUserKeys(&a)
 	a.users.creds = newCredentials("demo-uploader", "EXAMPLEKEYID0003", "sample-secret-not-a-credential")
 	a.users.creds.returnKeys = true
-	a.users.mode = usersShowCreds
+	setUsersMode(&a.users, usersShowCreds)
 	assertPopupOver(t, a.View(), "New credentials", "Access keys · demo-uploader")
 }
 
@@ -574,7 +574,7 @@ func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
 			func(a App) bool { return a.buckets.mode == bucketDetail }},
 		// Leaving the duration steps back to the choices, with the text gone.
 		{"share custom duration", func(a *App) {
-			if a.buckets.share != nil && a.buckets.share.active {
+			if sharePopup(a.buckets) != nil && sharePopup(a.buckets).active {
 				press(a, "esc") // close the choices
 			}
 			press(a, "s")
@@ -584,23 +584,23 @@ func TestTextDialogsAskBeforeDiscardingTypedText(t *testing.T) {
 			step(a, key("enter"))
 		}, "", "2", "0",
 			func(a App) bool {
-				return a.buckets.share != nil && a.buckets.share.active && a.buckets.share.stage == shareCustom
+				return sharePopup(a.buckets) != nil && sharePopup(a.buckets).active && sharePopup(a.buckets).stage == shareCustom
 			},
-			func(a App) string { return a.buckets.share.customInput.Value() },
+			func(a App) string { return sharePopup(a.buckets).customInput.Value() },
 			func(a App) bool {
-				return a.buckets.share.active && a.buckets.share.stage == shareChoose && a.buckets.share.customInput.Value() == ""
+				return sharePopup(a.buckets).active && sharePopup(a.buckets).stage == shareChoose && sharePopup(a.buckets).customInput.Value() == ""
 			}},
 		// The suggested path counts as untouched.
 		{"download path", func(a *App) { step(a, key("d")) }, downloadPath, "x", "y",
-			func(a App) bool { return a.buckets.transferReview != nil }, func(a App) string { return a.buckets.transferReview.path.Value() },
-			func(a App) bool { return a.buckets.transferReview == nil }},
+			func(a App) bool { return reviewPopup(a.buckets) != nil }, func(a App) string { return reviewPopup(a.buckets).path.Value() },
+			func(a App) bool { return reviewPopup(a.buckets) == nil }},
 		{"upload from URL", func(a *App) { urlScene(a, "") }, "", "https://x", "/a",
-			func(a App) bool { return a.buckets.urlUpload != nil }, func(a App) string { return a.buckets.urlUpload.urlInput.Value() },
-			func(a App) bool { return a.buckets.urlUpload == nil }},
+			func(a App) bool { return urlUploadPopup(a.buckets) != nil }, func(a App) string { return urlUploadPopup(a.buckets).urlInput.Value() },
+			func(a App) bool { return urlUploadPopup(a.buckets) == nil }},
 		// Letters, ! and vim keys type into the name.
 		{"new user name", func(a *App) { usersListScene(a); step(a, key("c")) }, "", "editor-jo", "!jkhl",
-			func(a App) bool { return a.users.mode == usersCreate }, func(a App) string { return a.users.nameInput.Value() },
-			func(a App) bool { return a.users.mode == usersList }},
+			func(a App) bool { return usersModeOf(a.users) == usersCreate }, func(a App) string { return draftOf(a.users).name },
+			func(a App) bool { return usersModeOf(a.users) == usersList }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -647,7 +647,7 @@ func TestErrorDetailsOpenOverAPopupAndReturnToIt(t *testing.T) {
 	a := layoutApp(100, 30)
 	step(&a, key("s"))
 	denied := awstest.Denied("S3", "GetObject", "s3:GetObject")
-	a.buckets.share.err = denied
+	sharePopup(a.buckets).err = denied
 	view := ansi.Strip(a.View())
 	if !strings.Contains(view, "Not permitted") || !strings.Contains(view, "! details") {
 		t.Fatalf("the denial is not a notice inside the popup:\n%s", view)
@@ -658,7 +658,7 @@ func TestErrorDetailsOpenOverAPopupAndReturnToIt(t *testing.T) {
 		t.Fatalf("! did not open details over the popup:\n%s", view)
 	}
 	step(&a, key("esc"))
-	if a.buckets.share == nil || !a.buckets.share.active {
+	if sharePopup(a.buckets) == nil || !sharePopup(a.buckets).active {
 		t.Fatal("Esc from the details closed the popup")
 	}
 	assertPopupOver(t, a.View(), "Share link", "Files")
@@ -702,7 +702,7 @@ func TestURLReviewWrapsALongSourceUnderItsValue(t *testing.T) {
 		a := layoutApp(width, 30)
 		urlScene(&a, url)
 		tag := "\"etag\""
-		step(&a, urlUploadResolvedMsg{ID: a.buckets.urlUpload.id, resolved: httpcopy.Resolved{URL: url, Key: "clients/acme/2026-11-2_ACM_v1.zip", BytesTotal: 56728371}, condition: &tag})
+		step(&a, urlUploadResolvedMsg{ID: urlUploadPopup(a.buckets).id, resolved: httpcopy.Resolved{URL: url, Key: "clients/acme/2026-11-2_ACM_v1.zip", BytesTotal: 56728371}, condition: &tag})
 		lines := strings.Split(ansi.Strip(a.View()), "\n")
 		from := -1
 		for i, line := range lines {
@@ -744,10 +744,10 @@ func TestTransferProgressFitsTheSmallPopup(t *testing.T) {
 	const gib = 1 << 30
 	for _, size := range [][2]int{{80, 24}, {100, 30}, {160, 40}} {
 		a := layoutApp(size[0], size[1])
-		a.buckets.transferSnap = newProgressFeed(transferProgress{done: gib * 1505 / 10, total: gib * 10239 / 10})
-		a.buckets.transferLabel = "Uploading 2026-11-2_ACM_v1.zip"
-		a.buckets.transferMeter.rate = 105.3 * (1 << 20)
-		a.buckets.transfer = task{running: true, cancel: func() {}}
+		a.buckets.transfer.snap = newProgressFeed(transferProgress{done: gib * 1505 / 10, total: gib * 10239 / 10})
+		a.buckets.transfer.label = "Uploading 2026-11-2_ACM_v1.zip"
+		a.buckets.transfer.meter.rate = 105.3 * (1 << 20)
+		a.buckets.transfer.task = task{running: true, cancel: func() {}}
 		text := strings.Join(popupLines(t, a.View(), "Uploading"), "\n")
 		for _, want := range []string{"150.5 GiB / 1023.9 GiB", "105.3 MiB/s", "ETA 2h21m"} {
 			if !strings.Contains(text, want) {

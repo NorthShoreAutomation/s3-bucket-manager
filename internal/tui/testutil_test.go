@@ -151,13 +151,19 @@ func TestIsTickMatchesOnlySelfRearmingMessages(t *testing.T) {
 func setBuckets(m *bucketsModel, items ...bucketItem) {
 	m.items = items
 	m.fullBuckets = append([]bucketItem(nil), items...)
+	// A bucket a test opened before listing it takes its listed row.
+	for _, item := range items {
+		if m.inBucket() && item.name == m.open.bucket.name {
+			m.open.bucket = item
+		}
+	}
 }
 
 // setBrowse makes items the open folder's listing, filtered and
 // unfiltered alike.
 func setBrowse(m *bucketsModel, items ...awsClient.BrowseItem) {
-	m.browseItems = items
-	m.fullBrowse = append([]awsClient.BrowseItem(nil), items...)
+	m.files.items = items
+	m.files.full = append([]awsClient.BrowseItem(nil), items...)
 }
 
 // closer returns a func that closes ch once. It also runs at cleanup, so a
@@ -168,3 +174,12 @@ func closer(t *testing.T, ch chan struct{}) func() {
 	t.Cleanup(release)
 	return release
 }
+
+// newBucketsModel is the bucket screens for client with their own access
+// record and checker.
+func newBucketsModel(client *awsClient.Client) bucketsModel {
+	return newBuckets(client, newSessionAccess(), newChecker())
+}
+
+// newUsersModel is the users screens for client, with no access record.
+func newUsersModel(client *awsClient.Client) usersModel { return newUsers(client, nil) }

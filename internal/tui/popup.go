@@ -26,10 +26,9 @@ func (e *stoppedDeleteError) Unwrap() error { return e.err }
 // credentials that stopped working mid-session. While it is open only
 // Enter (dismiss) and ! (details; ctrl+o too) do anything.
 type failurePopup struct {
-	title   string
-	lines   []string // what was completed, what wasn't, what to do next
-	err     error
-	details *errorDetailsView // the open details
+	title string
+	lines []string // what was completed, what wasn't, what to do next
+	err   error
 }
 
 // popupFor returns the modal for err, or nil when err is reported in the
@@ -74,29 +73,16 @@ func popupFor(err error, started bool) *failurePopup {
 	return nil
 }
 
-// update handles a key while the popup is open. It returns false when the
-// popup closes.
-func (p *failurePopup) update(k tea.KeyMsg) bool {
-	if p.details != nil {
-		if p.details.update(k) {
-			p.details = nil
-		}
-		return true
+// update handles a key while the popup is open: Enter dismisses it.
+func (p *failurePopup) update(a *App, k tea.KeyMsg) tea.Cmd {
+	if k.String() == "enter" {
+		a.close(p)
 	}
-	switch k.String() {
-	case "enter":
-		return false
-	case "!", "ctrl+o":
-		p.details = newErrorDetails(p.err)
-	}
-	return true
+	return nil
 }
 
 // render draws the popup over base, with a red border.
 func (p *failurePopup) render(base string, width, height int) string {
-	if p.details != nil {
-		return p.details.render(base, width, height)
-	}
 	inner := popupInner(popupMedium, width)
 	var lines []string
 	for i, line := range p.lines {
@@ -116,9 +102,9 @@ type errorSlot struct {
 
 func (a App) errorSlots() []errorSlot {
 	var slots []errorSlot
-	for _, e := range a.buckets.errs {
+	for _, e := range a.buckets.failures() {
 		kind := e.kind
-		slots = append(slots, errorSlot{e.err, func(a *App) { a.buckets.errs.clear(kind) }})
+		slots = append(slots, errorSlot{e.err, func(a *App) { a.buckets.clearError(kind) }})
 	}
 	if err := detailsOf(a.users.messageErr()); err != nil {
 		slots = append(slots, errorSlot{err, func(a *App) { a.users.setMessage("") }})
@@ -143,7 +129,7 @@ func sameError(x, y error) (same bool) {
 // openPopup opens a popup for any error that appeared since before, and
 // moves that error out of its slot so it is reported once.
 func (a *App) openPopup(before []errorSlot) {
-	if a.popup != nil {
+	if _, open := overlayOf[*failurePopup](*a); open {
 		return
 	}
 	for _, slot := range a.errorSlots() {
@@ -158,7 +144,7 @@ func (a *App) openPopup(before []errorSlot) {
 			continue
 		}
 		if p := popupFor(slot.err, a.started); p != nil {
-			a.popup = p
+			a.open(p)
 			slot.clear(a)
 			return
 		}

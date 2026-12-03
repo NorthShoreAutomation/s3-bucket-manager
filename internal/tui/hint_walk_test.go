@@ -37,7 +37,7 @@ func TestEveryScreenAndRowHasItsHints(t *testing.T) {
 	a := layoutApp(goldenSize[0], goldenSize[1])
 	accessReadableScene(&a)
 	seen := map[rowKind]bool{}
-	for range len(a.buckets.bucketUsers) + len(a.buckets.prefixes) + 1 {
+	for range len(a.buckets.open.users) + len(a.buckets.open.prefixes) + 1 {
 		seen[a.buckets.cursorRowKind()] = true
 		_ = a.View()
 		step(&a, key("?"))

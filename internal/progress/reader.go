@@ -1,3 +1,5 @@
+// Package progress provides shared building blocks for byte-counting
+// progress reporting across upload, download, and HTTP-copy flows.
 package progress
 
 import "io"

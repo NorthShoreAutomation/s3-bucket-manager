@@ -10,7 +10,7 @@ import (
 // for concurrent use: the S3 download manager writes parts from multiple
 // goroutines, so the counter is atomic. Callbacks may fire concurrently and
 // totals may arrive out of order; callers MUST use atomic-safe sinks (e.g.
-// atomic.Pointer[Snapshot]) and rate-limit any UI work themselves.
+// an atomic.Pointer) and rate-limit any UI work themselves.
 //
 // A nil onProgress callback is supported and turns the wrapper into a
 // pass-through.
