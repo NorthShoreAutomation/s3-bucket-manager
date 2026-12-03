@@ -226,8 +226,6 @@ func fitHints(hints []keyHint, avail int, keepLast bool) []keyHint {
 	return out
 }
 
-func renderHints(hints []keyHint) string { return panel{}.renderHints(hints) }
-
 // renderHints joins hints with the border's rule. The details key is bold
 // red, as in a notice.
 func (p panel) renderHints(hints []keyHint) string {

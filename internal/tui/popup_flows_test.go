@@ -262,9 +262,7 @@ func urlReviewScene(a *App) {
 func pickerScene(a *App) {
 	a.buckets.showFilePicker = true
 	fp := filePickerModel{path: "/home/editor/renders/acme", width: a.width, height: a.height - 1}
-	for _, f := range []localFileItem{{name: "drafts", isDir: true}, {name: "2026-11-2_ACM_v1.zip", size: 56728371}, {name: "ACME-spot-final-30s.mov", size: 912 * 1024 * 1024}, {name: "notes.txt", size: 912}} {
-		fp.items = append(fp.items, f)
-	}
+	fp.items = []localFileItem{{name: "drafts", isDir: true}, {name: "2026-11-2_ACM_v1.zip", size: 56728371}, {name: "ACME-spot-final-30s.mov", size: 912 * 1024 * 1024}, {name: "notes.txt", size: 912}}
 	fp.allItems = append([]localFileItem(nil), fp.items...)
 	fp.cursor = 1
 	a.buckets.filePicker = fp

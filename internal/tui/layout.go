@@ -60,21 +60,6 @@ func renderScrollablePanel(title, body, footer string, width, height, offset int
 	return panel{tabs: []string{title}, lines: lines[offset:], footer: footer}.render(width, height)
 }
 
-// renderUnboxed draws a title, a body and a footer pinned to the last line
-// without side borders, for text the user copies by hand.
-func renderUnboxed(title, body, footer string, width, height int) string {
-	lines := strings.Split(strings.TrimRight(wrapText(body, max(1, width)), "\n"), "\n")
-	rows := max(1, height-3)
-	if len(lines) > rows {
-		lines = lines[:rows]
-	}
-	for len(lines) < rows {
-		lines = append(lines, "")
-	}
-	head := activeTabStyle.Render(truncate(title, width)) + "\n" + separator(width)
-	return fitTerminal(head+"\n"+strings.Join(lines, "\n")+"\n"+helpStyle.Render(truncate(footer, width)), width, height)
-}
-
 // listMove applies a navigation key to a cursor over count rows. Up and Down
 // (and k and j when vim is true) wrap around the ends; PgUp and PgDn move a
 // page and stop at the ends; Home and End jump to the first and last row.
