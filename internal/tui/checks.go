@@ -52,9 +52,11 @@ func (c *checker) stop() {
 }
 
 // run returns a command that waits for a free slot, then calls fn with a
-// context bounded by checkTimeout. After stop it returns nil.
+// context bounded by checkTimeout. After stop it returns nil. A panic in
+// fn is recorded for Run to report (see panicGuard).
 func (c *checker) run(fn func(ctx context.Context) tea.Msg) tea.Cmd {
 	return func() tea.Msg {
+		defer recordCommandPanic()
 		parent := context.Background()
 		if c != nil {
 			parent = c.ctx
@@ -93,12 +95,14 @@ func (o probeOutcome) state() accessState {
 // probeResultMsg carries a folder's checks. list is set when the check
 // listed the folder itself (a focus check); noFile when no file was found
 // for the Download probe; uploadSkipped when Upload could not be probed
-// because Download is not known to be allowed.
+// because Download is not known to be allowed; uploadUnsure when the upload
+// probe was refused but reads in the folder could not be confirmed, so the
+// refusal may be a read denial.
 type probeResultMsg struct {
-	bucket, prefix                 string
-	list, download, upload, delete probeOutcome
-	noFile, uploadSkipped          bool
-	pending                        []capability
+	bucket, prefix                      string
+	list, download, upload, delete      probeOutcome
+	noFile, uploadSkipped, uploadUnsure bool
+	pending                             []capability
 }
 
 // listCheckMsg carries a bucket-list check of one bucket.
@@ -122,14 +126,25 @@ func (m bucketsModel) checksEnabled() bool {
 // recordProbes stores a folder's check answers. Delete is left unknown
 // rather than denied when Download is denied: a key with s3:DeleteObject but
 // without s3:GetObject may be refused the conditional delete (unverified).
+// Upload and New folder are left unknown rather than denied when the upload
+// probe's refusal may be a read denial: the check could not confirm reads,
+// or Download in the folder is known denied by now.
 func (s *sessionAccess) recordProbes(msg probeResultMsg) {
 	if s == nil {
 		return
 	}
 	s.setChecking(msg.bucket, msg.prefix, false, msg.pending...)
 	s.record(msg.bucket, msg.prefix, capListFiles, msg.list.state(), sourceProbe, "")
-	for c, o := range map[capability]probeOutcome{capDownload: msg.download, capShare: msg.download, capUpload: msg.upload, capNewFolder: msg.upload} {
+	for c, o := range map[capability]probeOutcome{capDownload: msg.download, capShare: msg.download} {
 		s.record(msg.bucket, msg.prefix, c, o.state(), sourceProbe, "")
+	}
+	upload := msg.upload.state()
+	if upload == stateDenied && (msg.uploadUnsure || s.lookup(msg.bucket, msg.prefix, capDownload).state == stateDenied) {
+		s.setNote(msg.bucket, msg.prefix, capUpload, noteReadsDenied)
+		s.setNote(msg.bucket, msg.prefix, capNewFolder, noteReadsDenied)
+	} else {
+		s.record(msg.bucket, msg.prefix, capUpload, upload, sourceProbe, "")
+		s.record(msg.bucket, msg.prefix, capNewFolder, upload, sourceProbe, "")
 	}
 	if msg.noFile {
 		s.setNote(msg.bucket, msg.prefix, capDownload, noteNoFile)
@@ -170,6 +185,13 @@ func (m bucketsModel) probeFolder(bucket bucketItem, prefix string, items []awsC
 // read permission, so a write-only key would be denied falsely. Otherwise
 // Upload stays unknown and is learned on first use. Only a Download result
 // for this exact folder counts, or a Download the s3m policy grants.
+//
+// A refused upload probe is a denial only when reads in the folder were
+// confirmed by a request: the Download probe just sent, or a probed or
+// observed Download in this folder. A Download known only from the s3m
+// policy does not confirm it, since another policy may deny reads here: the
+// check then reads the listed file once (HeadObject, read-only), and if
+// that is refused too, or there is no file, Upload stays unknown.
 func (m bucketsModel) checkFolder(bucket bucketItem, prefix string, listed bool, file string) tea.Cmd {
 	if !m.checksEnabled() || m.access == nil {
 		return nil
@@ -182,7 +204,10 @@ func (m bucketsModel) checkFolder(bucket bucketItem, prefix string, listed bool,
 	}
 	// Only a Download result for this exact folder counts: a bucket-level
 	// result could hide a prefix-scoped denial and cause a false Upload denial.
-	downloadKnown := m.access.exact(bucket.name, prefix, capDownload).state
+	downloadEntry := m.access.exact(bucket.name, prefix, capDownload)
+	downloadKnown := downloadEntry.state
+	// Reads here were confirmed by a request, not just granted by the policy.
+	readConfirmed := downloadKnown == stateAllowed && downloadEntry.source != sourcePolicy
 	// A Download the s3m policy grants counts too: the policy grants it
 	// bucket-wide, and its probe is skipped, so no folder result follows.
 	downloadOK := downloadKnown == stateAllowed || byPolicy(capDownload)
@@ -246,9 +271,18 @@ func (m bucketsModel) checkFolder(bucket bucketItem, prefix string, listed bool,
 			allowed, known, _ := client.ProbeDownload(ctx, bucket.name, file, bucket.region)
 			result.download = probeOutcome{ran: true, allowed: allowed, known: known}
 			downloadAllowed = known && allowed
+			readConfirmed = downloadAllowed
 		}
 		if runUpload && downloadAllowed {
 			allowed, known, _ := client.ProbeUpload(ctx, bucket.name, prefix, bucket.region)
+			if known && !allowed && !readConfirmed {
+				// The refusal may be a read denial: confirm reads first.
+				if file != "" {
+					ok, okKnown, _ := client.ProbeDownload(ctx, bucket.name, file, bucket.region)
+					readConfirmed = ok && okKnown
+				}
+				result.uploadUnsure = !readConfirmed
+			}
 			result.upload = probeOutcome{ran: true, allowed: allowed, known: known}
 		} else if wantUpload {
 			result.uploadSkipped = true

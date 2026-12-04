@@ -7,7 +7,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
 	sdkaws "github.com/aws/aws-sdk-go-v2/aws"
@@ -226,5 +228,116 @@ func TestCancelledMultipartUsesUncancelledCleanup(t *testing.T) {
 				t.Fatalf("lost cleanup failure: %v", err)
 			}
 		})
+	}
+}
+
+// TestWriteDownloadSafelyLinkFallback covers file systems without hard links
+// (FAT32, exFAT, some network mounts): a new download must still publish, by
+// exclusive create and copy, and must never replace a file that appeared.
+func TestWriteDownloadSafelyLinkFallback(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		linkErr  error
+		conflict bool
+		copyErr  error
+		success  bool
+	}{
+		{name: "EPERM", linkErr: syscall.EPERM, success: true},
+		{name: "ENOTSUP", linkErr: syscall.ENOTSUP, success: true},
+		{name: "EOPNOTSUPP", linkErr: syscall.EOPNOTSUPP, success: true},
+		{name: "EXDEV", linkErr: syscall.EXDEV, success: true},
+		{name: "ENOSYS", linkErr: syscall.ENOSYS, success: true},
+		{name: "unsupported", linkErr: errors.ErrUnsupported, success: true},
+		{name: "other error", linkErr: syscall.EIO},
+		{name: "late conflict", linkErr: syscall.EPERM, conflict: true},
+		{name: "copy error", linkErr: syscall.EPERM, copyErr: errors.New("disk full")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			oldLink, oldCopy := linkFile, copyFile
+			t.Cleanup(func() { linkFile, copyFile = oldLink, oldCopy })
+			linkFile = func(oldname, newname string) error {
+				return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: tt.linkErr}
+			}
+			if tt.copyErr != nil {
+				copyFile = func(dst io.Writer, src io.Reader) (int64, error) {
+					_, _ = io.CopyN(dst, src, 3)
+					return 3, tt.copyErr
+				}
+			}
+			dir := t.TempDir()
+			dst := filepath.Join(dir, "file")
+			n, err := WriteDownloadSafely(context.Background(), dst, false, func(w io.WriterAt) (int64, error) {
+				if _, e := w.WriteAt([]byte("new content"), 0); e != nil {
+					return 0, e
+				}
+				if tt.conflict {
+					_ = os.WriteFile(dst, []byte("original"), 0600)
+				}
+				return 11, nil
+			})
+			if (err == nil) != tt.success {
+				t.Fatalf("n=%d err=%v", n, err)
+			}
+			data, readErr := os.ReadFile(dst)
+			switch {
+			case tt.success:
+				if string(data) != "new content" {
+					t.Fatalf("published %q", data)
+				}
+				if info, _ := os.Stat(dst); runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+					t.Fatalf("mode %v, want 0600", info.Mode().Perm())
+				}
+			case tt.conflict:
+				if string(data) != "original" {
+					t.Fatalf("replaced conflict: %q", data)
+				}
+				if !errors.Is(err, os.ErrExist) {
+					t.Fatalf("err = %v, want ErrExist", err)
+				}
+			default:
+				if !os.IsNotExist(readErr) {
+					t.Fatalf("left output behind: %q", data)
+				}
+			}
+			entries, _ := os.ReadDir(dir)
+			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), ".s3m-download-") {
+					t.Fatal("temporary output leaked")
+				}
+			}
+		})
+	}
+}
+
+// TestWriteDownloadSafelyFallbackPartialFile pins down that the fallback is not
+// atomic: the destination is visible while the copy runs, and a failed copy
+// removes it.
+func TestWriteDownloadSafelyFallbackPartialFile(t *testing.T) {
+	oldLink, oldCopy := linkFile, copyFile
+	t.Cleanup(func() { linkFile, copyFile = oldLink, oldCopy })
+	linkFile = func(oldname, newname string) error {
+		return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: syscall.EPERM}
+	}
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "file")
+	visible := false
+	copyFile = func(w io.Writer, r io.Reader) (int64, error) {
+		n, _ := io.CopyN(w, r, 3)
+		_, statErr := os.Stat(dst)
+		visible = statErr == nil
+		return n, errors.New("disk full")
+	}
+	_, err := WriteDownloadSafely(context.Background(), dst, false, func(w io.WriterAt) (int64, error) {
+		n, e := w.WriteAt([]byte("new content"), 0)
+		return int64(n), e
+	})
+	if err == nil {
+		t.Fatal("copy failure was not reported")
+	}
+	if !visible {
+		t.Fatal("expected the partial destination to be visible during the copy")
+	}
+	if _, statErr := os.Lstat(dst); !os.IsNotExist(statErr) {
+		t.Fatalf("partial destination left behind: %v", statErr)
 	}
 }

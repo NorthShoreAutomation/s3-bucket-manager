@@ -355,7 +355,7 @@ func (m urlUploadModel) startUpload() (urlUploadModel, tea.Cmd) {
 	run := func() tea.Msg {
 		defer cancel()
 		key, err := httpcopy.Run(ctx, uploader, httpcopy.Options{URL: resolved.URL, Bucket: bucket, Key: resolved.Key, Region: region, Conditional: true, Condition: condition, HTTPClient: httpClient, Progress: func(p httpcopy.Progress) {
-			shared.store(transferProgress{done: p.BytesDone, total: p.BytesTotal, phase: p.Phase, key: p.Filename})
+			shared.store(transferProgress{done: p.BytesDone, total: p.BytesTotal, phase: p.Phase, key: p.Filename, partSize: p.PartSize, sourceDone: p.SourceDone})
 		}})
 		if err != nil {
 			if errors.Is(err, context.Canceled) && !strings.Contains(err.Error(), "cleanup failed") {
@@ -404,7 +404,7 @@ func (m urlUploadModel) updateProgress(msg tea.Msg) (urlUploadModel, tea.Cmd) {
 		if snap == nil {
 			return m, transferTick(m.tick)
 		}
-		m.meter.observe(snap.done, time.Now())
+		m.meter.observeSource(*snap, time.Now())
 		m.lastSnap = snap
 		// Advance the progress bar when total is known.
 		var barCmd tea.Cmd

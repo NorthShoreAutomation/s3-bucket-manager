@@ -84,9 +84,7 @@ func (r *transferReview) checkDestination() tea.Cmd {
 }
 
 func (m bucketsModel) prepareDownload(item awsClient.BrowseItem) (bucketsModel, tea.Cmd) {
-	// The suggested local name shows any control or direction characters
-	// in the key as visible escapes, so the file cannot hide its real name.
-	destination, err := filepath.Abs(clean(filepath.Base(item.Key)))
+	destination, err := filepath.Abs(suggestedDownloadName(item.Key, hostOS))
 	if err != nil {
 		m.errs.set(errTransfer, err)
 		return m, nil
@@ -148,6 +146,9 @@ func (r *transferReview) updateKey(msg tea.KeyMsg) (bucketPopup, tea.Cmd, tea.Ms
 			if r.path.Value() == "" {
 				r.err = fmt.Errorf("enter a destination")
 				return r, nil, nil
+			}
+			if !r.upload {
+				r.path.SetValue(expandHome(r.path.Value()))
 			}
 			r.editing = false
 			r.path.Blur()
@@ -220,15 +221,12 @@ func (m bucketsModel) startReviewedTransfer(review *transferReview) (bucketsMode
 	}
 	return m, tea.Batch(transferTick(id), withTask(id, func() taskResult {
 		if r.upload {
-			f, err := os.Open(r.source)
+			// Only a regular file is read; a FIFO or device would block.
+			f, info, err := openRegularFile(r.source)
 			if err != nil {
 				return bucketErrorMsg{err: err, kind: errTransfer, bucket: bucket.name}
 			}
 			defer f.Close()
-			info, err := f.Stat()
-			if err != nil {
-				return bucketErrorMsg{err: err, kind: errTransfer, bucket: bucket.name}
-			}
 			snap.store(transferProgress{total: info.Size()})
 			reader := progress.NewReader(f, func(done int64) { snap.store(transferProgress{done: done, total: info.Size()}) })
 			if err := m.client.UploadStreamConditional(ctx, bucket.name, r.key, bucket.region, reader, partsize.Auto(info.Size()), 0, r.condition); err != nil {
@@ -419,6 +417,10 @@ type transferProgress struct {
 	// URL uploads only: "resolving", "uploading" or "done", and the key
 	// once the file name is known.
 	phase, key string
+	// URL uploads only: the part size the uploader reads before sending,
+	// and whether the source has sent all its data.
+	partSize   int64
+	sourceDone bool
 }
 
 // progressFeed carries the latest reading from a transfer's goroutine to
@@ -467,6 +469,13 @@ type rateMeter struct {
 	// before sending it, so a pause in progress is a part being sent, never
 	// a stall. sending is true while progress pauses.
 	upload, sending bool
+	// partSize and sourceDone are set for an upload from a URL, whose
+	// progress counts bytes read from the source. The uploader stops
+	// reading only at a part boundary or once the source has ended, so a
+	// pause anywhere else is the source not sending: sourceStalled after
+	// stallAfter. 0 partSize means a pause is always sending.
+	partSize                  int64
+	sourceDone, sourceStalled bool
 }
 
 // newRateMeter is the meter for a download, whose progress is bytes
@@ -491,9 +500,20 @@ func (r *rateMeter) observe(done int64, now time.Time) {
 		r.lastMove = now
 	}
 	quiet := r.rate > 0 && now.After(r.lastMove)
-	r.sending = r.upload && quiet
-	r.stalled = !r.upload && quiet && now.Sub(r.lastMove) >= stallAfter
+	long := quiet && now.Sub(r.lastMove) >= stallAfter
+	midPart := r.partSize > 0 && !r.sourceDone && done%r.partSize != 0
+	r.sending = r.upload && quiet && !midPart
+	r.sourceStalled = r.upload && long && midPart
+	r.stalled = !r.upload && long
 	r.lastDone, r.lastTime = done, now
+}
+
+// observeSource is observe for an upload from a URL: p also carries the
+// part size and whether the source has ended, which tell a stalled source
+// from a part being sent.
+func (r *rateMeter) observeSource(p transferProgress, now time.Time) {
+	r.partSize, r.sourceDone = p.partSize, p.sourceDone
+	r.observe(p.done, now)
 }
 
 // status is "<done> / <total> (<pct>%) - <rate> - ETA <eta>", or
@@ -518,11 +538,14 @@ func (r rateMeter) amounts(p transferProgress, withPct bool) string {
 
 // pace is "<rate> - ETA <eta>"; the ETA appears once a rate is measured
 // and the total is known. A stalled download's pace is "stalled"; an
-// upload sending a part it has read is "sending…", not a frozen speed.
+// upload sending a part it has read is "sending…", not a frozen speed; a
+// URL upload whose source stopped mid-part is "source stalled".
 func (r rateMeter) pace(p transferProgress) string {
 	switch {
 	case r.stalled:
 		return "stalled"
+	case r.sourceStalled:
+		return "source stalled"
 	case r.sending:
 		return "sending…"
 	}

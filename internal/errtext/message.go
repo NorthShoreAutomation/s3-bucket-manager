@@ -2,6 +2,7 @@ package errtext
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/aws/smithy-go"
@@ -21,6 +22,10 @@ func Message(err error, retry string) string {
 
 // message is Message cut to cols columns; 0 means no limit.
 func message(err error, retry string, cols int) string {
+	var helper *aws.CredentialProcessError
+	if errors.As(err, &helper) {
+		return credentialProcessMessage(helper, retry)
+	}
 	f := aws.Explain(err)
 	if f == nil {
 		return ""
@@ -43,6 +48,15 @@ func message(err error, retry string, cols int) string {
 		return "The object changed during the upload check. Review and retry."
 	}
 	return otherMessage(f, cols)
+}
+
+// credentialProcessMessage words a credential_process that failed while
+// the TUI kept it off the terminal: it may have needed input, or failed for
+// another reason (not found, bad output, a timeout). It is not cut to a
+// width: the profile name and the way out both matter.
+func credentialProcessMessage(e *aws.CredentialProcessError, retry string) string {
+	return scrub(fmt.Sprintf("Profile %q: its credential_process failed while s3m was running and can't prompt here. ", e.Profile)) +
+		"Refresh the credentials outside s3m (for example, aws sso login) and " + retry + "."
 }
 
 func deniedMessage(f *aws.Failure, cols int) string {

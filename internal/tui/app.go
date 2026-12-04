@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"io"
+	"os"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -324,10 +326,23 @@ func Run(profile, region, bucket string, noProbe bool) error {
 		app = NewApp(client)
 	}
 	app = app.withNoProbe(noProbe)
-	p := tea.NewProgram(app, tea.WithAltScreen())
+	// Signing in above may prompt: the terminal is still the user's. From
+	// here on it is the TUI's. The change is not undone on exit: requests
+	// still running then must not reach the terminal either. Not on
+	// Windows: see awsClient.DetachCredentialProcesses.
+	var stderr io.Writer = os.Stderr
+	input, _, err := detachTerminal()
+	if err != nil {
+		return err
+	}
+	if !awsClient.CredentialProcessesDetached() {
+		// Bubble Tea's own stack trace reaches stderr; don't print it twice.
+		stderr = nil
+	}
+	guard := &panicGuard{model: app}
+	p := tea.NewProgram(guard, append([]tea.ProgramOption{tea.WithAltScreen()}, input...)...)
 	prog = p
-	_, err = p.Run()
-	return err
+	return runGuarded(p, guard, stderr)
 }
 
 // NewAppForBucket creates an App pre-seeded with a single bucket and opens

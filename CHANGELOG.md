@@ -6,12 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- AWS SDK for Go v2 modules updated to v1.49.0 (config v1.33.26, credentials v1.21.7, s3 v1.117.1, s3/manager v1.23.34, iam v1.69.0, sts v1.54.0, cloudwatch v1.77.1), smithy-go to v1.28.13, golang.org/x/sys to v0.50.0 (fixes GO-2026-5024 on Windows), and golang.org/x/text to v0.44.0 (fixes GO-2026-6629 and GO-2026-5970).
+
+### Fixed
+- Upload and New folder no longer show as "not permitted" in a folder where another policy denies reads but allows writes. The upload check is refused there for the read, so s3m now confirms reads before calling a refusal a denial; when it can't, Upload stays unknown and works or fails on first use. Fixes #113.
+- An upload from a URL whose source stops sending in the middle of a part shows "source stalled" instead of "sending…". "sending…" now means a whole part has been read and is being sent to S3. Fixes #114.
+- New downloads work on FAT32, exFAT and network drives without hard links. s3m falls back to creating the file exclusively and copying into it, so it still never replaces an existing file. On those drives the file appears while it is being written, and is removed if the copy fails. Part of #106.
+- `~` works in the download destination, as it does in the upload file picker. On Windows both also accept `~\`. Part of #106.
+- The upload file picker opens symbolic links to folders, such as `/tmp` on macOS, instead of listing them as files and trying to upload a folder. A broken link is listed as "Broken" and can't be selected. Part of #106.
+- The upload file picker no longer lets you select a FIFO, device or socket, or a link to one, which made the upload hang. They are listed as "Special" and can't be selected. The upload also checks the file when it opens it, without blocking, so a file swapped for one of these after you pick it fails with "not a regular file" instead of hanging. Part of #106.
+- Startup can't hang on the recent-buckets file if it is swapped for a FIFO or device: it is opened without blocking and checked on the open file. Part of #106.
+- On Windows, the suggested download name is one Windows can create: `: * ? " < > |`, `\` and control characters become `_`, a trailing dot or space is dropped, and device names such as `CON`, `NUL`, `COM1`, `COM¹`, `CONIN$` or `aux.txt` get a `_` prefix. Part of #106.
+- The tests build on Windows: the FIFO test is now Unix-only. Part of #106.
+- A `credential_process` helper never reads the terminal while the TUI runs. When expired credentials need a helper that prompts (SSO, MFA, a password), the request fails at once and says to refresh them outside s3m and press r, naming the profile. Before, the helper fought the TUI for keystrokes or hung. Command-line commands still let it prompt. Not yet on Windows, where the TUI needs the console as its standard input. If the TUI crashes, the stack trace is printed after the terminal is restored. Fixes #112.
+- The `p` dialog sends no request for a profile whose settings can't be read; its row says so. Before, it signed in to it as if it had no `credential_process`.
+
+### Security
+- Error lines no longer show an account ID inside an AWS hostname, such as an access point or S3 Control host, or after "account", as in `account.123456789012`. Timestamps in file and object names, such as `backup-202612031030.tar`, are still kept. Fixes #115.
+- The full message in the error details (`!`) no longer shows request IDs, host IDs, ARNs or account IDs. The rest of the message is shown whole.
 
 ## [1.0.0] - 2026-12-03
 ### Added
 - **Restricted credentials.** When AWS denies a call, s3m keeps working with what it can read and says what is missing, instead of failing. Fixes #89.
 - **Your access, checked up front.** Opening a bucket or folder checks what your key can do: list, download, upload, delete, share, read public settings, change public access and manage users. The Info panel shows the result. Commands you can't use are marked "not permitted" in footers and in `?`. Your s3m policy is a minimum, not a limit: an action another policy allows shows as allowed once it works, and a Read bucket where an upload works reads "Read + Write" in the top bar.
-- **Permission errors in plain words.** Errors appear as one line. `!` opens the details: what was denied, why, and what to ask an administrator for. Request IDs, ARNs and account IDs are never shown.
+- **Permission errors in plain words.** Errors appear as one line. `!` opens the details: what was denied, why, and what to ask an administrator for. Error lines never show request IDs, ARNs or account IDs; they appear only in the Technical section of the `!` details, for support requests.
 - `o` opens a bucket by name when the key can't list buckets. `--bucket` does the same from the command line.
 - `p` switches AWS profile. The dialog checks each profile's identity, type, region and sign-in status. `credential_process` profiles may prompt, so they are checked only when you switch to them.
 - `?` lists every command of the current screen.

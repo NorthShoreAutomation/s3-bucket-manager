@@ -67,7 +67,7 @@ func TestProfileDialogResolvesEveryProfileWhenOpened(t *testing.T) {
 		case "mfa":
 			return awsClient.ProfileInfo{Kind: awsClient.ProfileRole, NeedsMFA: true}, nil
 		}
-		return awsClient.ProfileInfo{}, errors.New("not in the shared config")
+		return awsClient.ProfileInfo{}, awsClient.ErrProfileNotFound
 	}
 	a.feed(a.step(key("p")))
 	if profilesOf(a.app) == nil {
@@ -366,7 +366,7 @@ func TestActiveCredentialProcessProfileIsNotRechecked(t *testing.T) {
 		if name == "work" {
 			return awsClient.ProfileInfo{Kind: awsClient.ProfileProcess, Region: "us-east-1", CredentialProcess: true}, nil
 		}
-		return awsClient.ProfileInfo{}, errors.New("not in the shared config")
+		return awsClient.ProfileInfo{}, awsClient.ErrProfileNotFound
 	}
 	a.feed(a.step(key("p")))
 	a.feed(a.step(key("r")))
@@ -454,5 +454,42 @@ func TestResizeRefitsTheReviewPathField(t *testing.T) {
 	r.fitPathField(60)
 	if got := reviewPopup(a.buckets).path.Width; got == wide || got != r.path.Width {
 		t.Fatalf("path field %d wide after resizing from 100 (%d) to 60, want %d", got, wide, r.path.Width)
+	}
+}
+
+// A profile whose settings can't be read (the config file became
+// unreadable after startup) may run a credential_process, so it is treated
+// like one: the dialog sends no request for it, not even with the active
+// client, and says why. A profile that is not in the files at all runs
+// nothing and is still checked. Issue #112 comment.
+func TestUnreadableProfileInfoSendsNoRequest(t *testing.T) {
+	a, fake, _ := profileApp(t)
+	s := &expiredS3{accessS3: newAccessS3()}
+	a.app.client.S3 = s
+	unreadable := errors.New("open config: permission denied")
+	a.app.profileInfo = func(_ context.Context, name string) (awsClient.ProfileInfo, error) {
+		switch name {
+		case "work", "broken":
+			return awsClient.ProfileInfo{}, unreadable
+		case "other":
+			return awsClient.ProfileInfo{Kind: awsClient.ProfileIAMUser, Region: "eu-west-1"}, nil
+		}
+		return awsClient.ProfileInfo{}, awsClient.ErrProfileNotFound
+	}
+	a.feed(a.step(key("p")))
+	a.feed(a.step(key("r")))
+	if s.lists != 0 {
+		t.Fatalf("the dialog sent %d ListBuckets with the active client although its profile is unreadable", s.lists)
+	}
+	calls := append([]string(nil), fake.calls...)
+	sort.Strings(calls)
+	if strings.Join(calls, ",") != "default,default,other,other" {
+		t.Fatalf("signed in to %v", calls)
+	}
+	view := a.view()
+	for _, want := range []string{"broken    settings unreadable, not checked", "restricted · IAM user · us-east-1 · settings unreadable"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("dialog lacks %q:\n%s", want, view)
+		}
 	}
 }

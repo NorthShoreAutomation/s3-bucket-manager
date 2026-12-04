@@ -111,3 +111,21 @@ func TestProfileFailureReasonIsPlain(t *testing.T) {
 		t.Fatalf("wrapped signature error = %q", got)
 	}
 }
+
+// A profile missing from the shared files is ErrProfileNotFound; an
+// unreadable file is not. The profile dialog checks the first and holds
+// back the second. Issue #112 comment.
+func TestLoadProfileInfoTellsMissingFromUnreadable(t *testing.T) {
+	dir := t.TempDir()
+	config := writeFile(t, dir, "config", "[profile work]\nregion = us-east-1\n")
+	t.Setenv("AWS_CONFIG_FILE", config)
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", writeFile(t, dir, "credentials", ""))
+	if _, err := LoadProfileInfo(context.Background(), "absent"); !errors.Is(err, ErrProfileNotFound) {
+		t.Fatalf("missing profile: %v", err)
+	}
+	t.Setenv("AWS_CONFIG_FILE", dir) // a directory: it can't be read as a file
+	_, err := LoadProfileInfo(context.Background(), "work")
+	if err == nil || errors.Is(err, ErrProfileNotFound) {
+		t.Fatalf("unreadable config: %v", err)
+	}
+}

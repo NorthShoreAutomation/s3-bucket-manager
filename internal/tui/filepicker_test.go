@@ -48,3 +48,54 @@ func TestFilePickerPathEntry(t *testing.T) {
 		t.Fatalf("path input did not navigate: %s", fp.path)
 	}
 }
+
+func TestFilePickerFollowsSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "real"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "real", "inside.txt"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "file.txt"), []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{"linkdir": "real", "linkfile": "file.txt", "broken": "missing"} {
+		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+	fp := filePickerModel{path: dir, height: 20}.loadDir()
+	find := func(name string) int {
+		for i, item := range fp.items {
+			if item.name == name {
+				return i
+			}
+		}
+		t.Fatalf("%s not listed: %v", name, fp.items)
+		return -1
+	}
+	if item := fp.items[find("linkdir")]; !item.isDir {
+		t.Fatal("link to a folder is not a folder")
+	}
+	if item := fp.items[find("linkfile")]; item.isDir || item.broken || item.size != 4 {
+		t.Fatalf("link to a file: %+v", item)
+	}
+	if item := fp.items[find("broken")]; !item.broken || item.isDir {
+		t.Fatalf("broken link: %+v", item)
+	}
+
+	fp.cursor = find("broken")
+	if _, _, selected := fp.update(key("enter")); selected != "" {
+		t.Fatalf("selected a broken link: %s", selected)
+	}
+	fp.cursor = find("linkfile")
+	if _, _, selected := fp.update(key("enter")); selected != filepath.Join(dir, "linkfile") {
+		t.Fatalf("selected %q", selected)
+	}
+	fp.cursor = find("linkdir")
+	opened, _, selected := fp.update(key("enter"))
+	if selected != "" || opened.path != filepath.Join(dir, "linkdir") || len(opened.items) != 1 || opened.items[0].name != "inside.txt" {
+		t.Fatalf("did not open linked folder: selected=%q path=%q items=%v", selected, opened.path, opened.items)
+	}
+}

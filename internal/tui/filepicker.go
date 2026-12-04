@@ -18,6 +18,12 @@ type localFileItem struct {
 	isDir   bool
 	size    int64
 	modTime string
+	// broken is a symbolic link whose target is missing or unreadable. It is
+	// listed but can't be opened or selected.
+	broken bool
+	// special is a FIFO, device or socket, or a link to one. Opening it for
+	// upload can block, so it is listed but can't be selected.
+	special bool
 }
 
 type filePickerModel struct {
@@ -51,6 +57,16 @@ func (fp filePickerModel) loadDir() filePickerModel {
 			continue
 		}
 		item := localFileItem{name: e.Name(), isDir: e.IsDir(), size: info.Size()}
+		if info.Mode()&os.ModeSymlink != 0 {
+			// A link acts as its target: a folder opens, a file uploads.
+			if target, statErr := os.Stat(filepath.Join(fp.path, e.Name())); statErr != nil {
+				item.broken = true
+			} else {
+				info = target
+				item.isDir, item.size = target.IsDir(), target.Size()
+			}
+		}
+		item.special = !item.broken && !info.IsDir() && refusedFileMode(info.Mode())
 		if !info.ModTime().IsZero() {
 			item.modTime = info.ModTime().Format("2006-01-02 15:04")
 		}
@@ -93,15 +109,7 @@ func (fp filePickerModel) update(msg tea.KeyMsg) (filePickerModel, tea.Cmd, stri
 		case "enter":
 			p := strings.TrimSpace(fp.pathInput.Value())
 			if p != "" {
-				if p == "~" || strings.HasPrefix(p, "~/") {
-					home, err := os.UserHomeDir()
-					if err == nil {
-						p = filepath.Join(home, strings.TrimPrefix(p, "~/"))
-						if fp.pathInput.Value() == "~" {
-							p = home
-						}
-					}
-				}
+				p = expandHome(p)
 				if !filepath.IsAbs(p) {
 					p = filepath.Join(fp.path, p)
 				}
@@ -166,6 +174,9 @@ func (fp filePickerModel) update(msg tea.KeyMsg) (filePickerModel, tea.Cmd, stri
 	case "right", "l", "enter":
 		if fp.cursor >= 0 && fp.cursor < len(fp.items) {
 			item := fp.items[fp.cursor]
+			if item.broken || item.special {
+				break
+			}
 			if item.isDir {
 				fp.path = filepath.Join(fp.path, item.name)
 				fp.filter = ""
@@ -215,6 +226,12 @@ func (fp filePickerModel) lines(inner int) []string {
 		if item.isDir {
 			name += "/"
 			size = "Folder"
+		}
+		if item.broken {
+			size = "Broken"
+		}
+		if item.special {
+			size = "Special"
 		}
 		row := pad(middleTruncate(name, nameWidth), nameWidth) + "  " + padRight(size, 10)
 		if i == cursor {

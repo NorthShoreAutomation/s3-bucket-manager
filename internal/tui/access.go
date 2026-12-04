@@ -367,6 +367,23 @@ func (s *sessionAccess) observeError(bucket, prefix string, err error) {
 	for _, c := range capabilitiesFor(f.Action) {
 		s.record(bucket, prefix, c, stateDenied, sourceObserved, f.Action)
 	}
+	if f.Action == "s3:GetObject" {
+		s.doubtUploadProbe(bucket, prefix)
+	}
+}
+
+// doubtUploadProbe drops a probed Upload and New folder denial in
+// bucket/prefix once reads there are seen denied: the upload probe needs
+// read permission, so its refusal may have been the read denial. An
+// observed write denial stays.
+func (s *sessionAccess) doubtUploadProbe(bucket, prefix string) {
+	for _, c := range []capability{capUpload, capNewFolder} {
+		key := normalize(bucket, prefix, c)
+		if e := s.entries[key]; e.source == sourceProbe && e.state == stateDenied {
+			delete(s.entries, key)
+			s.setNote(bucket, prefix, c, noteReadsDenied)
+		}
+	}
 }
 
 // claim reports whether c in bucket/prefix has not been checked this
@@ -443,6 +460,7 @@ func (s *sessionAccess) setNote(bucket, prefix string, c capability, note string
 const (
 	noteNoFile       = "No file here to test — known after the first download"
 	noteNeedsWriting = "Can't test without writing — known after first use"
+	noteReadsDenied  = "Test refused, maybe because reading here is denied — known after first use"
 	noteChecksOff    = "checks are off for this session"
 )
 

@@ -107,6 +107,8 @@ func configuredClient(ctx context.Context, profile, region string) (*Client, aws
 	if cfg.Region == "" {
 		cfg.Region = "us-east-1"
 	}
+	profile = loadedProfile(cfg)
+	cfg.Credentials = withProcessErrors(cfg.Credentials, profile)
 
 	s3Client := s3.NewFromConfig(cfg)
 	c := &Client{
@@ -115,7 +117,7 @@ func configuredClient(ctx context.Context, profile, region string) (*Client, aws
 		STS:         sts.NewFromConfig(cfg),
 		CloudWatch:  cloudwatch.NewFromConfig(cfg),
 		Region:      cfg.Region,
-		Profile:     loadedProfile(cfg),
+		Profile:     profile,
 		PresignS3:   s3.NewPresignClient(s3Client),
 		Credentials: cfg.Credentials,
 	}
