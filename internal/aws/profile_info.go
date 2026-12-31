@@ -60,6 +60,7 @@ func loadSharedProfile(ctx context.Context, profile string) (config.SharedConfig
 }
 
 // ProfileChoice contains only the fields shown before sign-in.
+// An empty name selects the normal AWS credential chain.
 type ProfileChoice struct {
 	Name   string
 	Region string
@@ -93,6 +94,12 @@ func StartupProfiles(ctx context.Context) ([]ProfileChoice, error) {
 			continue
 		}
 		choices = append(choices, choice)
+	}
+	// An explicit profile, even "default", overrides environment credentials.
+	// Without a default section, also keep instance and container roles reachable.
+	env, _ := config.NewEnvConfig()
+	if len(names) > 0 && (names[0] != "default" || env.Credentials.HasKeys() || env.WebIdentityTokenFilePath != "") {
+		choices = append(choices, ProfileChoice{})
 	}
 	return choices, nil
 }

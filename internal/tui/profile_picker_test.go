@@ -87,4 +87,20 @@ func TestPickProfileNoProfilesThenSingleProfile(t *testing.T) {
 	if info, err := os.Stat(saved); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("saved profile permissions: %v, %v", info, err)
 	}
+	if got, ok := pick("\x1b[B\r"); !ok || got != "" {
+		t.Fatalf("automatic credentials without a default profile: %q, %t", got, ok)
+	}
+	if got, ok := pick("\r"); !ok || got != "" {
+		t.Fatalf("remembered automatic credentials: %q, %t", got, ok)
+	}
+	if got, ok := pick("q"); ok || got != "" {
+		t.Fatalf("cancel while automatic credentials highlighted: %q, %t", got, ok)
+	}
+}
+
+func TestProfilePickerLabelsAutomaticCredentials(t *testing.T) {
+	p := newProfilePicker([]awsClient.ProfileChoice{{Name: "work"}, {}}, "")
+	if !strings.Contains(ansi.Strip(p.View()), "▸ Automatic (AWS credential chain)") {
+		t.Fatal("missing label for automatic credentials")
+	}
 }

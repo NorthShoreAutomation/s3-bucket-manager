@@ -156,7 +156,15 @@ func TestSSOFailureReasonDistinguishesSignInFromOtherErrors(t *testing.T) {
 	}
 }
 
+func clearProfileEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{"AWS_ACCESS_KEY_ID", "AWS_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY", "AWS_SECRET_KEY", "AWS_WEB_IDENTITY_TOKEN_FILE"} {
+		t.Setenv(key, "")
+	}
+}
+
 func TestStartupProfilesPromotesExactDefaultAlias(t *testing.T) {
+	clearProfileEnv(t)
 	dir := t.TempDir()
 	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", writeFile(t, dir, "credentials", ""))
 	const source = `
@@ -196,9 +204,15 @@ region = eu-west-2
 	if err != nil || len(names) != len(want)+1 || names[0] != "default" {
 		t.Fatalf("existing switcher lost default: %v, %v", names, err)
 	}
+	t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", "unused")
+	got, err = StartupProfiles(t.Context())
+	if err != nil || !reflect.DeepEqual(got, append(want, ProfileChoice{})) {
+		t.Fatalf("missing automatic option for web identity: %v, %v", got, err)
+	}
 }
 
 func TestStartupProfilesPreservesDistinctDefaultAndNeverStartsHelpers(t *testing.T) {
+	clearProfileEnv(t)
 	marker := awstest.CredentialProcessConfig(t, `
 [default]
 region = us-west-2

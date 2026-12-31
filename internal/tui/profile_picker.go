@@ -26,17 +26,21 @@ func PickProfile(ctx context.Context, in io.Reader, out io.Writer, region string
 	}
 
 	path := configPath("last-profile")
-	last, _ := readRegularFile(path, 128)
+	last, saved := readRegularFile(path, 128)
+	// A saved empty name means automatic credentials. No file means first launch.
+	if !saved {
+		last = []byte(choices[0].Name)
+	}
 	p := newProfilePicker(choices, string(last))
 	program := tea.NewProgram(p, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithAltScreen())
 	if _, err := program.Run(); err != nil {
 		return "", false, err
 	}
-	if p.chosen == "" {
+	if !p.confirmed {
 		return "", false, nil
 	}
 	// A read-only config directory should not prevent sign-in.
-	if path != "" && p.chosen != string(last) {
+	if path != "" && (!saved || p.chosen != string(last)) {
 		_ = writeConfigFile(path, []byte(p.chosen))
 	}
 	return p.chosen, true, nil
@@ -47,6 +51,7 @@ type profilePicker struct {
 	list          listState
 	width, height int
 	chosen        string
+	confirmed     bool
 }
 
 func newProfilePicker(choices []awsClient.ProfileChoice, last string) *profilePicker {
@@ -74,6 +79,7 @@ func (p *profilePicker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, tea.Quit
 		case "enter":
 			p.chosen = p.choices[p.list.cursor].Name
+			p.confirmed = true
 			return p, tea.Quit
 		default:
 			p.list.move(msg.String(), len(p.choices), bodyRows(popupMedium, p.width, p.height, false))
@@ -86,6 +92,9 @@ func (p *profilePicker) View() string {
 	inner := popupInner(popupMedium, p.width)
 	items := make([]string, len(p.choices))
 	for i, choice := range p.choices {
+		if choice.Name == "" {
+			choice.Name = "Automatic (AWS credential chain)"
+		}
 		region := truncate(clean(choice.Region), inner/3)
 		nameWidth := inner - 4 - ansi.StringWidth(region)
 		items[i] = pad(middleTruncate(clean(choice.Name), nameWidth), nameWidth) + "  " + region

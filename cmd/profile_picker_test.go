@@ -17,9 +17,10 @@ func TestDashboardProfilePicker(t *testing.T) {
 
 	for _, tc := range []struct {
 		name, flag, env, fallback, input, want string
-		piped, json, cancel, relaunch          bool
+		piped, json, cancel, relaunch, keys    bool
 	}{
 		{name: "choose and confirm last choice on next launch", input: "\x1b[B\r", want: "legacy", relaunch: true},
+		{name: "use shell credentials alongside default", input: "\x1b[A\r", keys: true, relaunch: true},
 		{name: "escape before connecting", input: "\x1b", cancel: true},
 		{name: "explicit", flag: "work", want: "work"},
 		{name: "environment", env: "work"},
@@ -31,6 +32,10 @@ func TestDashboardProfilePicker(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			t.Setenv("AWS_PROFILE", tc.env)
 			t.Setenv("AWS_DEFAULT_PROFILE", tc.fallback)
+			if tc.keys {
+				t.Setenv("AWS_ACCESS_KEY_ID", "test")
+				t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
+			}
 			profile, region, bucket, noProbe, jsonOut = tc.flag, "eu-west-1", "demo", true, tc.json
 			calls := 0
 			runTUI = func(p, r, b string, skip bool) error {

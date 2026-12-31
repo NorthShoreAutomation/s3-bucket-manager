@@ -64,6 +64,8 @@ The picker highlights your last choice. It shows a named profile once if it dupl
 Only the selected profile signs in.
 
 Set `--profile`, `AWS_PROFILE` or `AWS_DEFAULT_PROFILE` to skip the picker.
+Choose **Automatic (AWS credential chain)** to use shell credentials or web identity.
+This choice also appears when the shared files lack a `default` profile, so you can use instance or container roles.
 With no local profiles, s3m uses the usual AWS credential chain.
 The picker saves only the selected name in `~/.config/s3m/last-profile` or under `$XDG_CONFIG_HOME/s3m`.
 

@@ -21,7 +21,7 @@ func ssoConfig(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("USERPROFILE", dir)
-	for _, key := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_ARN"} {
+	for _, key := range []string{"AWS_ACCESS_KEY_ID", "AWS_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY", "AWS_SECRET_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_ARN"} {
 		t.Setenv(key, "")
 	}
 	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
@@ -119,13 +119,14 @@ func TestDashboardSSOLogin(t *testing.T) {
 	t.Cleanup(func() { runTUI = prev; resetCLIGlobals() })
 	loginErr := &awsClient.SSOLoginRequired{Profile: "work", Err: errors.New("expired")}
 	for _, tc := range []struct {
-		name, input           string
-		first, retry          error
-		json, missing, failed bool
-		wantLogin, wantRetry  bool
-		wantError             string
+		name, input                 string
+		first, retry                error
+		json, missing, failed, pick bool
+		wantLogin, wantRetry        bool
+		wantError                   string
 	}{
 		{name: "accept", input: "y\n", first: loginErr, wantLogin: true, wantRetry: true},
+		{name: "retry selected role", pick: true, input: "y\n", first: loginErr, wantLogin: true, wantRetry: true},
 		{name: "retry fails", input: "Y\n", first: loginErr, retry: loginErr, wantLogin: true, wantRetry: true, wantError: "aws sso login --profile work"},
 		{name: "decline", input: "n\n", first: loginErr, wantError: "aws sso login --profile work"},
 		{name: "no answer", first: loginErr, wantError: "aws sso login --profile work"},
@@ -150,6 +151,14 @@ func TestDashboardSSOLogin(t *testing.T) {
 				}
 			}
 			profile, region, bucket, noProbe, jsonOut = "prod", "us-east-1", "demo", true, tc.json
+			cmd := &cobra.Command{}
+			cmd.SetIn(strings.NewReader(tc.input))
+			if tc.pick {
+				ssoConfig(t)
+				t.Setenv("XDG_CONFIG_HOME", dir)
+				profile = ""
+				cmd.SetIn(strings.NewReader("\x1b[B\x1b[B\r")) // default, legacy, prod
+			}
 			attempts := 0
 			runTUI = func(p, r, b string, skip bool) error {
 				attempts++
@@ -157,14 +166,16 @@ func TestDashboardSSOLogin(t *testing.T) {
 					t.Fatalf("unexpected startup %d: %q %q %q %t", attempts, p, r, b, skip)
 				}
 				if attempts == 1 {
+					if tc.pick {
+						// Supply the answer only after the picker releases the terminal.
+						cmd.SetIn(strings.NewReader(tc.input))
+					}
 					return tc.first
 				}
 				return tc.retry
 			}
-			cmd := &cobra.Command{}
 			cmd.SetContext(t.Context())
 			var out, stderr bytes.Buffer
-			cmd.SetIn(strings.NewReader(tc.input))
 			cmd.SetOut(&out)
 			cmd.SetErr(&stderr)
 			err := startDashboard(cmd, true)
