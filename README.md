@@ -38,7 +38,8 @@ go build -o bin/s3m .
 ## Prerequisites
 
 - Go 1.26.1+. The module selects the patched Go 1.26.11 build toolchain automatically. Keep automatic toolchain selection enabled.
-- AWS credentials configured (`~/.aws/credentials`, SSO, or environment variables)
+- An AWS profile in `~/.aws/config`, shared credentials, or environment credentials.
+- For browser sign-in, configure AWS single sign-on (SSO) and install AWS CLI v2.
 - No minimum IAM permissions: s3m works with whatever your credentials allow (see [Restricted credentials](#restricted-credentials)). Managing users needs IAM (CreateUser, DeleteUser, TagUser and so on). The bucket list needs `s3:ListAllMyBuckets`; without it, open a bucket by name.
 
 ## Usage
@@ -54,6 +55,16 @@ s3m --region us-west-2   # Override region
 s3m --bucket my-bucket   # Open directly inside bucket (skips bucket list;
                          # use when credentials lack s3:ListAllMyBuckets)
 ```
+
+**SSO sign-in**
+
+If your SSO session is missing or expired, the dashboard asks before opening your browser.
+Type `y` and press Enter. Complete sign-in in the browser.
+The dashboard retries startup once with your original profile, region and bucket.
+For a role that uses another profile, s3m signs in through the source profile.
+
+Subcommands, redirected input or output, and `--json` never start browser sign-in.
+Run the suggested command, such as `aws sso login --profile work`, then retry.
 
 **Keyboard shortcuts:**
 

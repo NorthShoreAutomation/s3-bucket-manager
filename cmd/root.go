@@ -30,7 +30,7 @@ var rootCmd = &cobra.Command{
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runTUI(profile, region, bucket, noProbe)
+		return startDashboard(cmd, isTerminal(cmd.InOrStdin()) && isTerminal(cmd.OutOrStdout()) && isTerminal(cmd.ErrOrStderr()))
 	},
 }
 
@@ -55,7 +55,7 @@ func execute(root *cobra.Command, args []string, stdout, stderr io.Writer) int {
 }
 
 func addPersistentFlags(root *cobra.Command) {
-	root.PersistentFlags().StringVar(&profile, "profile", "", "AWS profile name (default: from ~/.aws/credentials)")
+	root.PersistentFlags().StringVar(&profile, "profile", "", "AWS profile name (defaults to AWS_PROFILE, AWS_DEFAULT_PROFILE, then default)")
 	root.PersistentFlags().StringVar(&region, "region", "", "AWS region (default: from profile or us-east-1)")
 	root.PersistentFlags().StringVar(&bucket, "bucket", "", "Open directly inside this bucket, skipping the bucket list (for credentials without s3:ListAllMyBuckets)")
 	root.PersistentFlags().BoolVar(&jsonOut, "json", false, "Output in JSON format")

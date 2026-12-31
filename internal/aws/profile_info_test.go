@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/credentials/ssocreds"
+	sso "github.com/aws/aws-sdk-go-v2/service/sso/types"
+	ssooidc "github.com/aws/aws-sdk-go-v2/service/ssooidc/types"
 
 	"github.com/dcorbell/s3m/internal/awstest"
 )
@@ -127,5 +130,27 @@ func TestLoadProfileInfoTellsMissingFromUnreadable(t *testing.T) {
 	_, err := LoadProfileInfo(context.Background(), "work")
 	if err == nil || errors.Is(err, ErrProfileNotFound) {
 		t.Fatalf("unreadable config: %v", err)
+	}
+}
+
+func TestSSOFailureReasonDistinguishesSignInFromOtherErrors(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		signIn bool
+	}{
+		{&sso.UnauthorizedException{}, true},
+		{&ssooidc.InvalidGrantException{}, true},
+		{&ssooidc.ExpiredTokenException{}, true},
+		{&ssooidc.InvalidClientException{}, true},
+		{&ssooidc.AccessDeniedException{}, false},
+		{awstest.APIErr("STS", "AssumeRole", "AccessDenied", "role refused"), false},
+		{errors.New("unable to refresh SSO token, connection refused"), false},
+		{fmt.Errorf("failed to read cached SSO token file, %w", fs.ErrPermission), false},
+		{&ssocreds.InvalidTokenError{Err: fs.ErrPermission}, false},
+	} {
+		err := fmt.Errorf("get credentials: %w", tc.err)
+		if got := ProfileFailureReason(err); (got == "SSO session expired") != tc.signIn {
+			t.Errorf("%v: reason %q, needs login %t", err, got, tc.signIn)
+		}
 	}
 }

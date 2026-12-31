@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials/ssocreds"
+	sso "github.com/aws/aws-sdk-go-v2/service/sso/types"
+	ssooidc "github.com/aws/aws-sdk-go-v2/service/ssooidc/types"
 )
 
 // Profile kinds, as the profile dialog shows them.
@@ -82,14 +85,45 @@ func LoadProfileInfo(ctx context.Context, profile string) (ProfileInfo, error) {
 	return info, nil
 }
 
+// SSOLoginRequired identifies the profile that owns the missing or expired session.
+type SSOLoginRequired struct {
+	Profile string
+	Err     error
+}
+
+func (e *SSOLoginRequired) Error() string { return "AWS SSO sign-in required: " + e.Err.Error() }
+func (e *SSOLoginRequired) Unwrap() error { return e.Err }
+
+func needsSSOLogin(err error) bool {
+	if errors.Is(err, fs.ErrPermission) {
+		return false
+	}
+	var legacy *ssocreds.InvalidTokenError
+	var unauthorized *sso.UnauthorizedException
+	var grant *ssooidc.InvalidGrantException
+	var expired *ssooidc.ExpiredTokenException
+	var client *ssooidc.InvalidClientException
+	if errors.As(err, &legacy) || errors.As(err, &unauthorized) ||
+		errors.As(err, &grant) || errors.As(err, &expired) || errors.As(err, &client) {
+		return true
+	}
+	// The SDK uses untyped errors for local sso-session cache failures.
+	// A network error during refresh does not mean the session expired.
+	text := err.Error()
+	return (errors.Is(err, fs.ErrNotExist) && strings.Contains(text, "failed to read cached SSO token file")) ||
+		strings.Contains(text, "the SSO session has expired or is invalid") ||
+		strings.Contains(text, "cached SSO token is expired") ||
+		strings.Contains(text, "cached SSO token must contain") ||
+		strings.Contains(text, "failed to parse cached SSO token file")
+}
+
 // ProfileFailureReason is a short plain reason why signing in to a profile
 // failed, or "" when the failure is not one of the common ones.
 func ProfileFailureReason(err error) string {
 	if err == nil {
 		return ""
 	}
-	var token *ssocreds.InvalidTokenError
-	if errors.As(err, &token) {
+	if needsSSOLogin(err) {
 		return "SSO session expired"
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -103,8 +137,6 @@ func ProfileFailureReason(err error) string {
 	}
 	text := strings.ToLower(err.Error())
 	switch {
-	case strings.Contains(text, "sso") && (strings.Contains(text, "expired") || strings.Contains(text, "token")):
-		return "SSO session expired"
 	case strings.Contains(text, "mfa") || strings.Contains(text, "assumeroletokenprovider"):
 		return "needs MFA"
 	case strings.Contains(text, "no ec2 imds role found"), strings.Contains(text, "no valid credential"),
