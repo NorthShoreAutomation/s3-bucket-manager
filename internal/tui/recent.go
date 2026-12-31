@@ -38,10 +38,11 @@ type recentFile struct {
 // recentMu serialises read-modify-write cycles from concurrent commands.
 var recentMu sync.Mutex
 
-// recentPath is $XDG_CONFIG_HOME/s3m/recent.json, falling back to
-// ~/.config/s3m/recent.json. A relative XDG_CONFIG_HOME is ignored, as the
-// XDG spec requires. It is empty when neither can be found.
-func recentPath() string {
+func recentPath() string { return configPath("recent.json") }
+
+// configPath uses $XDG_CONFIG_HOME/s3m or ~/.config/s3m. Ignore relative
+// values of XDG_CONFIG_HOME and skip persistence if neither is available.
+func configPath(name string) string {
 	dir := os.Getenv("XDG_CONFIG_HOME")
 	if !filepath.IsAbs(dir) {
 		home, err := os.UserHomeDir()
@@ -50,7 +51,7 @@ func recentPath() string {
 		}
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "s3m", "recent.json")
+	return filepath.Join(dir, "s3m", name)
 }
 
 func recentKey(account, profile string) string {
@@ -199,6 +200,11 @@ func updateRecent(account, profile string, change func([]recentBucket) []recentB
 	if err != nil {
 		return err
 	}
+	return writeConfigFile(path, raw)
+}
+
+// Replace private settings atomically. Never write through an existing link.
+func writeConfigFile(path string, raw []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -209,7 +215,7 @@ func updateRecent(account, profile string, change func([]recentBucket) []recentB
 			return err
 		}
 	}
-	tmp, err := os.CreateTemp(dir, ".recent-*.json")
+	tmp, err := os.CreateTemp(dir, ".s3m-*")
 	if err != nil {
 		return err
 	}

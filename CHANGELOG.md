@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- The dashboard lists local AWS profiles before connecting and highlights the last selection. An explicit profile skips the picker.
 - When an AWS single sign-on session expires, the dashboard offers browser sign-in and retries startup once. Commands show the login command for the correct profile.
 
 ### Changed

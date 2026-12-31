@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -152,5 +153,65 @@ func TestSSOFailureReasonDistinguishesSignInFromOtherErrors(t *testing.T) {
 		if got := ProfileFailureReason(err); (got == "SSO session expired") != tc.signIn {
 			t.Errorf("%v: reason %q, needs login %t", err, got, tc.signIn)
 		}
+	}
+}
+
+func TestStartupProfilesPromotesExactDefaultAlias(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", writeFile(t, dir, "credentials", ""))
+	const source = `
+sso_session = office
+sso_account_id = 111122223333
+sso_role_name = Reader
+region = us-west-2
+`
+	t.Setenv("AWS_CONFIG_FILE", writeFile(t, dir, "config", `
+[sso-session office]
+sso_start_url = https://example.awsapps.com/start
+sso_region = us-west-2
+[default]`+source+`
+[profile archive]`+strings.Replace(source, "111122223333", "444455556666", 1)+`
+[profile dev]`+strings.Replace(source, "Reader", "Developer", 1)+`
+[profile east]`+strings.Replace(source, "us-west-2", "us-east-1", 1)+`
+[profile local]`+source+`
+endpoint_url = https://example.invalid
+[profile work]`+source+`
+[profile prod]
+role_arn = arn:aws:iam::111122223333:role/Production
+source_profile = work
+region = eu-west-2
+`))
+	got, err := StartupProfiles(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ProfileChoice{
+		{"work", "us-west-2"}, {"archive", "us-west-2"}, {"dev", "us-west-2"},
+		{"east", "us-east-1"}, {"local", "us-west-2"}, {"prod", "eu-west-2"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("startup choices %+v, want %+v", got, want)
+	}
+	names, err := ListProfiles()
+	if err != nil || len(names) != len(want)+1 || names[0] != "default" {
+		t.Fatalf("existing switcher lost default: %v, %v", names, err)
+	}
+}
+
+func TestStartupProfilesPreservesDistinctDefaultAndNeverStartsHelpers(t *testing.T) {
+	marker := awstest.CredentialProcessConfig(t, `
+[default]
+region = us-west-2
+credential_process = /bin/false
+[profile other]
+region = us-west-2
+credential_process = /bin/true
+`)
+	choices, err := StartupProfiles(t.Context())
+	if err != nil || len(choices) != 4 || choices[0].Name != "default" {
+		t.Fatalf("choices %v, err %v", choices, err)
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a helper ran or its marker was unreadable: %v", err)
 	}
 }

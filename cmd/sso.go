@@ -13,6 +13,7 @@ import (
 	awsClient "github.com/dcorbell/s3m/internal/aws"
 	"github.com/dcorbell/s3m/internal/errtext"
 	"github.com/dcorbell/s3m/internal/safetext"
+	"github.com/dcorbell/s3m/internal/tui"
 )
 
 func isTerminal(stream any) bool {
@@ -33,7 +34,15 @@ func loginHint(name string) string {
 // Only startup may ask for browser sign-in. Never replay a subcommand or
 // prompt from a background profile check while Bubble Tea owns the terminal.
 func startDashboard(cmd *cobra.Command, interactive bool) error {
-	err := runTUI(profile, region, bucket, noProbe)
+	selected := profile
+	if interactive && !jsonOut && selected == "" && os.Getenv("AWS_PROFILE") == "" && os.Getenv("AWS_DEFAULT_PROFILE") == "" {
+		name, proceed, err := tui.PickProfile(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), region)
+		if err != nil || !proceed {
+			return err
+		}
+		selected = name
+	}
+	err := runTUI(selected, region, bucket, noProbe)
 	var login *awsClient.SSOLoginRequired
 	if !interactive || jsonOut || !errors.As(err, &login) {
 		return err
@@ -55,5 +64,5 @@ func startDashboard(cmd *cobra.Command, interactive bool) error {
 		}
 		return fmt.Errorf("AWS SSO sign-in failed: %w", err)
 	}
-	return runTUI(profile, region, bucket, noProbe)
+	return runTUI(selected, region, bucket, noProbe)
 }

@@ -49,12 +49,23 @@ go build -o bin/s3m .
 Launch the interactive dashboard:
 
 ```bash
-s3m                      # Uses default AWS profile
-s3m --profile work       # Uses named profile
+s3m                      # Choose a profile before connecting
+s3m --profile work       # Open directly with the work profile
 s3m --region us-west-2   # Override region
 s3m --bucket my-bucket   # Open directly inside bucket (skips bucket list;
                          # use when credentials lack s3:ListAllMyBuckets)
 ```
+
+**Choose a profile**
+
+The dashboard lists your local AWS profiles and regions on every interactive launch.
+Use ↑ and ↓ to select a profile. Press Enter to connect or Esc to quit.
+The picker highlights your last choice. It shows a named profile once if it duplicates `default`.
+Only the selected profile signs in.
+
+Set `--profile`, `AWS_PROFILE` or `AWS_DEFAULT_PROFILE` to skip the picker.
+With no local profiles, s3m uses the usual AWS credential chain.
+The picker saves only the selected name in `~/.config/s3m/last-profile` or under `$XDG_CONFIG_HOME/s3m`.
 
 **SSO sign-in**
 
@@ -63,7 +74,7 @@ Type `y` and press Enter. Complete sign-in in the browser.
 The dashboard retries startup once with your original profile, region and bucket.
 For a role that uses another profile, s3m signs in through the source profile.
 
-Subcommands, redirected input or output, and `--json` never start browser sign-in.
+Subcommands, redirected input or output, and `--json` skip the picker and browser sign-in.
 Run the suggested command, such as `aws sso login --profile work`, then retry.
 
 **Keyboard shortcuts:**

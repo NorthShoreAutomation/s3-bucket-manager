@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"reflect"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -40,13 +41,10 @@ type ProfileInfo struct {
 // can run when signing in to it.
 var ErrProfileNotFound = errors.New("profile not in the shared config")
 
-// LoadProfileInfo reads a profile's kind and region with the SDK's shared
-// config loader. The loader parses the whole profile, but only the kind and
-// region leave this function: no key value is kept or returned.
-func LoadProfileInfo(ctx context.Context, profile string) (ProfileInfo, error) {
+func loadSharedProfile(ctx context.Context, profile string) (config.SharedConfig, error) {
 	configPath, credentialsPath, err := sharedFilePaths()
 	if err != nil {
-		return ProfileInfo{}, err
+		return config.SharedConfig{}, err
 	}
 	cfg, err := config.LoadSharedConfigProfile(ctx, profile, func(o *config.LoadSharedConfigOptions) {
 		// The same files the SDK reads at sign-in, honouring AWS_CONFIG_FILE
@@ -56,8 +54,52 @@ func LoadProfileInfo(ctx context.Context, profile string) (ProfileInfo, error) {
 	})
 	var missing config.SharedConfigProfileNotExistError
 	if errors.As(err, &missing) {
-		return ProfileInfo{}, fmt.Errorf("%w: %w", ErrProfileNotFound, err)
+		return config.SharedConfig{}, fmt.Errorf("%w: %w", ErrProfileNotFound, err)
 	}
+	return cfg, err
+}
+
+// ProfileChoice contains only the fields shown before sign-in.
+type ProfileChoice struct {
+	Name   string
+	Region string
+}
+
+// StartupProfiles reads local settings without resolving credentials. If
+// default is an exact alias, put the named profile in its place.
+func StartupProfiles(ctx context.Context) ([]ProfileChoice, error) {
+	names, err := ListProfiles()
+	if err != nil {
+		return nil, err
+	}
+	choices := make([]ProfileChoice, 0, len(names))
+	var def *config.SharedConfig
+	for _, name := range names {
+		cfg, err := loadSharedProfile(ctx, name)
+		if err != nil {
+			// Leave the profile selectable so sign-in can report the error.
+			choices = append(choices, ProfileChoice{Name: name})
+			continue
+		}
+		choice := ProfileChoice{Name: name, Region: cfg.Region}
+		// Compare all SDK settings, including role, account and endpoints.
+		// No credentials or account IDs leave this function.
+		cfg.Profile = ""
+		if name == "default" {
+			def = &cfg
+		} else if def != nil && reflect.DeepEqual(*def, cfg) {
+			choices[0] = choice
+			def = nil
+			continue
+		}
+		choices = append(choices, choice)
+	}
+	return choices, nil
+}
+
+// LoadProfileInfo reads a profile's kind and region without signing in.
+func LoadProfileInfo(ctx context.Context, profile string) (ProfileInfo, error) {
+	cfg, err := loadSharedProfile(ctx, profile)
 	if err != nil {
 		return ProfileInfo{}, err
 	}

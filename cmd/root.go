@@ -55,7 +55,7 @@ func execute(root *cobra.Command, args []string, stdout, stderr io.Writer) int {
 }
 
 func addPersistentFlags(root *cobra.Command) {
-	root.PersistentFlags().StringVar(&profile, "profile", "", "AWS profile name (defaults to AWS_PROFILE, AWS_DEFAULT_PROFILE, then default)")
+	root.PersistentFlags().StringVar(&profile, "profile", "", "Use a named AWS profile and skip the dashboard profile picker")
 	root.PersistentFlags().StringVar(&region, "region", "", "AWS region (default: from profile or us-east-1)")
 	root.PersistentFlags().StringVar(&bucket, "bucket", "", "Open directly inside this bucket, skipping the bucket list (for credentials without s3:ListAllMyBuckets)")
 	root.PersistentFlags().BoolVar(&jsonOut, "json", false, "Output in JSON format")
