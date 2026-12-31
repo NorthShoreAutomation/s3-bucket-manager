@@ -121,6 +121,10 @@ func reportError(w io.Writer, cmd *cobra.Command, err error, withDebug bool) {
 // --region hint for a bucket in another region. A terminal wraps long lines,
 // so AWS messages are not cut to the TUI's status-bar width.
 func cliMessage(err error) string {
+	var login *awsClient.SSOLoginRequired
+	if errors.As(err, &login) {
+		return loginHint(login.Profile)
+	}
 	if errtext.IsAWS(err) && awsClient.Explain(err).Kind == awsClient.KindWrongRegion {
 		if region := awsClient.WrongRegion(err); region != "" {
 			return "Bucket is in another region; reopen with --region " + region + "."

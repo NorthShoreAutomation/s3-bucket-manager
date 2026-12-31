@@ -38,7 +38,8 @@ go build -o bin/s3m .
 ## Prerequisites
 
 - Go 1.26.1+. The module selects the patched Go 1.26.11 build toolchain automatically. Keep automatic toolchain selection enabled.
-- AWS credentials configured (`~/.aws/credentials`, SSO, or environment variables)
+- An AWS profile in `~/.aws/config`, shared credentials, or environment credentials.
+- For browser sign-in, configure AWS single sign-on (SSO) and install AWS CLI v2.
 - No minimum IAM permissions: s3m works with whatever your credentials allow (see [Restricted credentials](#restricted-credentials)). Managing users needs IAM (CreateUser, DeleteUser, TagUser and so on). The bucket list needs `s3:ListAllMyBuckets`; without it, open a bucket by name.
 
 ## Usage
@@ -48,12 +49,35 @@ go build -o bin/s3m .
 Launch the interactive dashboard:
 
 ```bash
-s3m                      # Uses default AWS profile
-s3m --profile work       # Uses named profile
+s3m                      # Choose a profile before connecting
+s3m --profile work       # Open directly with the work profile
 s3m --region us-west-2   # Override region
 s3m --bucket my-bucket   # Open directly inside bucket (skips bucket list;
                          # use when credentials lack s3:ListAllMyBuckets)
 ```
+
+**Choose a profile**
+
+The dashboard lists your local AWS profiles and regions on every interactive launch.
+Use ↑ and ↓ to select a profile. Press Enter to connect or Esc to quit.
+The picker highlights your last choice. It shows a named profile once if it duplicates `default`.
+Only the selected profile signs in.
+
+Set `--profile`, `AWS_PROFILE` or `AWS_DEFAULT_PROFILE` to skip the picker.
+Choose **Automatic (AWS credential chain)** to use shell credentials or web identity.
+This choice also appears when the shared files lack a `default` profile, so you can use instance or container roles.
+With no local profiles, s3m uses the usual AWS credential chain.
+The picker saves only the selected name in `~/.config/s3m/last-profile` or under `$XDG_CONFIG_HOME/s3m`.
+
+**SSO sign-in**
+
+If your SSO session is missing or expired, the dashboard asks before opening your browser.
+Type `y` and press Enter. Complete sign-in in the browser.
+The dashboard retries startup once with your original profile, region and bucket.
+For a role that uses another profile, s3m signs in through the source profile.
+
+Subcommands, redirected input or output, and `--json` skip the picker and browser sign-in.
+Run the suggested command, such as `aws sso login --profile work`, then retry.
 
 **Keyboard shortcuts:**
 

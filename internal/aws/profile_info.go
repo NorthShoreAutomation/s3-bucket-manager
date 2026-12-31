@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"reflect"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials/ssocreds"
+	sso "github.com/aws/aws-sdk-go-v2/service/sso/types"
+	ssooidc "github.com/aws/aws-sdk-go-v2/service/ssooidc/types"
 )
 
 // Profile kinds, as the profile dialog shows them.
@@ -37,13 +41,10 @@ type ProfileInfo struct {
 // can run when signing in to it.
 var ErrProfileNotFound = errors.New("profile not in the shared config")
 
-// LoadProfileInfo reads a profile's kind and region with the SDK's shared
-// config loader. The loader parses the whole profile, but only the kind and
-// region leave this function: no key value is kept or returned.
-func LoadProfileInfo(ctx context.Context, profile string) (ProfileInfo, error) {
+func loadSharedProfile(ctx context.Context, profile string) (config.SharedConfig, error) {
 	configPath, credentialsPath, err := sharedFilePaths()
 	if err != nil {
-		return ProfileInfo{}, err
+		return config.SharedConfig{}, err
 	}
 	cfg, err := config.LoadSharedConfigProfile(ctx, profile, func(o *config.LoadSharedConfigOptions) {
 		// The same files the SDK reads at sign-in, honouring AWS_CONFIG_FILE
@@ -53,8 +54,59 @@ func LoadProfileInfo(ctx context.Context, profile string) (ProfileInfo, error) {
 	})
 	var missing config.SharedConfigProfileNotExistError
 	if errors.As(err, &missing) {
-		return ProfileInfo{}, fmt.Errorf("%w: %w", ErrProfileNotFound, err)
+		return config.SharedConfig{}, fmt.Errorf("%w: %w", ErrProfileNotFound, err)
 	}
+	return cfg, err
+}
+
+// ProfileChoice contains only the fields shown before sign-in.
+// An empty name selects the normal AWS credential chain.
+type ProfileChoice struct {
+	Name   string
+	Region string
+}
+
+// StartupProfiles reads local settings without resolving credentials. If
+// default is an exact alias, put the named profile in its place.
+func StartupProfiles(ctx context.Context) ([]ProfileChoice, error) {
+	names, err := ListProfiles()
+	if err != nil {
+		return nil, err
+	}
+	choices := make([]ProfileChoice, 0, len(names))
+	var def *config.SharedConfig
+	for _, name := range names {
+		cfg, err := loadSharedProfile(ctx, name)
+		if err != nil {
+			// Leave the profile selectable so sign-in can report the error.
+			choices = append(choices, ProfileChoice{Name: name})
+			continue
+		}
+		choice := ProfileChoice{Name: name, Region: cfg.Region}
+		// Compare all SDK settings, including role, account and endpoints.
+		// No credentials or account IDs leave this function.
+		cfg.Profile = ""
+		if name == "default" {
+			def = &cfg
+		} else if def != nil && reflect.DeepEqual(*def, cfg) {
+			choices[0] = choice
+			def = nil
+			continue
+		}
+		choices = append(choices, choice)
+	}
+	// An explicit profile, even "default", overrides environment credentials.
+	// Without a default section, also keep instance and container roles reachable.
+	env, _ := config.NewEnvConfig()
+	if len(names) > 0 && (names[0] != "default" || env.Credentials.HasKeys() || env.WebIdentityTokenFilePath != "") {
+		choices = append(choices, ProfileChoice{})
+	}
+	return choices, nil
+}
+
+// LoadProfileInfo reads a profile's kind and region without signing in.
+func LoadProfileInfo(ctx context.Context, profile string) (ProfileInfo, error) {
+	cfg, err := loadSharedProfile(ctx, profile)
 	if err != nil {
 		return ProfileInfo{}, err
 	}
@@ -82,14 +134,45 @@ func LoadProfileInfo(ctx context.Context, profile string) (ProfileInfo, error) {
 	return info, nil
 }
 
+// SSOLoginRequired identifies the profile that owns the missing or expired session.
+type SSOLoginRequired struct {
+	Profile string
+	Err     error
+}
+
+func (e *SSOLoginRequired) Error() string { return "AWS SSO sign-in required: " + e.Err.Error() }
+func (e *SSOLoginRequired) Unwrap() error { return e.Err }
+
+func needsSSOLogin(err error) bool {
+	if errors.Is(err, fs.ErrPermission) {
+		return false
+	}
+	var legacy *ssocreds.InvalidTokenError
+	var unauthorized *sso.UnauthorizedException
+	var grant *ssooidc.InvalidGrantException
+	var expired *ssooidc.ExpiredTokenException
+	var client *ssooidc.InvalidClientException
+	if errors.As(err, &legacy) || errors.As(err, &unauthorized) ||
+		errors.As(err, &grant) || errors.As(err, &expired) || errors.As(err, &client) {
+		return true
+	}
+	// The SDK uses untyped errors for local sso-session cache failures.
+	// A network error during refresh does not mean the session expired.
+	text := err.Error()
+	return (errors.Is(err, fs.ErrNotExist) && strings.Contains(text, "failed to read cached SSO token file")) ||
+		strings.Contains(text, "the SSO session has expired or is invalid") ||
+		strings.Contains(text, "cached SSO token is expired") ||
+		strings.Contains(text, "cached SSO token must contain") ||
+		strings.Contains(text, "failed to parse cached SSO token file")
+}
+
 // ProfileFailureReason is a short plain reason why signing in to a profile
 // failed, or "" when the failure is not one of the common ones.
 func ProfileFailureReason(err error) string {
 	if err == nil {
 		return ""
 	}
-	var token *ssocreds.InvalidTokenError
-	if errors.As(err, &token) {
+	if needsSSOLogin(err) {
 		return "SSO session expired"
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -103,8 +186,6 @@ func ProfileFailureReason(err error) string {
 	}
 	text := strings.ToLower(err.Error())
 	switch {
-	case strings.Contains(text, "sso") && (strings.Contains(text, "expired") || strings.Contains(text, "token")):
-		return "SSO session expired"
 	case strings.Contains(text, "mfa") || strings.Contains(text, "assumeroletokenprovider"):
 		return "needs MFA"
 	case strings.Contains(text, "no ec2 imds role found"), strings.Contains(text, "no valid credential"),

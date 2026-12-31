@@ -107,7 +107,7 @@ func configuredClient(ctx context.Context, profile, region string) (*Client, aws
 	if cfg.Region == "" {
 		cfg.Region = "us-east-1"
 	}
-	profile = loadedProfile(cfg)
+	profile = loadedProfile(cfg).Profile
 	cfg.Credentials = withProcessErrors(cfg.Credentials, profile)
 
 	s3Client := s3.NewFromConfig(cfg)
@@ -131,18 +131,18 @@ func configuredClient(ctx context.Context, profile, region string) (*Client, aws
 	return c, cfg, nil
 }
 
-// loadedProfile is the shared-config profile the SDK loaded into cfg, or
-// "default" when it loaded none. The SDK takes --profile, then AWS_PROFILE,
+// loadedProfile returns the shared config the SDK loaded, or a profile
+// named "default" when it loaded none. The SDK takes --profile, then AWS_PROFILE,
 // then AWS_DEFAULT_PROFILE, then default; a missing section is an error for
 // the first two and is silently skipped for the others, so the name is read
 // from what the SDK loaded rather than from the environment.
-func loadedProfile(cfg aws.Config) string {
+func loadedProfile(cfg aws.Config) config.SharedConfig {
 	for _, src := range cfg.ConfigSources {
 		if shared, ok := src.(config.SharedConfig); ok && shared.Profile != "" {
-			return shared.Profile
+			return shared
 		}
 	}
-	return "default"
+	return config.SharedConfig{Profile: "default"}
 }
 
 // NewClient creates an AWS client with the given profile and region. The
@@ -156,6 +156,16 @@ func NewClient(ctx context.Context, profile, region string) (*Client, error) {
 
 	identity, err := c.STS.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
 	if err != nil {
+		if needsSSOLogin(err) {
+			// Log in to the source profile, then retry the original role.
+			source := loadedProfile(cfg)
+			for source.Source != nil {
+				source = *source.Source
+			}
+			if source.SSOSessionName != "" || source.SSOStartURL != "" {
+				return nil, &SSOLoginRequired{Profile: source.Profile, Err: err}
+			}
+		}
 		return nil, fmt.Errorf("unable to get AWS account info: %w", err)
 	}
 	c.Account = aws.ToString(identity.Account)
